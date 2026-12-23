@@ -111,8 +111,8 @@ fn an_overlap_runs_the_lap_on_past_its_start_and_is_refused_under_compensation()
 }
 
 #[test]
-fn the_leads_run_at_the_lead_feed_and_the_lap_at_the_cut_feed() {
-    use crate::approach::Approach;
+fn the_lead_in_runs_at_the_lead_feed_and_the_lap_and_lead_out_at_the_cut_feed() {
+    use crate::approach::{Approach, Compensation};
     use crate::links::Links;
     for lead in [Lead::Perpendicular { length: 3.0 }, Lead::Arc { radius: 3.0 }] {
         let cp = ContourParams { lead, links: Links { approach: Approach { lead_feed_pct: 50.0, ..Approach::DEFAULT }, ..Links::PLANAR }, ..params() };
@@ -121,7 +121,21 @@ fn the_leads_run_at_the_lead_feed_and_the_lap_at_the_cut_feed() {
         let feeds: Vec<f64> = path.moves[k + 1..].iter().filter(|m| m.kind == MoveKind::Feed).filter_map(|m| m.feed).collect();
         let half = 0.5 * cp.feed;
         assert_eq!(feeds.first().copied(), Some(half), "{lead:?}: the lead in at the lead feed");
-        assert_eq!(feeds.last().copied(), Some(half), "{lead:?}: the lead out at the lead feed");
+        assert_eq!(feeds.last().copied(), Some(cp.feed), "{lead:?}: the lead out at the cut feed, as the old planner");
         assert!(feeds.contains(&cp.feed), "{lead:?}: the lap at the cut feed");
+    }
+    // #8338 review: under In control and Wear the span programs the same feeds.
+    for c in [Compensation::Control, Compensation::Wear] {
+        let approach = Approach { compensation: c, lead_feed_pct: 50.0, ..Approach::DEFAULT };
+        let cp = ContourParams { lead: Lead::Perpendicular { length: 4.0 }, links: Links { approach, ..Links::PLANAR }, ..params() };
+        let path = contour_v2(&cp, &walls(), &[roughing(0.2, -5.0)]).unwrap_or_else(|e| panic!("{c:?}: {e}"));
+        let s = path.comps.first().expect("one span");
+        let half = 0.5 * cp.feed;
+        for (what, moves) in [("the centre moves", &path.moves[s.first..=s.last]), ("the programmed moves", &s.programmed[..])] {
+            let feeds: Vec<Option<f64>> = moves.iter().map(|m| m.feed).collect();
+            assert_eq!(feeds.first().copied().flatten(), Some(half), "{c:?}, {what}: the lead in at the lead feed");
+            assert_eq!(feeds.last().copied().flatten(), Some(cp.feed), "{c:?}, {what}: the lead out at the cut feed");
+            assert!(feeds[1..feeds.len() - 1].iter().all(|f| *f == Some(cp.feed)), "{c:?}, {what}: the lap at the cut feed");
+        }
     }
 }
