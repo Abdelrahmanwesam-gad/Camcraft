@@ -176,8 +176,24 @@ fn a_vault_helix_that_stays_down_does_not_cut_over_a_steep_turn() {
     assert!(planned > 0, "one of the jobs is planned");
 }
 
-/// A tool that is not centre-cutting flies a helix in place of an arc or a
-/// plunge: its rings are read for crossings too.
+/// The helix from the floor above would cut more than 2.1 mm in these jobs. The
+/// one from the plunge height crosses the helix of a neighbor ring. A tool that
+/// is not centre-cutting flies it in place of the arc, so its rings are read for
+/// crossings too, and the job is refused by name.
+#[test]
+fn a_crossing_helix_in_place_of_an_arc_is_refused_and_not_flown_from_the_floor() {
+    for stepover in [3.0, 2.0] {
+        let mut p = report(0.0, 0.0, true, false);
+        p.entry = Entry3D::Arc;
+        p.helix_radius = 2.0;
+        p.stepover = stepover;
+        p.links.approach.center_cutting = false;
+        p.links.approach.plunge_height = 2.0;
+        assert!(!safe(&format!("stepover {stepover}"), &p), "stepover {stepover}: refused");
+    }
+}
+
+/// The two entries of such a tool about the centers of the report.
 #[test]
 fn a_helix_in_place_of_an_arc_or_a_plunge_cuts_one_stepdown() {
     for entry in [Entry3D::Plunge, Entry3D::Arc] {

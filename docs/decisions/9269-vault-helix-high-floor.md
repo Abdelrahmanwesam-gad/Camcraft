@@ -35,8 +35,16 @@ cut, so the two causes are repaired together.
 - To limit the pitch of each helix. A helix on the floor of an equal helix cuts
   one stepdown with any pitch (#8835).
 
-**One job of #9231 is planned now.** With helix radius 3, stepdown 2 and center
-Y 10/3 the job was refused. It is planned now, and it cuts one stepdown.
+**The cost of point 2.** It reads the slope of the last turn, not the stock. In a
+sweep of 1008 jobs, 235 are refused by name. Without point 2, 145 are refused and
+4 cut too deep (up to 2.34 mm with a 1.5 mm stepdown). Thus the rule also refuses
+jobs that can be cut from the floor. A refusal is visible and names a smaller
+helix, a wider stepover or a different entry. A reading of the stock under the
+helix would refuse fewer jobs, but it is a larger change.
+
+**Two jobs of the #9231 test are planned now.** Helix radius 3 with stepdown 2
+about Y 10/3, and helix radius 3 with stepdown 3 about (1/3, 1/7), were refused.
+Each cuts one stepdown now.
 
 **Limit.** With stock over Top Z, the levels at the top are not equal steps. A
 Helix entry with the automatic pitch can then cut more than one stepdown,

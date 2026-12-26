@@ -102,28 +102,37 @@ fn deepest(t: &Toolpath) -> f64 {
     worst
 }
 
-/// Two rows of the issue: 2.194 mm and more at a 1.5 mm stepdown. A job cuts at
-/// most one stepdown, or its refusal names the crossing.
+/// The bite of a job that is planned: at most one stepdown. A refusal names the
+/// crossing. `true`: it is planned.
+fn safe(label: &str, job: Result<Toolpath, String>) -> bool {
+    match job {
+        Ok(t) => {
+            let d = deepest(&t);
+            assert!(d > 1.0, "{label}: the path cuts the stock");
+            assert!(d <= STEP + 1e-3, "{label}: {d:.3} mm deep; notes {:?}", t.path.notes);
+            true
+        }
+        Err(why) => {
+            assert!(why.contains("crosses the descent of an earlier ring"), "{label}: {why}");
+            false
+        }
+    }
+}
+
+/// Two rows of the issue: 2.194 mm and more at a 1.5 mm stepdown.
 #[test]
 fn a_vault_helix_beside_the_helix_of_its_neighbor_cuts_one_stepdown() {
     for (y, leave) in [(0.0, 0.0), (10.0 / 3.0, 0.3)] {
-        let label = format!("center Y {y:.3}, leave {leave}");
-        match vault(y, leave, "helix", 5.0) {
-            Ok(t) => {
-                let d = deepest(&t);
-                assert!(d > 1.0, "{label}: the path cuts the stock");
-                assert!(d <= STEP + 1e-3, "{label}: {d:.3} mm deep; notes {:?}", t.path.notes);
-            }
-            Err(why) => assert!(why.contains("crosses the descent of an earlier ring"), "{label}: {why}"),
-        }
+        safe(&format!("center Y {y:.3}, leave {leave}"), vault(y, leave, "helix", 5.0));
     }
 }
 
 /// The first helix of a ring that entered on a ramp starts over its core.
 #[test]
 fn a_vault_that_goes_from_a_ramp_to_a_helix_cuts_one_stepdown() {
-    let t = vault(0.0, 0.0, "ramp", 2.5).expect("planned");
-    let d = deepest(&t);
-    assert!(d > 1.0, "the path cuts the stock");
-    assert!(d <= STEP + 1e-3, "{d:.3} mm deep; notes {:?}", t.path.notes);
+    let planned = [1.5, 2.0, 2.5, 3.0]
+        .into_iter()
+        .filter(|&helix| safe(&format!("ramp, helix {helix}"), vault(0.0, 0.0, "ramp", helix)))
+        .count();
+    assert!(planned > 0, "one of the jobs is planned");
 }
