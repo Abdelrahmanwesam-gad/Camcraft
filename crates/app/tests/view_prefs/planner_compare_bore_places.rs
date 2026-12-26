@@ -278,6 +278,33 @@ fn the_stock_is_read_at_each_copy() {
     assert!(high(&path) >= 26.0 && first(&path) >= 20.9, "the zero moved: Z{}, Z{}", high(&path), first(&path));
 }
 
+/// The shank of a V2 Circular clears a block that was lowered round the hole, and not after a probe that moves the zero.
+#[test]
+fn a_probe_ends_the_credit_of_a_lowered_block_for_the_shank_of_a_circular() {
+    let f = Fix::one(EM6, 11.0, 14.0, 1.0).with(|f| f.stock = [300.0, 300.0, 22.0]);
+    for slot in [None, Some(0)] {
+        let (world, mut h) = base(&f);
+        let wide = catalog().into_iter().find(|(n, _)| *n == EM10).map(|(_, t)| t).expect("tool");
+        h.execute(&world, AddTool::new(&world, EM10, wide).expect("tool"));
+        set_planner_choice(&world, true);
+        h.execute(&world, CreateOperation::new(&world, "Low", EM10, SrcRef::Stock, circular(&world, 20.0, 22.0, 14.0)).expect("create"));
+        h.execute(&world, GenerateOperation::new(&world, "Low").unwrap_or_else(|e| panic!("ahead: {e}")));
+        touch(&world, &mut h, slot);
+        let mut p = circular(&world, 5.5, 14.0, 1.0);
+        if let OpParams::Circular { stepdown, .. } = &mut p {
+            *stepdown = 2.0;
+        }
+        h.execute(&world, CreateOperation::new(&world, OP, EM6, SrcRef::Entity(PART.into()), p).expect("create"));
+        let planned = generated(&world, &mut h, true);
+        if slot.is_none() {
+            path_of(planned, "the zero stays");
+        } else {
+            let why = refusal(planned, "the zero moved");
+            assert!(why.contains("the shank (Ø8.0)") && why.contains("Z22.000"), "{why}");
+        }
+    }
+}
+
 /// The ramp limit of the tool reaches the wall helix through the application.
 #[test]
 fn the_ramp_limit_of_the_tool_holds_the_wall_helix() {
