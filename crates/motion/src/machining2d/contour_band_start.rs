@@ -31,7 +31,9 @@ use super::ring::dist;
 /// and nothing posted, where nothing is cut yet or the level is within one
 /// stepdown of the opened stock. `begins`: `c` is the untabbed wall-side
 /// start of its ring in this band. `first`: the tool stands at clearance.
-/// `link_hop`: the plane of the traverse, `hop_z` or over it (#8648).
+/// `link_hop`: the plane of the traverse to a wall arc, `hop_z` or over it
+/// after a dropped tab lead (#8648). Only Keep down comes here after a tabbed
+/// level, and its other traverses are at clearance.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn open_band_start(
     b: &mut PathBuilder,
@@ -96,7 +98,7 @@ pub(super) fn open_band_start(
             c.z, c.e2.x, c.e2.y
         ),
     );
-    let plane = if p.links.level == Link::Retract && !first { lift_plane(p, link_hop) } else { p.clearance_z };
+    let plane = if p.links.level == Link::Retract && !first { lift_plane(p, hop_z) } else { p.clearance_z };
     said.ridges.over = false; // these passes are flat, over no ridge
     let mut prev = None;
     for &z in &planes {

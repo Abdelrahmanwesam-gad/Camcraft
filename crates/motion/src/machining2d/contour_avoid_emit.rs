@@ -271,13 +271,13 @@ pub(super) fn emit_band_avoid(
             let stepped = if whole_ring { step_to_start(b, &eng, &start, hop_z, sink, &mut last_arc[li])? } else { banded };
             let ring_to_ring = stepped.is_none() && k == 0 && same_level && !sink.first_entry && !ridged;
             // #3830, #3917: a ring after another one is entered by the user's arm.
-            let ring_in = ring_entry(p, ring_to_ring && !tabbed, inside, rzi == 0, arm, link_hop_z);
+            let ring_in = ring_entry(p, ring_to_ring && !tabbed, inside, rzi == 0, arm, hop_z);
             let enter_ring = ring_in.is_some();
             let keep = ring_to_ring && p.links.pass == Link::KeepDown;
             let wall_arc_on = !inside && arm == Entry3D::Arc && k == 0 && !keep;
 
             if wall_arc_on && ring_to_ring && p.links.pass == Link::Clearance {
-                wall_arc_hop(b, p, link_hop_z);
+                wall_arc_hop(b, p, hop_z);
             }
             let mut arced = false;
             let cut = if dives.0.to_bits() == z.to_bits() { dives.1.as_slice() } else { &[] };
@@ -285,7 +285,7 @@ pub(super) fn emit_band_avoid(
             // #6254: a keep-down link that fails its proof enters the wall side by the asked arc, as `contour::emit_band`.
             let keep_arc = keep && !inside && arm == Entry3D::Arc && !tabbed && p.lead != Lead::None;
             let kept = keep_arc
-                && ring_link(b, p, &legal_cut, &[&band.plan, cut, &link_leads, &prior_at_z.1], e2, z, link_hop_z, tabbed, &mut sink.lifted, true, Some(asked), None);
+                && ring_link(b, p, &legal_cut, &[&band.plan, cut, &link_leads, &prior_at_z.1], e2, z, hop_z, tabbed, &mut sink.lifted, true, Some(asked), None);
             let try_arc = (wall_arc_on || keep_arc && !kept) && !tabbed && p.lead != Lead::None;
             if try_arc {
                 let first = lead.first().or(walk.first());
@@ -301,7 +301,7 @@ pub(super) fn emit_band_avoid(
             // A dive that the refused arc's note names stands in once (`try_arc`).
             let asked = (!try_arc).then_some(asked);
             let linked = kept
-                || !arced && ring_to_ring && if keep_arc { super::contour_ring_link::ring_dive(b, p, e2, z, link_hop_z, asked, None); true } else {
+                || !arced && ring_to_ring && if keep_arc { super::contour_ring_link::ring_dive(b, p, e2, z, hop_z, asked, None); true } else {
                     ring_link(b, p, &legal_cut, &[&band.plan, cut, &link_leads, &prior_at_z.1], e2, z, link_hop_z, tabbed, &mut sink.lifted, enter_ring, asked, None)
                 };
             if !arced && !linked {
@@ -338,8 +338,8 @@ pub(super) fn emit_band_avoid(
                         dives.1.push(vec![d, e2]);
                     }
                 } else {
-                    let window_hop_z = if tabbed { link_hop_z.max(safe_carried) } else { link_hop_z };
-                    tab_window_dive(b, p, e2, window_hop_z, lead_top, uncut_floor(p, rz, rzi));
+                    // #8648: no lead of a window between tabs opened a way.
+                    tab_window_dive(b, p, e2, hop_z.max(safe_carried), lead_top, uncut_floor(p, rz, rzi));
                 }
             }
             sink.first_entry = false;
