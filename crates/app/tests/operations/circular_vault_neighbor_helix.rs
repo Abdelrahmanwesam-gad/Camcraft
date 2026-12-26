@@ -25,16 +25,45 @@ use camcraft_app::{model, posting, project};
 const TOOL: &str = "EM-1000-4FL";
 const R: f64 = 5.0;
 const TOP: f64 = 20.0;
-const STEP: f64 = 1.5;
 /// Half the side of the plate and its stock.
 const HALF: f64 = 30.0;
 
-/// The cached path of the vault of the issue about (0, `y`), after the job
-/// posted, or the refusal of its generation.
-fn vault(y: f64, leave: f64, entry: &str, helix: f64) -> Result<Toolpath, String> {
+/// One vault about (0, `y`), Pass start Outside, Top Z 20, plunge height 5.
+#[derive(Clone, Copy, Debug)]
+struct Job {
+    y: f64,
+    radius: f64,
+    leave: f64,
+    stepover: f64,
+    step: f64,
+    bottom: f64,
+    climb: bool,
+    entry: &'static str,
+    /// The level transition is Helix, with the automatic pitch.
+    then_helix: bool,
+    helix: f64,
+}
+
+/// The vault of the report, stock to leave 0.
+const REPORT: Job = Job {
+    y: 0.0,
+    radius: 18.474,
+    leave: 0.0,
+    stepover: 3.0,
+    step: 1.5,
+    bottom: 8.0,
+    climb: true,
+    entry: "helix",
+    then_helix: false,
+    helix: 5.0,
+};
+
+/// The cached path of the vault, after the job posted, or the refusal of its
+/// generation.
+fn vault(j: Job) -> Result<Toolpath, String> {
     let world = new_world();
     let mut h = History::default();
-    let (o, i) = (rect(-HALF, -HALF, HALF, HALF), circle((0.0, y), 18.674, 128));
+    let (o, i) = (rect(-HALF, -HALF, HALF, HALF), circle((0.0, j.y), j.radius + 0.2, 128));
     let mut f = Vec::new();
     walls(&o, 0.0, TOP, true, &mut f);
     walls(&i, 0.0, TOP, false, &mut f);
@@ -46,19 +75,16 @@ fn vault(y: f64, leave: f64, entry: &str, helix: f64) -> Result<Toolpath, String
     let tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog tool");
     h.execute(&world, AddTool::new(&world, TOOL, tool).expect("tool"));
     let mut op = project::params_from_json(&serde_json::json!({ "circular": {
-        "center": [0.0, y], "radius": 18.474, "vault": true, "pass_start": "outside",
-        "stepover": 3.0, "stock_to_leave": leave, "clearance_z": 35.0,
-        "top_z": TOP, "bottom_z": 8.0, "stepdown": STEP,
-        "feed": 800.0, "plunge_feed": 200.0, "climb": true,
-        "entry": entry, "helix_radius": helix,
+        "center": [0.0, j.y], "radius": j.radius, "vault": true, "pass_start": "outside",
+        "stepover": j.stepover, "stock_to_leave": j.leave, "clearance_z": 35.0,
+        "top_z": TOP, "bottom_z": j.bottom, "stepdown": j.step,
+        "feed": 800.0, "plunge_feed": 200.0, "climb": j.climb,
+        "entry": j.entry, "helix_radius": j.helix,
     } }))
     .expect("Circular parameters");
     if let OpParams::Circular { links, .. } = &mut op {
         links.approach.plunge_height = 5.0;
-        if entry == "ramp" {
-            links.transition = Some(Entry3D::Helix);
-            links.helix_pitch = 1.0;
-        }
+        links.transition = j.then_helix.then_some(Entry3D::Helix);
     }
     h.execute(&world, CreateOperation::new(&world, "C1", TOOL, SrcRef::Entity("part".into()), op).expect("create"));
     let generate = GenerateOperation::new(&world, "C1").map_err(|e| e.to_string())?;
@@ -104,35 +130,43 @@ fn deepest(t: &Toolpath) -> f64 {
 
 /// The bite of a job that is planned: at most one stepdown. A refusal names the
 /// crossing. `true`: it is planned.
-fn safe(label: &str, job: Result<Toolpath, String>) -> bool {
-    match job {
+fn safe(j: Job) -> bool {
+    match vault(j) {
         Ok(t) => {
             let d = deepest(&t);
-            assert!(d > 1.0, "{label}: the path cuts the stock");
-            assert!(d <= STEP + 1e-3, "{label}: {d:.3} mm deep; notes {:?}", t.path.notes);
+            assert!(d > 1.0, "{j:?}: the path cuts the stock");
+            assert!(d <= j.step + 1e-3, "{j:?}: {d:.3} mm deep; notes {:?}", t.path.notes);
             true
         }
         Err(why) => {
-            assert!(why.contains("crosses the descent of an earlier ring"), "{label}: {why}");
+            assert!(why.contains("crosses the descent of an earlier ring"), "{j:?}: {why}");
             false
         }
     }
 }
 
-/// Two rows of the issue: 2.194 mm and more at a 1.5 mm stepdown.
+/// Two rows of the issue: 2.194 mm and 3.279 mm at a 1.5 mm stepdown.
 #[test]
 fn a_vault_helix_beside_the_helix_of_its_neighbor_cuts_one_stepdown() {
-    for (y, leave) in [(0.0, 0.0), (10.0 / 3.0, 0.3)] {
-        safe(&format!("center Y {y:.3}, leave {leave}"), vault(y, leave, "helix", 5.0));
-    }
+    safe(REPORT);
+    safe(Job { y: 10.0 / 3.0, leave: 0.3, ..REPORT });
 }
 
 /// The first helix of a ring that entered on a ramp starts over its core.
 #[test]
 fn a_vault_that_goes_from_a_ramp_to_a_helix_cuts_one_stepdown() {
-    let planned = [1.5, 2.0, 2.5, 3.0]
-        .into_iter()
-        .filter(|&helix| safe(&format!("ramp, helix {helix}"), vault(0.0, 0.0, "ramp", helix)))
-        .count();
+    let jobs = [1.5, 2.0, 2.5, 3.0].map(|helix| Job { entry: "ramp", then_helix: true, helix, ..REPORT });
+    let planned = jobs.into_iter().filter(|&j| safe(j)).count();
     assert!(planned > 0, "one of the jobs is planned");
+}
+
+/// The rows of the issue's first comment: a Plunge entry was 2.451 mm deep at a
+/// 2 mm stepdown, and an Arc entry was 3.283 mm deep at 3 mm.
+#[test]
+fn a_vault_that_goes_from_a_plunge_or_an_arc_to_a_helix_cuts_one_stepdown() {
+    let base = Job { stepover: 2.5, then_helix: true, ..REPORT };
+    for y in [0.0, 10.0 / 3.0] {
+        safe(Job { y, radius: 16.5, step: 2.0, bottom: 2.0, helix: 3.0, climb: false, entry: "plunge", ..base });
+        safe(Job { y, radius: 18.0, step: 3.0, helix: 2.5, entry: "arc", ..base });
+    }
 }
