@@ -47,6 +47,7 @@ impl ChangeTool {
         let u = units::of(world);
         let prev = crate::model::find_by_name(world, name).and_then(|e| crate::model::tool_of(world, &e));
         let turns = next.turning.is_some();
+        let typed = next.clone();
         let next = if turns { next } else { with_its_feeds(prev.as_ref(), next) };
         let mut held = next.clone();
         // A tap feeds at its pitch.
@@ -54,7 +55,7 @@ impl ChangeTool {
         if let Some(top) = held_speed(crate::machine::of(world).1.as_ref(), next.rpm) {
             held.rpm = top;
             if !turns {
-                held.feed = feed_at(name, (next.rpm, next.feed), top, u, taps)?;
+                held.feed = feed_at(name, pair(prev.as_ref().map(|t| (t.rpm, t.feed)), (typed.rpm, typed.feed)), top, u, taps)?;
             }
             let stood = prev.as_ref().map_or(next.feed, |t| t.feed);
             notes.push(format!("spindle speed {:.0} rpm held to the machine's maximum {top:.0}{}", next.rpm, feed_words(stood, held.feed, u)));
@@ -71,9 +72,11 @@ impl ChangeTool {
             // A derived `Unknown` row is not stored: it follows the tool's own speed, held above.
             let Some(row) = held.cutting.iter_mut().find(|r| r.material == key && !r.is_recipe()) else { continue };
             if let Some(top) = held_speed(machine.as_ref(), row.rpm) {
-                // From what the edit states, not from the hold of another setup.
-                let stated = crate::cutting_rows::row_in(&next, key).filter(|r| r.material == key).map_or((row.rpm, row.feed), |r| (r.rpm, r.feed));
-                let stood = prev.as_ref().and_then(|t| crate::cutting_rows::row_in(t, key)).filter(|r| r.material == key).map_or(stated.1, |r| r.feed);
+                // In one step from what somebody stated, not from the hold of another setup.
+                let row_of = |t: &Tool| crate::cutting_rows::row_in(t, key).filter(|r| r.material == key).map(|r| (r.rpm, r.feed));
+                let was = prev.as_ref().and_then(row_of);
+                let stated = pair(was, row_of(&typed).unwrap_or((row.rpm, row.feed)));
+                let stood = was.map_or(stated.1, |(_, feed)| feed);
                 let feed = if turns { row.feed } else { feed_at(name, stated, top, u, taps)? };
                 notes.push(format!(
                     "spindle speed {:.0} rpm of the {} row held to the machine's maximum {top:.0}{}",
@@ -181,13 +184,20 @@ fn held_speed(machine: Option<&crate::machine::Machine>, rpm: f64) -> Option<f64
     (rpm.is_finite() && rpm > hi).then(|| hi.floor()).filter(|top| *top > 0.0)
 }
 
-/// What a tool states is a speed and a feed per tooth. An edit of a speed alone keeps
-/// the feed per tooth: its feed follows, in the tool and in each row.
+/// What a tool states is a speed and a feed per tooth. The pair (rpm, mm/min) that an
+/// edit from `was` to `now` states it by: a speed alone that is typed leaves the one of
+/// before.
+fn pair(was: Option<(f64, f64)>, now: (f64, f64)) -> (f64, f64) {
+    was.filter(|was| was.1 == now.1 && [was.0, was.1].iter().all(|v| v.is_finite() && *v > 0.0)).unwrap_or(now)
+}
+
+/// The feeds of `next` go with a speed alone that was typed, in the tool and in each
+/// row.
 fn with_its_feeds(prev: Option<&Tool>, mut next: Tool) -> Tool {
     let Some(prev) = prev else { return next };
     let follow = |was: (f64, f64), now: (f64, f64)| {
-        let alone = was.1 == now.1 && was.0 != now.0 && [was.0, was.1, now.0].iter().all(|v| v.is_finite() && *v > 0.0);
-        if alone { held_feed(was, now.0) } else { now.1 }
+        let its = pair(Some(was), now);
+        if its.0 == now.0 || !(now.0.is_finite() && now.0 > 0.0) { now.1 } else { held_feed(its, now.0) }
     };
     next.feed = follow((prev.rpm, prev.feed), (next.rpm, next.feed));
     for row in next.cutting.iter_mut().filter(|r| !r.is_recipe()) {

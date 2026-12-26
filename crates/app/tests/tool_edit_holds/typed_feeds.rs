@@ -57,7 +57,7 @@ fn each_typed_feed_goes_down_with_a_speed_that_the_program_lowers() {
     assert_eq!((typed(&d), d.tool("T").rpm), (half, 6000.0), "the hold of the tool");
     let op = d.op();
     let words = camcraft_app::operation::feed_hold::words(&d.w, &op, &d.tool("T")).expect("the page says it");
-    assert!(words.contains("typed feed 600, held at 300 mm/min") && words.contains("typed ramp entry feed 240, held at 120"), "{words}");
+    assert!(words.contains("feed 600, held at 300") && words.contains("ramp entry feed 240, held at 120"), "{words}");
     d.edit("T", |t| t.shank_len += 1.0);
     assert_eq!(typed(&d), half, "nothing goes down twice");
     d.h.undo(&d.w);

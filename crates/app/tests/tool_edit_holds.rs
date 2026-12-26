@@ -191,6 +191,14 @@ fn a_typed_speed_or_feed_of_a_tool_is_held_as_a_pair() {
     let note = d.edit("T", |t| t.rpm = 30000.0);
     assert_eq!(pair(&d), (12000.0, 2273.0), "the feed per tooth of S9500");
     assert_eq!(note.as_deref(), Some("spindle speed 30000 rpm held to the machine's maximum 12000"));
+    // The same speed once more, over the machine: the tool does not lose a rounding.
+    let mut d = Doc::new(&[("T", mill(2.0, 4, 28000.0, 1801.0))], None, Some(10000.0));
+    d.edit("T", |t| t.rpm = 30000.0);
+    let held = pair(&d);
+    assert_eq!(held, (10000.0, 643.0));
+    for rpm in [29000.0, 9500.0 * 2.0, 31000.0] {
+        assert!(d.change("T", |t| t.rpm = rpm).expect("edit").unchanged(), "S{rpm}");
+    }
     // An inch document says its own unit.
     let mut d = fast();
     camcraft_app::units::set(&d.w, camcraft_app::units::Unit::Inches);
