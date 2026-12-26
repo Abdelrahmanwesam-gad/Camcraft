@@ -18,7 +18,8 @@ use crate::fixture::FixtureBox;
 use crate::geometry::Point3;
 
 /// #9272: how far a posted height can be under the height of the document, mm.
-/// A program in inches states 0.0001 in, so it is wrong by up to 0.00127 mm.
+/// A program in inches states 0.0001 in: that digit alone rounds by up to
+/// 0.00127 mm, and 0.00136 mm was measured in a posted program.
 pub const POSTED_ROUNDING: f64 = 0.002;
 
 /// #9272: the step over a stock top that the text of a finding asks for, mm. It

@@ -10,9 +10,9 @@ use camcraft_app::commands::{EditOperationParams, SetSetupProbeWorkOffset, SetSe
 use camcraft_app::operation::Tilt;
 use camcraft_app::setup_stock::StockSource;
 
-/// The stock of 58 stands round the own block of 15. The rounding of a posted
-/// number is up to 0.00127 mm, so a height that is less than that over the top
-/// is held as well. The step that the text asks for posts.
+/// The stock of 58 stands round the own block of 15. The last digit of an inch
+/// program rounds by up to 0.00127 mm, so a height that is less than that over
+/// the top is held as well. The step that the text asks for posts.
 #[test]
 fn a_drill_on_the_standing_stock_does_not_post() {
     let (world, mut h) = ISSUE.drilled();
@@ -61,8 +61,25 @@ fn a_setup_that_carries_the_stock_is_held_on_it() {
     }
 }
 
-/// The controls. The own block is higher than the rim of 19.5, or there is no
-/// setup before it: a start on the top of the own block is judged as before.
+/// The stock of the first setup reaches the top of the own block, and nothing
+/// stands round it. The material inside the block is standing stock too, so a
+/// start on that top is held, and the step over it is not.
+#[test]
+fn a_start_on_an_own_block_that_the_old_stock_fills_is_held() {
+    for side in [60.0, 80.0] {
+        for (over, held) in [(0.0, true), (0.01, false)] {
+            let job = Job { first: [60.0, 60.0, 30.0], face: 25.0, own: [side, side, 25.0], over: 0.0 };
+            let (world, mut h) = job.setups();
+            h.execute(&world, CreateOperation::new(&world, "Face2", "EM-0400-2FL", SrcRef::Stock, face(above(over), 24.0)).expect("face"));
+            generate(&world, &mut h, "Face2");
+            let expected = if held { vec![25.0] } else { Vec::new() };
+            assert_eq!(low_tops(&world, "Face2"), expected, "a block of {side}, {over} over its top");
+        }
+    }
+}
+
+/// The controls. The own block is higher than the stock of 19.5 before it, or
+/// there is no setup before it: a start on its top is judged as before.
 #[test]
 fn a_start_on_the_own_block_is_judged_as_before() {
     let job = Job { first: [60.0, 60.0, 20.0], face: 19.5, own: [40.0, 40.0, 25.0], over: 0.0 };
