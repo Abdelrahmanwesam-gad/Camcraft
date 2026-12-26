@@ -12,8 +12,6 @@ use super::level_stock::LevelStock;
 use super::{Region, Triangle, Z_TOL, disc, dives_into, law_pad, raw_top};
 use crate::cl::{Move, MoveKind, Toolpath};
 use crate::geo2d::Point2;
-use crate::links::Links;
-use crate::machining3d::Entry3D;
 use crate::machining2d::capsule_region;
 use crate::stock_sim::{Columns, Dexel, region_top};
 
@@ -49,20 +47,18 @@ impl LevelStock<'_> {
     /// - where it feeds the tool straight down into solid more often than
     ///   the plan of before, or one of its dives is longer than the dive of
     ///   that rank in the plan of before, the plan of before stands, and
-    ///   the post judges its rapids as before. A centre-cutting tool with
-    ///   the Plunge entry `asked` is not compared for its dives: its plunge
-    ///   from over the stock is the entry that was asked for.
-    pub fn planned_over<E>(&self, m: f64, asked: (Entry3D, Links), mut plan: impl FnMut(bool) -> Result<Toolpath, E>) -> Result<(Toolpath, bool), E> {
+    ///   the post judges its rapids as before. This holds for an asked
+    ///   Plunge of a centre-cutting tool too: a program that the post held
+    ///   does not post with a longer plunge.
+    pub fn planned_over<E>(&self, m: f64, mut plan: impl FnMut(bool) -> Result<Toolpath, E>) -> Result<(Toolpath, bool), E> {
         let Ok(raised) = plan(false) else {
             return plan(true).map(|path| (path, true));
         };
         let Ok(old) = plan(true) else {
             return Ok((raised, false));
         };
-        let (entry, links) = asked;
-        let plunge = links.approach.center_cutting && entry == Entry3D::Plunge && links.transition.is_none_or(|t| t == Entry3D::Plunge);
         let (dives, before) = (axial_dives(&raised.moves, m, self.tool_r), axial_dives(&old.moves, m, self.tool_r));
-        let deeper = !plunge && (dives.len() > before.len() || dives.iter().zip(&before).any(|(a, b)| *a > *b + Z_TOL));
+        let deeper = dives.len() > before.len() || dives.iter().zip(&before).any(|(a, b)| *a > *b + Z_TOL);
         if deeper || lower_link(&raised.moves, &old.moves) { Ok((old, true)) } else { Ok((raised, false)) }
     }
 }

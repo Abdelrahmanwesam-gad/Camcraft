@@ -27,13 +27,11 @@ fn dives(at: &[Dive]) -> Toolpath {
 }
 
 /// Whether the plan of before was taken, for a tool and an entry asked.
-fn takes_before(center_cutting: bool, entry: (Entry3D, Option<Entry3D>), raised: &[Dive], before: Option<&[Dive]>) -> bool {
+fn takes_before(raised: &[Dive], before: Option<&[Dive]>) -> bool {
     let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, CARRIED)).facets.to_vec();
     let ls = LevelStock { upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true, top: Some(CARRIED), tool_r: 3.0, doubt: None };
-    let mut links = Links { transition: entry.1, ..Links::PLANAR };
-    links.approach.center_cutting = center_cutting;
     let (path, old) = ls
-        .planned_over(CARRIED, (entry.0, links), |old| match (old, before) {
+        .planned_over(CARRIED, |old| match (old, before) {
             (false, _) => Ok(dives(raised)),
             (true, Some(before)) => Ok(dives(before)),
             (true, None) => Err("refused"),
@@ -43,34 +41,32 @@ fn takes_before(center_cutting: bool, entry: (Entry3D, Option<Entry3D>), raised:
     old
 }
 
-const RAMP: (Entry3D, Option<Entry3D>) = (Entry3D::Ramp, None);
 
 #[test]
 fn a_plan_with_no_dive_is_taken_without_the_plan_of_before() {
-    assert!(!takes_before(false, RAMP, &[], None));
+    assert!(!takes_before(&[], None));
     // Down a column in air over the carried top: no dive.
-    assert!(!takes_before(false, RAMP, &[(0.0, 28.0, 21.0)], None));
+    assert!(!takes_before(&[(0.0, 28.0, 21.0)], None));
 }
 
 #[test]
 fn a_longer_dive_keeps_the_plan_of_before() {
     // 1 mm from the retract plane, 7 mm from over the stock.
-    assert!(takes_before(true, RAMP, &[(0.0, 21.0, 13.0)], Some(&[(0.0, 14.0, 13.0)])));
-    assert!(takes_before(false, RAMP, &[(0.0, 21.0, 13.0)], Some(&[(0.0, 14.0, 13.0)])));
+    assert!(takes_before(&[(0.0, 21.0, 13.0)], Some(&[(0.0, 14.0, 13.0)])));
     // The same run under the carried top: the plan over the stock.
-    assert!(!takes_before(true, RAMP, &[(0.0, 21.0, 13.0)], Some(&[(0.0, 20.0, 13.0)])));
+    assert!(!takes_before(&[(0.0, 21.0, 13.0)], Some(&[(0.0, 20.0, 13.0)])));
 }
 
 #[test]
 fn one_dive_more_keeps_the_plan_of_before() {
     let one: &[Dive] = &[(0.0, 14.0, 13.0)];
-    assert!(takes_before(true, RAMP, &[(0.0, 14.0, 13.0), (20.0, 13.5, 13.0)], Some(one)));
-    assert!(!takes_before(true, RAMP, &[(20.0, 14.0, 13.0)], Some(one)), "as many dives, as long: the plan over the stock");
+    assert!(takes_before(&[(0.0, 14.0, 13.0), (20.0, 13.5, 13.0)], Some(one)));
+    assert!(!takes_before(&[(20.0, 14.0, 13.0)], Some(one)), "as many dives, as long: the plan over the stock");
 }
 
 #[test]
 fn a_plan_of_before_that_is_refused_leaves_the_plan_over_the_stock() {
-    assert!(!takes_before(true, RAMP, &[(0.0, 21.0, 13.0)], None));
+    assert!(!takes_before(&[(0.0, 21.0, 13.0)], None));
 }
 
 /// A longer dive that both plans have does not hide a dive that is longer
@@ -78,13 +74,13 @@ fn a_plan_of_before_that_is_refused_leaves_the_plan_over_the_stock() {
 #[test]
 fn a_longer_dive_of_both_plans_does_not_hide_a_dive_that_is_longer_over_the_stock() {
     let first = (0.0, 21.0, 10.0);
-    assert!(takes_before(true, RAMP, &[first, (20.0, 21.0, 13.0)], Some(&[first, (20.0, 14.0, 13.0)])));
-    assert!(!takes_before(true, RAMP, &[first, (20.0, 14.0, 13.0)], Some(&[first, (20.0, 14.0, 13.0)])));
+    assert!(takes_before(&[first, (20.0, 21.0, 13.0)], Some(&[first, (20.0, 14.0, 13.0)])));
+    assert!(!takes_before(&[first, (20.0, 14.0, 13.0)], Some(&[first, (20.0, 14.0, 13.0)])));
 }
 
 /// A link of before that was lifted (over a "Do not touch" item, with its
 /// gap) is higher than the link over the stock between the same places:
-/// the plan of before stands, also for an asked plunge. A link of before
+/// the plan of before stands. A link of before
 /// that is lower leaves the plan over the stock.
 #[test]
 fn a_link_that_is_lower_than_the_link_of_before_keeps_the_plan_of_before() {
@@ -99,40 +95,36 @@ fn a_link_that_is_lower_than_the_link_of_before_keeps_the_plan_of_before() {
         b.push(MoveKind::Rapid, Point3::new(20.0, 0.0, 12.0), None);
         b.finish()
     };
-    let plans = |entry: Entry3D, raised: (f64, f64), before: (f64, f64)| {
-        let mut links = Links::PLANAR;
-        links.approach.center_cutting = true;
-        ls.planned_over(CARRIED, (entry, links), |old| Ok::<_, ()>(link(if old { before } else { raised }))).expect("a plan").1
+    let plans = |raised: (f64, f64), before: (f64, f64)| {
+        ls.planned_over(CARRIED, |old| Ok::<_, ()>(link(if old { before } else { raised }))).expect("a plan").1
     };
-    let taken = |entry: Entry3D, raised: f64, before: f64| plans(entry, (-10.0, raised), (-10.0, before));
-    assert!(taken(Entry3D::Ramp, 20.7, 21.02), "0.32 mm lower than the lifted link");
-    assert!(taken(Entry3D::Plunge, 20.7, 21.02), "an asked plunge too");
-    assert!(!taken(Entry3D::Ramp, 21.02, 21.02));
-    assert!(!taken(Entry3D::Ramp, 21.0, 14.0), "the link of before ran under the stock");
+    let taken = |raised: f64, before: f64| plans((-10.0, raised), (-10.0, before));
+    assert!(taken(20.7, 21.02), "0.32 mm lower than the lifted link");
+    assert!(!taken(21.02, 21.02));
+    assert!(!taken(21.0, 14.0), "the link of before ran under the stock");
     // Between other places: only the lowest link of each plan is compared.
-    assert!(!plans(Entry3D::Ramp, (-8.0, 20.7), (-10.0, 21.02)), "the lowest link is that of both plans");
-    assert!(plans(Entry3D::Ramp, (-8.0, 11.0), (-10.0, 21.02)), "a link under the lowest of before");
+    assert!(!plans((-8.0, 20.7), (-10.0, 21.02)), "the lowest link is that of both plans");
+    assert!(plans((-8.0, 11.0), (-10.0, 21.02)), "a link under the lowest of before");
 }
 
-/// Only a centre-cutting tool with Plunge asked for, at the first entry
-/// and at the pass starts, is not compared.
+/// A plunge that is longer from over the stock keeps the plan of before,
+/// whatever tool and entry: also the Plunge that was asked for, with a
+/// centre-cutting tool. A program that the post held does not post with a
+/// longer plunge.
 #[test]
-fn only_an_asked_plunge_of_a_centre_cutting_tool_is_not_compared() {
+fn an_asked_plunge_of_a_centre_cutting_tool_is_compared_too() {
     let (raised, before): (&[Dive], &[Dive]) = (&[(0.0, 21.0, 13.0)], &[(0.0, 14.0, 13.0)]);
-    assert!(!takes_before(true, (Entry3D::Plunge, None), raised, Some(before)));
-    assert!(!takes_before(true, (Entry3D::Plunge, Some(Entry3D::Plunge)), raised, Some(before)));
-    assert!(takes_before(false, (Entry3D::Plunge, None), raised, Some(before)), "a tool that is not centre-cutting");
-    assert!(takes_before(true, (Entry3D::Plunge, Some(Entry3D::Ramp)), raised, Some(before)), "another entry at the pass starts");
-    assert!(takes_before(true, (Entry3D::Helix, Some(Entry3D::Plunge)), raised, Some(before)), "another first entry");
+    assert!(takes_before(raised, Some(before)), "7 mm of solid from over the stock, 1 mm from the retract plane");
+    assert!(!takes_before(before, Some(before)), "the same plunge");
 }
 
 #[test]
 fn a_refused_plan_over_the_stock_gives_the_plan_of_before_or_its_refusal() {
     let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, CARRIED)).facets.to_vec();
     let ls = LevelStock { upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true, top: Some(CARRIED), tool_r: 3.0, doubt: None };
-    let made = ls.planned_over(CARRIED, (Entry3D::Ramp, Links::PLANAR), |old| if old { Ok(dives(&[])) } else { Err("over the stock") });
+    let made = ls.planned_over(CARRIED, |old| if old { Ok(dives(&[])) } else { Err("over the stock") });
     assert!(made.is_ok_and(|(_, old)| old), "the plan of before");
-    let refused = ls.planned_over(CARRIED, (Entry3D::Ramp, Links::PLANAR), |old| Err::<Toolpath, _>(if old { "before" } else { "over the stock" }));
+    let refused = ls.planned_over(CARRIED, |old| Err::<Toolpath, _>(if old { "before" } else { "over the stock" }));
     assert_eq!(refused.err(), Some("before"), "the refusal of the plan of before");
 }
 

@@ -103,3 +103,34 @@ fn an_adaptive_with_longer_dives_from_over_the_stock_keeps_the_links_of_before()
     assert_eq!(lowest_link(&path), 11.0, "the links of before are on the retract plane");
     assert!(held.iter().any(|w| w.contains("travels through stock")), "the post holds the rapid in the stock, as before: {held:?}");
 }
+
+/// A 2D Offset under 10 mm of stock with a centre-cutting tool and the
+/// Plunge entry asked for, its retract plane 9 mm under the stock top.
+/// Before, the tool rapids 9 mm into the stock and the post holds the
+/// program. From over the stock its plunges at the pass starts are longer.
+/// That an asked Plunge can cut them does not make the plan over the stock
+/// the plan: a held program does not post with a longer plunge.
+#[test]
+fn an_asked_plunge_of_a_centre_cutting_tool_keeps_the_links_of_before_too() {
+    let case = Case {
+        kind: OpType::Offset2D,
+        stock: 20.0,
+        faced: None,
+        tool: "EM-0400-2FL",
+        center_cutting: true,
+        outlines: &[&[(-15.486, -10.228), (15.486, -10.228), (15.486, 10.228), (-15.486, 10.228)], &[(-2.652, -2.652), (2.652, -2.652), (2.652, 2.652), (-2.652, 2.652)]],
+        heights: [22.0, 11.0, 10.0, 4.0],
+        stepdown: 1.0,
+        stepover: 1.01,
+        height: 0.2,
+        links: (Link::Retract, Link::Retract),
+        entry: (Entry3D::Plunge, None),
+        clamp: false,
+        pocket: (false, 0.0),
+        circle: None,
+    };
+    let (path, held) = run(&case);
+    let path = path.expect("made");
+    assert_eq!(lowest_link(&path), 11.0, "the links of before are on the retract plane");
+    assert!(held.iter().any(|w| w.contains("travels through stock")), "the post holds the rapid in the stock, as before: {held:?}");
+}
