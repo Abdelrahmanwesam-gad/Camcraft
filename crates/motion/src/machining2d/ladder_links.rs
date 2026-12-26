@@ -14,7 +14,7 @@ use crate::geometry::Point3;
 use crate::links::{CLEARANCE_PLANE, Link, LinkTally, NOT_PROVED};
 
 use super::arcs::Seg;
-use super::circular_helix::{first_on_orbit, over_a_high_floor, ring_descent_clear};
+use super::circular_helix::{first_on_orbit, over_a_high_floor, over_a_steeper_turn, ring_descent_clear};
 use super::descent::{Cuts, Descent, Lvl, entry_restart, feed_down, plan, push, restart, start};
 use super::descent_dive::moves_clear;
 use super::link_proofs::{feed_meets_a_ring, link_proof, through_cut, RING_CROSSING};
@@ -117,7 +117,8 @@ pub(super) fn descend(
 /// A vault ring reads its crossings by the law its descents are filed by, and
 /// never flies the floor plan over stock that stands more than one step over
 /// that floor (#9269): the lifted plan stands there, from over the stock on an
-/// orbit no level above flew, and a crossing it makes refuses the op.
+/// orbit no level above flew, and a crossing it makes refuses the op. Over a
+/// steeper last turn it drops one stepdown a turn (`over_a_steeper_turn`).
 #[allow(clippy::too_many_arguments)]
 fn push_lifted(b: &mut PathBuilder, arm: Entry3D, zig: bool, l: &Lvl, leg: Point2, lv: &LevelWalk, tz: f64, m: &Motion) -> Cuts {
     let from = lifted_from(lv.prev_z, tz, m.links.approach.plunge_height);
@@ -127,6 +128,9 @@ fn push_lifted(b: &mut PathBuilder, arm: Entry3D, zig: bool, l: &Lvl, leg: Point
         let a = &m.links.approach;
         let top = a.stock_top.map_or(m.top_z, |s| s.max(m.top_z));
         d = plan(arm, zig, l, leg, lv.z, lifted_ramp_top(top, a.plunge_height, lv.prev_z, tz), m);
+    }
+    if let (true, Some(step)) = (vault, m.level_step) {
+        d = over_a_steeper_turn(b.moves(), d, lv.z, step);
     }
     if from <= lv.prev_z {
         return push(b, &d, l, lv.z, tz, m);

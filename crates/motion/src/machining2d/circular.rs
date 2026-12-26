@@ -265,7 +265,7 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
             links.level = Link::KeepDown;
         }
     }
-    let motion = motion.with_arc_radius(p.tool_diameter).with_links(links, p.helix_radius).with_top(top).with_ring_zig();
+    let motion = motion.with_arc_radius(p.tool_diameter).with_links(links, p.helix_radius).with_top(top).with_ring_zig().with_level_step(p.stepdown);
     // #3109: on a flat disk every ring's helix shares each level's band.
     let helix = (!p.vault || forced) && (p.entry == Entry3D::Helix || p.links.transition == Some(Entry3D::Helix));
     let mut flown = Descents::default();

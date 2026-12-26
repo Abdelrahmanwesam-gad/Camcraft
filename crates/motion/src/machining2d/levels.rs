@@ -196,6 +196,8 @@ pub(super) struct Motion {
     pub(super) air: Option<super::air_entry::AirRoom>,
     /// #6482: known stock footprint in XY (`None`: every plunge is over stock).
     pub(super) stock_footprint: Option<Region>,
+    /// #9269: the operation's stepdown, which a vault ring's helix reads.
+    pub(super) level_step: Option<f64>,
 }
 
 impl Motion {
@@ -229,7 +231,14 @@ impl Motion {
             ring_links: None,
             air: None,
             stock_footprint: None,
+            level_step: None,
         }
+    }
+
+    /// #9269: state the operation's stepdown (the Circular vault).
+    pub(super) fn with_level_step(mut self, step: f64) -> Self {
+        self.level_step = Some(step);
+        self
     }
 
     /// #2265: enter a solid pass start by the entry arm (the pocket).

@@ -27,7 +27,7 @@ use crate::ring_zig::MIN_ARC_CHORD;
 use crate::verify::crossed_pairs;
 
 use super::contour_bore_helix::floor_drop;
-use super::descent::{Descent, Lvl, helix_parts, push};
+use super::descent::{Descent, Hel, Lvl, helix_parts, push};
 use super::levels::{Cert, Motion};
 
 /// An orbit this near the helix radius is a helix orbit.
@@ -147,6 +147,32 @@ pub(super) fn first_on_orbit(done: &[Move], d: &Descent, z: f64) -> bool {
 /// turn which dropped more, or the core on an orbit no level above flew.
 pub(super) fn over_a_high_floor(done: &[Move], d: &Descent, prev_z: f64, z: f64) -> bool {
     turn_above(done, d, z).is_some_and(|up| up.is_none_or(|up| up > prev_z - z + TOUCH))
+}
+
+/// #9269: the lifted helix `d` onto `z`, at one `stepdown` a turn where it would
+/// cut deeper over the last turn above it. That is the rule of #9163: over a
+/// turn that dropped `up`, a turn that drops `own` cuts more than one stepdown
+/// only where `up > own > stepdown`. Turns are a whole number, and a retract
+/// plane or a stated pitch changes them from level to level.
+pub(super) fn over_a_steeper_turn(done: &[Move], d: Descent, z: f64, stepdown: f64) -> Descent {
+    let Some(Some(up)) = turn_above(done, &d, z) else {
+        return d;
+    };
+    let slow = |mut h: Hel| {
+        let own = (h.from - z) / h.turns;
+        if own > stepdown + TOUCH && up > own + TOUCH {
+            h.turns = ((h.from - z) / stepdown).ceil();
+        }
+        Descent::Helix(h)
+    };
+    match d {
+        Descent::Helix(h) => slow(h),
+        Descent::Named(inner, note) => match *inner {
+            Descent::Helix(h) => Descent::Named(Box::new(slow(h)), note),
+            other => Descent::Named(Box::new(other), note),
+        },
+        other => other,
+    }
 }
 
 /// The descents flown so far, ring by ring.
