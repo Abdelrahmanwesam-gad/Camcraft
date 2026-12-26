@@ -14,10 +14,11 @@ use crate::geometry::Point3;
 use crate::links::{CLEARANCE_PLANE, Link, LinkTally, NOT_PROVED};
 
 use super::arcs::Seg;
+use super::circular_helix::{first_on_orbit, over_a_high_floor, ring_descent_clear};
 use super::descent::{Cuts, Descent, Lvl, entry_restart, feed_down, plan, push, restart, start};
 use super::descent_dive::moves_clear;
 use super::link_proofs::{feed_meets_a_ring, link_proof, through_cut, RING_CROSSING};
-use super::start_plane::{feed_to_floor, lifted_from, push_held, rapids_under};
+use super::start_plane::{feed_to_floor, lifted_from, lifted_ramp_top, push_held, rapids_under};
 use crate::plunge_law;
 use super::levels::{Cert, Motion};
 use super::slots::chord_clears;
@@ -112,14 +113,28 @@ pub(super) fn descend(
 /// longer fit where the arm from the floor did. Then the arm starts on the
 /// floor above as before, and the band over its start is fed straight down
 /// at the plunge feed, named: never a rapid to the floor.
+///
+/// A vault ring reads its crossings by the law its descents are filed by, and
+/// never flies the floor plan over stock that stands more than one step over
+/// that floor (#9269): the lifted plan stands there, from over the stock on an
+/// orbit no level above flew, and a crossing it makes refuses the op.
 #[allow(clippy::too_many_arguments)]
 fn push_lifted(b: &mut PathBuilder, arm: Entry3D, zig: bool, l: &Lvl, leg: Point2, lv: &LevelWalk, tz: f64, m: &Motion) -> Cuts {
     let from = lifted_from(lv.prev_z, tz, m.links.approach.plunge_height);
-    let d = plan(arm, zig, l, leg, lv.z, from, m);
+    let mut d = plan(arm, zig, l, leg, lv.z, from, m);
+    let vault = matches!(l.cen, Cert::RingDisk { .. });
+    if vault && first_on_orbit(b.moves(), &d, lv.z) {
+        let a = &m.links.approach;
+        let top = a.stock_top.map_or(m.top_z, |s| s.max(m.top_z));
+        d = plan(arm, zig, l, leg, lv.z, lifted_ramp_top(top, a.plunge_height, lv.prev_z, tz), m);
+    }
     if from <= lv.prev_z {
         return push(b, &d, l, lv.z, tz, m);
     }
-    let clear = moves_clear(b, &d, l, lv.z, tz, m);
+    let clears = |b: &PathBuilder, d: &Descent| {
+        if vault { ring_descent_clear(b, d, l, lv.z, tz, m) } else { moves_clear(b, d, l, lv.z, tz, m) }
+    };
+    let clear = clears(b, &d);
     if clear && stand_down(&d) == StandDown::None {
         return push(b, &d, l, lv.z, tz, m);
     }
@@ -130,7 +145,8 @@ fn push_lifted(b: &mut PathBuilder, arm: Entry3D, zig: bool, l: &Lvl, leg: Point
     // floor but not from the plunge height over it stays a ramp: the lift
     // never turns it into an axial dive into the uncut stock of the level.
     let d0 = plan(arm, zig, l, leg, lv.z, lv.prev_z, m);
-    if (clear && stand_down(&d0) >= stand_down(&d)) || !moves_clear(b, &d0, l, lv.z, tz, m) {
+    let high = vault && over_a_high_floor(b.moves(), &d0, lv.prev_z, lv.z);
+    if high || (clear && stand_down(&d0) >= stand_down(&d)) || !clears(b, &d0) {
         return push(b, &d, l, lv.z, tz, m);
     }
     let n0 = b.moves_len();
@@ -220,6 +236,8 @@ pub(super) fn level_link(
                 })
                 .and_then(|()| match m.ring_links.as_ref().and_then(|rl| rl.circular.as_ref()) {
                     Some(disk) if feed_meets_a_ring(at, s, disk) => Err(RING_CROSSING),
+                    // #9269: a vault helix that stays down starts on the floor.
+                    _ if matches!(cen, Cert::RingDisk { .. }) && over_a_high_floor(b.moves(), &d, lv.prev_z, lv.z) => Err(NOT_PROVED),
                     _ => Ok(()),
                 }) {
                 Ok(()) => {

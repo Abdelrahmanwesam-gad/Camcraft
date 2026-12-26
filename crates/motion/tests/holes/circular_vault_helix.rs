@@ -110,11 +110,11 @@ fn refused(c: Point2, order: PassStart) -> Vec<(f64, f64, f64)> {
 #[test]
 fn each_vault_helix_about_a_center_off_the_lattice_cuts_one_stepdown() {
     // Seven of the jobs about Y 10/3 with Pass start Outside were the deep ones.
-    // The first two refusals are not there about Y 0: the start of the inner
-    // ring is 0.33 nm off the reach of its tangent helix, so that ring enters
-    // on a ramp, and the ramp crosses the helix of the ring around it.
+    // The first refusal is not there about Y 0: the start of the inner ring is
+    // 0.33 nm off the reach of its tangent helix, so that ring enters on a
+    // ramp, and the ramp crosses the helix of the ring around it.
     let y = Point2::new(0.0, 10.0 / 3.0);
-    assert_eq!(refused(y, PassStart::Outside), [(3.0, 2.0, -12.0), (3.0, 3.0, -18.0), (4.0, 3.0, -12.0), (4.0, 3.0, -18.0)]);
+    assert_eq!(refused(y, PassStart::Outside), [(3.0, 3.0, -18.0), (4.0, 3.0, -12.0), (4.0, 3.0, -18.0)]);
     refused(y, PassStart::Inside);
     refused(Point2::new(1.0 / 3.0, 1.0 / 7.0), PassStart::Outside);
 }

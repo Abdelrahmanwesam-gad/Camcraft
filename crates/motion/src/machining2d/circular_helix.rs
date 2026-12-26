@@ -20,13 +20,15 @@
 //! ([`Descents::add`]) - the prediction picks the start, the law proves
 //! it.
 
-use crate::cl::{ArcPlane, Move, MoveKind, Toolpath, lattice};
+use crate::cl::{ArcPlane, Move, MoveKind, PathBuilder, Toolpath, lattice};
 use crate::entry::disc_clears;
 use crate::geo2d::Point2;
 use crate::ring_zig::MIN_ARC_CHORD;
 use crate::verify::crossed_pairs;
 
-use super::levels::Cert;
+use super::contour_bore_helix::floor_drop;
+use super::descent::{Descent, Lvl, helix_parts, push};
+use super::levels::{Cert, Motion};
 
 /// An orbit this near the helix radius is a helix orbit.
 const TOUCH: f64 = 1e-6;
@@ -95,6 +97,58 @@ impl Bounds {
     }
 }
 
+/// The first pair in which a descent of `ring` crosses one of `flown` at a
+/// shared depth, as (earlier, later). Both hold descents only.
+fn first_crossing(flown: &[Move], ring: &[Move]) -> Option<[Move; 2]> {
+    // Only an earlier descent whose band and box meet one of this
+    // ring's can cross it; the law reads those and the ring.
+    let boxes: Vec<Bounds> = ring.iter().map(Bounds::of).collect();
+    let mut moves: Vec<Move> =
+        flown.iter().filter(|m| boxes.iter().any(|b| b.meets(&Bounds::of(m)))).cloned().collect();
+    let old = moves.len();
+    moves.extend(ring.iter().cloned());
+    let path = Toolpath::new(moves);
+    let [a, b] = READ_TOLS
+        .iter()
+        .flat_map(|&tol| crossed_pairs(&path, tol))
+        .find(|&[a, b]| a < old && b >= old)?;
+    Some([path.moves.get(a)?.clone(), path.moves.get(b)?.clone()])
+}
+
+/// #9269: does the descent `d` of a vault ring, posted from `plane`, cross no
+/// earlier descent? The law of [`Descents::add`], which reads the depth where
+/// the orbits meet. The band test of `descent_dive::moves_clear` refuses each
+/// helix beside the helix of a neighbor ring, also where the two pass that
+/// place at different depths.
+pub(super) fn ring_descent_clear(b: &PathBuilder, d: &Descent, l: &Lvl, z: f64, plane: f64, m: &Motion) -> bool {
+    let mut trial = b.clone();
+    push(&mut trial, d, l, z, plane, m);
+    trial
+        .moves()
+        .get(b.moves_len()..)
+        .is_some_and(|new| first_crossing(&descents(b.moves()), &descents(new)).is_none())
+}
+
+/// The drop of the last turn that landed over `z` on the orbit of the helix
+/// `d`; the inner `None` is an orbit no level above flew. `None`: no helix.
+fn turn_above(done: &[Move], d: &Descent, z: f64) -> Option<Option<f64>> {
+    let d = if let Descent::Named(inner, _) = d { inner } else { d };
+    helix_parts(d).map(|(start, center, ..)| floor_drop(done, &[], start, center, z))
+}
+
+/// #9269: is `d` the first helix on its orbit? The levels above entered on a
+/// ramp, an arc or a plunge, so the core of the ring stands up to the stock.
+pub(super) fn first_on_orbit(done: &[Move], d: &Descent, z: f64) -> bool {
+    turn_above(done, d, z) == Some(None)
+}
+
+/// #9269: would the helix `d` from the floor `prev_z` go over stock that stands
+/// more than this level's step over that floor? That is the high side of a last
+/// turn which dropped more, or the core on an orbit no level above flew.
+pub(super) fn over_a_high_floor(done: &[Move], d: &Descent, prev_z: f64, z: f64) -> bool {
+    turn_above(done, d, z).is_some_and(|up| up.is_none_or(|up| up > prev_z - z + TOUCH))
+}
+
 /// The descents flown so far, ring by ring.
 #[derive(Default)]
 pub(super) struct Descents {
@@ -106,28 +160,11 @@ impl Descents {
     /// which a descent of this ring crosses a descent of an earlier ring
     /// at a shared depth - the program verification would refuse.
     pub(super) fn add(&mut self, ring: Vec<Move>) -> Result<(), String> {
-        // Only an earlier descent whose band and box meet one of this
-        // ring's can cross it; the law reads those and the ring.
-        let boxes: Vec<Bounds> = ring.iter().map(Bounds::of).collect();
-        let mut moves: Vec<Move> =
-            self.moves.iter().filter(|m| boxes.iter().any(|b| b.meets(&Bounds::of(m)))).cloned().collect();
-        let old = moves.len();
-        moves.extend(ring.iter().cloned());
-        let path = Toolpath::new(moves);
-        let hit = READ_TOLS
-            .iter()
-            .flat_map(|&tol| crossed_pairs(&path, tol))
-            .find(|&[a, b]| a < old && b >= old);
-        let Some([a, b]) = hit else {
+        let Some(hit) = first_crossing(&self.moves, &ring) else {
             self.moves.extend(ring);
             return Ok(());
         };
-        let at = |i: usize| {
-            path.moves
-                .get(i)
-                .map_or(Point2::new(f64::NAN, f64::NAN), |m| m.arc.map_or(Point2::new(m.to.x, m.to.y), |a| a.center))
-        };
-        let (n, o) = (at(b), at(a));
+        let [o, n] = hit.map(|m| m.arc.map_or(Point2::new(m.to.x, m.to.y), |a| a.center));
         Err(format!(
             "helix entry: the descent at X{:.3} Y{:.3} crosses the descent of an earlier ring at X{:.3} Y{:.3} \
              at a shared depth - use a smaller helix radius, a wider stepover, or a plunge or ramp entry",

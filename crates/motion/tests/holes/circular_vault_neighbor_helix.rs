@@ -1,0 +1,193 @@
+//! #9269: the helix of a Circular vault ring beside the helix of its neighbor
+//! ring. The start of the next helix at the plunge height read as one that
+//! crosses the neighbor's helix, because the two share a band of depths. A
+//! helix from the floor above stood in. It went over the steep last turn of
+//! the helix above it and cut up to 3.3 mm with a 1.5 mm stepdown.
+//!
+//! Gate map (#9269): covers motion::machining2d (circular, circular_helix,
+//! ladder_links).
+//!
+//! Provenance: the inputs of issue #9269 and our own height map; no vendor
+//! material.
+
+use camcraft_motion::cl::{MoveKind, Toolpath};
+use camcraft_motion::entry::Entry3D;
+use camcraft_motion::geo2d::{Loop, Point2, Region};
+use camcraft_motion::links::{Link, Links};
+use camcraft_motion::machining2d::{CircularParams, PassStart, circular};
+
+const CROSSES: &str = "crosses the descent of an earlier ring";
+
+/// The vault of the report about (0, `y`), Top Z 0: stepdown 1.5, helix radius 5.
+fn report(y: f64, leave: f64, climb: bool, cw: bool) -> CircularParams {
+    let mut links = Links::PLANAR;
+    links.approach.plunge_height = 5.0;
+    links.approach.helix_cw = cw;
+    CircularParams {
+        center: Point2::new(0.0, y),
+        radius: 18.474,
+        vault: true,
+        bottom_z: -12.0,
+        top_z: 0.0,
+        tool_diameter: 10.0,
+        stock_to_leave: leave,
+        stepover: 3.0,
+        stepdown: 1.5,
+        clearance_z: 15.0,
+        retract_z: None,
+        feed: 800.0,
+        plunge_feed: 200.0,
+        climb,
+        pass_start: PassStart::Outside,
+        entry: Entry3D::Helix,
+        helix_radius: 5.0,
+        links,
+    }
+}
+
+/// The second job of the report, found in the motion crate.
+fn small() -> CircularParams {
+    CircularParams {
+        center: Point2::new(-9.875_682, -9.626_068),
+        radius: 13.43,
+        bottom_z: -10.0,
+        tool_diameter: 6.0,
+        stepover: 1.2,
+        stepdown: 1.0,
+        helix_radius: 2.4,
+        ..report(0.0, 0.0, true, false)
+    }
+}
+
+fn plan(p: &CircularParams) -> Result<Toolpath, String> {
+    let h = p.radius + 5.0;
+    let q = |x: f64, y: f64| Point2::new(p.center.x + x, p.center.y + y);
+    let block = Region::new(vec![Loop::new(vec![q(-h, -h), q(h, -h), q(h, h), q(-h, h)]).unwrap()]).unwrap();
+    circular(&block, p).map_err(|e| format!("{e:?}"))
+}
+
+/// The deepest bite of a feed in the solid block on a grid of `cell`. A bite
+/// counts 0.02 mm inside the radius that clears the map: the samples of a pass
+/// leave a thin sliver at its rim, and the next pass there does not cut it deep.
+fn deepest(t: &Toolpath, p: &CircularParams, cell: f64) -> f64 {
+    let (half, r) = (p.radius + 5.0, p.tool_diameter * 0.5 - 0.05);
+    let n = (2.0 * half / cell) as usize;
+    let mut top = vec![p.top_z; n * n];
+    let mut worst = 0.0_f64;
+    let span = |x: f64| (((x - r + half) / cell).floor().max(0.0) as usize)..(((x + r + half) / cell).ceil().max(0.0) as usize).min(n);
+    for m in t.moves.iter().filter(|m| m.kind != MoveKind::Rapid) {
+        for (a, b) in m.segments3(0.001) {
+            let len = (b.x - a.x).hypot(b.y - a.y).hypot(b.z - a.z);
+            let steps = (len / (cell * 0.5)).ceil().max(1.0) as usize;
+            for s in 0..=steps {
+                let u = s as f64 / steps as f64;
+                let (px, py) = (a.x + u * (b.x - a.x) - p.center.x, a.y + u * (b.y - a.y) - p.center.y);
+                let pz = a.z + u * (b.z - a.z);
+                if pz >= p.top_z {
+                    continue;
+                }
+                for j in span(py) {
+                    for i in span(px) {
+                        let (cx, cy) = ((i as f64 + 0.5) * cell - half, (j as f64 + 0.5) * cell - half);
+                        let h = &mut top[j * n + i];
+                        let away = (cx - px).hypot(cy - py);
+                        if away <= r && pz < *h {
+                            if away <= r - 0.02 {
+                                worst = worst.max(*h - pz);
+                            }
+                            *h = pz;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    worst
+}
+
+/// Each job of the report cuts at most one stepdown, or is refused by name.
+/// `true`: it is planned.
+fn safe(label: &str, p: &CircularParams) -> bool {
+    match plan(p) {
+        Ok(t) => {
+            let d = deepest(&t, p, 0.25);
+            assert!(d > 0.9 * p.stepdown, "{label}: the path cuts the block");
+            assert!(d <= p.stepdown + 1e-3, "{label}: {d:.3} mm deep; notes {:?}", t.notes);
+            true
+        }
+        Err(why) => {
+            assert!(why.contains(CROSSES), "{label}: {why:.300}");
+            false
+        }
+    }
+}
+
+#[test]
+fn a_vault_helix_beside_the_helix_of_its_neighbor_cuts_one_stepdown() {
+    for y in [0.0, 10.0 / 3.0] {
+        for leave in [0.0, 0.3] {
+            for (climb, cw) in [(true, false), (true, true), (false, false), (false, true)] {
+                safe(&format!("Y {y:.3}, leave {leave}, climb {climb}, clockwise {cw}"), &report(y, leave, climb, cw));
+            }
+        }
+    }
+    safe("the job of the motion crate", &small());
+}
+
+/// The helix of the second level started at the plunge height over a floor that
+/// only the ring had cut: the core inside the ring stood up to the stock top.
+/// Pitch 0 is the automatic one, which drops two helix radii in one turn.
+#[test]
+fn the_first_helix_of_a_vault_ring_starts_over_its_standing_core() {
+    let mut planned = 0;
+    for entry in [Entry3D::Plunge, Entry3D::Arc, Entry3D::Ramp] {
+        for center_cutting in [true, false] {
+            for (plunge_height, pitch) in [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)] {
+                let mut p = report(0.0, 0.0, true, false);
+                p.entry = entry;
+                p.helix_radius = 2.5;
+                p.links.transition = Some(Entry3D::Helix);
+                p.links.helix_pitch = pitch;
+                p.links.approach.center_cutting = center_cutting;
+                p.links.approach.plunge_height = plunge_height;
+                let label = format!("{entry:?}, centre-cutting {center_cutting}, plunge height {plunge_height}, pitch {pitch}");
+                planned += usize::from(safe(&label, &p));
+            }
+        }
+    }
+    assert!(planned > 0, "one of the jobs is planned");
+}
+
+/// A level link that stays down starts the helix on the floor above.
+#[test]
+fn a_vault_helix_that_stays_down_does_not_cut_over_a_steep_turn() {
+    let mut planned = 0;
+    for helix in [2.0, 2.5, 3.0, 5.0] {
+        for transition in [None, Some(Entry3D::Helix)] {
+            let mut p = report(0.0, 0.0, true, false);
+            p.helix_radius = helix;
+            p.retract_z = Some(4.0);
+            p.links.level = Link::KeepDown;
+            p.links.transition = transition;
+            p.links.helix_pitch = 1.0;
+            planned += usize::from(safe(&format!("stay down, helix {helix}, then {transition:?}"), &p));
+        }
+    }
+    assert!(planned > 0, "one of the jobs is planned");
+}
+
+/// A tool that is not centre-cutting flies a helix in place of an arc or a
+/// plunge: its rings are read for crossings too.
+#[test]
+fn a_helix_in_place_of_an_arc_or_a_plunge_cuts_one_stepdown() {
+    for entry in [Entry3D::Plunge, Entry3D::Arc] {
+        for y in [0.0, 10.0 / 3.0] {
+            for leave in [0.0, 0.3] {
+                let mut p = report(y, leave, true, false);
+                p.entry = entry;
+                p.links.approach.center_cutting = false;
+                safe(&format!("{entry:?}, Y {y:.3}, leave {leave}"), &p);
+            }
+        }
+    }
+}

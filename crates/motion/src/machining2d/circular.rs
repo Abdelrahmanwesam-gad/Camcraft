@@ -242,6 +242,16 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
             .with_arc_radius(p.tool_diameter);
     }
     let mut links = p.links;
+    if forced
+        && p.vault
+        && p.entry != Entry3D::Helix
+        && links.transition == Some(Entry3D::Helix)
+        && !(links.helix_pitch > 0.0 && links.helix_pitch <= p.stepdown)
+    {
+        // #9269: no level opened the core of the ring under this helix, so
+        // each of its turns drops at most one stepdown (the rule of #8835).
+        links.helix_pitch = p.stepdown;
+    }
     if p.entry == Entry3D::Ramp {
         // #1807: start just above the remaining material, including stock
         // carried over Top Z; retain a smaller configured entry gap.
@@ -331,7 +341,9 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
         }
         let before = b.moves_len();
         run_level_walks(&mut b, &pass, &zs, &motion, Some(&runs), cert.as_ref(), cert.as_ref());
-        if helix
+        // #9269: a tool that is not centre-cutting flies a helix in place of
+        // an arc or a plunge, so the rings of a set start are read there too.
+        if (helix || (forced && !p.links.approach.center_cutting))
             && let Err(why) = flown.add(descents(b.moves().get(before..).unwrap_or(&[])))
         {
             return Err(GenError::Invalid(why).with_ghost_moves(b.moves()));
