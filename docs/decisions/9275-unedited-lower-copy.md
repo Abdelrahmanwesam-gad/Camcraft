@@ -12,6 +12,11 @@ unedited copy. Before, it compared the outline and the bottom only.
   The outline of that lower block is compared as before. A copy that is a laid
   bar is read by its round there, against the part of the block over the lower
   one.
+- With #9264 in the same function, the old copy is asked before the round
+  underside of a laid bar and before the model that is not a full block. The job
+  is held in each order, but only this line says that the stock is an old copy.
+  Where the lower block is a laid bar, the part over it starts at the round
+  (`lost_from`), not at the top of its bounds.
 - A copy of Setup1 is held also, not only a copy of Setup2 from before the edit.
 - A stated lower stock stays free. This makes one dropped point of #9217
   narrower: "to hold a later setup whose block is only lower". It is still

@@ -19,22 +19,23 @@
 use flecs_ecs::prelude::World;
 
 use super::{Block, TOL, points};
-use crate::geometry::{Point3, Triangle, transform_point};
+use crate::geometry::{Point3, Triangle};
 use crate::setup_stock_copy::{is_copy, length, missing};
 use crate::stock::StockShape;
 
 /// Why the own stock of `stands` (`own`) does not cover the stated `block`, when
 /// it is an unedited copy; `None` where it covers it, and for a stated stock.
-/// `over_low`: the block is lost only over this Z, the top of a lower block in
-/// the same hold.
-pub(super) fn ends_inside(world: &World, stands: &str, own: &Block, block: &Block, over_low: Option<f64>) ->Result<Option<String>, String> {
-    if !is_copy(world, stands) || same_solid(own, block) {
+/// `over_low`: the block is lost only over this Z, where a lower block in the
+/// same hold ends. For a laid bar that is lower than the top of its bounds.
+pub(super) fn ends_inside(world: &World, stands: &str, own: &Block, block: &Block, over_low: Option<f64>) -> Result<Option<String>, String> {
+    if !is_copy(world, stands) || own.is_same(block) {
         return Ok(None);
     }
     let out = |lost: &[Point3]| missing(lost, &own.shape, own.at, Some((own.bounds.min, own.bounds.max)));
     let past = match over_low {
         None => out(&points(&block.facets).collect::<Vec<_>>())?,
-        Some(low) if lies(own) => out(&points_over(&block.facets, low))?,
+        // The shoulders of a laid bar are lower than the top of its bounds.
+        Some(low) if own.bar.is_some() => out(&points_over(&block.facets, low))?,
         Some(_) => {
             let up = block.bounds.max.z - own.bounds.max.z;
             if up > TOL { vec![format!("{} in +Z", length(up))] } else { Vec::new() }
@@ -54,13 +55,6 @@ pub(super) fn ends_inside(world: &World, stands: &str, own: &Block, block: &Bloc
     }))
 }
 
-/// Whether the stock is a round bar that does not stand upright: its shoulders
-/// are lower than the top of its bounds.
-fn lies(own: &Block) -> bool {
-    let axis = transform_point(Point3::new(0.0, 0.0, 1.0), Point3::ZERO, own.at.rot);
-    matches!(own.shape, StockShape::Cylinder { .. }) && axis.z.abs() <= 0.5
-}
-
 /// The corners of the part of `facets` over the height `z`. A facet that goes
 /// through that height is cut there. The distance from an axis is largest at
 /// such a corner.
@@ -78,12 +72,4 @@ fn points_over(facets: &[Triangle], z: f64) -> Vec<Point3> {
         }
     }
     out
-}
-
-/// Whether the two stocks have the same facets, in the same order and place.
-fn same_solid(a: &Block, b: &Block) -> bool {
-    a.facets.len() == b.facets.len()
-        && points(&a.facets).zip(points(&b.facets)).all(|(p, q)| {
-            (p.x - q.x).abs() <= TOL && (p.y - q.y).abs() <= TOL && (p.z - q.z).abs() <= TOL
-        })
 }

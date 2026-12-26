@@ -199,6 +199,25 @@ fn a_copy_of_a_laid_bar_is_read_by_its_round() {
         assert!(lines.iter().all(|l| l.contains(COPY) && l.contains("4.142 mm out from its round side")), "{what}: {lines:?}");
     }
 
+    // The bar of Setup2 is the lower stock too (#9264): the shoulders of Setup3
+    // are lost from its axis up, also those that are lower than its crown.
+    for (what, dy, dz, held) in [
+        ("as high as the crown", 20.0, 20.0, Some("4.142 mm out")),
+        ("lower than the crown", 20.0, 18.0, Some("2.806 mm out")),
+        ("in the round", 8.0, 19.0, None),
+    ] {
+        let mut j = Job::new(long(20.0, 30.0));
+        j.face("Setup1", "Face1", 28.0);
+        j.own("Setup2", "Setup1", long(20.0, 20.0), 0.0);
+        lay(&mut j, "Setup2");
+        j.own("Setup3", "Setup2", long(dy, dz), 0.0);
+        j.copy("Setup4", "Setup2", StockSource::Own);
+        j.drill("Setup4", "Drill4", 20.0);
+        let lines = j.lines();
+        assert_eq!(lines.len(), usize::from(held.is_some()), "{what}: {lines:?}");
+        assert!(lines.iter().all(|l| l.contains(COPY) && held.is_some_and(|by| l.contains(by))), "{what}: {lines:?}");
+    }
+
     // The block of Setup2 is lost beside the bar of Setup1.
     let mut j = Job::new(base());
     lay(&mut j, "Setup1");
