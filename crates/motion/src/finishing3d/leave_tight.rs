@@ -92,7 +92,8 @@ const ALIKE: f64 = 5.0e-4;
 const APART: f64 = 0.01;
 /// The same amount, but for the noise of its arithmetic (mm).
 const TIE: f64 = 1.0e-9;
-/// Most places that the plain search is asked about.
+/// Most places that the plain search is asked about. A guard of the loop
+/// and no rule: the most that 4 080 jobs of the third review asked is 22.
 const PLAIN: usize = 32;
 
 /// One place that keeps more than the allowance: the model point that the
@@ -129,7 +130,9 @@ pub fn tight_spot(facets: &[Triangle], own: Option<&[Triangle]>, path: &Toolpath
     read(facets, own, path, fp, leave, area, &crate::cancel::check_inner)
 }
 
-/// [`tight_spot`]; `tick` is asked before each column and ends the reading.
+/// [`tight_spot`]; `tick` is asked before each column, before each row of
+/// stands of the plain search and before a place is named. It ends the
+/// reading: a cancelled reading names no place.
 fn read(facets: &[Triangle], own: Option<&[Triangle]>, path: &Toolpath, fp: &Finish3DParams, leave: Leave, area: Option<&Region>, tick: &(dyn Fn() -> Result<(), GenError> + Sync)) -> Result<Option<TightSpot>, GenError> {
     let (r, s) = (fp.tool_diameter * 0.5, leave.mm());
     if s < ALIKE || !(cuts(fp, true) || cuts(fp, false)) {
@@ -178,8 +181,9 @@ fn read(facets: &[Triangle], own: Option<&[Triangle]>, path: &Toolpath, fp: &Fin
             all
         });
         let Some((t, k)) = all.worst.and_then(|t| Some((t, parts.iter().position(|part| part.worst.is_some_and(|w| w.at == t.at))?))) else { break };
-        let (near, stand) = ground.plain(t.at, r + s, enough - s);
+        let (near, stand) = ground.plain(t.at, r + s, enough - s, tick)?;
         if near > enough - s {
+            tick()?;
             return Ok(all.spot());
         }
         // The grown ball gets there: the row is read again without the
