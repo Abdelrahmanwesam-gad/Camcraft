@@ -74,9 +74,10 @@ fn run(c: &Case) -> (Result<Toolpath, String>, Vec<String>) {
     let mut p = seed_params(c.kind.ordinal());
     let (OpParams::Pocket { clearance_z, retract_z, top_z, bottom_z, stepdown, stepover, entry, links, .. }
     | OpParams::Offset2D { clearance_z, retract_z, top_z, bottom_z, stepdown, stepover, entry, links, .. }
+    | OpParams::Adaptive2D { clearance_z, retract_z, top_z, bottom_z, stepdown, stepover, entry, links, .. }
     | OpParams::Circular { clearance_z, retract_z, top_z, bottom_z, stepdown, stepover, entry, links, .. }) = &mut p
     else {
-        unreachable!("a 2D Pocket, a 2D Offset or a Circular")
+        unreachable!("a 2D Pocket, a 2D Offset, a 2D Adaptive or a Circular")
     };
     (*clearance_z, *retract_z) = (Height::fixed(c.heights[0]), Some(Height::fixed(c.heights[1])));
     (*top_z, *bottom_z) = (Height::fixed(c.heights[2]), Height::fixed(c.heights[3]));
@@ -84,6 +85,9 @@ fn run(c: &Case) -> (Result<Toolpath, String>, Vec<String>) {
     (links.level, links.pass, links.transition, links.approach.plunge_height) = (c.links.0, c.links.1, c.entry.1, c.height);
     if let OpParams::Pocket { strategy, blend_turns, optimal_load, .. } = &mut p {
         (*strategy, *blend_turns, *optimal_load) = (PocketStrategy::OffsetRings, c.pocket.0, c.pocket.1);
+    }
+    if let OpParams::Adaptive2D { optimal_load, .. } = &mut p {
+        *optimal_load = c.pocket.1;
     }
     if let (OpParams::Circular { center, radius, helix_radius, .. }, Some((at, r, helix))) = (&mut p, c.circle) {
         (*center, *radius) = (Point2::new(at.0, at.1), r);
@@ -372,3 +376,6 @@ fn a_circular_with_links_under_the_stock_top_keeps_its_plunges() {
     assert_eq!(longest_feed_down_from(&path, 13.0), 0.0, "a plunge is fed from over the stock");
     assert_eq!(path.moves.len(), 76, "the path is not the one with the links on the retract plane");
 }
+
+#[path = "held_links_more.rs"]
+mod more;

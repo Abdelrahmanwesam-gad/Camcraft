@@ -43,41 +43,54 @@ impl LevelStock<'_> {
     /// over the stock are taken only where they cost nothing:
     /// - where that plan is refused, the plan of before stands (or its
     ///   refusal): an operation that was made is still made;
-    /// - where that plan feeds the tool straight down into solid more often
-    ///   or through more of it than the plan of before does, the plan of
-    ///   before stands, and the post judges its rapids as before. A
-    ///   centre-cutting tool with the Plunge entry `asked` is not compared:
-    ///   its plunge from over the stock is the entry that was asked for.
+    /// - where one of its links is lower than the link of before at that
+    ///   place (a link that was lifted over a "Do not touch" item has a gap
+    ///   that a link over the stock does not get), the plan of before stands;
+    /// - where it feeds the tool straight down into solid more often than
+    ///   the plan of before, or one of its dives is longer than the dive of
+    ///   that rank in the plan of before, the plan of before stands, and
+    ///   the post judges its rapids as before. A centre-cutting tool with
+    ///   the Plunge entry `asked` is not compared for its dives: its plunge
+    ///   from over the stock is the entry that was asked for.
     pub fn planned_over<E>(&self, m: f64, asked: (Entry3D, Links), mut plan: impl FnMut(bool) -> Result<Toolpath, E>) -> Result<(Toolpath, bool), E> {
         let Ok(raised) = plan(false) else {
             return plan(true).map(|path| (path, true));
         };
+        let Ok(old) = plan(true) else {
+            return Ok((raised, false));
+        };
         let (entry, links) = asked;
         let plunge = links.approach.center_cutting && entry == Entry3D::Plunge && links.transition.is_none_or(|t| t == Entry3D::Plunge);
-        let dives = axial_dives(&raised.moves, m, self.tool_r);
-        if plunge || dives.0 == 0 {
-            return Ok((raised, false));
-        }
-        match plan(true) {
-            Ok(old) if { let before = axial_dives(&old.moves, m, self.tool_r); dives.0 > before.0 || dives.1 > before.1 + Z_TOL } => Ok((old, true)),
-            _ => Ok((raised, false)),
-        }
+        let (dives, before) = (axial_dives(&raised.moves, m, self.tool_r), axial_dives(&old.moves, m, self.tool_r));
+        let deeper = !plunge && (dives.len() > before.len() || dives.iter().zip(&before).any(|(a, b)| *a > *b + Z_TOL));
+        if deeper || lower_link(&raised.moves, &old.moves) { Ok((old, true)) } else { Ok((raised, false)) }
     }
 }
 
 /// The feeds of `moves` straight down into solid under the top `m` (a
-/// column that the moves before have not cut, `plunge_law`): how many, and
-/// the longest run under `m`.
-fn axial_dives(moves: &[Move], m: f64, tool_r: f64) -> (usize, f64) {
-    let (mut n, mut longest) = (0, 0.0_f64);
+/// column that the moves before have not cut, `plunge_law`): the run of
+/// each under `m`, the longest first.
+fn axial_dives(moves: &[Move], m: f64, tool_r: f64) -> Vec<f64> {
+    let mut runs = Vec::new();
     for (i, mv) in moves.iter().enumerate() {
         let down = mv.kind != MoveKind::Rapid && mv.arc.is_none() && mv.to.z < mv.from.z - Z_TOL && (mv.to.x - mv.from.x).hypot(mv.to.y - mv.from.y) <= Z_TOL;
         if down && camcraft_motion::plunge_law::into_solid_at(moves.get(..i).unwrap_or_default(), Point2::new(mv.to.x, mv.to.y), mv.to.z, m, tool_r) {
-            n += 1;
-            longest = longest.max(mv.from.z.min(m) - mv.to.z);
+            runs.push(mv.from.z.min(m) - mv.to.z);
         }
     }
-    (n, longest)
+    runs.sort_by(|a, b| b.total_cmp(a));
+    runs
+}
+
+/// Is a level traverse of `raised` lower than the traverse of `before`
+/// between the same two places, or is its lowest traverse under the lowest
+/// of `before`?
+fn lower_link(raised: &[Move], before: &[Move]) -> bool {
+    let level = |mv: &&Move| mv.kind == MoveKind::Rapid && mv.arc.is_none() && (mv.to.z - mv.from.z).abs() <= Z_TOL && (mv.to.x - mv.from.x).hypot(mv.to.y - mv.from.y) > Z_TOL;
+    let place = |mv: &Move| [mv.from.x, mv.from.y, mv.to.x, mv.to.y].map(|v| (v * 1e3).round() as i64);
+    let lowest = |moves: &[Move]| moves.iter().filter(level).map(|mv| mv.to.z).fold(f64::INFINITY, f64::min);
+    let was: std::collections::HashMap<[i64; 4], f64> = before.iter().filter(level).map(|mv| (place(mv), mv.to.z)).collect();
+    lowest(raised) < lowest(before) - Z_TOL || raised.iter().filter(level).any(|mv| was.get(&place(mv)).is_some_and(|z| mv.to.z < *z - Z_TOL))
 }
 
 /// The material at the start of the operation: the declared stock, lowered

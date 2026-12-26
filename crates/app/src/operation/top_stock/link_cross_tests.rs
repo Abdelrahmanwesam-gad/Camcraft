@@ -73,6 +73,40 @@ fn a_plan_of_before_that_is_refused_leaves_the_plan_over_the_stock() {
     assert!(!takes_before(true, RAMP, &[(0.0, 21.0, 13.0)], None));
 }
 
+/// A longer dive that both plans have does not hide a dive that is longer
+/// only over the stock: the dives are compared rank by rank.
+#[test]
+fn a_longer_dive_of_both_plans_does_not_hide_a_dive_that_is_longer_over_the_stock() {
+    let first = (0.0, 21.0, 10.0);
+    assert!(takes_before(true, RAMP, &[first, (20.0, 21.0, 13.0)], Some(&[first, (20.0, 14.0, 13.0)])));
+    assert!(!takes_before(true, RAMP, &[first, (20.0, 14.0, 13.0)], Some(&[first, (20.0, 14.0, 13.0)])));
+}
+
+/// A link of before that was lifted (over a "Do not touch" item, with its
+/// gap) is higher than the link over the stock between the same places:
+/// the plan of before stands, also for an asked plunge. A link of before
+/// that is lower leaves the plan over the stock.
+#[test]
+fn a_link_that_is_lower_than_the_link_of_before_keeps_the_plan_of_before() {
+    let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, CARRIED)).facets.to_vec();
+    let ls = LevelStock { upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true, top: Some(CARRIED), tool_r: 3.0, doubt: None };
+    let link = |z: f64| {
+        let mut b = PathBuilder::new(Point3::new(-10.0, 0.0, 30.0));
+        b.push(MoveKind::Rapid, Point3::new(-10.0, 0.0, z), None);
+        b.push(MoveKind::Rapid, Point3::new(10.0, 0.0, z), None);
+        b.finish()
+    };
+    let taken = |entry: Entry3D, raised: f64, before: f64| {
+        let mut links = Links::PLANAR;
+        links.approach.center_cutting = true;
+        ls.planned_over(CARRIED, (entry, links), |old| Ok::<_, ()>(link(if old { before } else { raised }))).expect("a plan").1
+    };
+    assert!(taken(Entry3D::Ramp, 20.7, 21.02), "0.32 mm lower than the lifted link");
+    assert!(taken(Entry3D::Plunge, 20.7, 21.02), "an asked plunge too");
+    assert!(!taken(Entry3D::Ramp, 21.02, 21.02));
+    assert!(!taken(Entry3D::Ramp, 21.0, 14.0), "the link of before ran under the stock");
+}
+
 /// Only a centre-cutting tool with Plunge asked for, at the first entry
 /// and at the pass starts, is not compared.
 #[test]
