@@ -415,8 +415,8 @@ fn a_fold_ends_a_pick_with_its_line_when_another_group_is_open() {
 
     // The fold of the boundary rows, inside the group.
     let mut h = page(TALL, &[SEC_GEO]);
-    h.state_mut().state.op_ui.area.offset = 1.0;
-    h.run_steps(3);
+    h.get_by_label("Boundary").click();
+    h.run_steps(8);
     crate::pick_collectors::arm_boundary(&mut h.state_mut().state, crate::state::BoundaryPick::Include);
     h.run_steps(3);
     assert!(h.state().state.boundary_pick.is_some(), "{}", h.state().state.status);
