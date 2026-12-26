@@ -2,8 +2,8 @@
 //!
 //! Two blocks cannot stand in each other. So a shift that is shorter than the uncut block proves one block, as long as nothing cut
 //! it before this setup. After an earlier setup it proves nothing: the parts can be narrower. Then the part as the earlier setups left
-//! it is laid over itself with the shift, and where it meets itself it is one part. The reader is the program ahead
-//! (`rest::copies`).
+//! it is laid over itself with the shift, and where it meets itself it is one part. One owner for the two readers: the program
+//! ahead (`rest::copies`) and the rapids at a copy (`operation::rapid_copies`).
 //!
 //! Provenance: our own document model of the pattern folders (#3012).
 
@@ -11,13 +11,13 @@ use std::hash::Hasher;
 
 use flecs_ecs::prelude::World;
 
-use super::across::{Chain, Segment, carried_body};
+use super::across::{Chain, Segment, carried_body, chain_of};
 use super::ahead::Ahead;
 use super::copies::{MOST_MOVES, V, all_places, moved};
 use super::stock_state::load_moves;
 use crate::stock_sim::carry_overlap::Solid;
 
-pub(super) enum OnePart {
+pub(crate) enum OnePart {
     /// No earlier setup cut the stock: its uncut shape is the proof, and each reader has it.
     Uncut,
     /// The part as the earlier setups left it; none where it cannot be read.
@@ -42,8 +42,17 @@ impl OnePart {
         Self::Cut(body.map(|b| Solid::of(&b)))
     }
 
+    /// For the operation `name`; a chain that is refused proves nothing.
+    pub(crate) fn of(world: &World, name: &str, setup: Option<&str>) -> Self {
+        chain_of(world, name, setup, true).map_or(Self::Cut(None), |chain| Self::of_chain(world, &chain))
+    }
+
+    pub(crate) fn is_cut(&self) -> bool {
+        matches!(self, Self::Cut(_))
+    }
+
     /// The copy at `c` surely stands on the part of the first place; `uncut` is the proof for a stock that nothing cut before.
-    pub(super) fn holds(&self, c: V, uncut: impl FnOnce() -> bool) -> bool {
+    pub(crate) fn holds(&self, c: V, uncut: impl FnOnce() -> bool) -> bool {
         match self {
             Self::Uncut => uncut(),
             Self::Cut(part) => c[2] == 0.0 && part.as_ref().is_some_and(|p| p.meets_itself([c[0], c[1]])),

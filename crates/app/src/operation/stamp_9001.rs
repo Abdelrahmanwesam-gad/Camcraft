@@ -21,6 +21,12 @@ use super::{OpParams, SrcRef};
 use crate::geometry::Point3;
 use crate::verify::Mode;
 
+/// Whether #9281 judges the rapids of this op at a copy of its folder: the
+/// whole tool counts, so a path that goes down has one in question.
+fn at_a_copy(params: &OpParams) -> bool {
+    !matches!(params.kind().info().mode, Mode::Radial | Mode::Rotary | Mode::Revolve)
+}
+
 /// Whether this op can hold a rapid that #9001 judges.
 fn applies(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> bool {
     if matches!(params.kind().info().mode, Mode::Undercut | Mode::Radial | Mode::Rotary | Mode::Revolve) {
@@ -80,13 +86,20 @@ pub(in crate::operation) fn write(
     params: &OpParams,
     h: &mut std::hash::DefaultHasher,
 ) {
+    let places = crate::rest::places(world, op_name);
+    let copies = places != [[0.0; 3]];
+    if !skip_salt() && copies && at_a_copy(params) {
+        // #9281: each rapid of the whole tool is read at each copy.
+        h.write(b"each-rapid-at-each-copy-9281");
+        places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
+        crate::rest::write_places_ahead(world, op_name, setup, h);
+    }
     if !skip_salt() && applies(world, tool_name, setup, src, params) {
         // #9049 changed the text: a verdict of the law before it can miss a
         // contact at the corner of a cell.
         h.write(b"rapid-stack-standing-stock-9049");
         // #9212: the stock is read as each copy of a pattern folder has it.
-        let places = crate::rest::places(world, op_name);
-        if places != [[0.0; 3]] {
+        if copies {
             places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
         }
     }
