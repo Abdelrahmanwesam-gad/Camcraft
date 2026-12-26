@@ -3,7 +3,7 @@
 //! Provenance: our own synthetic fixtures, specced from the job of the issue.
 
 use camcraft_app::commands::{CreatePatternFolder, GenerateOperation, SetPatternInstanceEnabled};
-use camcraft_app::operation::{OpType, seed_params};
+use camcraft_app::operation::{OpType, SlotUndercutOp, seed_params};
 use camcraft_app::pattern_folder::folder_of_member;
 use camcraft_app::schema::PatternKind;
 
@@ -31,6 +31,8 @@ struct Between {
     alone: bool,
     /// A Face over the first block, down to Z10.
     faced: bool,
+    /// "Under" ahead of the two, with a T-slot cutter: a folder with copies 1 and 3 on.
+    undercut: bool,
 }
 
 fn switch_of(d: &mut Doc, member: &str, copy: u32, on: bool) {
@@ -41,7 +43,7 @@ fn switch_of(d: &mut Doc, member: &str, copy: u32, on: bool) {
 
 impl Between {
     fn on(setup: &'static str, slot: &'static [u32], drill: &'static [u32]) -> Self {
-        Self { setup, y: -10.0, beside: 0.0, hop: 12.0, apart: 20.0, slot, drill, alone: false, faced: false }
+        Self { setup, y: -10.0, beside: 0.0, hop: 12.0, apart: 20.0, slot, drill, alone: false, faced: false, undercut: false }
     }
 
     /// The document, and what the post says or the refusal of "Drill1". It has a holder of 14 mm.
@@ -55,6 +57,33 @@ impl Between {
                 (*stepdown, *stepover) = (Some(4.0), 2.4);
             }
             d.add("Face", "Mill", SrcRef::Stock, face);
+        }
+        if self.undercut {
+            let w = &d.world;
+            let cutter = camcraft_app::undercut::cutter(camcraft_app::tools::ToolKind::TSlot, 10.0, 6.0, 4.0, 30.0, 0.0);
+            d.history.execute(w, AddTool::new(w, "TS", cutter).expect("tool"));
+            let under = OpParams::SlotUndercut(SlotUndercutOp {
+                a: Point2::new(-50.0, 0.0),
+                b: Point2::new(50.0, 0.0),
+                bulge: 0.0,
+                width: 12.0,
+                run_in: 15.0,
+                neck_slot: 8.0,
+                clearance_z: Height::fixed(55.0),
+                retract_z: Some(Height::fixed(50.0)),
+                top_z: Height::fixed(30.0),
+                bottom_z: Height::fixed(20.0),
+                stepover: 2.0,
+                feed: 120.0,
+                plunge_feed: 60.0,
+                climb: true,
+                picks: Default::default(),
+            });
+            d.add("Under", "TS", SrcRef::Stock, under);
+            let w = &d.world;
+            let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: self.apart };
+            d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Under".to_owned()]).expect("folder"));
+            switch_of(&mut d, "Under", 2, false);
         }
         let mut slot = super::super::super::declared_over_9073::channel();
         if let OpParams::Slot { a, b, width, .. } = &mut slot {

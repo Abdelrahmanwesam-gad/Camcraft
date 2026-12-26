@@ -50,6 +50,39 @@ fn a_hop_that_is_clear_of_the_block_of_another_folder_posts() {
     }
 }
 
+/// What Generate finds for "Drill1" itself: a refusal, or a holder in the stock.
+fn drill_is_held(job: Between) -> (Doc, bool) {
+    let (d, posted) = job.run();
+    let refused = posted.is_err_and(|why| why.contains("would cross uncut stock"));
+    let e = model::find_by_name(&d.world, "Drill1").expect("op");
+    let struck = model::toolpath_of(&d.world, &e).is_some_and(|t| t.warnings.iter().any(|w| matches!(w, Warning::ShankHit { .. })));
+    (d, refused || struck)
+}
+
+/// A T-slot cutter gets no credit for what it cut. Its copy 3 shows the second block all the same, to the two laws: past the edge of
+/// the first block, and inside of it.
+#[test]
+fn a_tool_that_gets_no_credit_shows_its_block_too() {
+    for setup in ["Setup1", "Setup2"] {
+        for (what, job) in [
+            ("copies 1 and 2", past(setup, &[1], &[1, 2])),
+            ("in no folder", alone(setup, &[1], -52.0)),
+            ("a copy on the two blocks", Between::on(setup, &[1], &[1, 2])),
+        ] {
+            assert!(!drill_is_held(job).1, "{setup}, {what}: one block, clear");
+            assert!(drill_is_held(Between { undercut: true, ..job }).1, "{setup}, {what}");
+        }
+    }
+    for job in [past("Setup1", &[1], &[1, 2]), Between::on("Setup1", &[1], &[1, 2])] {
+        let mut d = Between { undercut: true, ..job }.run().0;
+        switch_of(&mut d, "Under", 3, false);
+        d.generate("Drill1");
+        assert!(d.fresh("Drill1"));
+        switch_of(&mut d, "Under", 3, true);
+        assert!(!d.fresh("Drill1"), "a block more stands there");
+    }
+}
+
 /// With copies 1 and 2 the slot cuts each copy of the drill in the same way, and with copy 1 alone it does not.
 #[test]
 fn a_copy_of_another_folder_that_is_switched_on_makes_the_drill_stale() {

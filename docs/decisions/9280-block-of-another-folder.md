@@ -5,7 +5,7 @@
 - This is so for each operation: with copies, with copy 1 alone, and in no folder. The table of the issue says that a drill at copy 1 alone is correct there. That was wrong: its holder goes through the second block from Y-30 to Y-25. Such a job is refused now.
 - The places come from the same list that #9270 uses for the stock inside the edge of the first block. So the two laws know the same blocks.
 - An operation at its own place only meets each cut of a folder ahead where it is. So those cuts are taken from the blocks, at each enabled copy. A drill in no folder that hops in the slot of copy 3 still posts.
-- A folder ahead with copy 1 off shows its blocks too. Its cuts are not taken from them for an operation in no folder, because it reads there as one that cuts nothing (#9101).
+- Each operation ahead that is in the program with a path shows its blocks. That is more than the operations that get credit for a cut: a T-slot cutter gets none (`rest/credit.rs`), and an operation in a folder with copy 1 off reads as one that cuts nothing for an operation in no folder (#9101). Their blocks stand all the same. What they cut still counts as standing. This holds for the law of #9270 too, and its part of the stamp has those places.
 - The places are in the stamp of an operation that this law can read, when a different folder has a place that the operation has not. A copy of the other folder that goes on or off then makes the operation out of date. An operation behind such a folder reads Stale one time.
 - When the program ahead cannot be read, or when it has more than 1024 such places, each low rapid with a shank or a holder that is wider than the cutter is refused.
 

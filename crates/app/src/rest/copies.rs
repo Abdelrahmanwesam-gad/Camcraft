@@ -29,7 +29,7 @@ use flecs_ecs::prelude::World;
 use super::ahead::Ahead;
 use super::stock_state::load_moves;
 use super::across::{Chain, Segment, carried_block, chain_of};
-use super::others::cut_ahead;
+use super::others::{cut_ahead, shows};
 use super::plate::Plate;
 use crate::cl::{Toolpath, transform::translate};
 use crate::geometry::Point3;
@@ -255,7 +255,7 @@ fn seen_by_each(world: &World, p: &Placing, chain: &Chain) -> Result<Option<Vec<
         return Ok(None);
     }
     // Where the program cuts so far: a block can stand at a copy of another folder too (#9270).
-    let places: Vec<V> = p.own.iter().map(|(_, c)| *c).chain(cut_ahead(p, chain, &turns, |a| a.cut)).collect();
+    let places: Vec<V> = p.own.iter().map(|(_, c)| *c).chain(cut_ahead(p, chain, &turns, |a| shows(world, a))).collect();
     let (mut out, mut work) = (Vec::with_capacity(p.own.len()), 0usize);
     for (_, c) in &p.own {
         let mut met = false;
@@ -312,7 +312,13 @@ pub(super) fn term(world: &World, name: &str, chain: &Chain) -> Option<u64> {
         all.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
     };
     put(&mut p.own.iter().map(|(_, o)| *o), &mut h);
-    for (s, t) in chain.segments.iter().zip(turns_after(chain)) {
+    let turns = turns_after(chain);
+    // One that gets no credit for its cut shows a block too (#9280).
+    let shown = cut_ahead(&p, chain, &turns, |a| !a.cut && shows(world, a));
+    if !shown.is_empty() {
+        put(&mut shown.into_iter(), &mut h);
+    }
+    for (s, t) in chain.segments.iter().zip(turns) {
         for a in s.ops.iter().filter(|a| a.cut) {
             let same = p.lacks(a, &t).is_none();
             h.write_u8(u8::from(same));
