@@ -4,8 +4,8 @@
 floor of its outer neighbor as one of its levels. It no longer opens on that
 floor. From Top Z down to that floor it takes the same stepdown ladder as the
 rest of the ring, then the ladder it already cut from the floor to its own
-band. A Helix whose diameter fits in the stepover drops at most one stepdown
-per turn: `approach.helix_pitch` and `links.helix_pitch` are capped at the
+band. Each helix of an Auto vault (the entry, the transition, and one that
+stands in for a different entry) drops at most one stepdown per turn: `approach.helix_pitch` and `links.helix_pitch` are capped at the
 stepdown, and a steeper `helix_angle` is cleared so the angle cannot ignore
 the cap. A pitch the user already set finer than the stepdown stays. A Helix
 whose diameter is at most the stepover keeps its arc. A wider Helix would
@@ -43,7 +43,8 @@ of each ring is still its own band floor, so the bowl is the same shape.
 - Stepping stock that stands above Top Z on the inner rings. The rim ring
   already ladders that stock. The reported jobs have no stock above Top Z.
   With such stock the first level of an inner ring is still too deep (5 mm at
-  a 2 mm stepdown), and so is a Helix transition. Those jobs are #9290.
+  a 2 mm stepdown). So is a Ramp entry with a Helix transition (about 2.5 mm
+  at a 2 mm stepdown, 4.3 mm at 3 mm). Those jobs are #9290.
 - A flat circle outward of the ring, at an inner ring's level. The bowl at
   the rim is Top Z, so that circle would gouge it.
 - A flat circle inward, at `rho - helix radius`, between levels. It did
@@ -67,9 +68,14 @@ and the jobs posted. The generator before this change does the same, but it
 did not post radius 2, and with the depth repaired that job posted. A Ramp
 that is too short for its ring, with a tool that does not cut at its centre,
 got such a helix too (stepover 4.99, helix radius 4: 2.967 mm deep). No helix
-fits in that ring, so the job is refused by name. With the ring's own disk,
-64 jobs (Plunge, Ramp, Arc and Helix, two stepovers, four helix radii) do not
-go below the bowl.
+fits in that ring, so the job is refused by name. In a sweep of 528 jobs
+(entry, Helix transition or none, stepdown 2, 3 and 4, two stepovers, two
+centers, two tools), no path that posts goes below the bowl.
+
+**Jobs that post now and did not before: 26 of the 528.** The checks refused
+the old path of each one: its feeds crossed at a shared depth, or a rapid went
+through stock. Those checks did not change, and they pass the new path. Each
+new path is one stepdown deep and does not go below the bowl.
 
 **With #9231.** An Auto vault now closes its helix turns as #9231 does. It
 takes the salt of #9237 only, so no operation takes the salts of both.

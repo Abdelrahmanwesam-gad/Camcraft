@@ -15,6 +15,7 @@ use super::common::solid_part::{cap, circle, rect, walls};
 use camcraft_app::cl::MoveKind;
 use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, SetStock};
 use camcraft_app::geometry::Mesh;
+use camcraft_app::machining3d::Entry3D;
 use camcraft_app::operation::{OpParams, SrcRef};
 use camcraft_app::schema::{Location, Toolpath};
 use camcraft_app::stock::StockShape;
@@ -39,8 +40,10 @@ fn vault_by(entry: &str, center_cutting: bool, y: f64, start: &str, helix: f64, 
 }
 
 /// The cached path of the vault of the issue about (0, `y`), after the job
-/// posted, or the refusal of its generation.
+/// posted, or the refusal of its generation. An entry `<name>+helix` also has
+/// the Helix transition.
 fn vault_over(stepover: f64, entry: &str, center_cutting: bool, y: f64, start: &str, helix: f64, stepdown: f64) -> Result<Toolpath, String> {
+    let (entry, link) = entry.split_once('+').map_or((entry, None), |(e, _)| (e, Some(Entry3D::Helix)));
     let world = new_world();
     let mut h = History::default();
     let (o, i) = (rect(-HALF, -HALF, HALF, HALF), circle((0.0, y), 20.2, 128));
@@ -64,6 +67,7 @@ fn vault_over(stepover: f64, entry: &str, center_cutting: bool, y: f64, start: &
     .expect("Circular parameters");
     if let OpParams::Circular { links, .. } = &mut op {
         links.approach.plunge_height = 5.0;
+        links.transition = link;
     }
     h.execute(&world, CreateOperation::new(&world, "C1", TOOL, SrcRef::Entity("part".into()), op).expect("create"));
     let generate = GenerateOperation::new(&world, "C1").map_err(|e| e.to_string())?;
@@ -163,9 +167,13 @@ fn below_bowl(t: &Toolpath, y: f64) -> f64 {
 
 /// #9237: with Pass start Auto the helix of an inner ring left its ring on the
 /// outer side. It cut 1.193 mm (radius 1) and 2.695 mm (radius 2) below the bowl.
+/// A Helix transition with no pitch cap was 2.565 mm deep (Plunge, radius 2).
 #[test]
 fn the_helix_of_an_auto_vault_stays_in_its_ring() {
-    for (y, entry, helix) in [(0.0, "helix", 1.0), (0.0, "helix", 2.0), (10.0 / 3.0, "helix", 1.0), (0.0, "arc", 1.0)] {
+    let off = 10.0 / 3.0;
+    for (y, entry, helix) in
+        [(0.0, "helix", 1.0), (0.0, "helix", 2.0), (off, "helix", 1.0), (0.0, "arc", 1.0), (0.0, "plunge+helix", 2.0)]
+    {
         let label = format!("center Y {y:.3}, {entry}, helix {helix}");
         let t = vault_by(entry, true, y, "auto", helix, 2.0).unwrap_or_else(|e| panic!("{label}: {e}"));
         let (d, g) = (deepest(&t), below_bowl(&t, y));
