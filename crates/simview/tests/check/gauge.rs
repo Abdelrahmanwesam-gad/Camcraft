@@ -136,6 +136,23 @@ fn the_tip_of_a_z_reference_move_is_one_length_under_the_gauge_line() {
 }
 
 #[test]
+fn the_middle_of_a_helix_from_the_gauge_line_is_between_the_two_tips() {
+    // #9309: the tip of T1 starts at 430, so the middle of the turn to Z300 is at 365, not at 400.
+    for g in ["G2", "G3"] {
+        let at = ends(&format!("G53 G0 Z0.\n{g} X0. Y0. Z300. I5. J0. F500.\nG0 Z310.\n"), true);
+        assert_eq!(at, [(6, 10.0, 430.0), (7, 430.0, 365.0), (7, 365.0, 300.0), (8, 300.0, 310.0)], "{g}");
+    }
+    // From a tip, and by an increment along the gauge line, both ends have one kind.
+    let at = ends("G0 Z400.\nG2 X0. Y0. Z300. I5. J0. F500.\n", true);
+    assert_eq!(at, [(6, 10.0, 400.0), (7, 400.0, 350.0), (7, 350.0, 300.0)]);
+    let at = ends("G53 G0 Z0.\nG91 G2 X0. Y0. Z-100. I5. J0. F500.\n", true);
+    assert_eq!(at, [(6, 10.0, 430.0), (7, 430.0, 380.0), (7, 380.0, 330.0)]);
+    // Half a circle has no middle point.
+    let at = ends("G53 G0 Z0.\nG2 X10. Y0. Z300. I5. J0. F500.\n", true);
+    assert_eq!(at, [(6, 10.0, 430.0), (7, 430.0, 300.0)]);
+}
+
+#[test]
 fn the_next_tool_leaves_from_its_own_tip_at_the_gauge_line() {
     let at = ends("G53 G0 Z0.\nT2 M6\nS1000 M3\nG0 X5.\nG0 Z10.\n", true);
     // The nose stays at machine Z0: the tip of T2, 100 mm long, is at Z400.
