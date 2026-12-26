@@ -13,7 +13,7 @@
 use camcraft_app::cl::MoveKind;
 use camcraft_app::commands::{AddTool, CreateOperation, CreateSetup, GenerateOperation, History, ImportModel, SetSetupStockSource, SetStock};
 use camcraft_app::geo2d::Point2;
-use camcraft_app::geometry::{Mesh, Point3, cube};
+use camcraft_app::geometry::{Mesh, Point3, Triangle, cube};
 use camcraft_app::operation::{Height, OpParams, SrcRef};
 use camcraft_app::setup_stock::StockSource;
 use camcraft_app::stock::StockShape;
@@ -63,6 +63,21 @@ fn round(dia: f64, deg: f64, deep: f64) -> Job {
     }
 }
 
+/// A closed disc about the origin, from Z0 to `h`, finer than the mesh of a stock.
+fn disc(r: f64, h: f64) -> Mesh {
+    const N: usize = 256;
+    let at = |k: usize, z: f64| {
+        let (s, c) = (std::f64::consts::TAU * (k % N) as f64 / N as f64).sin_cos();
+        Point3::new(r * c, r * s, z)
+    };
+    let mid = |z: f64| Point3::new(0.0, 0.0, z);
+    let wedge = |k: usize| {
+        let (a, b, c, d) = (at(k, 0.0), at(k + 1, 0.0), at(k + 1, h), at(k, h));
+        [Triangle::new(a, b, c), Triangle::new(a, c, d), Triangle::new(mid(0.0), b, a), Triangle::new(mid(h), d, c)]
+    };
+    Mesh::from_facets((0..N).flat_map(wedge).collect())
+}
+
 /// The height of a rapid's low end, if it goes across (`true`) or straight down.
 fn rapid(m: &camcraft_app::cl::Move, across: bool) -> Option<f64> {
     let far = (m.to.x - m.from.x).hypot(m.to.y - m.from.y);
@@ -88,7 +103,7 @@ fn held(job: &Job) -> (bool, bool) {
     h.execute(&w, AddTool::new(&w, "Drill", thin).expect("tool"));
     h.execute(&w, AddTool::new(&w, "Mill", long_mill()).expect("tool"));
     let part: Mesh = if job.wide_part {
-        super::revolve(&[(0.0, 0.0), (job.reach, 0.0), (job.reach, 6.0), (0.0, 6.0)], 256)
+        disc(job.reach, 6.0)
     } else {
         cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 6.0))
     };
