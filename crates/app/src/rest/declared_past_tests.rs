@@ -6,6 +6,10 @@ use crate::geo2d::Point2;
 use crate::geometry::cube;
 
 type Span = (f64, f64);
+/// The corner `i` of an outline at a height.
+type Outline<'a> = &'a dyn Fn(usize, f64) -> [f64; 2];
+/// How a file writes a number.
+type Short = fn(f64) -> f64;
 
 fn block(x: Span, y: Span, z: Span) -> Vec<Triangle> {
     cube(Point3::new(x.0, y.0, z.0), Point3::new(x.1, y.1, z.1)).facets.to_vec()
@@ -115,7 +119,7 @@ fn a_column_over_a_convex_stock_reads_from_its_underside() {
 }
 
 /// Closed bodies are read one by one: the air round them and between them stays
-/// air, however they are wound and wherever they touch.
+/// air, however they are wound, also where they share a face.
 #[test]
 fn a_closed_model_is_read_body_by_body() {
     let z = (0.0, 30.0);
@@ -140,7 +144,7 @@ fn a_closed_model_is_read_body_by_body() {
 /// sides are `low` from the middle at Z0 and `high` at Z30. Its facets do not meet
 /// at equal corners: each wall is cut at another height than the wall beside it.
 /// The numbers are those of `short`.
-fn bored(low: f64, high: f64, short: fn(f64) -> f64) -> Vec<Triangle> {
+fn bored(low: f64, high: f64, short: Short) -> Vec<Triangle> {
     let quad = |c: [[f64; 3]; 4]| {
         let [a, b, c, d] = c.map(|p| Point3::new(short(p[0]), short(p[1]), short(p[2])));
         [Triangle::new(a, b, c), Triangle::new(a, c, d)]
@@ -154,7 +158,7 @@ fn bored(low: f64, high: f64, short: fn(f64) -> f64) -> Vec<Triangle> {
         [(x * cos - y * sin) * r, (x * sin + y * cos) * r]
     };
     for i in 0..4 {
-        for (from, to, on, cut) in [(i, i + 1, &outer as &dyn Fn(usize, f64) -> [f64; 2], 7.0), (i + 1, i, &bore, 8.7)] {
+        for (from, to, on, cut) in [(i, i + 1, &outer as Outline, 7.0), (i + 1, i, &bore, 8.7)] {
             let cut = cut + 3.1 * i as f64;
             for (lo, hi) in [(0.0, cut), (cut, 30.0)] {
                 let ([a, b], [c, d], [e, f], [g, h]) = (on(from, lo), on(to, lo), on(to, hi), on(from, hi));
@@ -174,7 +178,7 @@ fn bored(low: f64, high: f64, short: fn(f64) -> f64) -> Vec<Triangle> {
 #[test]
 fn a_bore_of_a_model_with_unequal_corners_stays_air() {
     let low = block((-30.0, 30.0), (-30.0, 30.0), (0.0, 10.0));
-    let shorts: [(&str, fn(f64) -> f64); 3] =
+    let shorts: [(&str, Short); 3] =
         [("f32", |v| f64::from(v as f32)), ("4 decimals", |v| (v * 1e4).round() / 1e4), ("3 decimals", |v| (v * 1e3).round() / 1e3)];
     for (r0, r1) in [(6.0, 6.0), (6.0, 5.3), (5.3, 6.0), (6.0, 5.95)] {
         for (numbers, short) in shorts {

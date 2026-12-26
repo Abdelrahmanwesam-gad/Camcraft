@@ -25,6 +25,12 @@ also those that nobody listed.
 **The box is that of the whole model**, not of the bad body. A missing face can lie in
 another body.
 
+**Stored paths.** The stamp has a new word where a setup declares a model
+(`stamp_9073`, `declared-gaps-9293`). A path that was stored over such a model, with this
+rule or the rule of #9277 not yet in force, reads out of date one time and does not post
+until it is generated again. A declared box or bar keeps its stamp. The stamp does not ask
+if the model is closed: a path over a closed model is generated again too.
+
 **What stays.**
 
 - The same mesh as the carried stock, facet by facet, has no gap, closed or not.
@@ -48,6 +54,10 @@ build, the first time. A release build was not measured.
 **Known limits.**
 
 - Models of users were not measured.
+- Closed boxes that share an edge can read as "not closed", and the model is then its outer
+  box. A probe of a different agent with 10,995 clear jobs on closed models refused 1.1 % of
+  them, and 0.3 % before this change. It is the safe side. The way round: join the boxes to
+  one closed body.
 - A mesh with more than 20,000 edges that have no partner is not repaired. It reads as its
   outer box: the safe side.
 - A sealed hollow in a closed model, and air between closed bodies of which one is inside
