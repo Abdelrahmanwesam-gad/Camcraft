@@ -191,7 +191,7 @@ fn on_plate(dex: Dexel, plate: Option<&Plate>) -> Result<Dexel, String> {
 /// Where the centre of a cell stands that a part of the plate reaches.
 fn inside(plate: &Plate, cell: f64) -> Vec<Rect> {
     let h = 0.5 * cell + SAME;
-    plate.parts().into_iter().map(|[x0, x1, y0, y1]| [x0 - h, x1 + h, y0 - h, y1 + h]).collect()
+    plate.parts().iter().map(|&[x0, x1, y0, y1]| [x0 - h, x1 + h, y0 - h, y1 + h]).collect()
 }
 
 /// The body that enters the setup as each copy has it, on one lattice; none when no setup is crossed.
