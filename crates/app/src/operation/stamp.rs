@@ -267,6 +267,7 @@ fn stamp_full(
     super::failure::lost_salt(params, &mut h); // #7072: lost-coverage notes
     super::stamp_7442::write(params, &mut h); // #7442: the 2D Chamfer entry from its retract plane
     super::stamp_8407::write(world, tool_name, params, &mut h); // #8407: rows wider than the tip of the tool clears
+    super::stamp_7469::write(world, tool_name, params, &mut h); // #7469: a feed plunge into stock the cuts before it left standing
     super::stamp_8540::write(world, tool_name, params, &mut h); // #8540: a 2D Pocket stepover wider than the tip of the tool clears
     super::stamp_8136::write(world, tool_name, params, &mut h); // #8136: a Waterline stepover past one tool radius
     super::stamp_8127::write(world, tool_name, params, &mut h); // #8127: a Face whose tool's flat is narrower than its stepover or its diameter
@@ -278,14 +279,18 @@ fn stamp_full(
     super::stamp_8279::write(params, &mut h); // #8279: the 2D Contour arc entry's rapid stop
     super::stamp_8330::write(params, &mut h); // #8330: a kept-down contour ramps along its rounded ring
     super::stamp_8795::write(params, &mut h); // #8795: a stay-down arc whose chord the levels above cut
+    super::stamp_8925::write(params, &mut h); // #8925, #9037: the stock under the leads of a later depth band
+    super::stamp_9001::write(world, tool_name, setup, src, params, &mut h); // #9001: the shank and the holder on a rapid beside or over standing stock
     super::stamp_8959::write(world, setup, src, params, &mut h); // #8959: the shank and the holder on a rapid over cut stock
     super::stamp_9000::write(world, tool_name, setup, src, params, &mut h); // #9000: a wide shank or holder in open stock on a feed
     super::stamp_9073::write(world, op_name, setup, &mut h); // #9073: a declared block over the carried stock
     super::stamp_8488::write(src, params, &mut h); // #8488: 3D paths on picked faces - the face map of another facet order
+    super::stamp_8995::write(params, &mut h); // #8995: the tabs of one depth band, cut by the next one
     super::stamp_8137::write(params, &mut h); // #8137: every Trochoidal Slot - the cusp law reads the channel width too
     super::stamp_8835::write(params, &mut h); // #8835: a Contour's Helix transition into a new column
     super::stamp_8870::write(params, &mut h); // #8870: the link of that helix to the lead-in
     super::stamp_9163::write(params, &mut h); // #9163: a Contour's second helix over the floor of the first
+    super::stamp_9213::write(params, &mut h); // #9213: that helix from a start off the lattice
     super::stamp_9122::write(params, &mut h); // #9122: a Thread with no turn below its top
     super::stamp_9142::write(params, &mut h); // #9142: the default run past the exit of a Thread with more than 4 starts
     // #3406: turning the part changes generation and verification,

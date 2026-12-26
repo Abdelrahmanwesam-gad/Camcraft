@@ -1,7 +1,7 @@
 //! #9207: pinning tests for rotary timing behaviour and memo-key completeness:
 //! 1. `rapid` rate fallback when a rotary states no `feed`;
 //! 2. a rapid move that turns a rotary adds no turn time (nor missing-rate note);
-//! 3. the short way from A350 to A10 (and C wrap across the seam);
+//! 3. the short way from A350 to A10;
 //! 4. `est_note` in the MCP JSON of an operation (`get_job`);
 //! 5. the missing-rate note on the setup sheet;
 //! 6. the machine of a setup that has its own machine;
@@ -152,7 +152,7 @@ fn rapid_move_turning_rotary_adds_no_turn_time_or_missing_note() {
 }
 
 #[test]
-fn short_way_from_a350_to_a10_and_c_wrap() {
+fn short_way_from_a350_to_a10() {
     let world = camcraft_app::world::new_world();
     let m = rotary_a_machine("A 360", Some(360.0), None);
     camcraft_app::machine::set(&world, "a360.mch", Some(&m));
@@ -355,10 +355,8 @@ fn memo_key_distinguishes_turns_part_parent_rollover_and_sign_convention() {
         "rollover must invalidate memo: false={t_r1:?} vs true={t_r2:?}"
     );
 
-    // 4. Differing ONLY in `sign_convention`: asymmetric A travel forces alternate branch under TableRh.
-    // Pose 1 has A ~ +12 deg (in [-20, 180] for both ToolRh +12 and TableRh -12).
-    // Pose 2 has A ~ +32 deg: ToolRh word +32 fits [-20, 180], while TableRh word -32 is outside
-    // and its alternate branch A' ~ -148 deg (word +148) fits [-20, 180], forcing a branch flip.
+    // 4a. Differing ONLY in machine-level `sign_convention`: asymmetric A travel forces alternate
+    // branch under TableRh (pose 1 A ~ +12 deg fits [-20, 180] in both; pose 2 A ~ +32 deg flips).
     let mut m_tool_rh = ab_machine(Some(true), Some(false), None, Some("A"));
     m_tool_rh.axes[0].travel = Some((-20.0, 180.0));
     m_tool_rh.sign_convention = Some(RotarySignConvention::ToolRh);
@@ -378,8 +376,17 @@ fn memo_key_distinguishes_turns_part_parent_rollover_and_sign_convention() {
     let t_sc1 = op_time::cached(&world, &e_sign).expect("ToolRh time");
     camcraft_app::machine::set(&world, "sc2.mch", Some(&m_table_rh));
     let t_sc2 = op_time::cached(&world, &e_sign).expect("TableRh time");
-    assert!(
-        (t_sc1.cut_s - t_sc2.cut_s).abs() > 10.0,
-        "sign_convention must invalidate memo: ToolRh={t_sc1:?} vs TableRh={t_sc2:?}"
-    );
+    assert!((t_sc1.cut_s - t_sc2.cut_s).abs() > 10.0, "machine sign_convention must invalidate memo: {t_sc1:?} vs {t_sc2:?}");
+
+    // 4b. Differing ONLY in per-axis `axes[0].sign_convention` (machine-level None).
+    let mut m_ax_tool = ab_machine(Some(true), Some(false), None, Some("A"));
+    m_ax_tool.axes[0].travel = Some((-20.0, 180.0));
+    m_ax_tool.axes[0].sign_convention = Some(RotarySignConvention::ToolRh);
+    let mut m_ax_table = m_ax_tool.clone();
+    m_ax_table.axes[0].sign_convention = Some(RotarySignConvention::TableRh);
+    camcraft_app::machine::set(&world, "sca1.mch", Some(&m_ax_tool));
+    let t_sca1 = op_time::cached(&world, &e_sign).expect("axis ToolRh time");
+    camcraft_app::machine::set(&world, "sca2.mch", Some(&m_ax_table));
+    let t_sca2 = op_time::cached(&world, &e_sign).expect("axis TableRh time");
+    assert!((t_sca1.cut_s - t_sca2.cut_s).abs() > 10.0, "axis sign_convention must invalidate memo: {t_sca1:?} vs {t_sca2:?}");
 }
