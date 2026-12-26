@@ -203,15 +203,25 @@ fn an_auto_vault_ring_with_no_room_for_the_stand_in_helix_is_refused_by_name() {
 /// #9237: stock above Top Z also stands on the core inside the outer ring. Each
 /// inner ring met it whole: 5.000 mm deep with 3 mm of extra stock. The Arc jobs
 /// did not post before the inner rings had steps. The first level of the rim
-/// takes the extra stock in one cut, as the note says.
+/// takes the extra stock in one cut, as the note says. In the last row a helix
+/// stands in for the Arc, and with no cap of its pitch it was 4.775 mm deep.
 #[test]
 fn an_auto_vault_steps_each_ring_down_through_stock_above_top_z() {
-    for (entry, over) in [("arc", 1.0), ("arc", 3.0), ("helix", 3.0), ("plunge", 3.0), ("ramp", 3.0)] {
-        let label = format!("{entry}, {over} mm over Top Z");
-        let t = vault_over((4.0, over), entry, true, 0.0, "auto", 1.0, 2.0).unwrap_or_else(|e| panic!("{label}: {e}"));
+    for (entry, center_cutting, so, over, helix, stepdown) in [
+        ("arc", true, 4.0, 1.0, 1.0, 2.0),
+        ("arc", true, 4.0, 3.0, 1.0, 2.0),
+        ("helix", true, 4.0, 3.0, 1.0, 2.0),
+        ("plunge", true, 4.0, 3.0, 1.0, 2.0),
+        ("ramp", true, 4.0, 3.0, 1.0, 2.0),
+        ("ramp", true, 4.99, 0.5, 1.0, 3.0),
+        ("arc", false, 4.5, 3.0, 4.0, 3.0),
+    ] {
+        let label = format!("{entry}, stepover {so}, {over} mm over Top Z, helix {helix}, stepdown {stepdown}");
+        let t = vault_over((so, over), entry, center_cutting, 0.0, "auto", helix, stepdown)
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
         let (d, g) = (deepest_from(&t, TOP + over), below_bowl(&t, 0.0));
         assert!(d > 0.9, "{label}: the path cuts the stock");
-        assert!(d <= over.max(2.0) + 1e-3, "{label}: {d:.3} mm deep; notes {:?}", t.path.notes);
+        assert!(d <= over.max(stepdown) + 1e-3, "{label}: {d:.3} mm deep; notes {:?}", t.path.notes);
         assert!(g <= 2e-3, "{label}: {g:.3} mm below the bowl; notes {:?}", t.path.notes);
     }
 }
@@ -228,7 +238,7 @@ fn a_helix_under_the_first_level_of_an_auto_vault_ring_starts_over_the_core() {
         ("ramp+helix", true, 4.99, 0.0, 1.0, 3.0),
         ("ramp+helix", true, 4.99, 3.0, 2.0, 3.0),
         ("ramp+plunge", false, 4.0, 0.0, 1.0, 3.0),
-        ("ramp+plunge", false, 4.0, 0.0, 2.0, 2.0),
+        ("ramp+plunge", false, 5.0, 0.0, 4.0, 2.0),
     ] {
         let label = format!("{entry}, stepover {so}, {over} mm over Top Z, helix {helix}, stepdown {stepdown}");
         let t = vault_over((so, over), entry, center_cutting, 0.0, "auto", helix, stepdown)
