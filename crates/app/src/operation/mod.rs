@@ -414,6 +414,7 @@ mod tab_stock;
 mod stock_top_law;
 // #9001: the shank and the holder on a lateral rapid.
 mod rapid_stack;
+mod round_cover;
 // #266: a tap judged at its thread's core.
 mod tap_core;
 pub mod tap_pair;

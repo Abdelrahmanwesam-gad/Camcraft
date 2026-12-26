@@ -38,6 +38,9 @@ mod copies;
 // #9212: copies on a stock that an earlier setup cut.
 #[path = "cut_carry_copies_9212.rs"]
 mod cut_carry;
+// #9258: the middle of a side of the round's mesh.
+#[path = "low_hop_round_9258.rs"]
+mod round_side;
 
 /// In front of the round: the holder is `deep` mm in it at the middle of the hop.
 fn front(deep: f64) -> [Hole; 2] {
@@ -55,10 +58,15 @@ fn corner(side: f64) -> [Hole; 2] {
 /// The findings, the hop, and what the post says. The drill reads the part: on
 /// the Stock it has no outline, and each low rapid is named for its cutter.
 fn hop(d: &mut Doc, holes: [Hole; 2]) -> (Vec<Warning>, usize, Result<(), String>) {
+    hop_at(d, holes, 12.0)
+}
+
+/// The same with the hop at `z`: the holder starts 12 mm over it.
+fn hop_at(d: &mut Doc, holes: [Hole; 2], z: f64) -> (Vec<Warning>, usize, Result<(), String>) {
     let w = &d.world;
     let tool = Tool { diameter: 6.0, flute_len: 8.0, shank_d: 6.0, shank_len: 4.0, holder_d: 20.0, holder_len: 25.0, ..catalog_tool("DR-0600") };
     d.history.execute(w, AddTool::new(w, "Drill", tool).expect("tool"));
-    let mut params = drill(0.0, 12.0, 3.0);
+    let mut params = drill(0.0, z, 3.0);
     if let OpParams::Drill { holes: at, .. } = &mut params {
         for (hole, (x, y)) in at.iter_mut().zip(holes) {
             hole.xy = Point2::new(x, y);
@@ -67,7 +75,7 @@ fn hop(d: &mut Doc, holes: [Hole; 2]) -> (Vec<Warning>, usize, Result<(), String
     d.add("Drill1", "Drill", SrcRef::Entity("part".into()), params);
     let tp = model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Drill1").expect("op")).expect("path");
     let long = |m: &camcraft_app::cl::Move| {
-        m.kind == MoveKind::Rapid && m.from.z.min(m.to.z) == 12.0 && (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 20.0
+        m.kind == MoveKind::Rapid && m.from.z.min(m.to.z) == z && (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 20.0
     };
     let link = tp.path.moves.iter().position(long).expect("a hole-to-hole rapid at Retract");
     (tp.warnings.clone(), link, posting::post_setup_unwritten(&d.world).map(|_| ()).map_err(|e| format!("{e:?}")))
