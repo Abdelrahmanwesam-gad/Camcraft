@@ -9,13 +9,20 @@ use camcraft_app::schema::PatternKind;
 
 use super::*;
 
+#[path = "block_of_others_9280.rs"]
+mod block_of_others;
+
 /// A block of 100 x 40 x 30. "Slot" and "Drill1" have a folder each, with 3 copies `apart` along Y-. Copy 3 is as far away as the
 /// block is wide, so it has a block of its own, and copy 2 stands between the two.
 #[derive(Clone, Copy)]
 struct Between {
     setup: &'static str,
-    /// The middle of the slot, 20 mm wide and down to Z10, and of the holes over its floor.
+    /// The middle of the slot, 20 mm wide and down to Z10.
     y: f64,
+    /// The holes are this far from the middle of the slot along Y.
+    beside: f64,
+    /// The height of the hop.
+    hop: f64,
     apart: f64,
     /// The copies that are on.
     slot: &'static [u32],
@@ -32,10 +39,10 @@ fn switch_of(d: &mut Doc, member: &str, copy: u32, on: bool) {
 
 impl Between {
     fn on(setup: &'static str, slot: &'static [u32], drill: &'static [u32]) -> Self {
-        Self { setup, y: -10.0, apart: 20.0, slot, drill, faced: false }
+        Self { setup, y: -10.0, beside: 0.0, hop: 12.0, apart: 20.0, slot, drill, faced: false }
     }
 
-    /// The document, and what the post says or the refusal of "Drill1". Its hop is at Z12, with a holder of 14 mm.
+    /// The document, and what the post says or the refusal of "Drill1". It has a holder of 14 mm.
     fn run(self) -> (Doc, Result<(), String>) {
         let mut d = Doc::new(30.0, None);
         d.activate(self.setup);
@@ -55,7 +62,7 @@ impl Between {
         let w = &d.world;
         let tool = Tool { diameter: 6.0, flute_len: 8.0, shank_d: 6.0, shank_len: 4.0, holder_d: 14.0, holder_len: 25.0, ..catalog_tool("DR-0600") };
         d.history.execute(w, AddTool::new(w, "Drill", tool).expect("tool"));
-        d.add("Drill1", "Drill", SrcRef::Entity("part".into()), drill(self.y, 12.0, 3.0));
+        d.add("Drill1", "Drill", SrcRef::Entity("part".into()), drill(self.y + self.beside, self.hop, 3.0));
         let w = &d.world;
         let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: self.apart };
         for member in ["Slot", "Drill1"] {

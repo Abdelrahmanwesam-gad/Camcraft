@@ -58,7 +58,7 @@ mod across;
 pub(crate) mod ahead;
 mod carried_cache;
 mod copies;
-pub(crate) use copies::places;
+pub(crate) use copies::{places, places_of_others};
 pub use copies::{CopyGap, copy_gap};
 pub(crate) mod credit;
 mod declared_over;

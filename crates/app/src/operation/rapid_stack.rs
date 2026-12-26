@@ -30,7 +30,10 @@ pub(super) struct TrueStock {
     /// The places of a path that a pattern folder posts at more than its own
     /// one (#9212). Empty for a path that is read at the first place only.
     places: Vec<[f64; 3]>,
-    /// There are more copies than are read one by one.
+    /// The places where only an operation ahead of another folder cuts (#9280).
+    others: Vec<[f64; 3]>,
+    /// There are more copies than are read one by one, or the program ahead
+    /// cannot be read.
     too_many: bool,
     /// What the operations ahead cut at each copy in the same way.
     cuts: Option<crate::rest::SharedCuts>,
@@ -46,11 +49,14 @@ impl TrueStock {
     pub(super) fn of(world: &flecs_ecs::prelude::World, op_name: &str, setup: Option<&str>, boxed: bool) -> Self {
         let carried = boxed.then(|| Carried::of(world, op_name, setup)).flatten();
         let places = crate::rest::places(world, op_name);
-        let too_many = places.len() > MOST_COPIES;
-        if places == [[0.0; 3]] || too_many {
-            return Self { carried, boxed, places: Vec::new(), too_many, cuts: None };
+        if places == [[0.0; 3]] {
+            return Self { carried, boxed, places: Vec::new(), others: Vec::new(), too_many: false, cuts: None };
         }
-        Self { carried, boxed, places, too_many, cuts: crate::rest::SharedCuts::of(world, op_name, setup).ok() }
+        let read = |v: &Vec<[f64; 3]>| v.len() <= MOST_COPIES;
+        match crate::rest::places_of_others(world, op_name, setup).ok().filter(|o| read(&places) && read(o)) {
+            Some(others) => Self { carried, boxed, places, others, too_many: false, cuts: crate::rest::SharedCuts::of(world, op_name, setup).ok() },
+            None => Self { carried, boxed, places: Vec::new(), others: Vec::new(), too_many: true, cuts: None },
+        }
     }
 
     /// The same in the frame of a 3+2 plane, without the cuts: they are upright.
@@ -60,7 +66,7 @@ impl TrueStock {
             let p = frame.to_local(Point3::new(c[0], c[1], c[2]));
             [p.x - zero.x, p.y - zero.y, p.z - zero.z]
         };
-        Self { carried: self.carried.as_ref().map(|c| c.in_plane(frame)), boxed: self.boxed, places: self.places.iter().map(turned).collect(), too_many: self.too_many, cuts: None }
+        Self { carried: self.carried.as_ref().map(|c| c.in_plane(frame)), boxed: self.boxed, places: self.places.iter().map(turned).collect(), others: self.others.iter().map(turned).collect(), too_many: self.too_many, cuts: None }
     }
 
     /// How the places see the blocks: the shift of each place from each block.
@@ -68,13 +74,19 @@ impl TrueStock {
     /// place, so a copy stands on a block before it when a point of the stock is
     /// in the two (`shared`). Without that proof it has a block of its own, and
     /// the path is read there too, as at the first place: no width of the stock
-    /// decides, so a wrong one can hide no block.
+    /// decides, so a wrong one can hide no block. A place where an operation
+    /// ahead of another folder cuts shows a block in the same way (#9280).
     fn shifts(&self, shared: impl Fn([f64; 3]) -> bool) -> Vec<[f64; 3]> {
         let from = |c: &[f64; 3], b: &[f64; 3]| [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
         let mut blocks = vec![[0.0; 3]];
         let mut own = false;
         for c in &self.places {
             own |= !shared(*c);
+            if blocks.iter().all(|b| !shared(from(c, b))) {
+                blocks.push(*c);
+            }
+        }
+        for c in &self.others {
             if blocks.iter().all(|b| !shared(from(c, b))) {
                 blocks.push(*c);
             }

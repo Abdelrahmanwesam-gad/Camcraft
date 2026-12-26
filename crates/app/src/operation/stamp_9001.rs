@@ -88,6 +88,15 @@ pub(in crate::operation) fn write(
         let places = crate::rest::places(world, op_name);
         if places != [[0.0; 3]] {
             places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
+            // #9280: a block stands where only an operation ahead of another folder cuts.
+            match crate::rest::places_of_others(world, op_name, setup) {
+                Ok(others) if others.is_empty() => {}
+                Ok(others) => {
+                    h.write(b"blocks-of-other-folders-9280");
+                    others.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
+                }
+                Err(_) => h.write(b"other-folders-not-read-9280"),
+            }
         }
     }
 }

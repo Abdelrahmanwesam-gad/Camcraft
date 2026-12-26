@@ -117,6 +117,27 @@ pub(crate) fn places(world: &World, name: &str) -> Vec<V> {
     Placing::of(world, name).map_or_else(|| vec![[0.0; 3]], |p| p.own.into_iter().map(|(_, c)| c).collect())
 }
 
+/// Where the operations ahead of the other folders cut, in the frame of the operation.
+fn cut_ahead(p: &Placing, chain: &Chain, turns: &[Vec<CarryTurn>]) -> Vec<V> {
+    let ops = chain.segments.iter().zip(turns).flat_map(|(s, t)| s.ops.iter().filter(|a| a.cut && !p.with(a)).map(move |a| (a, t)));
+    ops.flat_map(|(a, t)| p.places(a).into_iter().map(move |v| turned(t, v))).collect()
+}
+
+/// The places of [`cut_ahead`] where `name` has no copy of its own: a block can stand there too (#9280). None for an operation
+/// that is cut at its own place only.
+///
+/// # Errors
+/// As [`chain_of`].
+pub(crate) fn places_of_others(world: &World, name: &str, setup: Option<&str>) -> Result<Vec<V>, String> {
+    let Some(p) = Placing::of(world, name) else { return Ok(Vec::new()) };
+    let chain = chain_of(world, name, setup, false)?;
+    let mut out = cut_ahead(&p, &chain, &turns_after(&chain));
+    out.retain(|v| !near(*v, [0.0; 3]) && !p.own.iter().any(|(_, c)| near(*c, *v)));
+    out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    out.dedup_by(|a, b| near(*a, *b));
+    Ok(out)
+}
+
 /// The setup that the chain leads to, when it crosses one and declares a block of its own.
 fn declares(world: &World, chain: &Chain) -> Option<String> {
     let setup = chain.segments.last().filter(|_| chain.crosses())?.setup.clone();
@@ -245,10 +266,7 @@ fn seen_by_each(world: &World, p: &Placing, chain: &Chain) -> Result<Option<Vec<
         return Ok(None);
     }
     // Where the program cuts so far: a block can stand at a copy of another folder too (#9270).
-    let ahead = chain.segments.iter().zip(&turns).flat_map(|(s, t)| {
-        s.ops.iter().filter(|a| a.cut && !p.with(a)).flat_map(move |a| p.places(a).into_iter().map(move |v| turned(t, v)))
-    });
-    let places: Vec<V> = p.own.iter().map(|(_, c)| *c).chain(ahead).collect();
+    let places: Vec<V> = p.own.iter().map(|(_, c)| *c).chain(cut_ahead(p, chain, &turns)).collect();
     let (mut out, mut work) = (Vec::with_capacity(p.own.len()), 0usize);
     for (_, c) in &p.own {
         let mut met = false;
