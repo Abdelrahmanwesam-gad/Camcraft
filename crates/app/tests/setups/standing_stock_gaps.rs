@@ -85,7 +85,7 @@ fn a_carry_after_the_clip_still_reads_the_rim() {
 
 /// Setup1 with a block of 60 x 60 x `high` and no cut, probed when `probed`;
 /// Setup2 in the same hold, active, with its own stock.
-fn no_cut(high: f64, probed: bool) -> (World, History) {
+pub(super) fn no_cut(high: f64, probed: bool) -> (World, History) {
     let (world, mut h) = (new_world(), History::default());
     add_tool(&world, &mut h, "DR-0400");
     add_tool(&world, &mut h, "PRB-0400");

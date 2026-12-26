@@ -36,6 +36,7 @@ mod own_block_in_standing_stock;
 #[path = "setups/standing_stock_gaps.rs"] mod standing_stock_gaps; // #9164
 #[path = "setups/standing_stock_kinds.rs"] mod standing_stock_kinds; // #9164
 #[path = "setups/on_standing_top.rs"] mod on_standing_top; // #9272
+#[path = "setups/on_carried_top.rs"] mod on_carried_top; // #9330
 
 use flecs_ecs::prelude::World;
 
