@@ -13,13 +13,14 @@
 use flecs_ecs::prelude::World;
 
 use camcraft_app::accessory::{Accessory, JawChuck};
-use camcraft_app::commands::{AccessoryPlacement, ConfirmHang, CreateOperation, GenerateOperation, History, InsertAccessory, SetAccessory, SetStock};
+use camcraft_app::commands::{AccessoryPlacement, ConfirmHang, CreateOperation, GenerateOperation, History, InsertAccessory, SetAccessory, SetSetupStockSource, SetStock};
 use camcraft_app::drilling::{CycleChoice, Hole};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::Point3;
-use camcraft_app::operation::{Height, OpParams, SrcRef};
+use camcraft_app::operation::{Height, OpParams, SrcRef, TransferOp};
 use camcraft_app::schema::Location;
 use camcraft_app::seat_check::{self, Finding, Level};
+use camcraft_app::setup_stock::StockSource;
 use camcraft_app::stock::StockShape;
 
 use super::turning_transfer::{add_tool, sub_lathe};
@@ -108,23 +109,7 @@ fn a_piece_that_stage_1_worked_waits_for_the_users_look_at_the_machine() {
 /// down to 8). A chuck that is still set to the bar does not touch the piece: 2 mm on each side.
 #[test]
 fn a_bar_turned_smaller_ahead_of_the_transfer_is_held_at_the_diameter_of_the_bar() {
-    let (world, mut h) = carry_world(true, sub_lathe());
-    let bar = StockShape::Cylinder { diameter: 16.0, height: 44.0 };
-    let at = Location { pos: Point3::new(0.0, 0.0, -16.0), ..Location::default() };
-    h.execute(&world, SetStock::new(&world, bar, at).expect("the 16 mm bar"));
-    let rough = OpParams::ProfileRough {
-        tolerance: 0.05,
-        clearance_z: Height::fixed(40.0),
-        top_z: Height::fixed(28.0),
-        bottom_z: Height::fixed(4.0),
-        stepdown: 0.8,
-        stock_to_leave: 0.0,
-        feed: 150.0,
-        plunge_feed: 80.0,
-        picks: Default::default(),
-    };
-    h.execute(&world, CreateOperation::new(&world, "R0", "TN-1600-0R8", SrcRef::Entity("part".into()), rough).expect("R0"));
-    h.execute(&world, GenerateOperation::new(&world, "R0").expect("R0 generates"));
+    let (world, mut h) = turned_bar();
     hand_over(&world, &mut h, transfer());
     face_in_sub(&world, &mut h).expect("F1 generates in Sub");
     // Closed on the turned 12 mm: the piece is known to a cell only, so the user looks.
@@ -148,4 +133,61 @@ fn other_steel_in_the_receiving_setup_is_never_passed_over() {
     let holds = holds(&world);
     assert_eq!(holds.len(), 1, "{holds:?}");
     assert!(holds[0].fixture != CHUCK && holds[0].text().contains("cannot be judged"), "{}", holds[0].text());
+}
+
+/// Nothing works in Sub: T1 unloads the piece there, or Sub is idle, `own` with its own stock. The
+/// chuck of Sub is all that holds the piece when T1 has cut it off.
+#[test]
+fn the_grip_on_a_piece_that_no_later_operation_works_on_is_judged() {
+    for (unload, own) in [(true, false), (true, true), (false, false), (false, true)] {
+        let (world, mut h) = carry_world(true, sub_lathe());
+        hand_over(&world, &mut h, TransferOp { unload, ..transfer() });
+        if own {
+            h.execute(&world, SetSetupStockSource::new(&world, "Sub", StockSource::Own).expect("its own stock"));
+        }
+        assert_eq!(holds(&world), Vec::new(), "{unload} {own}: the chuck closes on the bar");
+        grip(&world, &mut h, 20.0);
+        let gate = camcraft_app::posting::verification_gate(&world);
+        let said = gate.iter().any(|p| p.contains(CHUCK) && p.contains("20.000") && p.contains("12.000") && p.contains("'T1'"));
+        assert!(said, "{unload} {own}: {gate:?}");
+    }
+}
+
+/// The 16 mm bar is turned to 12 mm where the chuck grips, and T1 unloads the piece.
+#[test]
+fn the_grip_on_a_worked_piece_that_is_unloaded_is_judged() {
+    for (d, own, says) in [(16.0, false, "inside that"), (12.0, false, "one grid cell"), (12.0, true, "set the stock of 'Sub'")] {
+        let (world, mut h) = turned_bar();
+        hand_over(&world, &mut h, TransferOp { unload: true, ..transfer() });
+        if own {
+            h.execute(&world, SetSetupStockSource::new(&world, "Sub", StockSource::Own).expect("its own stock"));
+        }
+        if d > 12.0 {
+            grip(&world, &mut h, d);
+        }
+        let gate = camcraft_app::posting::verification_gate(&world);
+        assert!(gate.iter().any(|p| p.contains(CHUCK) && p.contains(says)), "{d} {own}: {gate:?}");
+    }
+}
+
+/// The document with a 16 mm bar that R0 turns to 12 mm where the chuck of Sub grips.
+fn turned_bar() -> (World, History) {
+    let (world, mut h) = carry_world(true, sub_lathe());
+    let bar = StockShape::Cylinder { diameter: 16.0, height: 44.0 };
+    let at = Location { pos: Point3::new(0.0, 0.0, -16.0), ..Location::default() };
+    h.execute(&world, SetStock::new(&world, bar, at).expect("the 16 mm bar"));
+    let rough = OpParams::ProfileRough {
+        tolerance: 0.05,
+        clearance_z: Height::fixed(40.0),
+        top_z: Height::fixed(28.0),
+        bottom_z: Height::fixed(4.0),
+        stepdown: 0.8,
+        stock_to_leave: 0.0,
+        feed: 150.0,
+        plunge_feed: 80.0,
+        picks: Default::default(),
+    };
+    h.execute(&world, CreateOperation::new(&world, "R0", "TN-1600-0R8", SrcRef::Entity("part".into()), rough).expect("R0"));
+    h.execute(&world, GenerateOperation::new(&world, "R0").expect("R0 generates"));
+    (world, h)
 }

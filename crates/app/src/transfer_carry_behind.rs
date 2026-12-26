@@ -32,6 +32,9 @@ use crate::setup_stock::{self, StockSource};
 pub(super) fn still_held(world: &World, name: &str, from: &str) -> Option<String> {
     let held = held(world, from, true, false)?;
     let (what, first) = (held.what(), held.setup);
+    if first == from {
+        return Some(format!("{name}: {what} stands in this chuck, and a piece that came by a transfer is not handed on - finish it in '{from}'"));
+    }
     Some(format!(
         "{name}: setup '{from}' states its own stock, but {what} still stands in the same chuck, and a transfer reads only the stock and the operations of '{from}': put the work of '{first}' and the transfer in one setup"
     ))

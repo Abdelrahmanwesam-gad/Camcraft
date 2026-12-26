@@ -113,6 +113,19 @@ fn in_setup(world: &World, op: &Operation, setup: &str) -> bool {
     crate::setup::effective(world, op.setup.as_deref()).as_deref() == Some(setup)
 }
 
+/// The transfer that cuts a piece off into the chuck of setup `to`, and its setup, when `to` has no
+/// operation: only that chuck holds the piece then, and no later check reads it.
+pub(crate) fn cut_piece_into(world: &World, to: &str) -> Option<(String, String)> {
+    let ops = program(world);
+    if ops.iter().any(|(_, _, o)| in_setup(world, o, to)) {
+        return None;
+    }
+    ops.into_iter().find_map(|(name, _, o)| match &o.params {
+        OpParams::Transfer(t) if t.part_off.is_some() && t.to_setup == to => Some((name, crate::setup::effective(world, o.setup.as_deref())?)),
+        _ => None,
+    })
+}
+
 /// The last transfer of setup `from` that hands the part to `to`, and the operations of `from`
 /// ahead of it.
 fn transfer_into(world: &World, from: &str, to: &str) -> Option<(String, Entity, TransferOp, Vec<ProgramOp>)> {

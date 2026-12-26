@@ -371,10 +371,10 @@ pub fn holds(world: &World, f: &Finding) -> bool {
     f.level == Level::Hold && first_op(world, f).is_some()
 }
 
-/// The first operation of the program that cuts in the setup of `f`.
+/// The first operation of the program that cuts in the setup of `f`, else the transfer that gives it a piece.
 fn first_op(world: &World, f: &Finding) -> Option<String> {
     let here = |e: &flecs_ecs::prelude::Entity| crate::program_entry::effective_setup(world, e).as_deref() == Some(f.setup.as_str());
-    crate::active_program::active(world).into_iter().find(|(_, e)| here(e)).map(|(n, _)| n)
+    crate::active_program::active(world).into_iter().find(|(_, e)| here(e)).map(|(n, _)| n).or_else(|| crate::transfer_carry::cut_piece_into(world, &f.setup).map(|(n, _)| n))
 }
 
 /// What a written program of `setups` says besides: each seat that was not

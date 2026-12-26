@@ -12,6 +12,8 @@
 //!   piece that stage 1 cut is read from its field, all round and over the whole grip: a
 //!   difference of more than one grid cell holds the post, and what fits within the cell is
 //!   compared with the machine by the user, as each stock that is known to a cell only.
+//! - **A setup with no work is judged too** when a transfer cuts a piece off into its chuck: the
+//!   chuck holds that piece alone. A hand-over that cannot be read holds the post then.
 //! - **Other steel of the setup is not judged**, and holds the post: the columns that the other
 //!   rules read cannot be made from a turned program.
 
@@ -23,7 +25,7 @@ use crate::geometry::Point3;
 use crate::held_stock::TOL;
 use crate::stock::StockShape;
 use crate::transfer_carry::{self, Grab};
-use crate::{active_program, model, setup};
+use crate::{active_program, model, setup, setup_stock};
 
 /// In how many directions the piece is read round the chuck's axis.
 const AROUND: u32 = 24;
@@ -39,8 +41,16 @@ pub(super) fn judged(
     word: Option<&Hang>,
     out: &mut Vec<Finding>,
 ) -> bool {
-    let Some(Ok(grab)) = transfer_carry::grab(world, from, name) else { return false };
     let held = |s: &Steel, what: String| finding(&s.name, name, from, Level::Hold, NOT_KNOWN, what);
+    let grab = match transfer_carry::grab(world, from, name) {
+        Some(Ok(grab)) => grab,
+        Some(Err(why)) if transfer_carry::cut_piece_into(world, name).is_some() => {
+            let seats = tagged.iter().filter(|s| has_seat(&s.def));
+            out.extend(seats.map(|s| held(s, format!("its grip on the piece that is cut off cannot be judged: {why}"))));
+            return true;
+        }
+        _ => return false,
+    };
     for s in tagged.iter().filter(|s| has_seat(&s.def)) {
         if s.name != grab.chuck.0 {
             let why = format!("its seat cannot be judged: '{}' hands over a turned piece, and only the chuck that grips it is read", grab.transfer);
@@ -99,6 +109,12 @@ fn grip(world: &World, grab: &Grab) -> Result<Fit, String> {
         } else {
             Fit::Exact
         });
+    }
+    if setup_stock::effective(world, &grab.to) == Some(setup_stock::StockSource::Own) {
+        return Err(format!(
+            "the piece is read only where setup '{}' takes it as its stock - set the stock of '{0}' to what setup '{}' leaves",
+            grab.to, grab.from
+        ));
     }
     let handed = transfer_carry::carried_stock(world, &grab.to)?;
     let cell = handed.cell;
