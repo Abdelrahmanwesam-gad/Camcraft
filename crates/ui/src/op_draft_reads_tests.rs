@@ -290,3 +290,30 @@ fn the_page_remembers_what_was_typed_and_not_what_the_tools_brought() {
     assert_eq!(op.origins.of(Number::Feed), Origin::Given, "nobody typed the feed");
     assert!(state.op_ui.followed.is_none(), "the page has nothing left to send");
 }
+
+/// While the page is open, tools are tried from the numbers of before the first try,
+/// and the first tool gives them back. A change that has landed does not go up again.
+#[test]
+fn trying_tools_on_the_page_costs_no_typed_feed_and_a_landed_tool_does() {
+    let mut state = two_pockets();
+    let tool = |state: &State, n: &str| model::find_by_name(&state.world, n).and_then(|e| model::tool_of(&state.world, &e)).expect("tool");
+    let (first, other) = (tool(&state, TOOL), tool(&state, OTHER));
+    let slower = camcraft_app::tools::Tool { rpm: first.rpm * 0.5, feed: first.feed * 0.5, flutes: first.flutes, cutting: Vec::new(), ..other };
+    state.execute_edit(camcraft_app::commands::ChangeTool::new(&state.world, OTHER, slower).expect("half the speed"));
+    let feed = |state: &State| camcraft_app::cutting::feed_of(&state.op_ui.params).expect("a feed");
+    open(&mut state, "Rough");
+    if let OpParams::Pocket { feed, .. } = &mut state.op_ui.params {
+        *feed = 500.0;
+    }
+    for (tool, want) in [(OTHER, 250.0), (TOOL, 500.0), (OTHER, 250.0), (TOOL, 500.0), (OTHER, 250.0)] {
+        state.put_tool_in_draft(tool);
+        assert_eq!(feed(&state), want, "{tool}");
+    }
+    state.apply_operation_params("Rough");
+    state.drain_actions();
+    let op = live(&state, "Rough");
+    assert_eq!((op.tool.as_str(), camcraft_app::cutting::feed_of(&op.params)), (OTHER, Some(250.0)));
+    state.put_tool_in_draft(TOOL);
+    assert_eq!(feed(&state), 250.0, "it does not go up by itself");
+    assert!(state.kept_words().is_some_and(|w| w.starts_with("F250 kept, not raised to F500")), "{:?}", state.kept_words());
+}

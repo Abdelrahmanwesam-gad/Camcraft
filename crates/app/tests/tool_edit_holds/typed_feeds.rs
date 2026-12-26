@@ -27,13 +27,12 @@ fn a_suggestion_keeps_what_the_other_feeds_were_typed_for() {
         d.take("D20");
         let k = d.op().spindle_rpm.unwrap_or(2228.0) / 2228.0;
         let OpParams::Contour { plunge_feed, finish_feed, .. } = d.op().params else { panic!("a contour") };
-        assert_eq!((plunge_feed, finish_feed), ((35.0 * k).floor(), Some((40.0 * k).floor())), "own speed {own_speed:?}");
+        assert_eq!((plunge_feed, finish_feed), ((35.0 * k.min(slower / 2228.0)).floor(), Some((40.0 * k.min(slower / 2228.0)).floor())), "own speed {own_speed:?}");
         assert!(cutting::feed_of(&d.op().params).is_some_and(|f| f > 0.0));
     }
 }
 
-/// The program lowers the speed of the tool: each typed feed goes down with it. A
-/// speed that the user types leaves them.
+/// A lower speed of the tool takes each typed feed down, also one that the user types.
 #[test]
 fn each_typed_feed_goes_down_with_a_speed_that_the_program_lowers() {
     let typed = |d: &Doc| match &d.op().params {
@@ -58,7 +57,7 @@ fn each_typed_feed_goes_down_with_a_speed_that_the_program_lowers() {
     assert_eq!((typed(&d), d.tool("T").rpm), (half, 6000.0), "the hold of the tool");
     let op = d.op();
     let words = camcraft_app::operation::feed_hold::words(&d.w, &op, &d.tool("T")).expect("the page says it");
-    assert!(words.contains("typed feed 600 -> 300 mm/min at 6000 rpm") && words.contains("typed ramp entry feed 240 -> 120"), "{words}");
+    assert!(words.contains("typed feed 600, held at 300 mm/min") && words.contains("typed ramp entry feed 240, held at 120"), "{words}");
     d.edit("T", |t| t.shank_len += 1.0);
     assert_eq!(typed(&d), half, "nothing goes down twice");
     d.h.undo(&d.w);
@@ -72,7 +71,7 @@ fn each_typed_feed_goes_down_with_a_speed_that_the_program_lowers() {
     });
     d.edit("T", |t| t.shank_len += 1.0);
     assert_eq!(typed(&d), [500.0, 60.0, 150.0, 120.0]);
-    // An axis of the fast machine held the feed: it is one for the speed of there.
+    // An axis limit held the feed: that is no feed per tooth of anybody.
     let mut d = start();
     let axis = |n: &str| AxisLimits { name: n.into(), feed: Some(400.0), ..Default::default() };
     let m = Machine { model: "S".into(), kind: Some("mill".into()), axes: vec![axis("X"), axis("Y")], ..Default::default() };
@@ -81,10 +80,10 @@ fn each_typed_feed_goes_down_with_a_speed_that_the_program_lowers() {
     assert_eq!(typed(&d)[0], 400.0);
     d.machine(Some(6000.0));
     d.edit("T", |t| t.shank_len += 1.0);
-    assert_eq!(typed(&d)[0], 200.0);
+    assert_eq!(typed(&d)[0], 300.0);
     let mut d = start();
     d.edit("T", |t| t.rpm = 6000.0);
-    assert_eq!(typed(&d), full, "a speed that the user types");
+    assert_eq!(typed(&d), half, "a speed that the user types");
     // Its own speed is the word of the user: the post names one that is too high.
     let mut d = start();
     d.type_in(Some(12000.0), |_| {});
@@ -175,4 +174,92 @@ fn a_suggestion_on_one_operation_lowers_the_typed_feed_of_the_other() {
     });
     d.h.execute(&d.w, ApplyCuttingData::new(&d.w, "Other").expect("suggestion"));
     assert_eq!((d.tool("T").cutting[0].rpm, d.feeds().0), (slower, 20.0));
+}
+
+/// A feed that the chip table takes from another tool means that tool's own feed from
+/// then on, for its own teeth: also at the next change of the speed.
+#[test]
+fn a_feed_that_gave_way_counts_with_the_teeth_of_its_new_tool() {
+    let grade = |t: Tool| Tool { tool_material: Some(ToolMaterial::Carbide), ..t };
+    let small = grade(with(mill(3.0, 1, 12000.0, 600.0), &[CuttingRow::plain(Some(STEEL), 12000.0, 120.0)]));
+    let mut d = Doc::new(&[("D16", grade(mill(16.0, 4, 2400.0, 800.0))), ("D3", small)], Some(STEEL), None);
+    d.add("2D Pocket", "D16");
+    d.type_in(None, |p| {
+        if let OpParams::Pocket { feed, .. } = p {
+            *feed = 880.0;
+        }
+    });
+    d.take("D3");
+    assert_eq!(d.feeds().0, 120.0, "its own 0.010 mm for its one tooth");
+    d.edit("D3", |t| t.cutting[0].rpm = 6000.0);
+    assert_eq!(d.feeds().0, 60.0, "half the speed, half the feed");
+}
+
+/// A suggestion states its speed also where that number stands already: another tool
+/// counts from it, not from the speed that was typed before.
+#[test]
+fn a_suggestion_states_a_speed_that_stands_already() {
+    let grade = |t: Tool| Tool { tool_material: Some(ToolMaterial::Carbide), ..t };
+    let mut d = Doc::new(&[("D1", grade(mill(1.0, 2, 50000.0, 500.0))), ("D25", grade(mill(25.0, 2, 2292.0, 500.0)))], Some(ALU), Some(2600.0));
+    d.add("2D Pocket", "D25");
+    d.type_in(Some(3500.0), |_| {});
+    d.take("D1");
+    assert_eq!(d.op().spindle_rpm, Some(2600.0), "held to the machine");
+    d.h.execute(&d.w, ApplyCuttingData::new(&d.w, "Op").expect("suggestion"));
+    assert_eq!(d.op().spindle_rpm, Some(2600.0), "the machine holds the suggestion too");
+    d.take("D25");
+    assert_eq!(d.op().spindle_rpm, Some(104.0), "Vc 8 of the suggestion on 25 mm");
+}
+
+/// A project of before does not say for which speed a feed was typed. On a machine that
+/// is slower than the tool the higher speed counts: too low, never too high.
+#[test]
+fn a_typed_feed_of_a_project_of_before_counts_from_the_speed_of_its_tool() {
+    let mut d = Doc::new(&[("T", mill(6.0, 2, 12000.0, 1200.0))], None, None);
+    d.add("2D Pocket", "T");
+    d.type_in(None, |p| {
+        if let OpParams::Pocket { feed, .. } = p {
+            *feed = 600.0;
+        }
+    });
+    let mut file: serde_json::Value = serde_json::from_str(&camcraft_app::project::save_text(&d.w).expect("save")).expect("json");
+    for e in file["entities"].as_array_mut().expect("entities") {
+        if let Some(op) = e.get_mut("operation").and_then(|op| op.as_object_mut()) {
+            assert!(op["origins"]["intent"].is_object(), "the file has it");
+            op.remove("origins");
+        }
+    }
+    let w = new_world();
+    camcraft_app::project::open(&w, &file.to_string()).expect("open");
+    let mut d = Doc { w, h: History::default() };
+    d.machine(Some(6000.0));
+    assert_eq!(d.feeds().0, 600.0);
+    d.edit("T", |t| t.shank_len += 1.0);
+    assert_eq!((d.tool("T").rpm, d.feeds().0), (6000.0, 300.0));
+}
+
+/// A patch that names a ramp or an entry feed states it, also with the number that a
+/// change left.
+#[test]
+fn a_patch_that_names_a_ramp_feed_states_it() {
+    let mut d = Doc::new(&[("A", mill(6.0, 2, 6000.0, 600.0)), ("B", mill(6.0, 2, 3000.0, 300.0)), ("C", mill(6.0, 2, 1500.0, 100.0))], None, None);
+    let ramp = |d: &Doc| match &d.op().params {
+        OpParams::Contour { links, .. } => links.approach.ramp_feed,
+        other => panic!("a contour: {other:?}"),
+    };
+    d.add("2D Contour", "A");
+    d.type_in(None, |p| {
+        if let OpParams::Contour { links, .. } = p {
+            links.approach.ramp_feed = 300.0;
+        }
+    });
+    d.machine(Some(4000.0));
+    d.take("B");
+    assert_eq!(ramp(&d), 150.0);
+    let patch = serde_json::json!({ "links": { "approach": { "ramp_feed": 150.0 } } });
+    d.h.execute(&d.w, EditOperationParams::with_params_patch(&d.w, "Op", &patch).expect("patch"));
+    let words = camcraft_app::operation::feed_hold::words(&d.w, &d.op(), &d.tool("B"));
+    assert_eq!(words, None, "150 is what was typed now");
+    d.take("C");
+    assert_eq!(ramp(&d), 75.0);
 }

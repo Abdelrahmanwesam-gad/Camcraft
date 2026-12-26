@@ -60,7 +60,7 @@ fn a_row_that_is_in_force_nowhere_stays_as_typed() {
 }
 
 #[test]
-fn a_stored_unknown_row_in_force_is_held_and_keeps_its_feed() {
+fn a_stored_unknown_row_in_force_is_held_and_keeps_its_feed_per_tooth() {
     let (w, mut h) = job(Some(12_000.0));
     let unknown = CuttingRow { stepdown: Some(2.0), ..CuttingRow::plain(None, 9500.0, 1800.0) };
     h.execute(&w, ChangeTool::new(&w, "EM", Tool { cutting: vec![unknown, ALU_ROW], ..read(&w, "EM") }).expect("table"));
@@ -69,7 +69,7 @@ fn a_stored_unknown_row_in_force_is_held_and_keeps_its_feed() {
     h.execute(&w, cmd);
     let t = read(&w, "EM");
     let row = t.cutting.iter().find(|r| r.is_unknown()).expect("the stored row");
-    assert_eq!((row.rpm, row.feed, row.stepdown), (12_000.0, 1800.0, Some(2.0)));
+    assert_eq!((row.rpm, row.feed, row.stepdown), (12_000.0, 2273.0, Some(2.0)));
 }
 
 #[test]

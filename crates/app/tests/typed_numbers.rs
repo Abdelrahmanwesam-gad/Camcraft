@@ -91,8 +91,7 @@ fn a_typed_feed_stays_when_the_material_changes() {
     }
 }
 
-/// Another name of the tool is the same tool: a faster material does not raise the
-/// typed feed over the typed number, as it could on another tool.
+/// Another name of the tool is the same tool: the typed feed stays what it is.
 #[test]
 fn a_typed_feed_knows_its_tool_by_the_new_name() {
     let t = mill(&[row(STEEL, 9000.0, 1800.0), row(BRASS, 12000.0, 2400.0)]);
@@ -103,20 +102,20 @@ fn a_typed_feed_knows_its_tool_by_the_new_name() {
     assert_eq!(numbers(&op(&w, "Op")).0, 600.0, "half the speed");
     h.execute(&w, camcraft_app::commands::RenameTool::new(&w, "T", "NAMED").expect("name"));
     h.execute(&w, SetStockMaterial::new(&w, BRASS).expect("brass"));
-    assert_eq!(numbers(&op(&w, "Op")).0, 1200.0);
+    assert_eq!(numbers(&op(&w, "Op")).0, 600.0, "it does not go up by itself");
 }
 
-/// An edit of the tool leaves a typed feed as it stands, and what it was typed for
-/// is not lost: the next change counts from that, not from the edited tool.
+/// An edit of the speed of the tool takes a typed feed along, and what it was typed
+/// for is not lost: the next change counts from that, not from the edited tool.
 #[test]
-fn a_typed_feed_stays_under_an_edit_of_its_tool_and_counts_from_the_first_one() {
+fn a_typed_feed_goes_with_an_edit_of_its_tool_and_counts_from_the_first_one() {
     let t = mill(&[row(STEEL, 9000.0, 1800.0)]);
     let (w, mut h) = doc(&[("T", Tool { rpm: 4500.0, ..t })], STEEL);
     add(&w, &mut h, "Op", "T");
     typed(&w, &mut h, |f, _, _| *f = 1200.0);
     let slower = Tool { cutting: vec![row(STEEL, 4500.0, 900.0)], ..tool(&w, "T") };
     h.execute(&w, camcraft_app::commands::ChangeTool::new(&w, "T", slower).expect("edit"));
-    assert_eq!(numbers(&op(&w, "Op")), (1200.0, 225.0, 3.0), "only the plunge feed follows");
+    assert_eq!(numbers(&op(&w, "Op")), (600.0, 225.0, 3.0), "half the speed");
     h.execute(&w, SetStockMaterial::new(&w, None).expect("no material"));
     assert_eq!(numbers(&op(&w, "Op")).0, 600.0, "typed for S9000, and S4500 runs");
 }
@@ -303,7 +302,7 @@ fn a_typed_drill_speed_takes_the_feed_per_revolution_of_the_new_material() {
 
 /// The mirror case: the feed is typed, the speed is not. The speed is the new
 /// row's, and the feed goes down with it: its feed per tooth stays. A chip over the
-/// table is said. In the first material the typed number stands again.
+/// table is said. A faster material does not raise it.
 #[test]
 fn a_typed_feed_keeps_its_feed_per_tooth_at_the_speed_of_the_new_material() {
     let alu = Some(WorkMaterial::Aluminium6061);
@@ -320,9 +319,9 @@ fn a_typed_feed_keeps_its_feed_per_tooth_at_the_speed_of_the_new_material() {
     assert!(camcraft_app::chip_pair::problem(&w, "Op", &o, &tool(&w, "T"), rpm).is_some(), "the check of the post says it too");
     assert_eq!(kept, [("Op".to_owned(), "0.042 mm/tooth kept: F250, chip load x1.04 of the Mild steel table".to_owned())]);
     let cmd = SetStockMaterial::new(&w, alu).expect("aluminium");
-    assert_eq!(cmd.kept(), [("Op".to_owned(), "0.042 mm/tooth kept: F2000".to_owned())]);
+    assert_eq!(cmd.kept(), [("Op".to_owned(), "F250 kept, not raised to F2000 (0.042 mm/tooth)".to_owned())]);
     h.execute(&w, cmd);
-    assert_eq!(numbers(&op(&w, "Op")).0, 2000.0);
+    assert_eq!(numbers(&op(&w, "Op")).0, 250.0);
 }
 
 /// A file that a person or another program changed: a name under both words
@@ -335,11 +334,11 @@ fn a_name_under_both_words_of_the_file_is_typed() {
     assert_eq!((o.of(Number::Feed), o.of(Number::Plunge), o.of(Number::Stepdown)), (Origin::Typed, Origin::Given, Origin::Unknown));
 }
 
-/// The shipped example projects are documents of before: no number of an
-/// operation without a mark moves when the file opens, when its tools are edited
-/// or when another machine comes.
+/// The shipped example projects are documents of before: no number of an operation
+/// without a mark moves when the file opens or when another machine comes. A slower
+/// tool takes its feeds down, and changes nothing else.
 #[test]
-fn an_edit_beside_an_operation_of_a_saved_document_moves_none_of_its_numbers() {
+fn an_edit_beside_an_operation_of_a_saved_document_only_takes_its_feeds_down() {
     use camcraft_app::commands::{ChangeTool, LoadMachine};
     use camcraft_app::machine::{AxisLimits, Machine};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
@@ -355,7 +354,7 @@ fn an_edit_beside_an_operation_of_a_saved_document_moves_none_of_its_numbers() {
         }
     }
     let operations = |w: &World| -> Vec<(String, Operation)> {
-        model::named_entities(w).into_iter().filter_map(|(n, e)| model::operation_of(w, &e).map(|op| (n, op))).filter(|(_, op)| op.origins.is_empty()).collect()
+        model::named_entities(w).into_iter().filter_map(|(n, e)| model::operation_of(w, &e).map(|op| (n, op))).collect()
     };
     let (mut seen, mut edits) = (0, 0);
     for file in &files {
@@ -374,12 +373,23 @@ fn an_edit_beside_an_operation_of_a_saved_document_moves_none_of_its_numbers() {
                 edits += 1;
             }
         }
+        let edited = operations(&w);
+        for ((name, was), (_, now)) in before.iter().zip(&edited) {
+            let feed = |op: &Operation| camcraft_app::cutting::feed_of(&op.params).unwrap_or(0.0);
+            assert!(feed(now) <= feed(was) && now.spindle_rpm == was.spindle_rpm, "{}: {name}", file.display());
+            let mut p = was.params.clone();
+            if let (Some(f), Some(v)) = (camcraft_app::cutting::feed_mut(&mut p), camcraft_app::cutting::feed_of(&now.params)) {
+                *f = v;
+            }
+            let steps = |p: &mut OpParams| cutting_rows::steps_mut(p).0.copied();
+            assert_eq!(steps(&mut p), steps(&mut now.params.clone()), "{}: {name}", file.display());
+        }
         let axes = ["X", "Y", "Z"].map(|n| AxisLimits { name: n.into(), feed: Some(10.0), ..Default::default() }).to_vec();
         let slow = Machine { model: "M".into(), kind: Some("mill".into()), spindle_max: Some(100.0), axes, ..Default::default() };
         if let Ok(cmd) = LoadMachine::new(&w, "m.mch".into(), Some(slow)) {
             h.execute(&w, cmd);
         }
-        assert_eq!(operations(&w), before, "{}", file.display());
+        assert_eq!(operations(&w), edited, "{}: another machine", file.display());
     }
     eprintln!("{} projects, {seen} operations, {edits} tool edits", files.len());
     assert!(seen > 50 && edits > 50, "the examples were read: {seen} operations, {edits} edits");

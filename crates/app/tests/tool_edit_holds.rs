@@ -189,7 +189,7 @@ fn a_typed_speed_or_feed_of_a_tool_is_held_as_a_pair() {
     assert_eq!(pair(&d), (10000.0, 1000.0));
     let mut d = Doc::new(&[("T", mill(6.0, 4, 9500.0, 1800.0))], None, Some(12000.0));
     let note = d.edit("T", |t| t.rpm = 30000.0);
-    assert_eq!(pair(&d), (12000.0, 1800.0), "less per tooth than at S9500");
+    assert_eq!(pair(&d), (12000.0, 2273.0), "the feed per tooth of S9500");
     assert_eq!(note.as_deref(), Some("spindle speed 30000 rpm held to the machine's maximum 12000"));
     // An inch document says its own unit.
     let mut d = fast();

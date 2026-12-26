@@ -226,7 +226,7 @@ fn a_kept_feed_is_made_for_the_speed_that_the_machine_runs() {
     add(&w, &mut h, "2D Pocket", "OLD", &old);
     type_feed(&w, &mut h, 700.0);
     h.execute(&w, EditOperationLinks::new(&w, "Op", Some("NEW"), None).expect("tool"));
-    assert_eq!(pocket(&w), (875.0, 250.0), "700 at S4000 is 875 at S5000; the plunge is the tool's 500, halved");
+    assert_eq!(pocket(&w), (700.0, 250.0), "700 at S4000 would be 875 at S5000; the plunge is the tool's 500, halved");
 }
 
 #[test]
@@ -305,7 +305,7 @@ fn a_typed_feed_is_limited_by_the_feed_at_the_speed_of_the_machine() {
     add(&w, &mut h, "2D Pocket", "OLD", &old);
     type_feed(&w, &mut h, 700.0);
     h.execute(&w, EditOperationLinks::new(&w, "Op", Some("NEW"), None).expect("tool"));
-    assert_eq!(pocket(&w).0, 1000.0, "700 x 5000 / 2000 is 1750");
+    assert_eq!(pocket(&w).0, 700.0, "700 x 5000 / 2000 is 1750, and a typed feed does not go up");
 }
 
 /// A lathe does not run a pocket: it moves no number of it, and the mill finds the
@@ -327,9 +327,9 @@ fn a_machine_that_does_not_run_the_operation_moves_no_number() {
     load(&mut h, "lathe", 300.0);
     assert_eq!(op(&w).params, first.params, "on the lathe");
     load(&mut h, "mill", 700.0);
-    assert_eq!(pocket(&w), (700.0, 450.0), "on a slower mill");
+    assert_eq!(op(&w), first, "on a slower mill: the post names it");
     load(&mut h, "mill", 2000.0);
-    assert_eq!(pocket(&w), (1800.0, 450.0), "the feeds of the tool again");
+    assert_eq!(op(&w), first);
     for _ in 0..3 {
         h.undo(&w);
     }
@@ -337,7 +337,7 @@ fn a_machine_that_does_not_run_the_operation_moves_no_number() {
     use camcraft_app::commands::{CreateSetup, SetOperationSetup, SetSetupMachine};
     h.execute(&w, CreateSetup::new(&w, None, None).expect("setup"));
     h.execute(&w, CreateSetup::new(&w, None, Some("Setup1")).expect("setup"));
-    for (kind, feeds) in [("lathe", (1800.0, 400.0)), ("mill", (300.0, 300.0))] {
+    for (kind, feeds) in [("lathe", (1800.0, 400.0)), ("mill", (1800.0, 400.0))] {
         h.execute(&w, SetSetupMachine::new(&w, "Setup2", Some(("l.mch".into(), Some(machine(kind, 300.0))))).expect("mount"));
         h.execute(&w, SetOperationSetup::new(&w, "Op", Some("Setup2")).expect("move"));
         assert_eq!(pocket(&w), feeds, "moved to a {kind}");

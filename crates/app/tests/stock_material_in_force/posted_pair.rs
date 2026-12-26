@@ -40,8 +40,8 @@ fn a_typed_operation_feed_keeps_its_feed_per_tooth_through_material_changes() {
         *feed = 333.0;
     }
     h.execute(&w, camcraft_app::commands::EditOperationParams::new(&w, "Pocket1", p).expect("typed feed"));
-    // Typed at the tool's own S9500: at S1500 of steel, at S9000 of aluminium.
-    for (m, want) in [(Some(WorkMaterial::MildSteel), 52.0), (Some(WorkMaterial::Aluminium6061), 315.0), (Some(WorkMaterial::MildSteel), 52.0), (None, 333.0)] {
+    // Typed at the tool's own S9500: at S1500 of steel. It does not go up by itself.
+    for (m, want) in [(Some(WorkMaterial::MildSteel), 52.0), (Some(WorkMaterial::Aluminium6061), 52.0), (Some(WorkMaterial::MildSteel), 52.0), (None, 52.0)] {
         h.execute(&w, SetStockMaterial::new(&w, m).expect("stock material"));
         let feed = cutting::feed_of(&op_of(&w, "Pocket1").params);
         eprintln!("{m:?}: feed {feed:?}");
@@ -80,10 +80,10 @@ fn a_row_speed_edit_stales_the_operation_and_a_feed_typed_for_another_speed_is_r
     let edited = cutting_rows::with_row_speed(&t, Some(WorkMaterial::MildSteel), 1200.0, None);
     h.execute(&w, camcraft_app::commands::ChangeTool::new(&w, "EM", edited).expect("row edit"));
     assert_eq!(status(&w), OpStatus::Stale, "a posted speed that moved reads out of date");
-    // The pair the post would write: feed 2000 at the row's speed over the table's chip load.
+    // The pair the post would write: the feed per tooth of F2000 at S1500, over the table.
     h.execute(&w, GenerateOperation::new(&w, "Face1").expect("regenerate"));
     let said = camcraft_app::chip_pair::problems(&w);
-    assert!(said.iter().any(|p| p.starts_with("Face1: feed 2000 at 1200 rpm") && p.contains("mm/tooth")), "{said:?}");
+    assert!(said.iter().any(|p| p.starts_with("Face1: feed 1600 at 1200 rpm") && p.contains("mm/tooth")), "{said:?}");
 }
 
 /// A generated Face on the 4 mm two-flute cutter with a steel and an aluminium row (v3 probes N1 and N8a).
@@ -141,7 +141,16 @@ fn a_row_speed_edit_on_the_document_material_is_stale_and_checked() {
     assert_eq!(status_of(&w, "Face1"), OpStatus::Stale);
     h.execute(&w, GenerateOperation::new(&w, "Face1").expect("regenerate"));
     let gate = camcraft_app::posting::verification_gate(&w);
-    // The stated F1200 of S12000 went to F150 with the steel row; the typing error leaves it.
+    // The stated F1200 of S12000 went to F150 with the steel row, and to F15 with the typing error.
+    assert_eq!((cutting::feed_of(&op.params), gate.iter().any(|p| p.contains("mm/tooth"))), (Some(15.0), false), "{gate:?}");
+    // F150 typed for that speed is the pair that the check is for.
+    let mut p = op.params;
+    if let OpParams::Face { feed, .. } = &mut p {
+        *feed = 150.0;
+    }
+    h.execute(&w, camcraft_app::commands::EditOperationParams::new(&w, "Face1", p).expect("typed"));
+    h.execute(&w, GenerateOperation::new(&w, "Face1").expect("regenerate"));
+    let gate = camcraft_app::posting::verification_gate(&w);
     assert!(gate.iter().any(|p| p.starts_with("Face1: feed 150 at 150 rpm")), "{gate:?}");
 }
 
