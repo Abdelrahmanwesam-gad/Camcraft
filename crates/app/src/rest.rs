@@ -68,7 +68,7 @@ mod declared_past;
 mod highest;
 pub use declared_over::{DeclaredReach, declared_reach};
 pub(crate) use declared_past::{carried_solids, declared_gaps, stands_past};
-pub(crate) mod pilots; pub mod placed; // #4889: the places of the copies
+pub(crate) mod pilots; pub mod opened; // #4889: what a V2 hole may count on
 mod plan;
 pub(crate) use plan::{SharedCuts, cut_before};
 pub use plan::prior_plan;

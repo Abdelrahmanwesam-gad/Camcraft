@@ -71,6 +71,30 @@ fn a_drill_outside_of_the_folder_opens_only_its_own_place() {
     }
 }
 
+/// The reader of the copies with what the program does not drill: a suppressed drill at the place of one copy, and a probe that sets the
+/// offset inside of one folder. A probe that sets nothing changes nothing.
+#[test]
+fn a_copy_loses_its_hole_to_a_suppressed_drill_and_to_a_probe() {
+    let f = wide();
+    let (world, mut h) = bored(&f, &[("D1", 0.0), ("D2", 60.0)]);
+    folder(&world, &mut h, &ROW, &[OP]);
+    path_of(generated(&world, &mut h, true), "each place is drilled");
+    for name in ["D1", "D2"] {
+        h.execute(&world, EditOperationParams::with_suppressed(&world, name, true).expect("suppress"));
+        core(generated(&world, &mut h, true), name);
+        h.execute(&world, EditOperationParams::with_suppressed(&world, name, false).expect("back"));
+    }
+    for (slot, open) in [(None, true), (Some(0), false)] {
+        let (world, mut h) = base(&f);
+        drilled(&world, &mut h, &f, "D1", through(12.0));
+        touch(&world, &mut h, slot);
+        add(&world, &mut h, &f);
+        folder(&world, &mut h, &ROW, &["D1", "Touch", OP]);
+        let planned = generated(&world, &mut h, true);
+        if open { drop(path_of(planned, "the zero stays")) } else { core(planned, "the zero moves after the drill, at each copy") }
+    }
+}
+
 /// The drill in the folder of the Bore, and in a folder of its own.
 #[test]
 fn a_drill_in_a_folder_opens_the_places_of_its_copies() {
@@ -134,6 +158,18 @@ fn the_places_are_in_the_stamp() {
     assert_eq!(status(), OpStatus::Ok);
     folder(&world, &mut h, &ROW, &[OP]);
     assert_eq!(status(), OpStatus::Stale, "a folder with two copies");
+    // A path of two copies: a copy more, and a copy of the drill that goes off.
+    let (world, mut h) = bored(&f, &[("D1", 0.0), ("D2", 60.0)]);
+    folder(&world, &mut h, &ROW, &[OP]);
+    path_of(generated(&world, &mut h, true), "two copies");
+    let status = || operation::status_of(&world, &model::find_by_name(&world, OP).expect("op"));
+    assert_eq!(status(), OpStatus::Ok);
+    change(&world, OP, |d| d.disabled_instances = vec![2]);
+    assert_eq!(status(), OpStatus::Stale, "copy 2 is off");
+    change(&world, OP, |d| d.disabled_instances = vec![]);
+    assert_eq!(status(), OpStatus::Ok);
+    h.execute(&world, EditOperationParams::with_suppressed(&world, "D2", true).expect("suppress"));
+    assert_eq!(status(), OpStatus::Stale, "the drill of copy 2 is suppressed");
 }
 
 /// Two changes that leave the cuts ahead as they are and still take the credit of the drill away.
@@ -199,6 +235,23 @@ fn the_stock_is_read_at_each_copy() {
         folder(&world, &mut h, &ROW, &[OP]);
         let both = high(&path_of(generated(&world, &mut h, true), "two copies"));
         assert!(both >= 26.0, "the second copy has the raw stock over it: Z{both}");
+        // In the same folder the operation ahead lowers each copy before the hole is cut.
+        let (world, mut h) = lowered(&f);
+        add(&world, &mut h, &f);
+        folder(&world, &mut h, &ROW, &["Low", OP]);
+        let each = high(&path_of(generated(&world, &mut h, true), "one folder"));
+        assert!(each < 23.0, "each copy is lowered: Z{each}");
+        // A probe that moves the zero ends that: what it cut has no place that is known.
+        let (world, mut h) = lowered(&f);
+        touch(&world, &mut h, Some(0));
+        add(&world, &mut h, &f);
+        for members in [&[][..], &[OP], &["Low", "Touch"]] {
+            if !members.is_empty() && folder_of_member(&world, members[0]).is_none() {
+                folder(&world, &mut h, &ROW, members);
+            }
+            let raw = high(&path_of(generated(&world, &mut h, true), "after the probe"));
+            assert!(raw >= 26.0, "{members:?}: the zero moved after the stock was lowered: Z{raw}");
+        }
     }
     let f = Fix::one(EM10, 40.0, 20.0, 0.0).with(|f| f.stock = [300.0, 300.0, 26.0]);
     let (world, mut h) = lowered(&f);

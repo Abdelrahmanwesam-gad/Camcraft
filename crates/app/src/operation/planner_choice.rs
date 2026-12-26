@@ -193,8 +193,8 @@ pub struct JobPlanner {
     /// here, because the area context is consumed before the V2 arms.
     pub boundary: bool,
     pub prior_cuts: Vec<crate::multiaxis::PriorCut>,
-    /// The copies of the operation and the drills ahead, for the V2 Bore and the V2 Circular (#4889).
-    pub placed: crate::rest::placed::Placed,
+    /// What the V2 Bore and the V2 Circular may count on of the program ahead (#4889).
+    pub opened: crate::rest::opened::Opened,
 }
 
 impl JobPlanner {
@@ -210,8 +210,8 @@ impl JobPlanner {
         let sketch = !crate::sketch_model::source_profiles(world, &op.src).is_empty();
         let prior_cuts = crate::rest::ahead::prior_cuts(world, op_name, setup, &op.params);
         let holes = planner.engine() == PlannerEngine::New && matches!(op.params.kind(), OpType::Bore | OpType::Circular);
-        let placed = if holes { crate::rest::placed::Placed::of(world, op_name, setup) } else { Default::default() };
-        Self { placed, planner, wall_passes, prior_cuts, sketch, boundary: op.area.has_boundary_edits() }
+        let opened = if holes { crate::rest::opened::Opened::of(world, op_name, setup) } else { Default::default() };
+        Self { opened, planner, wall_passes, prior_cuts, sketch, boundary: op.area.has_boundary_edits() }
     }
 
     /// The effective engine of the job.
