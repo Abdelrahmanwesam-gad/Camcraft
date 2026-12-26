@@ -49,7 +49,7 @@ use super::{PASS_START_NOTE, PassStart};
 
 #[path = "circular_levels.rs"]
 mod circular_levels;
-use circular_levels::{ring_levels, stock_top, walk_ring};
+use circular_levels::{KEEP_DOWN_LIFTS, ring_levels, stock_top, vault_links, walk_ring};
 
 #[path = "circular_flat.rs"]
 pub(super) mod circular_flat;
@@ -252,18 +252,8 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
             .with_entry(p.entry, p.helix_radius)
             .with_arc_radius(p.tool_diameter);
     }
-    let mut links = p.links;
-    if !forced && p.vault {
-        // #9237: a turn of a helix drops one stepdown at most, in the entry, in
-        // the transition, and where a helix stands in for another entry.
-        let steep = |pitch: f64| !(pitch > 0.0 && pitch <= p.stepdown);
-        if steep(links.helix_pitch) {
-            links.helix_pitch = p.stepdown;
-        }
-        if steep(links.approach.entry_pitch(p.helix_radius)) {
-            (links.approach.helix_angle, links.approach.helix_pitch) = (0.0, p.stepdown);
-        }
-    }
+    let mut links = vault_links(p);
+    let lifted = links.level != p.links.level;
     if p.entry == Entry3D::Ramp {
         // #1807: start just above the remaining material, including stock
         // carried over Top Z; retain a smaller configured entry gap.
@@ -287,6 +277,9 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
         b.note_once(
             "entry: a helix wider than the stepover crosses the next ring once every ring steps from Top Z - fed straight down",
         );
+    }
+    if lifted {
+        b.note_once(KEEP_DOWN_LIFTS);
     }
     if retract != p.retract_z && links.level != Link::Clearance {
         b.note("Circular: links that need a lift use clearance because the retract plane is inside the stock");

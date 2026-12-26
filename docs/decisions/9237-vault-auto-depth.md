@@ -79,6 +79,14 @@ helix stands in for a Plunge transition when the tool is not centre-cutting.
 The plunge height under the first level of a ring is now at least one
 stepdown plus 0.1 mm for these transitions. The Ramp entry keeps its 0.1 mm.
 
+**Keep down lifts for such a transition.** With the Keep down level link that
+helix had no lift: it started on the floor of the level above, and its first
+turn was already in the core, up to 4.7 mm deep at a 4 mm stepdown. The old
+path was deeper in most of these jobs (up to 7.7 mm), but the checks stopped
+four of them. These transitions now lift to the retract plane, and the path
+says so. A Ramp transition walks along its ring and stays down. Dropped: to
+refuse these jobs by name, because the lift makes them correct.
+
 **The helix stays in its ring.** An Auto vault now has the `Cert::RingDisk`
 and the crossing check that a set Pass start has. Before, the room of each
 helix was the disk of the first ring. The orbit of an inner ring went to the
@@ -107,5 +115,5 @@ that job again, or to fly the wide helix in its ring, is a separate change
 with its own proof.
 
 **Cost to change later.** `steps_down_to` in `circular_levels.rs`, the
-pitch cap in `circular.rs`, and the Auto vault salt. Putting the inner
+pitch cap in `vault_links` there, and the Auto vault salt. Putting the inner
 rings back on the opening plane is deleting that call and the cap.

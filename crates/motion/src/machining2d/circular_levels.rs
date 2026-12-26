@@ -8,6 +8,40 @@ use super::super::levels::{Cert, Motion, WalkState, cut_levels, stock_over, walk
 use crate::cl::PathBuilder;
 use crate::entry::Entry3D;
 use crate::geo2d::Point2;
+use crate::links::{Link, Links};
+
+pub(super) const KEEP_DOWN_LIFTS: &str = "links: the Keep down level link of this vault lifts to the retract plane - \
+    the transition can open a new column over the core inside the ring, and it starts above that core";
+
+/// The links of an Auto vault (#9237); each other job keeps its own.
+/// A turn of a helix drops one stepdown at most, in the entry, in the
+/// transition, and where a helix stands in for another entry. A transition
+/// that can open a new column does not stay down: from the floor of the level
+/// above, its first turn is already inside the core.
+pub(super) fn vault_links(p: &CircularParams) -> Links {
+    let mut links = p.links;
+    if p.pass_start != PassStart::Auto || !p.vault {
+        return links;
+    }
+    let steep = |pitch: f64| !(pitch > 0.0 && pitch <= p.stepdown);
+    if steep(links.helix_pitch) {
+        links.helix_pitch = p.stepdown;
+    }
+    if steep(links.approach.entry_pitch(p.helix_radius)) {
+        (links.approach.helix_angle, links.approach.helix_pitch) = (0.0, p.stepdown);
+    }
+    let along_the_ring = links.transition == Some(Entry3D::Ramp);
+    if links.level == Link::KeepDown && opens_a_column(p) && !along_the_ring {
+        links.level = Link::Retract;
+    }
+    links
+}
+
+/// Can the transition fly a helix: the Helix transition, or the helix that
+/// stands in for a tool that is not centre-cutting?
+fn opens_a_column(p: &CircularParams) -> bool {
+    p.links.transition.is_some_and(|t| t == Entry3D::Helix || !p.links.approach.center_cutting)
+}
 
 pub(super) fn stock_top(p: &CircularParams) -> f64 {
     let a = &p.links.approach;
@@ -79,8 +113,7 @@ fn steps_down_to(p: &CircularParams, opening: f64) -> Result<Vec<f64>, GenError>
 /// floor. The helix starts over that core, not a Ramp entry's 0.1 mm over
 /// the floor.
 fn lower_plunge_height(p: &CircularParams, set: f64) -> f64 {
-    let helix = p.links.transition.is_some_and(|t| t == Entry3D::Helix || !p.links.approach.center_cutting);
-    if p.pass_start != PassStart::Auto || !p.vault || !helix {
+    if p.pass_start != PassStart::Auto || !p.vault || !opens_a_column(p) {
         return set;
     }
     set.max(p.stepdown + 0.1)

@@ -22,6 +22,7 @@ use camcraft_app::stock::StockShape;
 use camcraft_app::tools::{Tool, catalog};
 use camcraft_app::world::new_world;
 use camcraft_app::{model, posting, project};
+use camcraft_motion::links::Link;
 
 const TOOL: &str = "EM-1000-4FL";
 const R: f64 = 5.0;
@@ -41,8 +42,10 @@ fn vault_by(entry: &str, center_cutting: bool, y: f64, start: &str, helix: f64, 
 
 /// The cached path of the vault of the issue about (0, `y`), after the job
 /// posted, or the refusal of its generation. An entry `<name>+<link>` also has
-/// that transition. `over` is the height of the stock above Top Z.
+/// that transition, and `=keep` at its end the Keep down level link. `over` is the height of the stock above Top Z.
 fn vault_over((stepover, over): (f64, f64), entry: &str, center_cutting: bool, y: f64, start: &str, helix: f64, stepdown: f64) -> Result<Toolpath, String> {
+    let keep = entry.ends_with("=keep");
+    let entry = entry.trim_end_matches("=keep");
     let (entry, link) = entry.split_once('+').map_or((entry, None), |(e, l)| {
         (e, Some(if l == "helix" { Entry3D::Helix } else { Entry3D::Plunge }))
     });
@@ -70,6 +73,9 @@ fn vault_over((stepover, over): (f64, f64), entry: &str, center_cutting: bool, y
     if let OpParams::Circular { links, .. } = &mut op {
         links.approach.plunge_height = 5.0;
         links.transition = link;
+        if keep {
+            links.level = Link::KeepDown;
+        }
     }
     h.execute(&world, CreateOperation::new(&world, "C1", TOOL, SrcRef::Entity("part".into()), op).expect("create"));
     let generate = GenerateOperation::new(&world, "C1").map_err(|e| e.to_string())?;
@@ -256,10 +262,38 @@ fn a_helix_under_the_first_level_of_an_auto_vault_ring_starts_over_the_core() {
     }
 }
 
+/// #9237: with the Keep down level link the same helix started on the floor of
+/// the level above, so its first turn was already in the core: 4.2 mm at a 3 mm
+/// stepdown. It lifts now, and the path says so. A Ramp transition walks along
+/// the ring and stays down.
+#[test]
+fn a_keep_down_link_of_an_auto_vault_lifts_for_a_helix_transition() {
+    for (entry, center_cutting, so, helix, stepdown, lifts) in [
+        ("arc+helix=keep", true, 4.0, 1.0, 3.0, true),
+        ("arc+helix=keep", true, 4.99, 1.0, 3.0, true),
+        ("plunge+helix=keep", true, 4.0, 1.0, 2.0, true),
+        ("ramp+helix=keep", true, 4.99, 1.0, 3.0, true),
+        ("ramp+plunge=keep", false, 4.0, 1.0, 3.0, true),
+        ("ramp=keep", true, 4.0, 1.0, 2.0, false),
+    ] {
+        let label = format!("{entry}, stepover {so}, helix {helix}, stepdown {stepdown}");
+        let t = vault_over((so, 0.0), entry, center_cutting, 0.0, "auto", helix, stepdown)
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
+        let d = deepest(&t);
+        assert!(d > 1.0, "{label}: the path cuts the stock");
+        assert!(d <= stepdown + 1e-3, "{label}: {d:.3} mm deep; notes {:?}", t.path.notes);
+        let said = t.path.notes.iter().any(|n| n.contains("Keep down level link of this vault lifts"));
+        assert_eq!(said, lifts, "{label}: {:?}", t.path.notes);
+    }
+}
+
 /// #9237: the crossing check of the rings' helices reads an Auto vault too. The
-/// wide transition helix of an inner ring crosses the one of its neighbor.
+/// wide transition helix of an inner ring crosses the one of its neighbor. With
+/// an Arc entry and the Keep down link that job posted 3.8 mm deep.
 #[test]
 fn an_auto_vault_whose_transition_helices_cross_is_refused_by_name() {
-    let why = vault_by("ramp+helix", true, 0.0, "auto", 4.0, 3.0).map(|t| deepest(&t)).expect_err("refused");
-    assert!(why.contains("crosses the descent of an earlier ring"), "{why}");
+    for entry in ["ramp+helix", "arc+helix=keep"] {
+        let why = vault_by(entry, true, 0.0, "auto", 4.0, 3.0).map(|t| deepest(&t)).expect_err("refused");
+        assert!(why.contains("crosses the descent of an earlier ring"), "{entry}: {why}");
+    }
 }
