@@ -78,6 +78,17 @@ fn a_holder_in_a_declared_model_with_an_open_end_holds_the_post() {
     }
 }
 
+/// #9286: a box with no face at its two ends stands open at its top and at its
+/// bottom in the frame of Setup2. No surface is in its columns, only the walls
+/// round them, and the material is there all the same.
+#[test]
+fn a_holder_in_a_declared_model_open_at_both_ends_holds_the_post() {
+    let mut tube = boxes(&[(-50.0, 50.0)], 30.0);
+    tube.retain(|f| [f.a, f.b, f.c].iter().any(|p| (p.x - f.a.x).abs() > 1e-9));
+    assert_eq!(tube.len(), 8, "a box without its two ends");
+    refused("one box, open at X-50 and at X50", &job(tube));
+}
+
 /// The same open channel, as one shell, as two legs on a floor, and as five boxes
 /// that share whole faces: the holder is in air, as with nothing declared.
 #[test]

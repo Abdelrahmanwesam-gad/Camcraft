@@ -20,11 +20,15 @@
 //!   solid from the highest to the lowest surface of the whole declared stock.
 //!   In each other column that it meets, a surface is missing at a height that
 //!   nothing tells: the column is solid through all of the declared stock. This
-//!   is read for a convex carried stock too. A column that meets no surface at
-//!   all, between a missing top and a missing bottom, still reads as empty (#9286).
+//!   is read for a convex carried stock too.
+//! - **A column can miss its top and its bottom** (#9286, `declared_walls`). No
+//!   surface of the part is in it then, or only those of another body. The walls
+//!   beside the column tell it from a bore. It is solid through all of the
+//!   declared stock too.
 
 use super::declared_gaps::{UNDER, crossings};
 use super::declared_shells::shells;
+use super::declared_walls::missing;
 use crate::geometry::{Point3, Triangle};
 
 /// The most facets that [`is_convex`] compares, each with all the points.
@@ -63,10 +67,11 @@ pub(super) fn uncovered_tops(declared: &[Triangle], carried: &[Triangle], xs: &[
     Some(out)
 }
 
-/// One solid layer for each column that meets the facets `open`, which are in no
-/// closed shell of `declared`. The side that they miss can lie in another body,
-/// so a column that can be counted goes from the highest to the lowest surface of
-/// all of `declared`. One that cannot goes through the whole height of it.
+/// One solid layer for each column that meets the facets `open`, or that stands
+/// between their walls. They are in no closed shell of `declared`. The side that
+/// they miss can lie in another body, so a column that can be counted goes from
+/// the highest to the lowest surface of all of `declared`. One that cannot goes
+/// through the whole height of it.
 fn open_layers(open: &[Triangle], declared: &[Triangle], xs: &[f64], ys: &[f64]) -> Vec<Layer> {
     if open.is_empty() {
         return Vec::new();
@@ -74,20 +79,28 @@ fn open_layers(open: &[Triangle], declared: &[Triangle], xs: &[f64], ys: &[f64])
     // The volume of an open part tells no side, so its facets count as they are
     // wound. A part that is inside out cannot be counted: that is the strict side.
     let (own, all) = (crossed(open, xs, ys, true), surfaces(declared, xs, ys));
-    let zs = || declared.iter().flat_map(|f| [f.a.z, f.b.z, f.c.z]);
-    let (lo, hi) = (zs().fold(f64::INFINITY, f64::min), zs().fold(f64::NEG_INFINITY, f64::max));
-    let mut out: Vec<Layer> = Vec::new();
+    let (mut lo, mut hi) = (open[0].a, open[0].a);
+    for p in declared.iter().flat_map(|f| [f.a, f.b, f.c]) {
+        lo = Point3::new(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z));
+        hi = Point3::new(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z));
+    }
+    let missing = missing(open, (lo, hi), xs, ys);
+    let mut out: Vec<Layer> = missing.iter().enumerate().filter(|(_, m)| **m).map(|(k, _)| (k, hi.z, lo.z)).collect();
     for column in own.chunk_by(|a, b| a.0 == b.0) {
         let turns = turns(column);
         let (Some(first), Some(last)) = (turns.first(), turns.last()) else { continue };
         let k = first.0;
+        if missing[k] {
+            continue;
+        }
         let ups = turns.iter().filter(|t| t.2).count();
         let met = &all[all.partition_point(|m| m.0 < k)..all.partition_point(|m| m.0 <= k)];
         out.push(match (met.first(), met.last()) {
             (Some(top), Some(bottom)) if first.2 && !last.2 && 2 * ups == turns.len() => (k, top.1, bottom.1),
-            _ => (k, hi, lo),
+            _ => (k, hi.z, lo.z),
         });
     }
+    out.sort_unstable_by_key(|l| l.0);
     out
 }
 

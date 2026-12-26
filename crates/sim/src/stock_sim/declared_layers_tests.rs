@@ -136,6 +136,86 @@ fn a_missing_top_or_bottom_is_solid() {
     assert_eq!(at(&open_at(0.0, 30.0, 30.0), &slab(-10.0, 10.0, 0.0, 10.0), 3.0), Some(30.0), "over a convex stock");
 }
 
+/// A leg without its top and its bottom, and without each side of `gone`, by its
+/// X and Y: a side at X10 is `(10.0, 0.0)`.
+fn tube(z0: f64, z1: f64, gone: &[(f64, f64)]) -> Vec<Triangle> {
+    let mut leg = slab(-10.0, 10.0, z0, z1);
+    leg.retain(|f| {
+        let all = |on: &dyn Fn(Point3) -> bool| [f.a, f.b, f.c].iter().all(|p| on(*p));
+        let side = |(x, y): &(f64, f64)| all(&|p| (p.x * x + p.y * y - 100.0).abs() < 1e-9);
+        !all(&|p| (p.z - f.a.z).abs() < 1e-9) && !gone.iter().any(side)
+    });
+    assert_eq!(leg.len(), 8 - 2 * gone.len());
+    leg
+}
+
+/// #9286: the open part has no surface in the column, or only those of another
+/// body. The walls beside the column tell that it is material.
+#[test]
+fn a_column_between_walls_alone_is_solid() {
+    // A torn body with its top and its bottom, without its side at X-10.
+    let torn = |z0: f64, z1: f64| {
+        let mut leg = slab(-10.0, 10.0, z0, z1);
+        leg.retain(|f| [f.a, f.b, f.c].iter().any(|p| p.x > -9.0));
+        leg
+    };
+    for (what, facets) in [
+        ("four walls", tube(0.0, 30.0, &[])),
+        ("three walls, none at X10", tube(0.0, 30.0, &[(10.0, 0.0)])),
+        ("the two walls across Y", tube(0.0, 30.0, &[(10.0, 0.0), (-10.0, 0.0)])),
+        ("the two walls across X", tube(0.0, 30.0, &[(0.0, 10.0), (0.0, -10.0)])),
+        // Its own surfaces go in and out, at the height of the torn body only.
+        ("four walls under a torn body", [tube(0.0, 20.0, &[]), torn(24.0, 30.0)].concat()),
+        ("four walls over a torn body", [torn(0.0, 6.0), tube(9.0, 30.0, &[])].concat()),
+    ] {
+        for x in [3.0, 0.3] {
+            assert_eq!(at(&facets, &lying_channel(), x), Some(20.0), "{what} at X{x}");
+        }
+    }
+    // The columns on the sides of the block are in it too.
+    for x in [3.0, -10.0, 10.0] {
+        let top = at(&tube(0.0, 30.0, &[]), &slab(-10.0, 10.0, 0.0, 10.0), x);
+        assert_eq!(top, Some(30.0), "over a convex stock at X{x}");
+    }
+}
+
+/// #9286: a block with a true bore, whose facets do not meet at equal corners:
+/// each wall is cut into facets at another height than the wall beside it. No
+/// shell of it is closed, and the bore is air.
+#[test]
+fn a_bore_of_a_model_with_unequal_corners_stays_air() {
+    let quad = |c: [[f64; 3]; 4]| {
+        let [a, b, c, d] = c.map(|[x, y, z]| Point3::new(x, y, z));
+        [Triangle::new(a, b, c), Triangle::new(a, c, d)]
+    };
+    let mut mesh = Vec::new();
+    // The rim of the block, counterclockwise, and that of the bore, clockwise.
+    let block = [[-10.0, -10.0], [10.0, -10.0], [10.0, 10.0], [-10.0, 10.0]];
+    let bore = [[-4.0, -4.0], [-4.0, 4.0], [4.0, 4.0], [4.0, -4.0]];
+    for (n, ring) in [block, bore].into_iter().enumerate() {
+        for i in 0..4 {
+            let ([x, y], [u, v]) = (ring[i], ring[(i + 1) % 4]);
+            let cut = 7.0 + 3.1 * i as f64 + 1.7 * n as f64;
+            for (lo, hi) in [(0.0, cut), (cut, 30.0)] {
+                mesh.extend(quad([[x, y, lo], [u, v, lo], [u, v, hi], [x, y, hi]]));
+            }
+        }
+    }
+    for (x0, x1, y0, y1) in [(-10.0, -4.0, -10.0, 10.0), (4.0, 10.0, -10.0, 10.0), (-4.0, 4.0, -10.0, -4.0), (-4.0, 4.0, 4.0, 10.0)] {
+        mesh.extend(quad([[x0, y0, 30.0], [x1, y0, 30.0], [x1, y1, 30.0], [x0, y1, 30.0]]));
+        mesh.extend(quad([[x0, y0, 0.0], [x0, y1, 0.0], [x1, y1, 0.0], [x1, y0, 0.0]]));
+    }
+    assert!(shells(&mesh).closed.is_empty(), "no shell is closed");
+    let low = slab(-10.0, 10.0, 0.0, 10.0);
+    let top = |x: f64, y: f64| uncovered_tops(&mesh, &low, &[x], &[y]).map(|t| t[0]);
+    for (x, y) in [(0.0, 0.0), (3.0, 0.3), (-3.9, 3.9), (0.3, -2.0)] {
+        assert_eq!(top(x, y), Some(f64::NEG_INFINITY), "the bore at X{x} Y{y}");
+    }
+    for (x, y) in [(7.0, 0.3), (0.3, -7.0), (-10.0, 10.0), (10.0, 0.0)] {
+        assert_eq!(top(x, y), Some(30.0), "the block at X{x} Y{y}");
+    }
+}
+
 /// #9245: bodies that share whole faces are one closed shell, so the hollow
 /// between them stays one. The two sides of a face can be cut into other facets.
 #[test]

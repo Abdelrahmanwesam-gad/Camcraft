@@ -40,8 +40,8 @@ is cut into facets.
 **Known limits.**
 
 - A part that is not closed and that has neither a top nor a bottom in a column (a
-  box that is open at its two ends) has no surface there to count. The column
-  reads as empty, as before this change. This is the unsafe side: #9286.
+  box that is open at its two ends) has no surface there to count. #9286 reads the
+  walls beside such a column (`9286-declared-walls.md`).
 - A model that is not closed is refused more than necessary over its hollows, and
   one that is not closed and inside out through its whole height. It is the safe
   side.
