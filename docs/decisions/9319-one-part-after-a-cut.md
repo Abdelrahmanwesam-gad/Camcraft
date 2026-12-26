@@ -6,7 +6,7 @@
 - An operation of an earlier setup that is in a folder is laid on the part at each of its copies, on or off. So a copy that goes on or off changes no proof, and the part is never read larger than it is.
 - With no cut in an earlier setup the rule of #9212 stays: the uncut block is the proof.
 - The patch is 1 mm to each side, and 0.5 mm high. The column body holds more than the true part at an edge, so one column is no proof.
-- What an earlier setup cut beside such a copy does not count there. Two uncut blocks could not stand that near in that setup, so it cut the first part. This is only for a copy that is nearer than the uncut block; further away it counts as before.
+- What an earlier setup cut beside such a copy does not count there. Two uncut blocks could not stand that near in that setup, so it cut the first part. This is only for a copy that is nearer than the uncut block; further away it counts as before. Its moves still count for the limit of the work, so a program that was too much to read stays so. That is by reading: no job of ours showed a difference.
 - An earlier operation that has no path, or no width that the body can read, ends the proof, and so does too much work.
 
 **Why:** The Prime Directive. A tap with a copy 26 away, and a drill at the first place only, went into solid at copy 2, and the program posted.
