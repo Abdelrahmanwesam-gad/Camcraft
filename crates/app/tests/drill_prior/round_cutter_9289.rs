@@ -50,6 +50,8 @@ struct Job {
     carried: bool,
     /// The first hole is at the contact itself: the drill goes down there.
     dive: bool,
+    /// The drill has the first hole only, so there is no hop.
+    one_hole: bool,
 }
 
 fn round(dia: f64, deg: f64, deep: f64) -> Job {
@@ -65,6 +67,7 @@ fn round(dia: f64, deg: f64, deep: f64) -> Job {
         cut_ahead: false,
         carried: false,
         dive: false,
+        one_hole: false,
     }
 }
 
@@ -126,6 +129,9 @@ fn held(job: &Job) -> (bool, bool) {
     if let OpParams::Drill { holes, clearance_z, .. } = &mut params {
         for (hole, t) in holes.iter_mut().zip([if job.dive { 0.0 } else { -half }, half]) {
             hole.xy = Point2::new(c * at + s * t, s * at - c * t);
+        }
+        if job.one_hole {
+            holes.truncate(1);
         }
         if job.at_clearance {
             *clearance_z = Height::fixed(job.hop);
@@ -199,6 +205,22 @@ fn a_rapid_down_into_the_true_round_is_held() {
     let job = |deep| Job { dive: true, ..round(100.0, SIDE, deep) };
     assert!(held(&job(0.1)).0, "down through the sliver");
     assert!(!held(&job(-0.05)).0, "down beside it");
+}
+
+/// The grid of the cuts ahead has no column in a sliver thinner than its cell,
+/// so the re-read of a rapid down cleared it, and a drill with this one hole
+/// posted with no finding.
+#[test]
+fn a_cut_ahead_does_not_clear_a_rapid_down_into_the_round() {
+    for dia in [100.0, 300.0] {
+        for deg in [SIDE, 50.625] {
+            let job = |deep| Job { dive: true, one_hole: true, cut_ahead: true, ..round(dia, deg, deep) };
+            for deep in [0.05, 0.1, 0.2] {
+                assert_eq!(held(&job(deep)), (true, true), "{dia} mm at {deg}, {deep} mm in it");
+            }
+            assert_eq!(held(&job(-0.05)), (false, false), "{dia} mm at {deg}, clear");
+        }
+    }
 }
 
 /// The error of the mesh is sideways only: a hop level with the flat top is

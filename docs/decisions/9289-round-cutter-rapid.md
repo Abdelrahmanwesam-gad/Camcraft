@@ -17,6 +17,11 @@ on the circle, so metal stands outside each side: 0.24 mm at 100 mm, 0.72 mm at
 - The re-reads that clear a rapid by the solids under the tool read the mesh of
   the round made wider until it holds the circle. Without it, a low part under
   the tool cleared the same rapid again.
+- The re-read of a rapid down on the grid of the cuts ahead is wider by one cell
+  diagonal where the contact with the circle is thinner than that. The grid has a
+  column only where its centre is in the round, so such a sliver read as air: with
+  a cut ahead anywhere, a drill with one hole posted while it went 0.05 to 0.2 mm
+  into uncut stock. A deeper dive, for example down an open bore, keeps its read.
 - A stored path on a declared cylinder with a tip height under the top reads
   Stale one time (`stamp_9289`). A path on a box keeps its stamp.
 
@@ -44,7 +49,10 @@ clear by 0.05 mm at a corner of the mesh posts too.
 leans by a few degrees is read as an upright one with the largest radius of its
 shadow: that holds the metal, and it also holds a hop that is clear by less than
 the difference (0.8 mm for 500 x 60 mm at 3 degrees). A tool that leans is read
-again on the mesh (`rapids_posed`), as before. The laws for a feed and for the shank and the holder read the mesh as
-before too: the holder on a rapid is #9258.
+again on the mesh (`rapids_posed`), as before. A rapid down at the rim, less than
+one cell diagonal in the round, is held also where a cut ahead opened exactly the
+width of the tool there: the grid cannot prove that air. The laws for a feed and
+for the shank and the holder read the mesh as before too: the holder on a rapid is
+#9258.
 
 **Cost to change later.** Small: one module, one field and one salt.
