@@ -297,6 +297,17 @@ fn the_proofs_read_the_moves_and_name_what_is_wrong() {
         let (at, up) = (m[k].from, crate::geometry::Point3::new(m[k].from.x, m[k].from.y, 31.7));
         m.splice(k..k, [Move::new(MoveKind::Rapid, at, up, None), Move::new(MoveKind::Rapid, up, at, None)]);
     });
+    red("an arc that bulges over the wall between two places inside it", "over the wall", &|m| {
+        // A half turn inside the hole, with its centre moved to its own side: the same ends, a longer way round.
+        let inside = |m: &Move| m.from.z == 15.0 && m.to.z == 15.0 && (m.from.x - 4.0).hypot(m.from.y + 7.0) < 15.0 && (m.to.x - 4.0).hypot(m.to.y + 7.0) < 15.0;
+        let k = m.iter().position(|m| inside(m) && m.arc.is_some_and(|a| a.radius_sweep(m.from, m.to).0 > 5.0)).expect("a turn inside");
+        let mut arc = m[k].arc.expect("an arc");
+        arc.center.y += 12.0;
+        if arc.radius_sweep(m[k].from, m[k].to).1 < std::f64::consts::PI {
+            arc.center.y -= 24.0;
+        }
+        m[k].arc = Some(arc);
+    });
     red("only two levels", "each level", &|m| m.truncate(half));
     let e = judged(good.clone(), |f| f.hole_top = 20.1).expect_err("a rib over the hole");
     assert!(e.contains("too near the material at Z20.100"), "{e}");

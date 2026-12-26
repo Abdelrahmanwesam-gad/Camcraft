@@ -4,6 +4,8 @@
 //! Provenance: our own design record `docs/decisions/4889-v2-bore.md`; the
 //! angle of a helical interpolation as in public machining handbooks.
 
+use camcraft_pathkernel::entry::half_turns;
+
 use super::{CircularParams, HELIX_AIR, Way, refuse};
 use crate::approach::Approach;
 use crate::entry::Entry3D;
@@ -91,8 +93,7 @@ pub(super) fn under_clearance(deg: f64, radius: f64, levels: impl Iterator<Item 
         let half = round * deg.to_radians().tan();
         let over = levels.clone().find_map(|(z, top)| {
             let least = (top + HELIX_AIR).min(clearance);
-            // As the helix itself counts them.
-            let n = ((least - z) / half).ceil().max(1.0);
+            let n = half_turns(least - z, half);
             (z + n * half > clearance + 1e-7).then_some((least - z) / n)
         });
         // A hair steeper than the exact height, so that the count of the half turns stays.
