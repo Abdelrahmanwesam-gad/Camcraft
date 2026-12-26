@@ -147,6 +147,10 @@ fn the_middle_of_a_helix_from_the_gauge_line_is_between_the_two_tips() {
         let at = ends(&format!("G53 G0 Z0.\n{g} X0. Y0. Z300. I5. J0. F500.\nG0 Z310.\n"), true);
         assert_eq!(at, [(6, 10.0, 430.0), (7, 430.0, 365.0), (7, 365.0, 300.0), (8, 300.0, 310.0)], "{g}");
     }
+    for home in ["G91 G28 Z0.\nG90\n", "G91 G30 Z0.\nG90\n"] {
+        let at = ends(&format!("{home}G2 X0. Y0. Z300. I5. J0. F500.\n"), true);
+        assert_eq!(at.iter().rev().take(2).copied().collect::<Vec<_>>(), [(8, 365.0, 300.0), (8, 430.0, 365.0)], "{home}: {at:?}");
+    }
     // From a tip, and by an increment along the gauge line, both ends have one kind.
     let at = ends("G0 Z400.\nG2 X0. Y0. Z300. I5. J0. F500.\n", true);
     assert_eq!(at, [(6, 10.0, 400.0), (7, 400.0, 350.0), (7, 350.0, 300.0)]);
