@@ -33,10 +33,9 @@ of each ring is still its own band floor, so the bowl is the same shape.
 
 **Dropped.**
 
-- Giving Auto the full ladder Pass start Outside already uses, and flying
-  its helices the way a forced order does. That drops the opening plane when
-  it is off the step grid, and it walks the same entries as #9231. The
-  opening plane stays a level.
+- Giving Auto the full ladder that Pass start Outside already uses. That
+  drops the opening plane when it is off the step grid. The opening plane
+  stays a level.
 - Refusing the job, or only naming the depth in a note, when the opening
   bite can be stepped. A posted path that is still too deep would remain
   wrong output. This is not the wide helix of a tool that cannot cut at
@@ -56,19 +55,30 @@ of each ring is still its own band floor, so the bowl is the same shape.
   and the path says so. A tool that does not cut at its centre is refused
   by name (`entry refused: the tool is not centre-cutting`). The smallest
   stepover that still holds the helix is its diameter.
-- Pulling the helix in with `Cert::RingDisk` or the local helix flag. That
-  is the #9231 path, and it can refuse or cross. The pitch cap leaves the
-  helix where the planner put it and limits the drop.
+- Leaving the helix where the planner put it (`Cert::Region`, the disk of
+  the first ring). See "The helix stays in its ring".
 
-**With #9231.** That repair closes the helix turns of a ring that has a
-`Cert::RingDisk`, which only a set Pass start gives. An Auto vault keeps
-`Cert::Region` and `helix_about`, so the two repairs change different jobs,
-and no operation takes the salts of both.
+**The helix stays in its ring.** An Auto vault now has the `Cert::RingDisk`
+and the crossing check that a set Pass start has. Before, the room of each
+helix was the disk of the first ring. The orbit of an inner ring went to the
+outer side, where the bowl is higher, and cut below it: 1.193 mm in the
+reported job (helix radius 1), 2.695 mm at radius 2, 5.988 mm at radius 4,
+and the jobs posted. The generator before this change does the same, but it
+did not post radius 2, and with the depth repaired that job posted. A Ramp
+that is too short for its ring, with a tool that does not cut at its centre,
+got such a helix too (stepover 4.99, helix radius 4: 2.967 mm deep). No helix
+fits in that ring, so the job is refused by name. With the ring's own disk,
+64 jobs (Plunge, Ramp, Arc and Helix, two stepovers, four helix radii) do not
+go below the bowl.
+
+**With #9231.** An Auto vault now closes its helix turns as #9231 does. It
+takes the salt of #9237 only, so no operation takes the salts of both.
 
 **Stricter than one reading.** A pre-read of the head before the refusal
 measured the wide Helix of a tool that does not cut at its centre: it ramped
 along the first cut, at one stepdown. The refusal is the safe side. To post
-that job again is a separate change with its own proof.
+that job again, or to fly the wide helix in its ring, is a separate change
+with its own proof.
 
 **Cost to change later.** `steps_down_to` in `circular_levels.rs`, the
 pitch cap in `circular.rs`, and the Auto vault salt. Putting the inner

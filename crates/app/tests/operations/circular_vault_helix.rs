@@ -33,9 +33,14 @@ fn vault(y: f64, start: &str, helix: f64, stepdown: f64) -> Result<Toolpath, Str
     vault_by("helix", true, y, start, helix, stepdown)
 }
 
+/// [`vault_over`] with the 4 mm stepover of the issue.
+fn vault_by(entry: &str, center_cutting: bool, y: f64, start: &str, helix: f64, stepdown: f64) -> Result<Toolpath, String> {
+    vault_over(4.0, entry, center_cutting, y, start, helix, stepdown)
+}
+
 /// The cached path of the vault of the issue about (0, `y`), after the job
 /// posted, or the refusal of its generation.
-fn vault_by(entry: &str, center_cutting: bool, y: f64, start: &str, helix: f64, stepdown: f64) -> Result<Toolpath, String> {
+fn vault_over(stepover: f64, entry: &str, center_cutting: bool, y: f64, start: &str, helix: f64, stepdown: f64) -> Result<Toolpath, String> {
     let world = new_world();
     let mut h = History::default();
     let (o, i) = (rect(-HALF, -HALF, HALF, HALF), circle((0.0, y), 20.2, 128));
@@ -51,7 +56,7 @@ fn vault_by(entry: &str, center_cutting: bool, y: f64, start: &str, helix: f64, 
     h.execute(&world, AddTool::new(&world, TOOL, Tool { center_cutting, ..tool }).expect("tool"));
     let mut op = project::params_from_json(&serde_json::json!({ "circular": {
         "center": [0.0, y], "radius": 20.0, "vault": true, "pass_start": start,
-        "stepover": 4.0, "stock_to_leave": 0.0, "clearance_z": 35.0,
+        "stepover": stepover, "stock_to_leave": 0.0, "clearance_z": 35.0,
         "top_z": TOP, "bottom_z": 8.0, "stepdown": stepdown,
         "feed": 800.0, "plunge_feed": 200.0, "climb": true,
         "entry": entry, "helix_radius": helix,
@@ -137,4 +142,45 @@ fn the_helix_in_the_place_of_an_arc_entry_cuts_one_stepdown() {
 fn the_vault_whose_inner_ring_stands_down_to_a_ramp_is_refused_by_name() {
     let why = vault(10.0 / 3.0, "outside", 3.0, 2.0).map(|t| deepest(&t)).expect_err("refused");
     assert!(why.contains("crosses the descent of an earlier ring"), "{why}");
+}
+
+/// How far the rim of the tool goes below the bowl on a feed: the paraboloid
+/// from (0, Z8) to (20, Z20) about (0, `y`).
+fn below_bowl(t: &Toolpath, y: f64) -> f64 {
+    let mut worst = 0.0_f64;
+    for m in t.path.moves.iter().filter(|m| m.kind != MoveKind::Rapid) {
+        for (a, b) in m.segments3(0.001) {
+            for s in 0..=20 {
+                let u = f64::from(s) / 20.0;
+                let (px, py, pz) = (a.x + u * (b.x - a.x), a.y + u * (b.y - a.y), a.z + u * (b.z - a.z));
+                let rim = ((px.hypot(py - y) + R) / 20.0).min(1.0);
+                worst = worst.max(8.0 + 12.0 * rim * rim - pz);
+            }
+        }
+    }
+    worst
+}
+
+/// #9237: with Pass start Auto the helix of an inner ring left its ring on the
+/// outer side. It cut 1.193 mm (radius 1) and 2.695 mm (radius 2) below the bowl.
+#[test]
+fn the_helix_of_an_auto_vault_stays_in_its_ring() {
+    for (y, entry, helix) in [(0.0, "helix", 1.0), (0.0, "helix", 2.0), (10.0 / 3.0, "helix", 1.0), (0.0, "arc", 1.0)] {
+        let label = format!("center Y {y:.3}, {entry}, helix {helix}");
+        let t = vault_by(entry, true, y, "auto", helix, 2.0).unwrap_or_else(|e| panic!("{label}: {e}"));
+        let (d, g) = (deepest(&t), below_bowl(&t, y));
+        assert!(d > 1.0, "{label}: the path cuts the stock");
+        assert!(d <= 2.0 + 1e-3, "{label}: {d:.3} mm deep; notes {:?}", t.path.notes);
+        assert!(g <= 2e-3, "{label}: {g:.3} mm below the bowl; notes {:?}", t.path.notes);
+    }
+}
+
+/// #9237: the innermost ring (radius 0.03) is too short to ramp on. A tool that
+/// is not centre-cutting flew a helix of radius 4 there, 2.967 mm deep and
+/// 3.114 mm below the bowl. No helix fits in that ring, so the job is refused.
+#[test]
+fn an_auto_vault_ring_with_no_room_for_the_stand_in_helix_is_refused_by_name() {
+    let why = vault_over(4.99, "ramp", false, 0.0, "auto", 4.0, 2.0).map(|t| deepest(&t)).expect_err("refused");
+    assert!(why.contains("not centre-cutting"), "{why}");
+    assert!(why.contains("no helix or ramp fits"), "{why}");
 }

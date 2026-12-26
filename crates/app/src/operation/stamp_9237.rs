@@ -1,7 +1,8 @@
 //! The scoped salt of #9237: a Circular vault with Pass start Auto opened
 //! each inner ring on the outer neighbor's floor, so the core that floor
 //! did not reach was cut in one feed (4.32 mm and 7.68 mm at a 2 mm
-//! stepdown) under `OpStatus::Ok`. A cache made before reads Stale once.
+//! stepdown) under `OpStatus::Ok`. Its helix also left its own ring and cut up
+//! to 5.99 mm below the bowl. A cache made before reads Stale once.
 //! A flat Circular, and a vault with Pass start Inside or Outside, keep
 //! their stamps: those ladders did not change.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the

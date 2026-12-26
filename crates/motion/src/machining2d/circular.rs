@@ -277,8 +277,8 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
         }
     }
     let motion = motion.with_arc_radius(p.tool_diameter).with_links(links, p.helix_radius).with_top(top).with_ring_zig();
-    // #3109: on a flat disk every ring's helix shares each level's band.
-    let helix = (!p.vault || forced) && (p.entry == Entry3D::Helix || p.links.transition == Some(Entry3D::Helix));
+    // #3109, #9237: the helices of the rings share the levels' bands.
+    let helix = p.entry == Entry3D::Helix || p.links.transition == Some(Entry3D::Helix);
     let mut flown = Descents::default();
 
     let mut b = PathBuilder::approached(Point3::new(0.0, 0.0, p.clearance_z));
@@ -318,7 +318,7 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
         // Use the same analytic disk for choosing the phase and flying it.
         let rim_helix = k == 0 && p.pass_start == PassStart::Inside && helix;
         let band;
-        let cert = if (forced && p.vault) || rim_helix {
+        let cert = if p.vault || rim_helix {
             let room = if k == 0 {
                 &center_region
             } else {
