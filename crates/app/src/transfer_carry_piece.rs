@@ -10,7 +10,6 @@ use flecs_ecs::prelude::{Entity, World};
 
 use super::{BLADE_GAP, FRAME_TOL, chuck_of};
 use crate::accessory::Accessory;
-use crate::geometry::Point3;
 use crate::model;
 use crate::operation::TransferOp;
 
