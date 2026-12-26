@@ -134,19 +134,23 @@ impl DrillsAhead {
     }
 }
 
-/// The drills ahead of `name` that `keep` takes by the name of their operation, one list for each place, the first place first (#4889).
-/// A moved one keeps the width of its tool: its reader has no slack.
-pub(super) fn drills_at_each_place(world: &World, name: &str, setup: Option<&str>, keep: impl Fn(&str) -> bool) -> Vec<Vec<DrillAhead>> {
-    let drills: Vec<Ahead> = ahead_in(world, name, setup).into_iter().filter(|a| keep(&a.name)).collect();
-    match Placing::of(world, name) {
-        Some(p) => at_places(&p, &drills, false),
+/// The drills of `ahead`, one list for each place of `placing`, the first place first (#4889). A moved one keeps the width of its
+/// tool: its reader has no slack.
+pub(super) fn drills_at_each_place(placing: Option<&Placing>, ahead: Vec<Ahead>) -> Vec<Vec<DrillAhead>> {
+    let drills = drills_of(ahead);
+    match placing {
+        Some(p) => at_places(p, &drills, false),
         None => vec![drills.into_iter().map(credited).collect()],
     }
 }
 
 /// The drills of the setup ahead of `name`.
 fn ahead_in(world: &World, name: &str, setup: Option<&str>) -> Vec<Ahead> {
-    ahead_of(world, name, setup, true).into_iter().filter(|a| a.cut && a.kind == crate::operation::OpType::Drill && a.radius > 0.0).collect()
+    drills_of(ahead_of(world, name, setup, true))
+}
+
+fn drills_of(ahead: Vec<Ahead>) -> Vec<Ahead> {
+    ahead.into_iter().filter(|a| a.cut && a.kind == crate::operation::OpType::Drill && a.radius > 0.0).collect()
 }
 
 /// The drills as the place at `c` sees them. The first place has them as an operation in no folder: what another copy of a drill makes

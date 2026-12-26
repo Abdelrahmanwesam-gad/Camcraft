@@ -28,6 +28,8 @@ mod bore_measure;
 mod cases;
 #[path = "planner_compare_bore_drills.rs"]
 mod drills;
+#[path = "planner_compare_bore_edges.rs"]
+mod edges;
 #[path = "planner_compare_bore_places.rs"]
 mod places;
 

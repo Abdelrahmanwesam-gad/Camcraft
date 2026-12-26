@@ -29,19 +29,19 @@ fn bored(f: &Fix, drills: &[(&str, f64)]) -> (World, History) {
     (world, h)
 }
 
-fn folder(world: &World, h: &mut History, kind: &PatternKind, members: &[&str]) {
+pub(super) fn folder(world: &World, h: &mut History, kind: &PatternKind, members: &[&str]) {
     let names: Vec<String> = members.iter().map(|m| (*m).to_string()).collect();
     h.execute(world, CreatePatternFolder::new(world, kind, Default::default(), &names).unwrap_or_else(|e| panic!("folder: {e}")));
 }
 
 /// The folder that holds `member`, changed.
-fn change(world: &World, member: &str, edit: impl Fn(&mut PatternDef)) {
+pub(super) fn change(world: &World, member: &str, edit: impl Fn(&mut PatternDef)) {
     let (key, mut def) = folder_of_member(world, member).expect("a folder");
     edit(&mut def);
     model::find_by_name(world, &key).expect("the folder").entity_view(world).set(def);
 }
 
-fn core(planned: Planned, what: &str) {
+pub(super) fn core(planned: Planned, what: &str) {
     let why = refusal(planned, what);
     assert!(why.contains("a core of 10.000 mm would stay"), "{what}: {why}");
 }
@@ -123,7 +123,7 @@ fn a_drill_in_a_folder_opens_the_places_of_its_copies() {
 }
 
 /// The probe "Touch", which sets the work offset `slot`.
-fn touch(world: &World, h: &mut History, slot: Option<u8>) {
+pub(super) fn touch(world: &World, h: &mut History, slot: Option<u8>) {
     let mut p = operation::seed_params(OpType::Probe.ordinal());
     let OpParams::Probe { set_wcs, .. } = &mut p else { panic!("a probe") };
     *set_wcs = slot;
@@ -214,7 +214,7 @@ fn mill(world: &World) -> OpParams {
     p
 }
 
-fn circular(world: &World, r: f64, top: f64, bottom: f64) -> OpParams {
+pub(super) fn circular(world: &World, r: f64, top: f64, bottom: f64) -> OpParams {
     let mut p = mill(world);
     if let OpParams::Circular { radius, clearance_z, bottom_z, top_z, .. } = &mut p {
         (*radius, *clearance_z, *bottom_z, *top_z) = (r, Height::fixed(CLEAR), Height::fixed(bottom), Height::fixed(top));
