@@ -140,7 +140,7 @@ fn a_pocket_over_carried_stock_saved_before_8946_loads_stale_and_refuses_to_post
     let (world, mut h) = world(28.0);
     let mut p = op(OpType::Pocket, Link::Retract, 2.0);
     let OpParams::Pocket { strategy, entry, stepover, bottom_z, .. } = &mut p else { unreachable!("a 2D Pocket") };
-    (*strategy, *entry, *stepover, *bottom_z) = (PocketStrategy::Zigzag, Entry3D::Plunge, 2.0, Height::fixed(22.0));
+    (*strategy, *entry, *stepover, *bottom_z) = (PocketStrategy::Zigzag, Entry3D::Ramp, 2.0, Height::fixed(22.0));
     h.execute(&world, CreateOperation::new(&world, "P1", TOOL, layer(), p).expect("create"));
     h.execute(&world, GenerateOperation::new(&world, "P1").expect("generate"));
     let e = crate::model::find_by_name(&world, "P1").expect("op entity");

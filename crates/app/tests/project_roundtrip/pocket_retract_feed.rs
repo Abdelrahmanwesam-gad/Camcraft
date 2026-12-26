@@ -333,10 +333,11 @@ fn stock_and_part_checks_still_apply_to_fed_retract_rapid_tails() {
     let _ = std::fs::remove_file(&nc_stock);
     assert!(posting::post_setup(&world, &nc_stock).is_err(), "RapidInStock must block posting");
     assert!(!nc_stock.exists(), "refused post writes no NC file");
-    // #8946: stock to Z = 8.0 stands over retract_z = 5.0 only: the links and their fed
-    // retracts clear it, so there is no such rapid left to flag.
+    // #8946: stock to Z = 8.0 stands over retract_z = 5.0 only. With the Plunge entry the
+    // links over the stock would make each pass start a longer plunge into it, so the
+    // plan of before stands, and its rapids in the stock are still flagged.
     let (_, convicted, warnings) = tall(8.0);
-    assert!(!convicted, "the links clear the Z = 8.0 stock: {warnings:?}");
+    assert!(convicted, "the links of before cross the Z = 8.0 stock and are flagged: {warnings:?}");
 
     // 2. #4062: an overhanging part canopy above the switch height (Z 3..4.5)
     // is still caught as RapidInPart on the vertical rapid tail and blocks posting.
