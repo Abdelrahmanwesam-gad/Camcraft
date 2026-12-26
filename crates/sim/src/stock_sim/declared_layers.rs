@@ -35,6 +35,7 @@
 //!   would miss the material of a model that has each facet in both directions.
 
 use super::declared_gaps::{UNDER, crossings};
+use super::declared_sheets::sheets;
 use super::declared_shells::shells;
 use super::declared_walls::{Columns, missing, missing_in_sheets};
 use crate::geometry::{Point3, Triangle};
@@ -53,8 +54,8 @@ pub(super) fn uncovered_tops(declared: &[Triangle], carried: &[Triangle], xs: &[
     }
     let parts = shells(declared);
     let at = Columns { xs, ys, bounds: bounds(declared) };
-    let sheets = missing_in_sheets(declared, &at);
-    if parts.open.is_empty() && sheets.is_none() && is_convex(carried) {
+    let sheets = sheets(declared);
+    if parts.open.is_empty() && sheets.bodies.is_empty() && is_convex(carried) {
         return None;
     }
     let have = layers(carried, xs, ys);
@@ -72,8 +73,8 @@ pub(super) fn uncovered_tops(declared: &[Triangle], carried: &[Triangle], xs: &[
     for shell in &parts.closed {
         cover(&shell_layers(shell, xs, ys));
     }
-    cover(&open_layers(&parts.open, declared, &at));
-    cover(&through(&sheets.unwrap_or_default(), at.bounds));
+    cover(&open_layers(&parts.open, &sheets.shared, declared, &at));
+    cover(&through(&missing_in_sheets(&sheets.bodies, &at), at.bounds));
     cover(&layers(declared, xs, ys));
     Some(out)
 }
@@ -82,8 +83,9 @@ pub(super) fn uncovered_tops(declared: &[Triangle], carried: &[Triangle], xs: &[
 /// between their walls. They are in no closed shell of `declared`. The side that
 /// they miss can lie in another body, so a column that can be counted goes from
 /// the highest to the lowest surface of all of `declared`. One that cannot goes
-/// through the whole height of it.
-fn open_layers(open: &[Triangle], declared: &[Triangle], at: &Columns) -> Vec<Layer> {
+/// through the whole height of it. `shared`: the walls that two bodies have in
+/// common.
+fn open_layers(open: &[Triangle], shared: &[Triangle], declared: &[Triangle], at: &Columns) -> Vec<Layer> {
     if open.is_empty() {
         return Vec::new();
     }
@@ -91,7 +93,7 @@ fn open_layers(open: &[Triangle], declared: &[Triangle], at: &Columns) -> Vec<La
     // wound. A part that is inside out cannot be counted: that is the strict side.
     let (own, all) = (crossed(open, at.xs, at.ys, true), surfaces(declared, at.xs, at.ys));
     let (lo, hi) = at.bounds;
-    let missing = missing(open, at);
+    let missing = missing(open, shared, at);
     let mut out = through(&missing, at.bounds);
     for column in own.chunk_by(|a, b| a.0 == b.0) {
         let turns = turns(column);

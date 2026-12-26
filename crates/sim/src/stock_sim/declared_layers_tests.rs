@@ -304,6 +304,7 @@ fn open_bodies_that_overlap_are_solid_however_they_are_wound() {
         ("side by side", ((-10.0, -10.0), (10.0, 10.0)), ((-4.0, -10.0), (16.0, 10.0)), [(-8.0, 0.3), (3.0, 0.3), (14.0, 0.3)]),
         ("over a corner", ((-10.0, -10.0), (10.0, 10.0)), ((-4.0, -2.0), (16.0, 18.0)), [(3.0, -6.0), (3.0, 4.0), (14.0, 14.0)]),
         ("a cross", long, ((-4.0, -20.0), (4.0, 20.0)), [(-12.0, 0.3), (1.0, 0.3), (0.3, 15.0)]),
+        ("a wall in common", ((-10.0, -10.0), (10.0, 10.0)), ((-4.0, -10.0), (10.0, 10.0)), [(-8.0, 0.3), (3.0, 0.3), (3.0, -6.0)]),
     ] {
         let (a, b) = (walls(a.0, a.1), walls(b.0, b.1));
         for (wound, facets) in [
@@ -317,6 +318,9 @@ fn open_bodies_that_overlap_are_solid_however_they_are_wound() {
             for (x, y) in columns {
                 let top = uncovered_tops(&facets, &low, &[x], &[y]).map(|t| t[0]);
                 assert_eq!(top, Some(30.0), "{what}, {wound}, at X{x} Y{y}");
+            }
+            if (what, wound) == ("a wall in common", "two-sided") {
+                continue; // They are read as one body: the strict side.
             }
             // Air beside the two, in line with their walls and not.
             for (x, y) in [(-25.0, 0.3), (25.0, 0.3), (-25.0, 25.0), (0.3, -25.0)] {
@@ -354,6 +358,12 @@ fn an_open_model_with_two_sided_walls_is_solid() {
     // channel under them stays air where they are not.
     let pair = [slab(-10.0, -7.0, 0.0, 30.0), slab(-7.0, -5.0, 0.0, 30.0)].concat();
     assert_eq!(at(&pair, &lying_channel(), 3.0), Some(f64::NEG_INFINITY), "beside a face that two boxes share");
+    // Eight closed boxes round a bore. Each of them shares a face with the next one.
+    let (cuts, mut ring) = ([-10.0, -4.0, 4.0, 10.0], Vec::new());
+    for (i, j) in (0..9).map(|k| (k % 3, k / 3)).filter(|c| *c != (1, 1)) {
+        ring.extend(cube(Point3::new(cuts[i], cuts[j], 0.0), Point3::new(cuts[i + 1], cuts[j + 1], 30.0)).facets.to_vec());
+    }
+    assert_eq!(at(&ring, &slab(-10.0, 10.0, 0.0, 10.0), 3.0), Some(f64::NEG_INFINITY), "the bore between the boxes");
 }
 
 /// #9293: the bore of a model with unequal corners stays air where the whole model

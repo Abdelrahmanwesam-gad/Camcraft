@@ -7,8 +7,9 @@
 //! - **A sheet** is a facet with its copy the other way round. One of the two is kept.
 //! - **Sheets that share an edge are one body.** Two bodies that overlap are read
 //!   one by one, so their walls are not added.
-//! - **The face where two closed bodies touch is no such body.** It is a sheet
-//!   too, but facets that have no copy meet it at its edges.
+//! - **A wall that two bodies have in common is no such body.** Two closed bodies
+//!   that touch have such a face, and so have two that overlap, one of them inside
+//!   out. It is a sheet too, but facets that have no copy meet it at its edges.
 
 use std::collections::{HashMap, HashSet};
 
@@ -36,12 +37,21 @@ pub(super) fn has_copy(facets: &[Triangle]) -> Vec<bool> {
     keys.iter().map(|(c, way)| all.contains(&(*c, !way))).collect()
 }
 
-/// The bodies of `facets` that have each facet in both directions, with one facet
-/// of each two.
-pub(super) fn sheets(facets: &[Triangle]) -> Vec<Vec<Triangle>> {
+/// The facets of a mesh that have their copy in it too.
+#[derive(Default)]
+pub(super) struct Sheets {
+    /// Each body that has all its facets in both directions, with one facet of each
+    /// two.
+    pub(super) bodies: Vec<Vec<Triangle>>,
+    /// The two facets of each other sheet.
+    pub(super) shared: Vec<Triangle>,
+}
+
+/// The sheets of `facets`.
+pub(super) fn sheets(facets: &[Triangle]) -> Sheets {
     let paired = has_copy(facets);
     if !paired.contains(&true) {
-        return Vec::new();
+        return Sheets::default();
     }
     let mut seen = HashSet::new();
     let kept: Vec<Triangle> = facets.iter().zip(&paired).filter(|(f, p)| **p && seen.insert(key(f).0)).map(|(f, _)| *f).collect();
@@ -65,5 +75,13 @@ pub(super) fn sheets(facets: &[Triangle]) -> Vec<Vec<Triangle>> {
         body.0.push(*f);
         body.1 &= !edges(f).iter().any(|e| single.contains(e));
     }
-    bodies.into_values().filter(|(_, alone)| *alone).map(|(body, _)| body).collect()
+    let mut out = Sheets::default();
+    for (body, alone) in bodies.into_values() {
+        if alone {
+            out.bodies.push(body);
+        } else {
+            out.shared.extend(body.iter().flat_map(|f| [*f, Triangle::new(f.a, f.c, f.b)]));
+        }
+    }
+    out
 }

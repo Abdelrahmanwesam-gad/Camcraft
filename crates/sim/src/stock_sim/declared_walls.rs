@@ -11,6 +11,8 @@
 //!   overlap and one is inside out, the walls cancel as those of a bore do, but on
 //!   one side the first wall goes out. This is read only where each of the four
 //!   sides has a wall: beside a body that is inside out, the first wall goes out too.
+//!   A wall that two bodies have in common goes out and in: it counts as one that
+//!   goes out.
 //! - **A body with each facet in both directions** (`declared_sheets`): its walls
 //!   face no side. An odd number of them on one side is material.
 //! - **All heights are read.** The mesh is cut by an upright plane, and the cut is
@@ -24,7 +26,7 @@
 //!   not equal is right. Over the highest and under the lowest one it is not.
 
 use super::declared_gaps::UNDER;
-use super::declared_sheets::{has_copy, sheets};
+use super::declared_sheets::has_copy;
 use crate::geometry::{Point3, Triangle};
 
 /// How far a column is moved to the middle of the block before it is read, mm.
@@ -60,19 +62,22 @@ pub(super) struct Columns<'a> {
 }
 
 /// For each point (`xs[i]`, `ys[j]`), row by row: is a surface of the facets
-/// `open` missing in that column? They are in no closed shell.
-pub(super) fn missing(open: &[Triangle], at: &Columns) -> Vec<bool> {
+/// `open` missing in that column? They are in no closed shell. `shared` has the two
+/// facets of each wall that two bodies have in common.
+pub(super) fn missing(open: &[Triangle], shared: &[Triangle], at: &Columns) -> Vec<bool> {
     let mut out = vec![false; at.xs.len() * at.ys.len()];
     mark(open, at, Rule::Equal, &mut out);
-    // A facet and its copy the other way round cancel in this rule too.
-    let single: Vec<Triangle> = open.iter().zip(has_copy(open)).filter(|(_, copy)| !copy).map(|(f, _)| *f).collect();
+    // A body that is two-sided as a whole has a rule of its own. Of a shared wall, one
+    // of the two facets goes out: that is the strict side.
+    let single = open.iter().zip(has_copy(open)).filter(|(_, copy)| !copy).map(|(f, _)| f);
+    let walls: Vec<Triangle> = single.chain(shared).copied().collect();
     // A model that is inside out as a whole keeps its bores. Its volume is read from
     // the middle of the block: the missing surfaces change it least there.
     let (lo, hi) = at.bounds;
     let mid = Point3::new((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, (lo.z + hi.z) * 0.5);
     let (mut first, mut bare) = (vec![false; out.len()], vec![false; out.len()]);
-    mark(&single, at, Rule::First(volume(&single, mid) < 0.0), &mut first);
-    mark(&single, at, Rule::Bare, &mut bare);
+    mark(&walls, at, Rule::First(volume(&walls, mid) < 0.0), &mut first);
+    mark(&walls, at, Rule::Bare, &mut bare);
     // Beside a body that is inside out, the first wall goes out too. There a column
     // has no wall on one of its sides.
     for (out, (first, bare)) in out.iter_mut().zip(first.into_iter().zip(bare)) {
@@ -81,16 +86,12 @@ pub(super) fn missing(open: &[Triangle], at: &Columns) -> Vec<bool> {
     out
 }
 
-/// As [`missing`], for the bodies of `declared` that have each facet in both
-/// directions. `None` where there is no such body.
-pub(super) fn missing_in_sheets(declared: &[Triangle], at: &Columns) -> Option<Vec<bool>> {
-    let bodies = sheets(declared);
-    if bodies.is_empty() {
-        return None;
-    }
+/// As [`missing`], for bodies that have each facet in both directions, with one
+/// facet of each two.
+pub(super) fn missing_in_sheets(bodies: &[Vec<Triangle>], at: &Columns) -> Vec<bool> {
     let mut out = vec![false; at.xs.len() * at.ys.len()];
     bodies.iter().for_each(|body| mark(body, at, Rule::Even, &mut out));
-    Some(out)
+    out
 }
 
 /// Six times the volume of `facets` from the point `from`: over zero where they face
