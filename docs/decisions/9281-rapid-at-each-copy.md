@@ -6,6 +6,8 @@
 - The laws of the first place stay as they are. They read the block of that place. What a copy meets over that block or beside it is read here, on a grid of its own.
 - That grid is the stock as the copy has it, less what the program cuts there before it (`rest::cuts_there`): an operation of the same folder at this copy, one of another folder at each of its copies, and each other operation at its own place. A cut that cannot be read counts as not made.
 - The solids are read first, as in #9001 and #9212: a tool that is clear of each block needs no grid.
+- An index of A0 B0 is upright, and is read too. The post writes no other tilted path at a copy.
+- The cutter counts for each tool, also for a boring bar and for a drill that is thinner than the tolerance.
 - A rapid straight up is not read. It starts where the move before it ended.
 - The traverse from one copy to the next is at the clearance plane, and the first-traverse law (#2901) holds a plane under the top of the block.
 - An undercut kind is read too: its cutter goes down beside the wall as each other one. The rotary, radial and turning kinds have their own laws.
@@ -29,6 +31,6 @@
 - To let two copies far from the first block share one. With copy 3 on, a job then posted that is held with copies 1 and 4 only.
 - To count the cuts that are the same at each copy only, as #9212 did for the holder. That holds a clear job where a slot was cut at the place of copy 2 alone.
 
-**Limits:** A feed at a copy is not read, nor is a holder that sinks beside the hole on the drilling feed there, nor the rapid straight up after such a feed (#3013). A low hop beside a second plate can be held: two copies on it have a block each. A block that stands only because of a copy of another folder is not read (#9270). What an earlier setup cut in the stock past the first block counts as standing: in the random jobs that holds 3 clear ones. What an earlier copy of the same path cut counts as standing too, where it is not in the first block.
+**Limits:** A feed at a copy is not read, nor is a holder that sinks beside the hole on the drilling feed there, nor the rapid straight up after such a feed (#3013). A low hop beside a second plate can be held: two copies on it have a block each. A block that stands only because of a copy of another folder is not read (#9280). The grid has columns of an eighth of the tool radius, 0.05 mm at the least: stock that reaches less than about half a column past the first block, or a rib thinner than a column, can stand between two column centres and is not seen. For a 6 mm drill that is 0.19 mm at an edge and 0.38 mm for a rib. A mesh that is no closed shell and stands far away can be cleared for the holder by one more copy, as before (#9212). What an earlier setup cut in the stock past the first block counts as standing: in the random jobs that holds 3 clear ones. What an earlier copy of the same path cut counts as standing too, where it is not in the first block.
 
 **Cost to change later:** one module, one reading in the simulation and one term in the stamp. No stored field and no file format changes.

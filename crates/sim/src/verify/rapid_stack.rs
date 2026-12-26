@@ -90,16 +90,20 @@ fn trace(m: &Move, z_tol: f64, reads: Reads) -> Option<(Point2, Point2, f64)> {
 /// The bands this law reads: `(bottom over the tip, radius)`, the radius
 /// grown by the model excess and less the gouge tolerance, as law (d)
 /// reads the cutter's disc. The cutter is the first one of [`Reads::Whole`].
-/// None in a mode whose bands other laws own: a copy of an undercut has none.
+/// None in a mode whose bands other laws own: a copy of an undercut has none,
+/// and the cutter of a boring bar with a nose counts too.
 fn bands(cx: &VerifyContext, reads: Reads) -> Vec<WideBand> {
-    if matches!(cx.mode, Mode::Radial | Mode::Rotary | Mode::Revolve)
-        || cx.mode == Mode::Undercut && reads == Reads::Stack
-        || (cx.tool.nose_radius.is_finite() && cx.tool.nose_radius > 0.0)
-    {
+    let nose = cx.tool.nose_radius.is_finite() && cx.tool.nose_radius > 0.0;
+    if matches!(cx.mode, Mode::Radial | Mode::Rotary | Mode::Revolve) || reads == Reads::Stack && (nose || cx.mode == Mode::Undercut) {
         return Vec::new();
     }
-    let cutter = (reads == Reads::Whole).then(|| (0.0, cx.tool.radius + cx.model_excess.max(0.0)));
-    cutter.into_iter().chain(wide_bands(cx.tool, cx.cutter, cx.model_excess)).map(|(above, r)| (above, r - cx.gouge_tol)).collect()
+    // The tolerance never takes all of a thin cutter.
+    let cutter = (reads == Reads::Whole).then(|| {
+        let r = cx.tool.radius + cx.model_excess.max(0.0);
+        (0.0, (r - cx.gouge_tol).max(0.5 * r))
+    });
+    let wide = if nose { Vec::new() } else { wide_bands(cx.tool, cx.cutter, cx.model_excess) };
+    cutter.into_iter().chain(wide.into_iter().map(|(above, r)| (above, r - cx.gouge_tol))).collect()
 }
 
 /// [`rapid_suspects`] of the shank and the holder on a lateral rapid.

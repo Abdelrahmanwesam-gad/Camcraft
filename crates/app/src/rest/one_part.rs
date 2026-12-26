@@ -7,11 +7,14 @@
 //!
 //! Provenance: our own document model of the pattern folders (#3012).
 
+use std::hash::Hasher;
+
 use flecs_ecs::prelude::World;
 
 use super::across::{Chain, Segment, carried_body, chain_of};
 use super::ahead::Ahead;
-use super::copies::{V, moved, shifts};
+use super::copies::{MOST_MOVES, V, all_places, moved};
+use super::stock_state::load_moves;
 use crate::stock_sim::carry_overlap::Solid;
 
 pub(crate) enum OnePart {
@@ -27,17 +30,14 @@ impl OnePart {
         if !chain.cut_before() {
             return Self::Uncut;
         }
-        // An operation that cut and is not in the chain (a folder with copy 1 off, #9101) leaves less than the body shows.
-        let earlier = || chain.segments.iter().rev().skip(1).flat_map(|s| &s.ops);
-        if earlier().any(|a| !a.suppressed && !a.cut) {
-            return Self::Cut(None);
+        let (mut laid, mut work) = (Vec::with_capacity(chain.segments.len()), 0usize);
+        for (i, s) in chain.segments.iter().enumerate() {
+            let earlier = s.ops.iter().filter(|a| !a.suppressed && i + 1 < chain.segments.len());
+            let Some(ops) = earlier.map(|a| at_all_copies(world, a, &mut work)).collect::<Option<Vec<_>>>() else { return Self::Cut(None) };
+            laid.push(Segment { setup: s.setup.clone(), turn: s.turn, ops: ops.concat() });
         }
-        let min_r = earlier().map(|a| a.radius).filter(|r| *r > 0.0).fold(f64::INFINITY, f64::min);
-        // One in a folder of its own cut at each copy.
-        let each = |a: &Ahead| std::iter::once([0.0; 3]).chain(shifts(world, &a.name)).map(|v| moved(a, v)).collect::<Option<Vec<_>>>();
-        let segments = chain.segments.iter().map(|s| Some(Segment { setup: s.setup.clone(), turn: s.turn, ops: s.ops.iter().filter(|a| a.cut).map(each).collect::<Option<Vec<_>>>()?.concat() }));
-        let Some(segments) = segments.collect() else { return Self::Cut(None) };
-        let chain = &Chain { segments };
+        let chain = &Chain { segments: laid };
+        let min_r = chain.ops().map(|a| a.radius).fold(f64::INFINITY, f64::min);
         let body = Some(min_r).filter(|r| r.is_finite()).and_then(|r| carried_body(world, chain, r, false).ok());
         Self::Cut(body.map(|b| Solid::of(&b)))
     }
@@ -58,4 +58,24 @@ impl OnePart {
             Self::Cut(part) => c[2] == 0.0 && part.as_ref().is_some_and(|p| p.meets_itself([c[0], c[1]])),
         }
     }
+}
+
+/// `a` at each copy of its folder, on or off: so a copy that goes on or off changes no proof, and the part is never larger than it is.
+/// None for an operation that has no moves or no width to read, and for too much work.
+fn at_all_copies(world: &World, a: &Ahead, work: &mut usize) -> Option<Vec<Ahead>> {
+    let mut a = a.clone();
+    if !a.cut {
+        // A folder with copy 1 off counts for no reader (#9101), so its moves are not in the chain.
+        a.cut = true;
+        load_moves(world, std::slice::from_mut(&mut a));
+        let mut h = std::hash::DefaultHasher::new();
+        a.moves.iter().flat_map(|m| [m.from, m.to]).flat_map(|p| [p.x, p.y, p.z]).for_each(|v| h.write_u64(v.to_bits()));
+        a.path = h.finish();
+    }
+    let places = all_places(world, &a.name);
+    *work = work.saturating_add(a.moves.len().saturating_mul(places.len()));
+    if a.moves.is_empty() || a.radius.is_nan() || a.radius <= 0.0 || *work > MOST_MOVES {
+        return None;
+    }
+    places.into_iter().map(|v| moved(&a, v)).collect()
 }

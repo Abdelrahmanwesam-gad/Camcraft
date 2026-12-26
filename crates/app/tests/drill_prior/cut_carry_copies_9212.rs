@@ -351,3 +351,31 @@ fn an_operation_of_setup1_that_does_not_count_makes_the_path_stale() {
     assert!(!d.fresh("Drill1"), "the part can be narrower now");
     assert!(posting::post_setup_unwritten(&d.world).is_err());
 }
+
+/// A slot of Setup1 that cuts only air, at Y60 and at Y44. The answer is the same with its copy 1 on and off.
+#[test]
+fn a_copy_of_setup1_that_goes_on_or_off_does_not_change_the_proof() {
+    let at = |off: &[u32]| {
+        let mut d = trimmed(false);
+        d.activate("Setup1");
+        let mut slot = super::super::declared_over_9073::channel();
+        if let OpParams::Slot { a, b, width, bottom_z, .. } = &mut slot {
+            (*a, *b, *width, *bottom_z) = (Point2::new(-60.0, 60.0), Point2::new(60.0, 60.0), 15.0, Height::fixed(0.0));
+        }
+        d.add("Trim", "Mill", SrcRef::Stock, slot);
+        folder(&mut d, "Trim", (BACK, 2, 16.0), off);
+        d.activate("Setup2");
+        let w = &d.world;
+        let long = Tool { diameter: 6.0, flute_len: 60.0, shank_d: 6.0, ..catalog_tool("DR-0600") };
+        d.history.execute(w, AddTool::new(w, "Long", long).expect("tool"));
+        let mut hop = drill(-40.0, 12.0, 3.0);
+        if let OpParams::Drill { holes, .. } = &mut hop {
+            holes.iter_mut().zip([-61.0, 61.0]).for_each(|(h, x)| h.xy.x = x);
+        }
+        d.add("Hop", "Long", SrcRef::Entity("part".into()), hop);
+        folder(&mut d, "Hop", (BACK, 2, 27.0), &[]);
+        posting::post_setup_unwritten(&d.world).is_err()
+    };
+    assert_eq!(at(&[]), at(&[1]));
+    assert!(!at(&[]), "one plate that nothing cut: the hop is in front of it");
+}

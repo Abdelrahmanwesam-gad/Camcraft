@@ -67,6 +67,20 @@ impl Stock {
     }
 }
 
+impl Stock {
+    /// The same in the frame of a 3+2 plane, without the cuts: they are upright. The post writes a tilted path at no copy, so the
+    /// second reading is for an index of A0 B0 only.
+    pub(super) fn in_plane(&self, frame: &crate::cl::TiltedFrame) -> Self {
+        let zero = frame.to_local(Point3::new(0.0, 0.0, 0.0));
+        let turned = |c: &V| {
+            let p = frame.to_local(Point3::new(c[0], c[1], c[2]));
+            [p.x - zero.x, p.y - zero.y, p.z - zero.z]
+        };
+        let places = if frame.is_upright() { self.copies.places.iter().map(|(n, c)| (*n, turned(c))).collect() } else { Vec::new() };
+        Self { first: self.first.in_plane(frame), copies: Copies { places, one_part: self.copies.one_part.clone(), own_error: self.copies.own_error, cuts: None } }
+    }
+}
+
 /// The blocks near a path, each one at a place where a copy has it, and for each copy the ones that it has.
 #[derive(Default)]
 struct AtCopies {

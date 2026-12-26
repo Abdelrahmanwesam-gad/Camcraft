@@ -305,3 +305,40 @@ fn a_folder_that_is_made_after_generate_makes_the_path_stale() {
     d.history.execute(w, SetPatternInstanceEnabled::new(w, &key, 2, false).expect("copy"));
     assert!(!d.fresh("Op"), "and now it has none");
 }
+
+/// The cutter counts for each tool: a boring bar, whose shank and holder no law reads, and a drill that is thinner than the tolerance.
+#[test]
+fn a_boring_bar_and_a_very_thin_drill_are_read_too() {
+    let mut d = block_in("Setup1");
+    let w = &d.world;
+    let bar = Tool { kind: camcraft_app::tools::ToolKind::Bore, diameter: 8.0, nose_radius: 0.4, ..catalog_tool("BR-1000") };
+    let thin = Tool { diameter: 0.02, shank_d: 0.02, flute_len: 60.0, ..catalog_tool("DR-0600") };
+    for (name, tool) in [("Bar", bar), ("Hair", thin)] {
+        d.history.execute(w, AddTool::new(w, name, tool).expect("tool"));
+    }
+    let mut bore = holes(30.0, 31.0, 31.0);
+    if let OpParams::Drill { cycle, bottom_z, holes, .. } = &mut bore {
+        (*cycle, *bottom_z) = (CycleChoice::Bore, Some(Height::fixed(8.0)));
+        holes.iter_mut().for_each(|h| h.radius = 4.0);
+    }
+    d.add("Op", "Bar", part(), bore);
+    put_in_folder(&mut d, &["Op"], (BACK, 2, 30.0), PatternOrder::ByTool, &[]);
+    assert_eq!(named(&d, "Op"), (2, 0), "the bar");
+    d.add("Hole", "Hair", part(), holes(0.0, 60.0, 31.0));
+    put_in_folder(&mut d, &["Hole"], (BACK, 2, 60.0), PatternOrder::ByTool, &[]);
+    let tp = model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Hole").expect("op")).expect("path");
+    assert!(tp.warnings.iter().any(|w| matches!(w, Warning::RapidInStock { .. })), "the thin drill: {:?}", tp.warnings);
+}
+
+/// An operation with an index of A0 B0 is upright, and the post writes it at each copy.
+#[test]
+fn a_mill_with_an_index_of_zero_degrees_is_read_too() {
+    let at = |tilt: Option<Tilt>| {
+        let mut p = disc_at(0.0, 40.0);
+        if let OpParams::Circular { tilt: t, .. } = &mut p {
+            *t = tilt;
+        }
+        one("Setup1", "Short", p, (BACK, 2, 40.0), &[]).0
+    };
+    assert!(at(None) > 0 && at(Some(Tilt { basis_version: 1, a_deg: 0.0, b_deg: 0.0, origin: [0.0; 3] })) > 0);
+}
