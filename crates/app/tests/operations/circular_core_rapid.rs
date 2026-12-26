@@ -1,0 +1,204 @@
+//! #9318: a Circular ring link that lifts and rapids across the uncut core
+//! left in its centre must be held by `RapidInStock` or stay above the core,
+//! never posting silently through uncut stock.
+//!
+//! Provenance: self-made box stock and catalog tools matching the issue #9318
+//! steps, specced from the Prime Directive; no vendor material.
+
+use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, SetStock, SetUnits};
+use camcraft_app::geo2d::Point2;
+use camcraft_app::links::Link;
+use camcraft_app::machining3d::Entry3D;
+use camcraft_app::operation::{self, Height, OpParams, OpType, SrcRef};
+use camcraft_app::schema::Location;
+use camcraft_app::stock::StockShape;
+use camcraft_app::tools::{Tool, catalog};
+use camcraft_app::units::Unit;
+use camcraft_app::verify::Warning;
+use camcraft_app::world::new_world;
+use camcraft_app::{model, posting};
+
+const FACE_TOOL: &str = "EM-1000-4FL";
+const CIRC_TOOL: &str = "EM-0600-4FL";
+
+fn tool_from_catalog(name: &str) -> Tool {
+    catalog().into_iter().find(|(n, _)| *n == name).map(|(_, t)| t).expect("catalog tool")
+}
+
+/// Case 1 of #9318: Face at Z 12.598, then Circular with centre (1, -1),
+/// radius 6.325, retract 10.998, KeepDown pass link, Arc entry. The lifted
+/// ring link at Z 10.998 crosses the standing 0.325 mm core at (1, -1).
+#[test]
+fn circular_lifted_ring_link_through_core_after_face_cannot_post_silent() {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, SetUnits::new(&world, Unit::Inches).expect("inches"));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 70.0, dy: 56.0, dz: 13.0 }, Location::default()).expect("stock"));
+
+    let face_tool = tool_from_catalog(FACE_TOOL);
+    let mut circ_tool = tool_from_catalog(CIRC_TOOL);
+    circ_tool.center_cutting = true;
+    circ_tool.flute_len = 25.0;
+    h.execute(&world, AddTool::new(&world, FACE_TOOL, face_tool).expect("face tool"));
+    h.execute(&world, AddTool::new(&world, CIRC_TOOL, circ_tool).expect("circ tool"));
+
+    let mut face = operation::seed_params(OpType::Face.ordinal());
+    if let OpParams::Face { clearance_z, cut_z, .. } = &mut face {
+        *clearance_z = Height::fixed(40.0);
+        *cut_z = Height::fixed(12.598);
+    }
+    h.execute(&world, CreateOperation::new(&world, "F1", FACE_TOOL, SrcRef::Stock, face).expect("create face"));
+    h.execute(&world, GenerateOperation::new(&world, "F1").expect("gen face"));
+
+    let mut circ = operation::seed_params(OpType::Circular.ordinal());
+    if let OpParams::Circular {
+        center,
+        radius,
+        vault,
+        stepover,
+        stock_to_leave,
+        clearance_z,
+        retract_z,
+        top_z,
+        bottom_z,
+        stepdown,
+        entry,
+        links,
+        ..
+    } = &mut circ
+    {
+        *center = Point2::new(1.0, -1.0);
+        *radius = 6.325;
+        *vault = false;
+        *stepover = 2.972;
+        *stock_to_leave = 0.0;
+        *clearance_z = Height::fixed(22.0);
+        *retract_z = Some(Height::fixed(10.998));
+        *top_z = Height::fixed(10.0);
+        *bottom_z = Height::fixed(7.01);
+        *stepdown = 5.994;
+        *entry = Entry3D::Arc;
+        links.level = Link::Clearance;
+        links.pass = Link::KeepDown;
+        links.approach.plunge_height = 2.0;
+        links.transition = None;
+    }
+    h.execute(&world, CreateOperation::new(&world, "C1", CIRC_TOOL, SrcRef::Stock, circ).expect("create circ"));
+    h.execute(&world, GenerateOperation::new(&world, "C1").expect("gen circ"));
+
+    let e = model::find_by_name(&world, "C1").expect("C1");
+    let tp = model::toolpath_of(&world, &e).expect("cached path");
+    assert!(
+        tp.warnings.contains(&Warning::RapidInStock { at: 7 }),
+        "lifted link rapid across uncut core must emit RapidInStock at move 7: {:?}",
+        tp.warnings
+    );
+    assert!(posting::post_setup_unwritten(&world).is_err(), "unsafe rapid through core must not post");
+
+    // Control: raising retract above faced stock clears the rapid warning and posts.
+    let mut ctrl_circ = operation::seed_params(OpType::Circular.ordinal());
+    if let OpParams::Circular {
+        center,
+        radius,
+        vault,
+        stepover,
+        stock_to_leave,
+        clearance_z,
+        retract_z,
+        top_z,
+        bottom_z,
+        stepdown,
+        entry,
+        links,
+        ..
+    } = &mut ctrl_circ
+    {
+        *center = Point2::new(1.0, -1.0);
+        *radius = 6.325;
+        *vault = false;
+        *stepover = 2.972;
+        *stock_to_leave = 0.0;
+        *clearance_z = Height::fixed(22.0);
+        *retract_z = Some(Height::fixed(13.5));
+        *top_z = Height::fixed(10.0);
+        *bottom_z = Height::fixed(7.01);
+        *stepdown = 5.994;
+        *entry = Entry3D::Arc;
+        links.level = Link::Clearance;
+        links.pass = Link::KeepDown;
+        links.approach.plunge_height = 2.0;
+        links.transition = None;
+    }
+    h.execute(&world, CreateOperation::new(&world, "C2", CIRC_TOOL, SrcRef::Stock, ctrl_circ).expect("create ctrl circ"));
+    h.execute(&world, GenerateOperation::new(&world, "C2").expect("gen ctrl circ"));
+    let e2 = model::find_by_name(&world, "C2").expect("C2");
+    let tp2 = model::toolpath_of(&world, &e2).expect("cached path 2");
+    assert!(
+        !tp2.warnings.iter().any(|w| matches!(w, Warning::RapidInStock { .. })),
+        "retract above stock top must clear RapidInStock: {:?}",
+        tp2.warnings
+    );
+}
+
+/// Case 2 of #9318: Circular from box stock Z13, non-centre-cutting 6 mm tool,
+/// radius 7.116, retract 12, Retract/Retract links, Plunge entry + Helix transition.
+#[test]
+fn circular_retract_ring_link_through_core_names_rapid_in_stock() {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 70.0, dy: 56.0, dz: 13.0 }, Location::default()).expect("stock"));
+
+    let mut circ_tool = tool_from_catalog(CIRC_TOOL);
+    circ_tool.center_cutting = false;
+    h.execute(&world, AddTool::new(&world, CIRC_TOOL, circ_tool).expect("circ tool"));
+
+    let mut circ = operation::seed_params(OpType::Circular.ordinal());
+    if let OpParams::Circular {
+        center,
+        radius,
+        vault,
+        stepover,
+        stock_to_leave,
+        clearance_z,
+        retract_z,
+        top_z,
+        bottom_z,
+        stepdown,
+        entry,
+        links,
+        ..
+    } = &mut circ
+    {
+        *center = Point2::new(1.0, -1.0);
+        *radius = 7.116;
+        *vault = false;
+        *stepover = 3.0;
+        *stock_to_leave = 0.0;
+        *clearance_z = Height::fixed(22.0);
+        *retract_z = Some(Height::fixed(12.0));
+        *top_z = Height::fixed(10.0);
+        *bottom_z = Height::fixed(4.0);
+        *stepdown = 2.0;
+        *entry = Entry3D::Plunge;
+        links.level = Link::Retract;
+        links.pass = Link::Retract;
+        links.approach.plunge_height = 6.0;
+        links.transition = Some(Entry3D::Helix);
+    }
+    h.execute(&world, CreateOperation::new(&world, "C1", CIRC_TOOL, SrcRef::Stock, circ).expect("create circ"));
+    h.execute(&world, GenerateOperation::new(&world, "C1").expect("gen circ"));
+
+    let e = model::find_by_name(&world, "C1").expect("C1");
+    let tp = model::toolpath_of(&world, &e).expect("cached path");
+    assert!(
+        tp.warnings.contains(&Warning::RapidInStock { at: 11 }),
+        "retract link rapid across uncut core must emit RapidInStock at move 11: {:?}",
+        tp.warnings
+    );
+    assert!(
+        !tp.warnings.iter().any(|w| matches!(w, Warning::RapidInStock { at } if *at != 11)),
+        "later rapids at Z12 above Level 0 Z10 floor stay clean: {:?}",
+        tp.warnings
+    );
+    assert!(posting::post_setup_unwritten(&world).is_err(), "unsafe rapid through core must not post");
+}

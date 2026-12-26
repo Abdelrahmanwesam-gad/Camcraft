@@ -129,3 +129,38 @@ fn a_long_floor_link_over_a_fully_cut_slot_is_clean() {
     assert!(!w.contains(&Warning::RapidInStock { at: link }), "{w:?}");
     assert!(w.is_empty(), "{w:?}");
 }
+
+#[test]
+fn a_floor_link_through_a_sub_ring_0_15mm_wall_is_a_rapid_in_stock() {
+    // #9318: wall y in [-11.15, -11.00] is thinner than d / RINGS (~0.374 mm)
+    // and would slip between footprint ring samples without capsule refinement.
+    let (w, link) = link_after(&[(-8.0, 27.0), (-27.0, -14.15)], -20.0, 20.0);
+    assert!(w.contains(&Warning::RapidInStock { at: link }), "{w:?}");
+}
+
+#[test]
+fn an_off_centerline_uncut_core_inside_capsule_is_a_rapid_in_stock() {
+    // #9318: pockets on either side leave a 0.2 mm uncut strip centered at x = 1.5,
+    // y in [-11.2, -11.0] off the rapid's centerline x = 0, still inside R = 3.0.
+    let mut moves = Vec::new();
+    // Side cut covering x < 1.4 or wait: cut full width at y >= -11.0 and y <= -11.2,
+    // plus a cut on x <= -1.6 so only x >= 1.4 in y in [-11.2, -11.0] remains uncut.
+    moves.extend(slot(-8.0, 27.0)); // clears y >= -11.0
+    moves.push(at(MoveKind::Rapid, (0.0, 27.0, FLOOR), (0.0, 27.0, 35.0)));
+    moves.extend(slot(-27.0, -14.2)); // clears y <= -11.2
+    moves.push(at(MoveKind::Rapid, (0.0, -14.2, FLOOR), (0.0, -14.2, 35.0)));
+    // Strip y in [-11.2, -11.0] cleared up to x = 1.4 by a pass at x = -1.6,
+    // then return to clearance and drop in at (0, -20) without crossing y = -11.1.
+    moves.push(at(MoveKind::Rapid, (-1.6, -20.0, 35.0), (-1.6, -20.0, 26.0)));
+    moves.push(at(MoveKind::Plunge, (-1.6, -20.0, 26.0), (-1.6, -20.0, FLOOR)));
+    moves.push(at(MoveKind::Feed, (-1.6, -20.0, FLOOR), (-1.6, 20.0, FLOOR)));
+    moves.push(at(MoveKind::Rapid, (-1.6, 20.0, FLOOR), (-1.6, 20.0, 35.0)));
+    moves.push(at(MoveKind::Rapid, (-1.6, 20.0, 35.0), (0.0, -20.0, 35.0)));
+    moves.push(at(MoveKind::Rapid, (0.0, -20.0, 35.0), (0.0, -20.0, 26.0)));
+    moves.push(at(MoveKind::Plunge, (0.0, -20.0, 26.0), (0.0, -20.0, FLOOR)));
+    let link = moves.len();
+    moves.push(at(MoveKind::Rapid, (0.0, -20.0, FLOOR), (0.0, 20.0, FLOOR)));
+    moves.push(at(MoveKind::Rapid, (0.0, 20.0, FLOOR), (0.0, 20.0, 35.0)));
+    let w = judge(moves);
+    assert!(w.contains(&Warning::RapidInStock { at: link }), "{w:?}");
+}

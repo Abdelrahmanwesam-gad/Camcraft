@@ -152,7 +152,9 @@ pub(super) fn rapids_in_stock(
                             .any(|(q, rho)| rest.in_stock(q) && low + cutter.lift_at(rho) < rest.surface_before(q, i))
                     })
                 });
-            let bad = marched || rest.hidden_along(a, b, low, d, i);
+            let bad = marched
+                || (!above && super::rapids_capsule::uncut_in_capsule(rest, cutter, a, b, low, d, i))
+                || rest.hidden_along(a, b, low, d, i);
             if rest.law_failed() {
                 return;
             }
