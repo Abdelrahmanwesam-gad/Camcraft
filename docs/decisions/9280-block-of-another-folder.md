@@ -3,7 +3,7 @@
 **Decided:** The law of #9281, that reads each rapid of the whole tool at each copy (`operation/rapid_copies.rs`), also takes the places where the operations ahead of the other folders cut (`rest/others.rs`). Each such place that is not proved to be on the first block has a block of its own. Only the first block is known to stand. Each enabled copy of the operation is read against that block too.
 
 - This is so for each operation: with copies, with copy 1 alone, and in no folder. The table of the issue says that a drill at copy 1 alone is correct there. That was wrong: its holder goes through the second block from Y-30 to Y-25. Such a job is refused now.
-- That law reads the shank, the holder and the cutter, and a rapid straight down too. So the holder law of #9212 (`operation/rapid_stack.rs`) does not read these blocks a second time for an upright path. It has them for a tilted tool only, that the law of #9281 does not read.
+- That law reads the shank, the holder and the cutter, and a rapid straight down too. So the holder law of #9212 (`operation/rapid_stack.rs`) does not read these blocks a second time, and this change leaves it as it is. A tilted path is read in the same way at its own place: the post writes it at no copy.
 - The places come from the same list that #9270 uses for the stock inside the edge of the first block. So the two laws know the same blocks.
 - Two such places can be so near that only one of them has a block. Nothing says which one, so the two are read. The first form of this change read only the first one of its list. A copy 4 of the slot then hid the block of copy 3, and the job posted. A [pre-read](https://github.com/NeoTech/Camcraft/pull/9311#issuecomment-8101406517) found it.
 - Each cut ahead is taken from the blocks where the program makes it (`rest/cuts_there.rs`), also for an operation in no folder. A drill in no folder that hops in the slot of copy 3 still posts.
@@ -18,7 +18,7 @@
 **Considered and dropped:**
 
 - To read only operations that have copies of their own, as the issue asked. A drill in no folder at the same place posted the same crash.
-- To keep a second reading of these blocks in the holder law for an upright path. It had its own list of the cuts ahead. Each row of this change is held without it.
+- To keep a second reading of these blocks in the holder law. It had its own list of the cuts ahead. Each row of this change is held without it.
 - To read the other places in the order of the copies, the near one first. An own copy further away then still hides the block.
 
 **Limits:**
@@ -28,6 +28,6 @@
 - Where two such places are too near for two blocks, a clear hop can be refused.
 - For a stock of unknown shape each such place has a block of its own, so a clear hop can be refused.
 - A feed is not read in such a block (#3013).
-- For a tilted tool the shank and the holder are read, and not the cutter.
+- For a tilted tool the cuts ahead in such a block count as standing.
 
 **Cost to change later:** one module and one part of the stamp. No stored field and no file format changes.

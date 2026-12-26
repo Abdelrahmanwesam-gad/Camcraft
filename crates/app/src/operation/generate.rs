@@ -5442,8 +5442,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let clearance_note = super::clearance_stock::note(&path, hl.clearance, st_local, true, &warns);
             // #9001: the same in the plane's frame, on the raw stock.
             let stack_stock = super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets).map(|t| f.local_facets(t));
-            let carried = stack_carried.first.in_plane(f);
-            super::rapid_stack::judge(&path, &ctx_plane, &m_gen.bodies, &super::rapid_stack::RawStock { solid: stack_stock.as_deref(), known: stock_fidelity_known, excess: stack_excess, carried: &carried }, None, &mut warns);
+            let carried = stack_carried.in_plane(f);
+            let clearance_note: Vec<String> = clearance_note.into_iter().chain(super::rapid_copies::judge(&path, &ctx_plane, &m_gen.bodies, &super::rapid_stack::RawStock { solid: stack_stock.as_deref(), known: stock_fidelity_known, excess: stack_excess, carried: &carried.first }, &carried, None, &mut warns)).collect();
             // #2901: the first traverse, read along the plane's tool axis.
             // #2987: the table read where the tool can meet it.
             let over = super::first_traverse::Over { stock_top: st_local, fixtures: &fixture_boxes, names: &fixture_names, rotaries: super::first_traverse::rotaries_of(machine_rotaries.as_ref()), turned, clearance: hl.clearance, z_stroke };

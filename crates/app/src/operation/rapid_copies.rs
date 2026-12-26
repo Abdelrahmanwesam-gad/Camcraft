@@ -46,8 +46,9 @@ struct Copies {
     cuts: Option<crate::rest::CutsThere>,
 }
 
-/// The most copies that are read one by one, the most blocks near a path, and the most facets of them all.
+/// The most copies and the most places of other folders that are read one by one, the most blocks near a path, and the most facets of them all.
 const MOST_COPIES: usize = 256;
+const MOST_OTHERS: usize = 1024;
 const MOST_SOLIDS: usize = 1024;
 const MOST_FACETS: usize = 4_000_000;
 /// Two shifts nearer than this (mm) are one.
@@ -62,7 +63,7 @@ impl Stock {
     pub(super) fn of(world: &flecs_ecs::prelude::World, op_name: &str, setup: Option<&str>, boxed: bool) -> Self {
         let first = TrueStock::of(world, op_name, setup, boxed);
         let places = crate::rest::numbered_places(world, op_name);
-        let mut others = crate::rest::places_of_others(world, op_name, setup).ok().filter(|o| o.len() <= rapid_stack::MOST_OTHERS);
+        let mut others = crate::rest::places_of_others(world, op_name, setup).ok().filter(|o| o.len() <= MOST_OTHERS);
         if places.iter().all(|(_, c)| *c == [0.0; 3]) && others.as_ref().is_some_and(Vec::is_empty) {
             return Self { first, copies: Copies { places: Vec::new(), others, one_part: None, own_error: 0.0, cuts: None } };
         }
@@ -73,6 +74,22 @@ impl Stock {
         let one_part = part.map(|part| places.iter().map(|(_, c)| part.holds(*c, || false)).collect());
         let own_error = if boxed { 0.0 } else { super::contour_stock::allowance(world, setup).unwrap_or(0.0) };
         Self { first, copies: Copies { places, others, one_part, own_error, cuts: crate::rest::CutsThere::of(world, op_name, setup).ok() } }
+    }
+}
+
+impl Stock {
+    /// The same in the frame of a 3+2 plane, without the cuts: they are upright. The post writes a tilted path at no copy, so the
+    /// second reading is for an index of A0 B0, and for the own place beside a block of another folder (#9280).
+    pub(super) fn in_plane(&self, frame: &crate::cl::TiltedFrame) -> Self {
+        let zero = frame.to_local(Point3::new(0.0, 0.0, 0.0));
+        let turned = |c: &V| {
+            let p = frame.to_local(Point3::new(c[0], c[1], c[2]));
+            [p.x - zero.x, p.y - zero.y, p.z - zero.z]
+        };
+        let others = self.copies.others.as_ref().map(|o| o.iter().map(turned).collect::<Vec<_>>());
+        let beside = others.as_ref().is_none_or(|o| !o.is_empty());
+        let places = if frame.is_upright() { self.copies.places.iter().map(|(n, c)| (*n, turned(c))).collect() } else if beside { vec![(1, [0.0; 3])] } else { Vec::new() };
+        Self { first: self.first.in_plane(frame), copies: Copies { places, others, one_part: self.copies.one_part.clone(), own_error: self.copies.own_error, cuts: None } }
     }
 }
 
@@ -224,7 +241,8 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
     let carried = raw.carried.carried.as_ref();
     let (solids, error) = carried.map_or_else(|| (vec![first], 0.0), |c| (c.solids.iter().map(Vec::as_slice).collect(), c.error));
     // The true side of a round bar stands past the flats of its mesh.
-    // The copies of one folder are on one level. A block of another folder in a turned setup can stand higher along the tool (#9280).
+    // The copies of one folder are on one level. A block of another folder can stand higher along the tool: in a turned setup, and
+    // for a tilted tool (#9280).
     let rise = copies.others.iter().flatten().map(|c| c[2]).fold(0.0, f64::max);
     let cx = &VerifyContext { model_excess: (raw.excess.max(0.0) + error).max(copies.own_error), stock_top_z: cx.stock_top_z + rise, ..cx.clone() };
     // A mesh of unknown fidelity, or one that is no closed shell, bounds nothing: the box round it does.

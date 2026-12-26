@@ -34,7 +34,7 @@ use super::others::{cut_ahead, shows};
 use super::plate::{Plate, in_one_block};
 use crate::cl::{Toolpath, transform::translate};
 use crate::geometry::Point3;
-use crate::pattern_folder::{enabled_offsets, folders};
+use crate::pattern_folder::{enabled_offsets, folders, offsets};
 use crate::stock_sim::{self, CarryTurn};
 
 pub(crate) type V = [f64; 3];
@@ -127,6 +127,12 @@ impl Placing {
 /// The places of the path of `name` beside its own one: the enabled copies of its folder.
 pub(super) fn shifts(world: &World, name: &str) -> Vec<V> {
     Placing::of(world, name).map_or_else(Vec::new, |p| p.own.into_iter().map(|(_, c)| c).filter(|c| !near(*c, [0.0; 3])).collect())
+}
+
+/// Each place of `name` in its folder, also of a copy that is off.
+pub(super) fn all_places(world: &World, name: &str) -> Vec<V> {
+    let own = folders(world).into_iter().find(|(_, def)| !def.suppressed && def.members.iter().any(|m| m == name));
+    own.map_or_else(|| vec![[0.0; 3]], |(_, def)| offsets(&def.kind))
 }
 
 /// The places where the path of `name` is cut: its own one, or the enabled copies of its folder.
@@ -311,15 +317,16 @@ fn seen_by_each(world: &World, p: &Placing, chain: &Chain) -> Result<Option<Vec<
                     if !short && near(v, [0.0; 3]) {
                         continue; // it cuts them all here: the common chain has it
                     }
-                    if earlier && first_part_only && !near(v, [0.0; 3]) {
-                        continue;
-                    }
                     if r[0] + v[0] > block[1] || r[1] + v[0] < block[0] || r[2] + v[1] > block[3] || r[3] + v[1] < block[2] {
                         continue;
                     }
                     work = work.saturating_add(a.moves.len());
                     if work > MOST_MOVES {
                         return Ok(None);
+                    }
+                    // Counted, and not laid: so the limit of the work is the same with and without this rule.
+                    if earlier && first_part_only && !near(v, [0.0; 3]) {
+                        continue;
                     }
                     let Some(a) = moved(a, back(t, v)) else { continue };
                     met = true;
