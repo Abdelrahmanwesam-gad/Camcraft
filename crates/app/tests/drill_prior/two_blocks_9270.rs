@@ -2,7 +2,7 @@
 //! into it.
 //! Provenance: our own synthetic fixtures, specced from the job of the issue.
 
-use camcraft_app::commands::{CreatePatternFolder, GenerateOperation, SetPatternInstanceEnabled};
+use camcraft_app::commands::{CreateOperation, CreatePatternFolder, GenerateOperation, SetPatternInstanceEnabled};
 use camcraft_app::operation::{OpType, SlotUndercutOp, seed_params};
 use camcraft_app::pattern_folder::folder_of_member;
 use camcraft_app::schema::PatternKind;
@@ -21,9 +21,14 @@ struct Between {
     y: f64,
     /// The holes are this far from the middle of the slot along Y.
     beside: f64,
+    /// The two holes are at this X and at the same one below zero, if it is not the usual place.
+    ends: Option<f64>,
     /// The height of the hop.
     hop: f64,
     apart: f64,
+    /// The copies of each of the two folders, and which way along Y they go.
+    count: u32,
+    dir: f64,
     /// The copies that are on.
     slot: &'static [u32],
     drill: &'static [u32],
@@ -45,7 +50,7 @@ fn switch_of(d: &mut Doc, member: &str, copy: u32, on: bool) {
 
 impl Between {
     fn on(setup: &'static str, slot: &'static [u32], drill: &'static [u32]) -> Self {
-        Self { setup, y: -10.0, beside: 0.0, hop: 12.0, apart: 20.0, slot, drill, alone: false, holder: 14.0, faced: false, undercut: false }
+        Self { setup, y: -10.0, beside: 0.0, ends: None, hop: 12.0, apart: 20.0, count: 3, dir: -1.0, slot, drill, alone: false, holder: 14.0, faced: false, undercut: false }
     }
 
     /// The document, and what the post says or the refusal of "Drill1".
@@ -95,14 +100,19 @@ impl Between {
         let w = &d.world;
         let tool = Tool { diameter: 6.0, flute_len: 8.0, shank_d: 6.0, shank_len: 4.0, holder_d: self.holder, holder_len: 25.0, ..catalog_tool("DR-0600") };
         d.history.execute(w, AddTool::new(w, "Drill", tool).expect("tool"));
-        d.add("Drill1", "Drill", SrcRef::Entity("part".into()), drill(self.y + self.beside, self.hop, 3.0));
+        // Not generated here: the slot has no copies yet, so the stock can stand at the holes.
         let w = &d.world;
-        let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: self.apart };
+        let mut holes = drill(self.y + self.beside, self.hop, 3.0);
+        if let (OpParams::Drill { holes, .. }, Some(x)) = (&mut holes, self.ends) {
+            holes.iter_mut().zip([-x, x]).for_each(|(hole, x)| hole.xy.x = x);
+        }
+        d.history.execute(w, CreateOperation::new(w, "Drill1", "Drill", SrcRef::Entity("part".into()), holes).expect("drill"));
+        let kind = PatternKind::Linear { dir: [0.0, self.dir, 0.0], count: self.count, spacing: self.apart };
         for member in ["Slot", "Drill1"].into_iter().take(if self.alone { 1 } else { 2 }) {
             d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &[member.to_owned()]).expect("folder"));
         }
         for (member, on) in [("Slot", self.slot), ("Drill1", self.drill)].into_iter().take(if self.alone { 1 } else { 2 }) {
-            (1..=3).filter(|n| !on.contains(n)).for_each(|n| switch_of(&mut d, member, n, false));
+            (1..=self.count).filter(|n| !on.contains(n)).for_each(|n| switch_of(&mut d, member, n, false));
         }
         d.generate("Slot");
         let made = GenerateOperation::new(&d.world, "Drill1").map_err(|e| e.to_string());

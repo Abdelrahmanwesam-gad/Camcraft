@@ -50,6 +50,49 @@ fn a_hop_that_is_clear_of_the_block_of_another_folder_posts() {
     }
 }
 
+/// Four copies of the slot, and holes at Y-31. The block of copy 3 stands there from Y-30 to Y-20. A block of copy 4 would overlap it,
+/// so only one of the two is there, and nothing says which one. A place further away must not hide the nearer one.
+#[test]
+fn a_place_further_away_does_not_hide_a_block() {
+    for (setup, dir) in [("Setup1", -1.0), ("Setup1", 1.0), ("Setup2", -1.0), ("Setup2", 1.0)] {
+        let four = |slot: &'static [u32], drill: &'static [u32], beside: f64| {
+            let alone = drill.is_empty();
+            Between { count: 4, dir, beside: beside * -dir, alone, ..past(setup, slot, drill) }
+        };
+        for (what, job) in [
+            ("copies 1, 3 and 4 of the slot", four(&[1, 3, 4], &[], -31.0)),
+            ("all copies of the slot", four(&[1, 2, 3, 4], &[], -31.0)),
+            ("copies 1, 3 and 4 of the slot, the drill in a folder", four(&[1, 3, 4], &[1], -31.0)),
+            ("the own copy 4 is the one further away", four(&[1, 3], &[1, 4], -31.0)),
+        ] {
+            let why = job.run().1.expect_err(what);
+            assert!(why.contains("shank/holder") && why.contains("uncut stock"), "{setup}, {dir}, {what}: {why}");
+        }
+        for (what, job) in [
+            ("in the slot of copy 3", four(&[1, 2, 3, 4], &[], -40.002)),
+            ("each copy in its own slot", four(&[1, 2, 3, 4], &[1, 2, 3, 4], 0.0)),
+        ] {
+            job.run().1.unwrap_or_else(|e| panic!("{setup}, {dir}, {what}: {e}"));
+        }
+    }
+}
+
+/// One block, with copies 1 and 2 of the slot on it. An operation in no folder gets no credit for the cut of copy 2, so its holder is
+/// held there. The place of copy 2 must not end that. The holes are past the two ends of the block.
+#[test]
+fn a_hop_in_the_slot_of_copy_2_on_one_block_stays_held() {
+    for setup in ["Setup1", "Setup2"] {
+        let at = |slot: &'static [u32], y: f64| Between { ends: Some(61.0), apart: 20.0, ..alone(setup, slot, y) }.run().1;
+        let ons: [&'static [u32]; 2] = [&[1, 2], &[1]];
+        for slot in ons {
+            let why = at(slot, -24.0).expect_err("the holder is 3 mm over the edge");
+            assert!(why.contains("shank/holder") && why.contains("uncut stock"), "{setup}, {slot:?}: {why}");
+        }
+        at(&[1, 2], 0.0).unwrap_or_else(|e| panic!("{setup}, in the slot of copy 1: {e}"));
+        at(&[1, 2], -28.0).unwrap_or_else(|e| panic!("{setup}, clear of the block: {e}"));
+    }
+}
+
 /// What Generate finds for "Drill1" itself: a refusal, or a holder in the stock.
 fn drill_is_held(job: Between) -> (Doc, bool) {
     let (d, posted) = job.run();

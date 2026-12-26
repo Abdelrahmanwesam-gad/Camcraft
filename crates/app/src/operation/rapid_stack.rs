@@ -78,8 +78,9 @@ impl TrueStock {
     /// place, so a copy stands on a block before it when a point of the stock is
     /// in the two (`shared`). Without that proof it has a block of its own, and
     /// the path is read there too, as at the first place: no width of the stock
-    /// decides, so a wrong one can hide no block. A place where an operation
-    /// ahead of another folder cuts shows a block in the same way (#9280).
+    /// decides, so a wrong one can hide no block. Each place where an operation
+    /// ahead of another folder cuts shows a block too, if it is not proved to be
+    /// on the first one (#9280): only that one is known to stand.
     fn shifts(&self, shared: impl Fn([f64; 3]) -> bool) -> Vec<[f64; 3]> {
         let from = |c: &[f64; 3], b: &[f64; 3]| [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
         let mut blocks = vec![[0.0; 3]];
@@ -90,11 +91,9 @@ impl TrueStock {
                 blocks.push(*c);
             }
         }
-        for c in &self.others {
-            if blocks.iter().all(|b| !shared(from(c, b))) {
-                blocks.push(*c);
-            }
-        }
+        // Two of these that share a point cannot both have a block, and nothing
+        // says which one has it. So one never hides the other.
+        blocks.extend(self.others.iter().filter(|c| !shared(**c)));
         let mut out: Vec<[f64; 3]> = blocks.iter().flat_map(|b| self.places.iter().map(|c| from(c, b))).collect();
         out.extend(own.then_some([0.0; 3]));
         out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
