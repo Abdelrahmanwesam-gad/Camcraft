@@ -29,11 +29,18 @@
 #[path = "standing.rs"]
 mod standing;
 pub use standing::{clipped_digest, standing_stock};
+pub(crate) use standing::standing_start;
 #[path = "upright.rs"]
 mod upright;
 pub use upright::entered_upright_body;
+#[path = "steps.rs"]
+mod steps;
+pub use steps::{suppressed_cuts_ahead, suppressed_cuts_carried_in};
+use steps::{all_segments, passed, skip_before, steps_of};
 
 use super::ahead::{all_ahead, Ahead};
+use super::copies::Credited;
+use super::highest::body_of_copies;
 use crate::stock_sim::carry::{self, Entry};
 use crate::geometry::Point3;
 use crate::stock_sim::{Body, CarryTurn, Dexel, SimOp};
@@ -104,10 +111,26 @@ impl Chain {
 /// [`REST_CARRY_REFUSAL`] with the carry's own reason (naming both
 /// setups) when a boundary the chain must cross refuses.
 pub(super) fn chain_of(world: &World, name: &str, setup: Option<&str>, with_moves: bool) -> Result<Chain, String> {
-    let mut segments = segments_of(world, name, setup, with_moves);
-    // Back from the consumer: every carried boundary extends the chain,
-    // the first clip or new block (#320, "Its own stock") ends it.
-    let mut start = segments.len() - 1;
+    let mut segments = all_segments(world, name, setup, with_moves);
+    // #9143: a boundary of a left-out setup that refuses the carry still does.
+    reached(world, &mut segments)?;
+    segments = passed(world, steps_of(segments), crate::setup::effective(world, setup));
+    loop {
+        let start = reached(world, &mut segments)?;
+        // #9143: the sim does not stop in a setup whose operations it leaves out.
+        if !skip_before(&mut segments, start) {
+            return Ok(Chain { segments: segments.split_off(start) });
+        }
+        let ahead = segments.into_iter().flat_map(|s| s.ops).collect();
+        segments = passed(world, ahead, crate::setup::effective(world, setup));
+    }
+}
+
+/// The segment that the chain starts at. Back from the consumer: every carried
+/// boundary extends the chain, the first clip or new block (#320, "Its own
+/// stock") ends it.
+fn reached(world: &World, segments: &mut [Segment]) -> Result<usize, String> {
+    let mut start = segments.len().saturating_sub(1);
     while start > 0 {
         let (from, to) = (segments[start - 1].setup.as_deref(), segments[start].setup.as_deref());
         match carry::entry(world, from, to) {
@@ -119,36 +142,7 @@ pub(super) fn chain_of(world: &World, name: &str, setup: Option<&str>, with_move
             Err(e) => return Err(format!("{REST_CARRY_REFUSAL}: {e}")),
         }
     }
-    Ok(Chain { segments: segments.split_off(start) })
-}
-
-/// The program ahead of `name`, one segment for each setup that the stock
-/// passes; the last one is the consumer's. A setup with no operation has an
-/// empty segment.
-fn segments_of(world: &World, name: &str, setup: Option<&str>, with_moves: bool) -> Vec<Segment> {
-    passed(world, all_ahead(world, name, with_moves), crate::setup::effective(world, setup))
-}
-
-/// [`segments_of`] for the operations `ahead`, in program order.
-fn passed(world: &World, ahead: Vec<Ahead>, consumer: Option<String>) -> Vec<Segment> {
-    let mut segments: Vec<Segment> = Vec::new();
-    for a in ahead {
-        match segments.last_mut() {
-            Some(s) if s.setup == a.setup => s.ops.push(a),
-            _ => segments.push(Segment { setup: a.setup.clone(), turn: None, ops: vec![a] }),
-        }
-    }
-    if segments.last().is_none_or(|s| s.setup != consumer) {
-        segments.push(Segment { setup: consumer, turn: None, ops: Vec::new() });
-    }
-    let mut passed: Vec<Segment> = Vec::with_capacity(segments.len());
-    for s in segments {
-        let mut way = crate::stock_sim::route::route(world, passed.last().and_then(|p| p.setup.as_deref()), s.setup.as_deref());
-        way.pop();
-        passed.extend(way.into_iter().map(|setup| Segment { setup, turn: None, ops: Vec::new() }));
-        passed.push(s);
-    }
-    passed
+    Ok(start)
 }
 
 /// The body the crossing chain leaves standing, in the consumer's frame:
@@ -331,7 +325,12 @@ pub fn carried_stock_body(
     tool_r: f64,
     block: (Point3, Point3),
 ) -> Result<Option<(Bounds, Dexel)>, String> {
-    let chain = chain_of(world, name, setup, true)?;
+    let tool_r = super::alone::least_radius(world, name, setup, tool_r);
+    // #9212: the body as each copy of a pattern folder has it.
+    let chain = match super::copies::credited(world, name, setup, true)? {
+        Credited::Whole(chain) => chain,
+        Credited::Copies(common, seen) => return Ok(body_of_copies(world, &common, &seen, tool_r)?.and_then(|dex| bounds_in(&dex, block).map(|b| (b, dex)))),
+    };
     if !chain.crosses() {
         return Ok(None);
     }
