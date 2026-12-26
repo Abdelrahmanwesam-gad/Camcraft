@@ -2,7 +2,8 @@
 //! stays out of, walls with draft, the grown ball's search against a plain
 //! search of our own, the lattice, the top, rapids, winding, ties, and the
 //! cancel. After the second review: a lid, the plain check of the place, an
-//! allowance that prints as zero, a pit of three walls. Self-made parts.
+//! allowance that prints as zero, a pit of three walls. After the third: the
+//! plain search's area, bottom, stands and short cuts. Self-made parts.
 //! Provenance: our own tests.
 
 use super::tests::{along_y, fp, run, slot, stock_on, R};
@@ -294,4 +295,76 @@ fn a_ball_in_a_pit_of_three_leaning_walls_comes_to_rest() {
     let c = ground.rest(Point3::new(0.05, 0.02, 14.0), 1.0).expect("a rest");
     let off: Vec<f64> = part.iter().map(|t| dist(closest_pt_tri(c, &[t.a, t.b, t.c]), c)).collect();
     assert!(off.iter().all(|d| (d - 1.0).abs() < 1e-4) && c.x.hypot(c.y) < 1e-3, "{c:?} {off:?}");
+}
+
+/// The plain search keeps to the area and to the bottom, as the first search
+/// does. With an area that ends at the open end of the slot no ball comes
+/// down past that end, so the first place of the floor is named. And where
+/// the floor starts 1 mm inside the end, a bottom at the floor holds the
+/// ball past the end too high to reach the floor's first place.
+#[test]
+fn the_plain_search_keeps_to_the_area_and_the_bottom() {
+    let path = lines(&[0.0], 6.0 + R);
+    let rect = [(-14.0, -12.0), (14.0, -12.0), (14.0, 12.0), (-14.0, 12.0)].map(|(x, y)| Point2::new(x, y));
+    let area = Region::new(vec![crate::geo2d::Loop::new(rect.to_vec()).expect("loop")]).expect("rect");
+    let read = |area: Option<&Region>| tight_spot(&slot(6.9), None, &path, &fp(), leave(0.5), area).expect("read").expect("the floor");
+    assert!(read(None).at.y > -11.0 && read(Some(&area)).at.y < -11.5, "{:?} {:?}", read(None), read(Some(&area)));
+    let mut short: Vec<Triangle> = slot(6.9).into_iter().filter(|t| [t.a, t.b, t.c].iter().any(|p| p.z > 4.0 + 1e-9)).collect();
+    let floor = [(-3.45, -11.0), (3.45, -11.0), (3.45, 12.0), (-3.45, 12.0)].map(|(x, y)| Point3::new(x, y, 4.0));
+    short.extend([Triangle::new(floor[0], floor[1], floor[2]), Triangle::new(floor[0], floor[2], floor[3])]);
+    let read = |bottom_z: f64| tight_spot(&short, None, &path, &Finish3DParams { bottom_z, ..fp() }, leave(1.0), None).expect("read").expect("the floor");
+    assert!(read(0.5).at.y > -10.5 && read(4.0).at.y < -10.5, "{:?} {:?}", read(0.5), read(4.0));
+}
+
+/// A stand of the plain search rules out the places within the gate of it,
+/// and no others. At the open end of the slot the first place of the floor,
+/// 0.375 mm in, is reached from past the end. The next one, 0.75 mm on, is
+/// not, and it is named.
+#[test]
+fn a_stand_rules_out_only_the_places_that_it_reaches() {
+    let found = tight_spot(&slot(6.9), None, &lines(&[0.0], 6.0 + R), &fp(), leave(0.5), None).expect("read").expect("the floor");
+    assert!((found.at.y + 10.875).abs() < 1e-9 && plain_gap(&slot(6.9), found.at, R + 0.5) > 0.05 + 0.25 / 3.5, "{found:?}");
+}
+
+/// What another row of columns keeps is counted: two slots, and a pass that
+/// leans along them, so that the two places that keep the most lie in one
+/// row of columns. "One of the places" is said.
+#[test]
+fn a_place_that_keeps_as_much_in_the_same_row_is_counted() {
+    let two = along_y(&[(-14.0, 10.0), (-10.2, 10.0), (-10.2, 4.0), (-3.8, 4.0), (-3.8, 10.0), (3.8, 10.0), (3.8, 4.0), (10.2, 4.0), (10.2, 10.0), (14.0, 10.0)]);
+    let cut = |x: f64, z0: f64, z1: f64| Move::new(MoveKind::Feed, Point3::new(x, -12.0, z0), Point3::new(x, 12.0, z1), Some(1000.0));
+    let leaning = Toolpath::new(vec![cut(0.0, 10.3, 14.3), cut(-14.0, 30.0, 30.0), cut(14.0, 30.0, 30.0)]);
+    let found = tight_spot(&two, None, &leaning, &fp(), leave(0.3), None).expect("read").expect("a slot");
+    assert!(found.alike && found.at.y > 11.0 && (found.at.x.abs() - 7.0).abs() < 0.3, "{found:?}");
+}
+
+/// The plain search leaves out facets that are too far or too low, and
+/// stands that are too far: its drop and its answer are those of our own
+/// drop and search, which read every facet and every stand.
+#[test]
+fn the_plain_search_leaves_out_only_what_changes_nothing() {
+    let z = |x: f64, y: f64| 9.0 + 2.2 * (x * 0.55 + 0.3 * y).sin() * (y * 0.4).cos() + 0.8 * (x * 1.1 - y * 0.7).sin();
+    let p = |i: i32, j: i32| Point3::new(f64::from(i), f64::from(j), z(f64::from(i), f64::from(j)));
+    let part: Vec<Triangle> = (-10..10).flat_map(|i| (-9..9).map(move |j| (i, j))).flat_map(|(i, j)| [Triangle::new(p(i, j), p(i + 1, j), p(i + 1, j + 1)), Triangle::new(p(i, j), p(i + 1, j + 1), p(i, j + 1))]).collect();
+    let rho = R + 0.3;
+    let ground = Ground { sups: build_sups(&part, rho), top: 30.0, bottom: 7.5, area: None };
+    for k in 0..3000 {
+        let (x, y) = (-12.0 + 24.0 * f64::from(k % 61) / 60.0, -11.0 + 22.0 * f64::from(k) / 3000.0);
+        let (ours, plain) = (ground.drop(x, y, rho), drop_z(&part, x, y, rho).max(7.5));
+        assert!((ours - plain).abs() < 1e-9, "at {x} {y}: {ours} and {plain}");
+    }
+    let ground = Ground { bottom: 0.0, ..ground };
+    for (i, j) in [(0, 0), (-3, 2), (4, -5)] {
+        let (gap, stand) = ground.plain(p(i, j), rho, 0.0, &|| Ok(())).expect("no cancel");
+        let plain = plain_gap(&part, p(i, j), rho);
+        assert!((gap - plain).abs() < 1e-9 && (gap - (dist(stand, p(i, j)) - rho).max(0.0)).abs() < 1e-9, "at {i} {j}: {gap} and {plain}");
+    }
+    // Of two stands with the same gap the first is the answer, row by row:
+    // a fin on a plate, and the place at its foot.
+    let q = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+    let plate = [Triangle::new(q(-9.0, -9.0, 0.0), q(9.0, -9.0, 0.0), q(9.0, 9.0, 0.0)), Triangle::new(q(-9.0, -9.0, 0.0), q(9.0, 9.0, 0.0), q(-9.0, 9.0, 0.0))];
+    let fin = [Triangle::new(q(0.0, -9.0, 0.0), q(0.0, 9.0, 0.0), q(0.0, 9.0, 5.0)), Triangle::new(q(0.0, -9.0, 0.0), q(0.0, 9.0, 5.0), q(0.0, -9.0, 5.0))];
+    let ground = Ground { sups: build_sups(&[plate, fin].concat(), rho), top: 30.0, bottom: -5.0, area: None };
+    let (gap, stand) = ground.plain(q(0.0, 0.0, 0.0), rho, 0.0, &|| Ok(())).expect("no cancel");
+    assert!(stand.x < -rho + 1e-3 && stand.x > -rho - 0.1 && (gap - rho * (2f64.sqrt() - 1.0)).abs() < 0.05, "{gap} {stand:?}");
 }

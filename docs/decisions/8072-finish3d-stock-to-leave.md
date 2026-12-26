@@ -128,10 +128,20 @@ would refuse a correct semi-finish.
   each time closer about the best stand. If a stand comes within the gate,
   the place is not named, nor is any other place within the gate of that
   stand, and the next place is asked; after 32 such stands the reading gives
-  no note. The statement of the note is therefore: two searches found no
-  stand of the grown ball within the gate of the place. The plain search
-  reads stands 0.09 mm apart at first for a 6 mm ball, so a narrower way in
-  can still be missed.
+  no note. The 32 is a guard of the loop and no rule: the most that 4,080
+  jobs of the third review asked is 22. The statement of the note is
+  therefore: two searches found no stand of the grown ball within the gate
+  of the place. The plain search reads stands 0.09 mm apart at first for a
+  6 mm ball, so a narrower way in can still be missed. It keeps to the area
+  and to the bottom, as the first search does.
+- **The plain search reads only what can change its answer.** A stand that
+  is farther off in plan than the least gap so far is not read. In a drop, a
+  facet whose box is farther than the ball's radius in plan is not met, and
+  one whose highest point holds the ball no higher than it already stands
+  adds nothing: both are left out. The rows of a square are read as parts.
+  The answer is the same: the least gap, at the first stand that has it. A
+  pin compares the drop and the search with a plain drop and search over
+  every facet and stand.
 - **The amount is this pass's.** It is the distance from the place to the
   nearest ball of this pass, read exactly. It stays only where no earlier
   operation took more: a smaller tool before this pass can have cleaned the
@@ -140,8 +150,9 @@ would refuse a correct semi-finish.
   keeps the same. The first one read is named, and the note says "one of the
   places that keep as much".
 - **Units and coordinates.** Each length is in the document's unit, and the
-  unit is named. A coordinate that rounds to zero is printed with no sign. The place is in model coordinates, those of the path before
-  the work offset is taken off at the post. An operation planned in a turned
+  unit is named. A coordinate that rounds to zero is printed with no sign.
+  The place is in model coordinates, those of the path before the work
+  offset is taken off at the post. An operation planned in a turned
   frame (a tilted plane, a work offset rotated about Z) gives the place in
   that frame, and the note says "the turned frame of this operation".
 - **Four patterns are silent.** Flat, Pencil, Corner and Project cut chosen
@@ -152,7 +163,10 @@ would refuse a correct semi-finish.
   radius apart, and wider on a part of more than 250,000 columns, under the
   extent of the pass plus the ball radius. The note gives a place that was
   read. It does not say that no other place exists or that no place keeps
-  more, and a pocket under an overhang is not read.
+  more, and a pocket under an overhang is not read. On the jobs of the
+  second and the third review with no filled opening, the amount named was
+  0.65 to 1.00 of the most that the review's own check found on the part
+  (the lowest: 1.327 of 2.043 mm), and under 0.95 in 23 of 928 jobs.
 - **No note is no proof.** A tight place between two columns of the lattice
   is missed, and so no note does not say that the part has no tight place.
   On the 1840 own jobs of the second review, its check found a tight place
@@ -164,7 +178,12 @@ would refuse a correct semi-finish.
 - **Saved projects.** The note is made when the operation is generated. A
   project saved before this change shows it only after the operation is
   generated again.
-- **Cancel.** The reading asks for a cancel before each column.
+- **Cancel.** The reading asks for a cancel before each column, before each
+  row of 81 stands of the plain search, and once more before it names a
+  place. A cancelled reading ends as cancelled and names no place. Until
+  the third review the plain search asked for none: on a mesh of 1.4 million
+  facets a cancel during it was answered after minutes, and the reading
+  still named its place.
 
 **Cost.** The reading runs only with a stock to leave. It builds the
 facet grid of the grown ball once and reads each column of the lattice

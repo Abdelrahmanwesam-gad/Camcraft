@@ -32,7 +32,7 @@ impl Ground<'_> {
     /// The centre height of a ball of radius `rho` that comes down the
     /// column at `(x, y)` until it meets a face, an edge or a corner of the
     /// model, or the bottom.
-    fn drop(&self, x: f64, y: f64, rho: f64) -> f64 {
+    pub(super) fn drop(&self, x: f64, y: f64, rho: f64) -> f64 {
         let mut z = self.bottom;
         for f in self.near(Point3::new(x, y, 0.0)) {
             let [a, b, c] = f.tri;

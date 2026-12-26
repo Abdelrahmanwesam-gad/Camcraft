@@ -311,7 +311,8 @@ fn the_pass_is_read_exactly_and_the_lattice_is_a_quarter_radius() {
     assert!(cols.iter().all(|(q, n)| (q.z - 5.0).abs() < 1e-12 && n.z > 0.999));
 }
 
-/// The reading asks for a cancel before each column, and stops there.
+/// The reading asks for a cancel before each column, before each row of
+/// stands of the plain search and before it names a place, and stops there.
 #[test]
 fn a_cancel_stops_the_reading_at_the_next_column() {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -327,8 +328,17 @@ fn a_cancel_stops_the_reading_at_the_next_column() {
         asked.fetch_add(1, Ordering::Relaxed);
         Ok(())
     });
-    let columns = asked.swap(0, Ordering::Relaxed);
-    assert!(all.expect("read").is_some() && columns > 500, "{columns} columns");
+    let (columns, asked_in_all) = (columns(&part, &Pass::of(&beside, R, R + 1.0).expect("a pass"), R).len(), asked.swap(0, Ordering::Relaxed));
+    // After the columns: 81 rows of stands for each square, and once before the place is named.
+    assert!(all.expect("read").is_some() && columns > 500 && asked_in_all > columns && (asked_in_all - columns) % 81 == 1, "{columns} columns, asked {asked_in_all} times");
+    // A cancel in the plain search, in its first row and in its last, and
+    // one before the place is named: each ends the reading with no place.
+    for at in [columns, asked_in_all - 2, asked_in_all - 1] {
+        asked.store(0, Ordering::Relaxed);
+        let stopped = read(&part, None, &beside, &fp(), leave(0.3), None, &|| if asked.fetch_add(1, Ordering::Relaxed) == at { Err(GenError::Cancelled) } else { Ok(()) });
+        assert!(matches!(stopped, Err(GenError::Cancelled)) && asked.load(Ordering::Relaxed) == at + 1, "cancel at {at} of {asked_in_all}: {stopped:?}");
+    }
+    asked.store(0, Ordering::Relaxed);
     let stopped = read(&part, None, &beside, &fp(), leave(0.3), None, &|| if asked.fetch_add(1, Ordering::Relaxed) == 40 { Err(GenError::Cancelled) } else { Ok(()) });
     assert!(matches!(stopped, Err(GenError::Cancelled)), "{stopped:?}");
     assert_eq!(asked.load(Ordering::Relaxed), 41, "no column is read after the cancel");
