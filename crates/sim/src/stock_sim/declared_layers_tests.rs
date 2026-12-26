@@ -138,6 +138,20 @@ fn a_missing_top_or_bottom_is_solid() {
     assert_eq!(at(&open_at(0.0, 30.0, 30.0), &slab(-10.0, 10.0, 0.0, 10.0), 3.0), Some(30.0), "over a convex stock");
 }
 
+/// #9245: only the floor of a body is there, so no wall tells that its top is
+/// missing. The one surface of the column cannot be counted: the column is solid to
+/// the top of the declared stock, which another body gives here.
+#[test]
+fn a_surface_with_no_wall_beside_it_is_solid_to_the_top() {
+    let mut floor = slab(-10.0, 10.0, 0.0, 30.0);
+    floor.retain(|f| [f.a, f.b, f.c].iter().all(|p| p.z.abs() < 1e-9));
+    assert_eq!(floor.len(), 2, "the two facets at Z0");
+    let far = [floor, slab(40.0, 44.0, 0.0, 30.0)].concat();
+    for x in [3.0, 0.3] {
+        assert_eq!(at(&far, &lying_channel(), x), Some(20.0), "X{x}");
+    }
+}
+
 /// A leg without its top and its bottom, and without each side of `gone`, by its
 /// X and Y: a side at X10 is `(10.0, 0.0)`.
 fn tube(z0: f64, z1: f64, gone: &[(f64, f64)]) -> Vec<Triangle> {
@@ -301,4 +315,23 @@ fn a_shell_that_crosses_itself_is_solid() {
     }
     assert!(crate::stock_sim::declared_shells::shells(&mesh).open.is_empty(), "closed");
     assert_eq!(at(&mesh, &lying_channel(), 3.0), Some(20.0));
+}
+
+/// #9245: over a convex carried stock, a scrap that is not closed and stands far
+/// away does not change how a column reads. In the one list, the two-sided block
+/// gives a hollow that is not there, and the underside of the carried stock is in it.
+#[test]
+fn a_far_open_scrap_takes_nothing_from_a_column_over_a_convex_stock() {
+    let mut sides = slab(-10.0, 10.0, 0.0, 30.0);
+    sides.retain(|f| [f.a, f.b, f.c].iter().any(|p| (p.x - f.a.x).abs() > 1e-9));
+    assert_eq!(sides.len(), 8, "a block without its sides at X");
+    let filled = [two_sided(&sides), slab(-9.0, 9.0, 20.0, 28.0), slab(-9.0, 9.0, 1.0, 4.0)].concat();
+    let mut scrap = slab(40.0, 44.0, 5.0, 8.0);
+    scrap.remove(0);
+    let torn = [filled.clone(), scrap].concat();
+    let carried = slab(-10.0, 10.0, 10.0, 30.0);
+    for x in [3.0, 0.3] {
+        assert_eq!(at(&filled, &carried, x), None, "no part is open: the caller reads the column whole");
+        assert_eq!(at(&torn, &carried, x), Some(10.0), "from the underside of the carried stock down, at X{x}");
+    }
 }

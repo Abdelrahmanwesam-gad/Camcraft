@@ -52,7 +52,7 @@ fn deep_disc(y: f64, top: f64, bottom: f64) -> OpParams {
 
 /// Setup1 with the slot, and Setup2, active, that takes the box side-on: it is
 /// Y -3 to 27 and Z -17 to 23 there, and the slot is Y 7 to 27.
-fn side_on(wide: Option<f64>) -> Doc {
+pub(super) fn side_on(wide: Option<f64>) -> Doc {
     let mut d = Doc::new(30.0, None);
     if let Some(wide) = wide {
         d.activate("Setup1");
@@ -69,7 +69,7 @@ fn declare(d: &mut Doc, deeper: f64) {
     d.declare_at(StockShape::Box { dx: 100.0, dy: 30.0, dz: 40.0 + deeper }, Point3::new(0.0, 12.0, -17.0 - deeper));
 }
 
-fn disc(d: &mut Doc) {
+pub(super) fn disc(d: &mut Doc) {
     d.add("Disc", "Short", SrcRef::Stock, deep_disc(21.0, 23.0, -32.0));
 }
 

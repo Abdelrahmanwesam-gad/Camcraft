@@ -30,6 +30,10 @@
 //!   and each column keeps the higher one of the two readings. A facet and its own
 //!   copy the other way round are a closed shell with no inside: the shells alone
 //!   would miss the material of a model that has each facet in both directions.
+//! - **Over a convex carried stock, each column is read whole.** With a closed
+//!   declared stock, nothing is read here, and the caller takes all from the highest
+//!   to the lowest surface as material. A part that is not closed, anywhere in the
+//!   declared stock, does not make a column read less than that.
 
 use super::declared_gaps::{UNDER, crossings};
 use super::declared_shells::shells;
@@ -69,6 +73,9 @@ pub(super) fn uncovered_tops(declared: &[Triangle], carried: &[Triangle], xs: &[
         cover(&shell_layers(shell, xs, ys));
     }
     cover(&open_layers(&parts.open, declared, xs, ys));
+    if convex {
+        cover(&whole_layers(declared, xs, ys));
+    }
     cover(&layers(declared, xs, ys));
     Some(out)
 }
@@ -108,6 +115,12 @@ fn open_layers(open: &[Triangle], declared: &[Triangle], xs: &[f64], ys: &[f64])
     }
     out.sort_unstable_by_key(|l| l.0);
     out
+}
+
+/// One layer for each column that meets `facets`, from the highest to the lowest
+/// surface: what the caller of [`uncovered_tops`] reads for `None`.
+fn whole_layers(facets: &[Triangle], xs: &[f64], ys: &[f64]) -> Vec<Layer> {
+    surfaces(facets, xs, ys).chunk_by(|a, b| a.0 == b.0).map(|c| (c[0].0, c[0].1, c[c.len() - 1].1)).collect()
 }
 
 /// The surfaces of one column, highest first, with the facets on the two sides
