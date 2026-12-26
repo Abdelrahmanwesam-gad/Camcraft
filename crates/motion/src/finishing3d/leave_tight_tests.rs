@@ -330,7 +330,7 @@ fn a_cancel_stops_the_reading_at_the_next_column() {
     });
     let (columns, asked_in_all) = (columns(&part, &Pass::of(&beside, R, R + 1.0).expect("a pass"), R).len(), asked.swap(0, Ordering::Relaxed));
     // After the columns: 81 rows of stands for each square, and once before the place is named.
-    assert!(all.expect("read").is_some() && columns > 500 && asked_in_all > columns && (asked_in_all - columns) % 81 == 1, "{columns} columns, asked {asked_in_all} times");
+    assert!(all.expect("read").is_some() && columns > 500 && asked_in_all > columns + 81 && (asked_in_all - columns) % 81 == 1, "{columns} columns, asked {asked_in_all} times");
     // A cancel in the plain search, in its first row and in its last, and
     // one before the place is named: each ends the reading with no place.
     for at in [columns, asked_in_all - 2, asked_in_all - 1] {
