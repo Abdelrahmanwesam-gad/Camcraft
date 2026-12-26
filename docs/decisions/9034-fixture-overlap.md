@@ -29,6 +29,9 @@
    fixture that we draw from a profile, add to the contact allowance of
    0.05 mm. An error that nobody knows adds nothing. An overlap that only
    this allowance excuses is named in the "not judged" line.
+   A facet sample stands `TIE_MM` (1e-6 mm) short of the depth (#9137): a
+   shim exactly the allowance thick that only touches put the sample on the
+   shared face, which reads as inside. The same shim 0.001 mm in is refused.
    A built-in chuck gets no allowance. This check reads it with the flats of
    its bore on the circle, not inside it. A chuck that was fitted to a bar
    closed on the box of a polygon with 32 sides, up to 0.48 % smaller than
