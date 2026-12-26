@@ -48,7 +48,7 @@ fn first_wide(world: &World, tool_name: &str) -> Option<f64> {
 
 /// The lowest height that a rapid's tip can have, and the highest that the
 /// stock or the part stands, both along the op's tool axis.
-fn lowest_and_top(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> Option<(f64, f64)> {
+pub(super) fn lowest_and_top(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> Option<(f64, f64)> {
     let frame = match params.tilt() {
         Some(t) => Some(t.frame()?),
         None => None,

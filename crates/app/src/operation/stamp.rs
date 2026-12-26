@@ -282,6 +282,7 @@ fn stamp_full(
     super::stamp_8795::write(params, &mut h); // #8795: a stay-down arc whose chord the levels above cut
     super::stamp_8925::write(params, &mut h); // #8925, #9037: the stock under the leads of a later depth band
     super::stamp_9001::write(world, tool_name, setup, src, params, &mut h); // #9001: the shank and the holder on a rapid beside or over standing stock
+    super::stamp_9318::write(world, setup, src, params, &mut h); // #9318: a lateral rapid through a core thinner than a ring of the march
     super::stamp_8959::write(world, setup, src, params, &mut h); // #8959: the shank and the holder on a rapid over cut stock
     super::stamp_9000::write(world, tool_name, setup, src, params, &mut h); // #9000: a wide shank or holder in open stock on a feed
     super::stamp_9073::write(world, op_name, setup, &mut h); // #9073: a declared block over the carried stock

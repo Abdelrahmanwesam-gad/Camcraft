@@ -1,11 +1,61 @@
 ## #9318 - Catch uncut sub-step cores inside a lateral rapid's capsule
 
-**What was decided.** Keep [`verify::rapids::rapids_in_stock`] on its fast `d / RINGS` station-and-footprint march, and add a capsule quadtree backstop (`crates/sim/src/verify/rapids_capsule.rs`) that runs only on lateral rapids below `stock_top_z` that passed the march. Using `CutIndex::near_capsule` and the triangle inequality (`dist(p, chord) + half_diag <= r` with `clear_of_island` when `cx.model` is present), it prunes cleared tiles in one check and subdivides down to `MIN_HALF = 0.01 mm` so uncut cores narrower than `d / RINGS` (both Case 1's `0.194 mm` core after Face and Case 2's `0.232 mm` core) emit `Warning::RapidInStock` and block posting.
+**Decided.** `verify::rapids::rapids_in_stock` keeps its fast march of stations
+and rings. A lateral rapid below the stock top that passes the march is read a
+second time: `verify/rapids_capsule.rs` divides the area that the tool sweeps
+into squares, and drops each square that one earlier cut clears as a whole. A
+core that is left gives `Warning::RapidInStock`, and the post is refused.
 
-**Why.** In `Circular`, a ring link lifted to a user-specified `retract_z` below `stock_top_z` or below an earlier `Face` cut crosses the central uncut core at the exact height the user configured. The `RINGS = 8` footprint (`d / RINGS ~ 0.374 mm` for a 6 mm tool) stepped clean over cores narrower than `0.374 mm` on both cases, allowing unsafe rapids to post silently. Fixing the verifier's rapid law fixes Case 1, Case 2, and any other operation whose rapid crosses a thin uncut core or rib, instead of special-casing `Circular` link heights in `camcraft-motion`.
+**Why.** The march has a step of one eighth of the tool radius. In a `Circular`
+pocket a link between two rings, at a Retract under the stock, can go over a core
+that is thinner than that step. The two jobs of the issue posted such a rapid. A
+repair in the law finds it for each operation, not for `Circular` only.
 
-**What was considered and dropped.**
-1. *Increasing `RINGS` globally (e.g. `RINGS = 64`) or reducing station step everywhere*: increases per-station sample counts by ~64x-512x across every lateral rapid in every operation, adding substantial cost even on large clean pocket floors.
-2. *Changing `Circular` ring link lifting in `camcraft-motion` only*: would not flag Case 2 (`Retract / Retract` with `retract_z = 12 < stock_top = 13`) as `RapidInStock` and would leave the verifier's rapid law blind to thin uncut cores in other 2D/3D paths.
+**Details.**
 
-**What it would cost to change later.** Self-contained inside `crates/sim/src/verify/rapids_capsule.rs` with one helper on `CutIndex` and one call site in `rapids.rs`; changing `MIN_HALF` or swapping the backstop is a one-module edit with no schema or UI impact.
+- **Slack.** An arc is kept as chords, and a posted point is rounded. So two
+  passes that touch can read as a hair of stock between them. A cut counts as one
+  gouge tolerance wider in this read only. At a tolerance of 0.01 mm a core has to
+  be wider than about 0.05 mm to be found. The march does not change.
+- **Limit of work.** A rapid that needs more than 262,144 squares is held. A
+  read that did not end proves nothing, so it must not pass.
+- **Cancel.** The read asks for the stop flag at each 256 squares. A job that is
+  stopped is refused as a whole, so its result is never used as clean.
+- **One cut decides for a square.** It is the highest one that reaches the square
+  under the tool. The part islands get smaller as Z rises, so a deeper cut
+  cannot clear what this one leaves.
+- **The later reads of a modeled part do not clear the core again.** A test pins
+  this at three Retract heights.
+- **Stamp.** A path from before this change can have a clean verdict in its
+  cache, and the post reads that verdict. `operation/stamp_9318.rs` makes such an
+  operation stale one time. An operation whose lowest rapid is at or over the
+  stock top keeps its stamp, and so do the radial, rotary and turning modes. If a
+  height or the stock can not be read, the operation is stale.
+
+**Limit for the user.** The law reads the stock top of the setup. After a face
+cut, a Retract between the faced top and the raw top is held where a thin core is
+left. `main` holds a wide core there too. The remedy is a Retract at the raw top
+or higher.
+
+**Measured.** Random jobs, the law before this change against this one:
+
+| Jobs | Clean before, held now | Held before, clean now |
+|---|---|---|
+| 3431 pockets | 0 | 0 |
+| 6250 jobs (4376 Circular, 1874 Pocket) | 4, with 6 rapids | 0 |
+
+Each of the 6 rapids goes through a real core, 0.113 to 0.200 mm past the edge of
+the cut. The generation time did not change by more than 0.05 s.
+
+**Considered and dropped.**
+
+- More rings and stations in the march. The work rises for each rapid of each
+  operation, also over a clean floor, and a thinner core still falls between them.
+- Only a higher link in `Circular`. The second job of the issue has a Retract that
+  the user set, and other operations have thin ribs too.
+- No slack. Two passes that touch then read as a core, and correct jobs are held.
+- A pass at the limit of work. It is a silent answer that nobody proved.
+- A new stamp for each operation. It makes work stale that has no such rapid.
+
+**Cost to change.** Small: one module in `sim`, one call in `rapids.rs`, one
+helper on `CutIndex` and one stamp module.

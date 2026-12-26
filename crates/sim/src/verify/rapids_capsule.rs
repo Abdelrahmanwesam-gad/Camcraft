@@ -9,6 +9,17 @@
 //! cleared by one earlier chord (plus island clearance when a 3D model is
 //! present) until any uncut core down to `MIN_HALF` is sampled.
 //!
+//! Slack: [`Rest`] keeps an arc as chords that stand up to one gouge tolerance
+//! inside it, and a posted point is rounded. So two passes that touch can read
+//! as a hair of stock between them. A cut thus counts as one gouge tolerance
+//! wider here. At the usual 0.01 mm a core has to be wider than about 0.05 mm
+//! to be found; one that thin is a burr, not stock.
+//!
+//! Bounded: a rapid that needs more than [`MAX_SQUARES`] squares fails closed
+//! and is convicted, as one with too many stations is. The generation job's
+//! stop flag ([`crate::stop`]) ends the read early; the job is then refused as
+//! a whole, so the silent answer is never used as a verdict.
+//!
 //! Provenance: our own conservative rest-model geometry on the capsule
 //! sweep; no vendor material consulted.
 
@@ -25,6 +36,13 @@ use crate::geo2d::Point2;
 /// Smallest quadtree half-side, mm; keeps leaf centers dense enough to hit
 /// any core wider than `2 * MIN_HALF` while capping work on tangent seams.
 const MIN_HALF: f64 = 0.01;
+
+/// The most squares that one rapid may need. A clean floor link needs some
+/// hundreds; past this the answer is a refusal, never a silent pass.
+const MAX_SQUARES: usize = 1 << 18;
+
+/// The stop flag is read once for this many squares.
+const STOP_EVERY: usize = 256;
 
 struct IslandView {
     slice: Rc<IndexedSlice>,
@@ -73,12 +91,14 @@ pub(super) fn uncut_in_capsule(
         return false;
     }
 
-    let r = cx.tool.radius;
+    // The cutter's radius with the slack of the module text.
+    let slack = if cx.gouge_tol.is_finite() { cx.gouge_tol.max(0.0) } else { 0.0 };
+    let r = cx.tool.radius + slack;
     let r2 = (r + 1e-9) * (r + 1e-9);
     let cuts = rest.cut();
     let cap_hi_z = low + max_lift;
     let local: Vec<usize> = rest
-        .near_capsule(a, b, d)
+        .near_capsule(a, b, d + slack)
         .into_iter()
         .filter(|&k| {
             cuts.get(k).is_some_and(|c| {
@@ -100,7 +120,15 @@ pub(super) fn uncut_in_capsule(
     let mut islands: HashMap<u64, Option<IslandView>> = HashMap::new();
     let mut stack = vec![(root_cx, root_cy, root_half, local)];
 
+    let mut squares = 0_usize;
     while let Some((px, py, half, chords)) = stack.pop() {
+        if squares.is_multiple_of(STOP_EVERY) && crate::stop::requested() {
+            return false;
+        }
+        squares += 1;
+        if squares > MAX_SQUARES {
+            return true;
+        }
         let p = Point2::new(px, py);
         let hd = half * std::f64::consts::SQRT_2;
         let d2_seg = dist2_seg(p, a, b);
@@ -116,12 +144,8 @@ pub(super) fn uncut_in_capsule(
         if d_seg <= d && rest.in_stock(p) {
             let tip = low + cutter.lift_at(d_seg);
             if tip < cx.stock_top_z {
-                let cleared = chords.iter().any(|&k| {
-                    let Some(c) = cuts.get(k) else { return false };
-                    c.2 <= tip
-                        && dist2_seg(p, c.0, c.1) <= r2
-                        && cx.model.is_none_or(|f| !rest.island_holds(f, c.2, p, c.3))
-                });
+                let cleared = highest(cuts, &chords, p, tip, r2)
+                    .is_some_and(|c| cx.model.is_none_or(|f| !rest.island_holds(f, c.2, p, c.3)));
                 if rest.law_failed() {
                     return false;
                 }
@@ -138,13 +162,8 @@ pub(super) fn uncut_in_capsule(
         }
         if r > hd {
             let cover_r = r - hd;
-            let cover_r2 = cover_r * cover_r;
-            let covered = chords.iter().any(|&k| {
-                let Some(c) = cuts.get(k) else { return false };
-                c.2 <= min_tip
-                    && dist2_seg(p, c.0, c.1) <= cover_r2
-                    && clear_of_island(rest, c, p, hd, cap_box, &mut islands)
-            });
+            let covered = highest(cuts, &chords, p, min_tip, cover_r * cover_r)
+                .is_some_and(|c| clear_of_island(rest, c, p, hd, cap_box, &mut islands));
             if rest.law_failed() {
                 return false;
             }
@@ -176,6 +195,14 @@ pub(super) fn uncut_in_capsule(
         }
     }
     false
+}
+
+/// The highest cut at or under `tip` that reaches `p`. It alone decides: the
+/// chords ascend in Z, and a part island only shrinks as Z rises, so where this
+/// cut leaves an island each deeper one does too. A 3D path has a plane of its
+/// own for almost each chord, and this reads one of them for each square.
+fn highest<'r>(cuts: &'r [Cut], chords: &[usize], p: Point2, tip: f64, reach2: f64) -> Option<&'r Cut> {
+    chords.iter().rev().filter_map(|&k| cuts.get(k)).find(|c| c.2 <= tip && dist2_seg(p, c.0, c.1) <= reach2)
 }
 
 /// True when no part island at `c.2` intersects the disc of radius `hd` about `p`.

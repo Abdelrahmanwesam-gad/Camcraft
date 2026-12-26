@@ -5,8 +5,11 @@
 //! Provenance: self-made box stock and catalog tools matching the issue #9318
 //! steps, specced from the Prime Directive; no vendor material.
 
-use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, SetStock, SetUnits};
+use super::common::solid_part::{cap, circle, rect, walls};
+
+use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, SetStock, SetUnits};
 use camcraft_app::geo2d::Point2;
+use camcraft_app::geometry::Mesh;
 use camcraft_app::links::Link;
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::operation::{self, Height, OpParams, OpType, SrcRef};
@@ -201,4 +204,48 @@ fn circular_retract_ring_link_through_core_names_rapid_in_stock() {
         tp.warnings
     );
     assert!(posting::post_setup_unwritten(&world).is_err(), "unsafe rapid through core must not post");
+}
+
+/// Case 1 on a modeled plate in the same stock. The later re-reads of the rapid
+/// law then run: against the solid of the stock, and against what the Face
+/// ahead left. None of them clears the thin core. A Retract between the faced top
+/// (12.598) and the raw top (13) is held too, as it is over a wide core: the law
+/// reads the raw top under the clearance plane.
+#[test]
+fn the_re_reads_of_a_modeled_part_do_not_clear_the_core() {
+    let world = new_world();
+    let mut h = History::default();
+    let (o, i) = (rect(-35.0, -28.0, 35.0, 28.0), circle((1.0, -1.0), 6.525, 128));
+    let mut f = Vec::new();
+    walls(&o, 0.0, 10.0, true, &mut f);
+    walls(&i, 0.0, 10.0, false, &mut f);
+    cap(&o, Some(&i), 0.0, false, &mut f);
+    cap(&o, Some(&i), 10.0, true, &mut f);
+    h.execute(&world, ImportModel::from_mesh("part", Mesh::from_facets(f)));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 70.0, dy: 56.0, dz: 13.0 }, Location::default()).expect("stock"));
+    for name in [FACE_TOOL, CIRC_TOOL] {
+        let tool = Tool { flute_len: 25.0, ..tool_from_catalog(name) };
+        h.execute(&world, AddTool::new(&world, name, tool).expect("tool"));
+    }
+    let mut face = operation::seed_params(OpType::Face.ordinal());
+    if let OpParams::Face { clearance_z, cut_z, .. } = &mut face {
+        (*clearance_z, *cut_z) = (Height::fixed(40.0), Height::fixed(12.598));
+    }
+    h.execute(&world, CreateOperation::new(&world, "F1", FACE_TOOL, SrcRef::Stock, face).expect("create face"));
+    h.execute(&world, GenerateOperation::new(&world, "F1").expect("generate face"));
+    for (name, hop, held) in [("C1", 10.998, true), ("C2", 12.7, true), ("C3", 13.0, false)] {
+        let mut circ = operation::seed_params(OpType::Circular.ordinal());
+        if let OpParams::Circular { center, radius, stepover, clearance_z, retract_z, top_z, bottom_z, stepdown, entry, links, .. } = &mut circ {
+            (*center, *radius, *stepover, *stepdown, *entry) = (Point2::new(1.0, -1.0), 6.325, 2.972, 5.994, Entry3D::Arc);
+            (*clearance_z, *retract_z) = (Height::fixed(22.0), Some(Height::fixed(hop)));
+            (*top_z, *bottom_z) = (Height::fixed(10.0), Height::fixed(7.01));
+            (links.level, links.pass, links.transition) = (Link::Clearance, Link::KeepDown, None);
+            links.approach.plunge_height = 2.0;
+        }
+        h.execute(&world, CreateOperation::new(&world, name, CIRC_TOOL, SrcRef::Entity("part".into()), circ).expect("create circular"));
+        h.execute(&world, GenerateOperation::new(&world, name).expect("generate circular"));
+        let e = model::find_by_name(&world, name).expect("operation");
+        let tp = model::toolpath_of(&world, &e).expect("cached path");
+        assert_eq!(tp.warnings.iter().any(|w| matches!(w, Warning::RapidInStock { .. })), held, "Retract {hop}: {:?}", tp.warnings);
+    }
 }
