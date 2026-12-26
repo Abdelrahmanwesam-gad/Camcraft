@@ -9,7 +9,9 @@
 //! bottom of its hole, so it is always salted. A 3+2 op is measured along its tool axis, as
 //! generate measures it. The law reads the tip lower by the excess of a coarse
 //! model, and so does this rule. An op whose heights, tool or stock can not be read is
-//! salted. The modes that the law does not read keep their stamp.
+//! salted. The modes that the law does not read keep their stamp. A block at a
+//! copy can stand higher along the tool than the first one (#9280): the stock
+//! top is the highest one that a place of the path can meet.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #8825
 //! pattern); no vendor material.
 
@@ -22,11 +24,11 @@ use crate::geometry::Point3;
 use crate::verify::Mode;
 
 /// Whether this op can hold a rapid that #9001 judges.
-fn applies(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> bool {
+fn applies(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams, at: &Places) -> bool {
     if matches!(params.kind().info().mode, Mode::Undercut | Mode::Radial | Mode::Rotary | Mode::Revolve) {
         return false;
     }
-    let reach = first_wide(world, tool_name).zip(lowest_and_top(world, setup, src, params));
+    let reach = first_wide(world, tool_name).zip(lowest_and_top(world, setup, src, params, at));
     // A number that is not finite proves nothing: salted.
     let excess = super::material::judged_excess(world, setup, src).max(0.0);
     !reach.is_some_and(|(above, (low, top))| low - excess + above >= top)
@@ -48,7 +50,7 @@ fn first_wide(world: &World, tool_name: &str) -> Option<f64> {
 
 /// The lowest height that a rapid's tip can have, and the highest that the
 /// stock or the part stands, both along the op's tool axis.
-fn lowest_and_top(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> Option<(f64, f64)> {
+fn lowest_and_top(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams, at: &Places) -> Option<(f64, f64)> {
     let frame = match params.tilt() {
         Some(t) => Some(t.frame()?),
         None => None,
@@ -60,6 +62,7 @@ fn lowest_and_top(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpP
         [lo.x, hi.x].into_iter().flat_map(move |x| [lo.y, hi.y].into_iter().flat_map(move |y| [lo.z, hi.z].map(|z| Point3::new(x, y, z))))
     });
     let (floor, top) = corners.map(along).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
+    let top = top + at.rise(|v| along(Point3::new(v[0], v[1], v[2])) - along(Point3::ZERO))?;
     let hl = super::resolve_params_folded(world, setup, Some(src), params, frame.as_ref()).ok()?;
     let low = match params {
         // Its shift off the wall is a rapid at the hole's bottom, whatever the
@@ -71,6 +74,25 @@ fn lowest_and_top(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpP
     (low.is_finite() && top.is_finite()).then_some((low, top))
 }
 
+/// Where the path is posted, and where only an operation ahead of another folder
+/// cuts: a block can stand at each of these.
+struct Places {
+    own: Vec<[f64; 3]>,
+    others: Result<Vec<[f64; 3]>, String>,
+}
+
+impl Places {
+    /// How much higher `along` the tool a block can stand for one of the own
+    /// places than the first block does for the first place. `None` when the
+    /// places cannot be read.
+    fn rise(&self, along: impl Fn(&[f64; 3]) -> f64) -> Option<f64> {
+        let others = self.others.as_ref().ok()?;
+        let highest = self.own.iter().chain(others).map(&along).fold(0.0, f64::max);
+        let lowest = self.own.iter().map(&along).fold(0.0, f64::min);
+        Some(highest - lowest)
+    }
+}
+
 /// Write the salt into `h` where [`applies`] holds.
 pub(in crate::operation) fn write(
     world: &World,
@@ -80,17 +102,20 @@ pub(in crate::operation) fn write(
     params: &OpParams,
     h: &mut std::hash::DefaultHasher,
 ) {
-    if !skip_salt() && applies(world, tool_name, setup, src, params) {
+    if skip_salt() {
+        return;
+    }
+    let at = Places { own: crate::rest::places(world, op_name), others: crate::rest::places_of_others(world, op_name, setup) };
+    if applies(world, tool_name, setup, src, params, &at) {
         // #9049 changed the text: a verdict of the law before it can miss a
         // contact at the corner of a cell.
         h.write(b"rapid-stack-standing-stock-9049");
         // #9212: the stock is read as each copy of a pattern folder has it.
-        let places = crate::rest::places(world, op_name);
-        if places != [[0.0; 3]] {
-            places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
+        if at.own != [[0.0; 3]] {
+            at.own.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
         }
         // #9280: a block can stand where only an operation ahead of another folder cuts.
-        match crate::rest::places_of_others(world, op_name, setup) {
+        match at.others {
             Ok(others) if others.is_empty() => {}
             Ok(others) => {
                 h.write(b"blocks-of-other-folders-9280");
@@ -276,6 +301,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// #9280: the highest block, seen from the lowest place of the path. A row on one level moves nothing.
+    #[test]
+    fn the_rise_is_the_highest_block_over_the_lowest_own_place() {
+        let rise = |own: &[f64], others: Result<&[f64], ()>| {
+            let at = |z: &[f64]| z.iter().map(|z| [7.0, 0.0, *z]).collect::<Vec<_>>();
+            Places { own: at(own), others: others.map(at).map_err(|()| String::new()) }.rise(|v| v[2])
+        };
+        assert_eq!(rise(&[0.0, 0.0], Ok(&[0.0])), Some(0.0), "one level");
+        assert_eq!(rise(&[0.0], Ok(&[40.0, -40.0])), Some(40.0), "a block of another folder over the first one");
+        assert_eq!(rise(&[0.0], Ok(&[-40.0])), Some(0.0), "a block under it");
+        assert_eq!(rise(&[0.0, -40.0], Ok(&[])), Some(40.0), "the own copy 2 is under the first block");
+        assert_eq!(rise(&[40.0], Ok(&[])), Some(40.0), "only copy 2 is on, and the first block stands");
+        assert_eq!(rise(&[0.0], Err(())), None, "not read: salted");
     }
 
     /// A side plane reads the block's own height along the tool: 50 mm of

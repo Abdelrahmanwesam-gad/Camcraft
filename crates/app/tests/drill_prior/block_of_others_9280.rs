@@ -77,6 +77,77 @@ fn a_place_further_away_does_not_hide_a_block() {
     }
 }
 
+/// "Slot" in Setup1 with 3 copies along Y-, and only copy 1 on.
+fn slot_row() -> Doc {
+    let mut d = Doc::new(30.0, None);
+    d.activate("Setup1");
+    let mut slot = super::super::super::super::declared_over_9073::channel();
+    if let OpParams::Slot { a, b, width, .. } = &mut slot {
+        (*a, *b, *width) = (Point2::new(-45.0, 0.0), Point2::new(45.0, 0.0), 20.0);
+    }
+    d.add("Slot", "Mill", SrcRef::Stock, slot);
+    let w = &d.world;
+    let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: 20.001 };
+    d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Slot".to_owned()]).expect("folder"));
+    [2, 3].into_iter().for_each(|n| switch_of(&mut d, "Slot", n, false));
+    d.generate("Slot");
+    d
+}
+
+fn holder_hits(d: &Doc, op: &str) -> bool {
+    let path = model::toolpath_of(&d.world, &model::find_by_name(&d.world, op).expect("op")).expect("path");
+    path.warnings.iter().any(|w| matches!(w, Warning::ShankHit { .. }))
+}
+
+/// Seen along the tool, copy 3 of the slot is 40 mm over the first block with one turn, and under it with the other one. The hop is
+/// clear over the first block. The stamp read the top of that one only, so the path stayed fresh and posted.
+#[test]
+fn a_block_that_stands_higher_along_the_tool_makes_the_path_stale() {
+    for (turn, over) in [(-90.0, true), (90.0, false)] {
+        let mut d = slot_row();
+        d.activate("Setup2");
+        let w = &d.world;
+        d.history.execute(w, AlignPartToSetup::angles(w, "Setup2", [turn, 0.0, 0.0]).expect("turn"));
+        let block = camcraft_app::setup_stock::effective_stock_aabb(w, Some("Setup2")).expect("the block");
+        let tool = Tool { diameter: 6.0, flute_len: 8.0, shank_d: 6.0, shank_len: 4.0, holder_d: 14.0, holder_len: 25.0, ..catalog_tool("DR-0600") };
+        d.history.execute(w, AddTool::new(w, "Drill", tool).expect("tool"));
+        let (top, y) = (block.max.z, 0.5 * (block.min.y + block.max.y));
+        let mut params = drill(y, top + 5.0, 3.0);
+        if let OpParams::Drill { clearance_z, top_z, holes, .. } = &mut params {
+            (*clearance_z, *top_z) = (Height::fixed(top + 60.0), Height::fixed(top));
+            holes.iter_mut().for_each(|h| (h.entry_z, h.floor_z) = (top, top - 2.0));
+        }
+        d.add("Drill1", "Drill", SrcRef::Stock, params);
+        assert!(d.fresh("Drill1") && !holder_hits(&d, "Drill1"), "{turn}: clear over the first block");
+        posting::post_setup_unwritten(&d.world).unwrap_or_else(|e| panic!("{turn}: {e:?}"));
+        switch_of(&mut d, "Slot", 3, true);
+        assert_eq!(d.fresh("Drill1"), !over, "{turn}: a block more");
+        assert_eq!(posting::post_setup_unwritten(&d.world).is_err(), over, "{turn}: the old path");
+        d.generate("Drill1");
+        assert_eq!(holder_hits(&d, "Drill1"), over, "{turn}: the new path");
+    }
+}
+
+/// The same for a tilted tool in the setup of the slot.
+#[test]
+fn a_block_that_stands_higher_along_a_tilted_tool_makes_the_path_stale() {
+    for (a_deg, over) in [(90.0, true), (-90.0, false)] {
+        let lean = Tilt { basis_version: 1, a_deg, b_deg: 0.0, origin: [0.0; 3] };
+        let mut d = slot_row();
+        let mut disc = disc_at(0.0, lean.frame().expect("frame").to_local(Point3::new(0.0, 0.0, 15.0)).y);
+        if let OpParams::Circular { tilt, clearance_z, retract_z, top_z, bottom_z, .. } = &mut disc {
+            (*tilt, *clearance_z, *retract_z) = (Some(lean), Height::fixed(80.0), Some(Height::fixed(25.0)));
+            (*top_z, *bottom_z) = (Height::fixed(24.0), Height::fixed(21.0));
+        }
+        d.add("Disc", "Short", SrcRef::Stock, disc);
+        assert!(d.fresh("Disc") && !holder_hits(&d, "Disc"), "{a_deg}: clear over the first block");
+        switch_of(&mut d, "Slot", 3, true);
+        assert_eq!(d.fresh("Disc"), !over, "{a_deg}: a block more");
+        d.generate("Disc");
+        assert_eq!(holder_hits(&d, "Disc"), over, "{a_deg}: the new path");
+    }
+}
+
 /// One block, with copies 1 and 2 of the slot on it. An operation in no folder gets no credit for the cut of copy 2, so its holder is
 /// held there. The place of copy 2 must not end that. The holes are past the two ends of the block.
 #[test]
