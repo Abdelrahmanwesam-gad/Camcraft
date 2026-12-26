@@ -74,32 +74,32 @@ fn a_dive_that_is_longer_from_over_the_stock_keeps_the_links_of_before_behind_a_
     assert!(held.iter().any(|w| w.contains("travels through stock")), "the post holds the rapid in the stock, as before: {held:?}");
 }
 
-/// A 2D Adaptive with a tool that is not centre-cutting, under 4 mm of
-/// stock. Planned with the links over the stock it got a 4 mm plunge into
-/// solid that the plan of before does not have. The plan is the one of
-/// before: the switch reaches the kernel for this kind too.
+/// A 2D Adaptive under 3 mm of stock, its retract plane 2 mm under the
+/// stock top, a plunge height of zero. Planned with the links over the
+/// stock its plunges at the pass starts are longer than with the links of
+/// before. The plan is the one of before: the switch reaches the kernel
+/// for this kind too.
 #[test]
-fn an_adaptive_with_a_new_dive_from_over_the_stock_keeps_the_links_of_before() {
+fn an_adaptive_with_longer_dives_from_over_the_stock_keeps_the_links_of_before() {
     let case = Case {
         kind: OpType::Adaptive2D,
-        stock: 14.0,
+        stock: 13.0,
         faced: None,
         tool: "EM-0400-2FL",
-        center_cutting: false,
-        outlines: &[&[(4.04, -16.319), (12.874, 10.811), (3.811, 13.762), (-0.395, 0.846), (-8.246, 3.402), (-12.874, -10.811)]],
-        heights: [22.0, 10.2, 10.0, 4.0],
-        stepdown: 6.0,
+        center_cutting: true,
+        outlines: &[&[(18.022, 2.364), (-5.876, 17.2), (-18.022, -2.364), (-9.646, -7.564), (-1.103, 6.196), (4.57, 2.674), (-3.973, -11.086), (5.876, -17.2)]],
+        heights: [22.0, 11.0, 10.0, 4.0],
+        stepdown: 3.0,
         stepover: 1.6,
-        height: 6.0,
+        height: 0.0,
         links: (Link::Clearance, Link::KeepDown),
-        entry: (Entry3D::Ramp, None),
+        entry: (Entry3D::Ramp, Some(Entry3D::Plunge)),
         clamp: false,
         pocket: (false, 0.32),
         circle: None,
     };
     let (path, held) = run(&case);
     let path = path.expect("made");
-    assert_eq!(lowest_link(&path), 10.2, "the links of before are on the retract plane");
-    assert_eq!(longest_feed_down_from(&path, 14.0), 0.0, "a plunge is fed from over the stock");
+    assert_eq!(lowest_link(&path), 11.0, "the links of before are on the retract plane");
     assert!(held.iter().any(|w| w.contains("travels through stock")), "the post holds the rapid in the stock, as before: {held:?}");
 }

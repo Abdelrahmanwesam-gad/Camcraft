@@ -90,21 +90,28 @@ fn a_longer_dive_of_both_plans_does_not_hide_a_dive_that_is_longer_over_the_stoc
 fn a_link_that_is_lower_than_the_link_of_before_keeps_the_plan_of_before() {
     let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, CARRIED)).facets.to_vec();
     let ls = LevelStock { upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true, top: Some(CARRIED), tool_r: 3.0, doubt: None };
-    let link = |z: f64| {
-        let mut b = PathBuilder::new(Point3::new(-10.0, 0.0, 30.0));
-        b.push(MoveKind::Rapid, Point3::new(-10.0, 0.0, z), None);
+    // A link at `z` from X `x0` to 10, then one at Z 12 that each plan has.
+    let link = |(x0, z): (f64, f64)| {
+        let mut b = PathBuilder::new(Point3::new(x0, 0.0, 30.0));
+        b.push(MoveKind::Rapid, Point3::new(x0, 0.0, z), None);
         b.push(MoveKind::Rapid, Point3::new(10.0, 0.0, z), None);
+        b.push(MoveKind::Rapid, Point3::new(10.0, 0.0, 12.0), None);
+        b.push(MoveKind::Rapid, Point3::new(20.0, 0.0, 12.0), None);
         b.finish()
     };
-    let taken = |entry: Entry3D, raised: f64, before: f64| {
+    let plans = |entry: Entry3D, raised: (f64, f64), before: (f64, f64)| {
         let mut links = Links::PLANAR;
         links.approach.center_cutting = true;
         ls.planned_over(CARRIED, (entry, links), |old| Ok::<_, ()>(link(if old { before } else { raised }))).expect("a plan").1
     };
+    let taken = |entry: Entry3D, raised: f64, before: f64| plans(entry, (-10.0, raised), (-10.0, before));
     assert!(taken(Entry3D::Ramp, 20.7, 21.02), "0.32 mm lower than the lifted link");
     assert!(taken(Entry3D::Plunge, 20.7, 21.02), "an asked plunge too");
     assert!(!taken(Entry3D::Ramp, 21.02, 21.02));
     assert!(!taken(Entry3D::Ramp, 21.0, 14.0), "the link of before ran under the stock");
+    // Between other places: only the lowest link of each plan is compared.
+    assert!(!plans(Entry3D::Ramp, (-8.0, 20.7), (-10.0, 21.02)), "the lowest link is that of both plans");
+    assert!(plans(Entry3D::Ramp, (-8.0, 11.0), (-10.0, 21.02)), "a link under the lowest of before");
 }
 
 /// Only a centre-cutting tool with Plunge asked for, at the first entry
