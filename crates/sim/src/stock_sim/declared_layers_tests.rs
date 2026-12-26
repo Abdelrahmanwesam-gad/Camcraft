@@ -125,6 +125,8 @@ fn a_missing_top_or_bottom_is_solid() {
         ("two open bodies, each without its far side", [open_at(12.0, 30.0, 30.0), open_at(0.0, 8.0, 0.0)].concat()),
         ("open at its top, in a closed body", [open_at(0.0, 18.0, 18.0), slab(-10.0, 10.0, 12.0, 30.0)].concat()),
         ("open at its bottom, in a closed body", [open_at(12.0, 30.0, 12.0), slab(-10.0, 10.0, 0.0, 18.0)].concat()),
+        // They overlap: the top of the one and the bottom of the other are in the leg.
+        ("two open bodies that overlap in the lower leg", [open_at(0.0, 9.0, 0.0), open_at(6.0, 30.0, 30.0)].concat()),
         ("one body, open at its top", open_at(0.0, 30.0, 30.0)),
         ("one body, open at its bottom", open_at(0.0, 30.0, 0.0)),
     ] {
@@ -216,24 +218,47 @@ fn a_bore_of_a_model_with_unequal_corners_stays_air() {
     }
 }
 
-/// #9245: bodies that share whole faces are one closed shell, so the hollow
-/// between them stays one. The two sides of a face can be cut into other facets.
+/// #9245: closed bodies that share whole faces do not hold together through them,
+/// so the hollow between them reads as solid: the strict side. A body that is in
+/// the model two times reads the same.
 #[test]
-fn bodies_that_share_a_face_keep_their_hollow() {
+fn bodies_that_share_a_face_are_solid() {
     let wall = [(0.0, 10.0), (10.0, 20.0), (20.0, 30.0)].map(|(a, b)| slab(-10.0, -5.0, a, b)).concat();
-    let channel = [wall, slab(-5.0, 10.0, 20.0, 30.0), slab(-5.0, 10.0, 0.0, 10.0)].concat();
-    let read = shells(&channel);
-    assert_eq!((read.closed.len(), read.open.len()), (1, 0), "five boxes");
-    for x in [3.0, -7.0, 0.3] {
-        assert_eq!(at(&channel, &lying_channel(), x), Some(f64::NEG_INFINITY), "X{x}");
+    let five = [wall, slab(-5.0, 10.0, 20.0, 30.0), slab(-5.0, 10.0, 0.0, 10.0)].concat();
+    let legs = stack(&[(20.0, 30.0), (0.0, 10.0)]);
+    for (what, facets) in [("five boxes", five), ("two legs, two times", [legs.clone(), legs].concat())] {
+        for x in [3.0, 0.3] {
+            assert_eq!(at(&facets, &lying_channel(), x), Some(20.0), "{what} at X{x}");
+        }
     }
-    // The mirror image cuts the shared face into the same two facets.
-    let half = slab(0.0, 10.0, 0.0, 30.0);
-    let flip = |p: Point3| Point3::new(-p.x, p.y, p.z);
-    let mirrored = half.iter().map(|f| Triangle::new(flip(f.a), flip(f.c), flip(f.b)));
-    let both: Vec<Triangle> = half.iter().copied().chain(mirrored).collect();
-    let read = shells(&both);
-    assert_eq!((read.closed.len(), read.open.len()), (1, 0), "two mirrored boxes");
+}
+
+/// `facets` with a copy of each one the other way round, beside it.
+fn two_sided(facets: &[Triangle]) -> Vec<Triangle> {
+    facets.iter().flat_map(|f| [*f, Triangle::new(f.a, f.c, f.b)]).collect()
+}
+
+/// #9245: where two opposite faces cancel, the material is there all the same. No
+/// column reads less than all the surfaces in one list give.
+#[test]
+fn a_model_with_two_opposite_faces_at_one_place_is_solid() {
+    // A box without its two sides at Y-10 and Y10: each facet joins its own copy.
+    let mut open = slab(-10.0, 10.0, 0.0, 30.0);
+    open.retain(|f| [f.a, f.b, f.c].iter().any(|p| (p.y - f.a.y).abs() > 1e-9));
+    assert_eq!(open.len(), 8, "a box without its two sides");
+    let sheets = two_sided(&open);
+    assert!(shells(&sheets).open.is_empty(), "each sheet is a closed shell with no inside");
+    let touch = [open_at(20.0, 30.0, 30.0), slab(-10.0, 10.0, 10.0, 20.0), open_at(0.0, 10.0, 0.0)].concat();
+    for (what, facets) in [
+        ("two-sided, without two sides", sheets),
+        ("two-sided", two_sided(&slab(-10.0, 10.0, 0.0, 30.0))),
+        ("three that touch, two-sided", two_sided(&stack(&[(20.0, 30.0), (10.0, 20.0), (0.0, 10.0)]))),
+        ("three that touch, without the outer ends", touch),
+    ] {
+        for x in [3.0, 0.3] {
+            assert_eq!(at(&facets, &lying_channel(), x), Some(20.0), "{what} at X{x}");
+        }
+    }
 }
 
 /// #9245: one closed shell whose surfaces do not go in and out in turn: all from

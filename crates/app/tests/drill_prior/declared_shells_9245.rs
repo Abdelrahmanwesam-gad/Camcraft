@@ -71,6 +71,7 @@ fn a_holder_in_a_declared_model_with_an_open_end_holds_the_post() {
         ("open at X25 in a closed box", [open_at((-50.0, 25.0), 25.0), boxes(&[(20.0, 50.0)], 30.0)].concat()),
         ("open at X-25 in a closed box", [boxes(&[(-50.0, -20.0)], 30.0), open_at((-25.0, 50.0), -25.0)].concat()),
         ("open at X25 round a small box", [open_at((-50.0, 25.0), 25.0), boxes(&[(-45.0, -40.0)], 30.0)].concat()),
+        ("two open boxes that overlap in the leg", [open_at((-50.0, -30.0), -50.0), open_at((-40.0, 50.0), 50.0)].concat()),
         ("one box, open at X50", open_at((-50.0, 50.0), 50.0)),
         ("one box, open at X-50", open_at((-50.0, 50.0), -50.0)),
     ] {
@@ -89,17 +90,70 @@ fn a_holder_in_a_declared_model_open_at_both_ends_holds_the_post() {
     refused("one box, open at X-50 and at X50", &job(tube));
 }
 
-/// The same open channel, as one shell, as two legs on a floor, and as five boxes
-/// that share whole faces: the holder is in air, as with nothing declared.
+/// `facets` with a copy of each one the other way round: beside it, or in a
+/// second block.
+fn two_sided(facets: &[Triangle], beside: bool) -> Vec<Triangle> {
+    let back = |f: &Triangle| Triangle::new(f.a, f.c, f.b);
+    if beside { facets.iter().flat_map(|f| [*f, back(f)]).collect() } else { facets.iter().copied().chain(facets.iter().map(back)).collect() }
+}
+
+/// `facets` without each one that has all its corners where `gone` says.
+fn without(mut facets: Vec<Triangle>, gone: impl Fn(Point3) -> bool) -> Vec<Triangle> {
+    facets.retain(|f| ![f.a, f.b, f.c].into_iter().all(&gone));
+    facets
+}
+
+/// Models with two opposite faces at one place. Each fills the channel, and each
+/// was refused before the shells were read one by one.
+#[test]
+fn a_holder_in_a_declared_model_with_opposite_faces_holds_the_post() {
+    let one = || boxes(&[(-50.0, 50.0)], 30.0);
+    let three = || boxes(&[(-50.0, -20.0), (-20.0, 20.0), (20.0, 50.0)], 30.0);
+    let four = || boxes(&[(-50.0, -20.0), (-20.0, 0.0), (0.0, 20.0), (20.0, 50.0)], 30.0);
+    let end = |p: Point3| (p.x.abs() - 50.0).abs() < 1e-9;
+    // Each end of the box is there as it is, and the other way round.
+    let mut sheets = one();
+    let is_end = |f: &Triangle| [f.b, f.c].iter().all(|p| (p.x - f.a.x).abs() < 1e-9);
+    sheets.extend(one().iter().filter(|f| is_end(f)).map(|f| Triangle::new(f.a, f.c, f.b)));
+    assert_eq!(sheets.len(), 16, "two facets for each end");
+    // One facet of the side at Y-20.
+    let torn = |mut b: Vec<Triangle>| {
+        let side = b.iter().position(|f| [f.a, f.b, f.c].iter().all(|p| (p.y + 20.0).abs() < 1e-9)).expect("a side");
+        b.remove(side);
+        b
+    };
+    let plugged = |plug: Vec<Triangle>| [boxes(&[(-50.0, -20.0), (20.0, 50.0)], 30.0), two_sided(&plug, true)].concat();
+    let plug = || boxes(&[(-20.0, 20.0)], 30.0);
+    // The mirror image of a box has its facets cut along the other diagonals.
+    let mirror = |p: Point3| Point3::new(-p.x, p.y, p.z);
+    let front = |p: Point3| (p.y + 20.0).abs() < 1e-9;
+    let mut other_cut = without(one(), front);
+    other_cut.extend(without(one(), front).iter().map(|f| Triangle::new(mirror(f.a), mirror(f.b), mirror(f.c))));
+    let no_sides = without(without(one(), front), |p| (p.y - 20.0).abs() < 1e-9);
+    assert_eq!(no_sides.len(), 8, "a box without its two sides");
+    for (what, facets) in [
+        ("three boxes that touch, without the outer ends", without(three(), end)),
+        ("four boxes that touch, without the outer ends", without(four(), end)),
+        ("one box, and a sheet the other way round on each end", sheets),
+        ("three boxes that touch, two-sided", two_sided(&three(), true)),
+        ("two legs and a two-sided plug", plugged(plug())),
+        ("two legs and a torn two-sided plug", plugged(torn(plug()))),
+        ("a torn box, each facet beside its copy", two_sided(&torn(one()), true)),
+        ("a torn box, the copies in a second block", two_sided(&torn(one()), false)),
+        ("a box without its sides at Y, two-sided", two_sided(&no_sides, true)),
+        ("a box without its side at Y-20, the copy cut the other way", other_cut),
+    ] {
+        refused(what, &job(facets));
+    }
+}
+
+/// The same open channel, as one shell and as two legs on a floor: the holder is in
+/// air, as with nothing declared.
 #[test]
 fn a_declared_model_with_the_same_channel_names_no_holder() {
     let mut parts = boxes(&[(-50.0, -20.0), (20.0, 50.0)], 30.0);
     parts.extend(boxes(&[(-20.0, 20.0)], 10.0));
-    let mut five = boxes(&[(-50.0, -20.0), (-20.0, 20.0), (20.0, 50.0)], 10.0);
-    for (a, b) in [(-50.0, -20.0), (20.0, 50.0)] {
-        five.extend(cube(Point3::new(a, -20.0, 10.0), Point3::new(b, 20.0, 30.0)).facets.iter().copied());
-    }
-    for (what, facets) in [("one shell", channel_mesh().facets.to_vec()), ("three shells", parts), ("five boxes", five)] {
+    for (what, facets) in [("one shell", channel_mesh().facets.to_vec()), ("three shells", parts)] {
         let d = job(facets);
         let (feed, warns, _) = d.verdict();
         assert!(!feed, "{what}: {warns:?}");

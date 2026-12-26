@@ -25,6 +25,11 @@
 //!   surface of the part is in it then, or only those of another body. The walls
 //!   beside the column tell it from a bore. It is solid through all of the
 //!   declared stock too.
+//! - **No column reads less than the one list does.** The surfaces of the whole
+//!   declared stock are read as one list also, as those of the carried stock are,
+//!   and each column keeps the higher one of the two readings. A facet and its own
+//!   copy the other way round are a closed shell with no inside: the shells alone
+//!   would miss the material of a model that has each facet in both directions.
 
 use super::declared_gaps::{UNDER, crossings};
 use super::declared_shells::shells;
@@ -64,6 +69,7 @@ pub(super) fn uncovered_tops(declared: &[Triangle], carried: &[Triangle], xs: &[
         cover(&shell_layers(shell, xs, ys));
     }
     cover(&open_layers(&parts.open, declared, xs, ys));
+    cover(&layers(declared, xs, ys));
     Some(out)
 }
 
@@ -170,8 +176,8 @@ fn crossed(facets: &[Triangle], xs: &[f64], ys: &[f64], outward: bool) -> Vec<Su
     met
 }
 
-/// The solid layers of the carried stock `facets`, by column, and the highest
-/// first.
+/// The solid layers of `facets` with all their surfaces in one list, by column,
+/// and the highest first.
 fn layers(facets: &[Triangle], xs: &[f64], ys: &[f64]) -> Vec<Layer> {
     let mut out: Vec<Layer> = Vec::new();
     let mut open: Option<(usize, f64)> = None;
@@ -214,15 +220,15 @@ fn is_convex(facets: &[Triangle]) -> bool {
     })
 }
 
-pub(super) fn sub(p: Point3, q: Point3) -> [f64; 3] {
+fn sub(p: Point3, q: Point3) -> [f64; 3] {
     [p.x - q.x, p.y - q.y, p.z - q.z]
 }
 
-pub(super) fn dot(u: [f64; 3], v: [f64; 3]) -> f64 {
+fn dot(u: [f64; 3], v: [f64; 3]) -> f64 {
     u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
 }
 
-pub(super) fn cross(u: [f64; 3], v: [f64; 3]) -> [f64; 3] {
+fn cross(u: [f64; 3], v: [f64; 3]) -> [f64; 3] {
     [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
 }
 
