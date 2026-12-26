@@ -97,6 +97,25 @@ fn a_copy_that_hops_in_the_block_under_a_copy_of_the_slot_is_held() {
     }
 }
 
+/// Three jobs of the random search of #9281, with their own numbers. In each one a copy of the drill goes down at rapid beside what the
+/// slot cuts, in a block that only a copy of the slot shows: the cutter 18 mm deep in "r330", the holder 6 mm in the two others.
+/// With copy 1 of the slot alone that block is not there, and the job posts.
+#[test]
+fn the_three_jobs_of_the_search_are_held() {
+    for setup in ["Setup1", "Setup2"] {
+        let on = |slot, drill| Between::on(setup, slot, drill);
+        for (what, job) in [
+            ("r330", Between { y: 0.0, wide: 16.0, beside: 33.0, apart: 40.0, ..on(&[1, 2, 3], &[1, 3]) }),
+            ("r377", Between { wide: 12.0, beside: 43.0, apart: 45.0, r: Some(12.0), hop: 19.0, ..on(&[2, 3], &[1, 3]) }),
+            ("r390", Between { beside: -4.0, apart: 26.0, holder: 20.0, ..on(&[1, 2, 3], &[1, 2]) }),
+        ] {
+            let why = job.run().1.expect_err(what);
+            assert!(names_a_hit(&why), "{setup}, {what}: {why}");
+            Between { slot: &[1], ..job }.run().1.unwrap_or_else(|e| panic!("{setup}, {what}, only copy 1 of the slot: {e}"));
+        }
+    }
+}
+
 /// "Slot" in Setup1 with 3 copies along Y-, and only copy 1 on.
 fn slot_row() -> Doc {
     let mut d = Doc::new(30.0, None);

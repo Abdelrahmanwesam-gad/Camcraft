@@ -17,14 +17,16 @@ mod block_of_others;
 #[derive(Clone, Copy)]
 struct Between {
     setup: &'static str,
-    /// The middle of the slot, 20 mm wide and down to Z10.
+    /// The middle of the slot, and its width. It goes down to Z10.
     y: f64,
+    wide: f64,
     /// The holes are this far from the middle of the slot along Y.
     beside: f64,
     /// The two holes are at this X and at the same one below zero, if it is not the usual place.
     ends: Option<f64>,
-    /// The height of the hop, and of the R plane.
+    /// The height of the hop, and of the R plane if that has no height of its own.
     hop: f64,
+    r: Option<f64>,
     apart: f64,
     /// The copies of each of the two folders, and which way along Y they go.
     count: u32,
@@ -50,7 +52,8 @@ fn switch_of(d: &mut Doc, member: &str, copy: u32, on: bool) {
 
 impl Between {
     fn on(setup: &'static str, slot: &'static [u32], drill: &'static [u32]) -> Self {
-        Self { setup, y: -10.0, beside: 0.0, ends: None, hop: 12.0, apart: 20.0, count: 3, dir: -1.0, slot, drill, alone: false, holder: 14.0, faced: false, undercut: false }
+        let (y, wide, hop, apart, holder) = (-10.0, 20.0, 12.0, 20.0, 14.0);
+        Self { setup, y, wide, beside: 0.0, ends: None, hop, r: None, apart, count: 3, dir: -1.0, slot, drill, alone: false, holder, faced: false, undercut: false }
     }
 
     /// The document, and what the post says or the refusal of "Drill1".
@@ -94,7 +97,7 @@ impl Between {
         }
         let mut slot = super::super::super::declared_over_9073::channel();
         if let OpParams::Slot { a, b, width, .. } = &mut slot {
-            (*a, *b, *width) = (Point2::new(-45.0, self.y), Point2::new(45.0, self.y), 20.0);
+            (*a, *b, *width) = (Point2::new(-45.0, self.y), Point2::new(45.0, self.y), self.wide);
         }
         d.add("Slot", "Mill", SrcRef::Stock, slot);
         let w = &d.world;
@@ -104,7 +107,7 @@ impl Between {
         let w = &d.world;
         let mut holes = drill(self.y + self.beside, self.hop, 3.0);
         if let OpParams::Drill { top_z, .. } = &mut holes {
-            *top_z = Height::fixed(self.hop);
+            *top_z = Height::fixed(self.r.unwrap_or(self.hop));
         }
         if let (OpParams::Drill { holes, .. }, Some(x)) = (&mut holes, self.ends) {
             holes.iter_mut().zip([-x, x]).for_each(|(hole, x)| hole.xy.x = x);
