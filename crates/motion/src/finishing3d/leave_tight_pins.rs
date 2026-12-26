@@ -229,6 +229,9 @@ fn a_place_on_a_lid_is_not_named() {
     let whole = tight_spot(&part, Some(&part), &path, &fp(), leave(0.3), None).expect("read").expect("the floor is named");
     assert_eq!(Some(whole), tight_spot(&part, None, &path, &fp(), leave(0.3), None).expect("read"));
     assert!((whole.at.z - 4.0).abs() < 1e-9, "{whole:?}");
+    // On a facet is on it, not within its box: a point 0.7 mm off a leaning facet is not.
+    let lean = [Triangle::new(Point3::new(0.0, 0.0, 0.0), Point3::new(4.0, 0.0, 4.0), Point3::new(0.0, 4.0, 0.0))];
+    assert!(plain::on(&lean, Point3::new(1.0, 1.0, 1.0)) && !plain::on(&lean, Point3::new(1.0, 1.0, 2.0)));
 }
 
 /// A place is named only after a plain search of the grown ball's stands
