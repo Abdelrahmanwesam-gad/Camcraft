@@ -229,3 +229,7 @@ fn standing(stock: &[Triangle], a: Point2, b: Point2, r: f64, z: f64) -> Vec<Tri
         .copied()
         .collect()
 }
+
+#[cfg(test)]
+#[path = "link_cross_tests.rs"]
+mod tests;
