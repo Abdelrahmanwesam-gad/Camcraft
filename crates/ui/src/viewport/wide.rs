@@ -46,6 +46,8 @@ struct WideOut {
     @location(1) dist_w: f32,
     @location(2) along_w: f32,
     @location(3) @interpolate(flat) len: f32,
+    // Clip w itself: `fs_wide` divides by it.
+    @location(4) w: f32,
 };
 
 // The world distance one pixel spans at clip depth w: the y row of the
@@ -97,6 +99,7 @@ fn vs_wide(@builtin(vertex_index) vi: u32,
         out.dist_w = 0.0;
         out.along_w = 0.0;
         out.len = 0.0;
+        out.w = 1.0;
         return out;
     }
     if (qa.z < 0.0) { qa = mix(qa, qb, qa.z / (qa.z - qb.z)); }
@@ -117,19 +120,21 @@ fn vs_wide(@builtin(vertex_index) vi: u32,
     out.dist_w = side * ext * me.w;
     out.along_w = select(-ext, len + ext, at_b) * me.w;
     out.len = len;
+    out.w = me.w;
     return out;
 }
 
 // Coverage: one pixel of fade at the sides and past each end; the end
 // reaches half the width past its point. Both distances are linear on the
 // screen. WebGL has no `noperspective`, so `@interpolate(linear)` does not
-// build there (#8796): the vertex sends each value times its clip w, and
-// the fragment's clip.w (1 / w, linear on the screen) takes it out again.
+// build there (#8796): the vertex sends each value times its clip w, and w
+// as a varying of its own takes it out again. Not the fragment's `clip.w`:
+// that is 1 / w on Vulkan, Metal and GL, but w on Direct3D 12 (naga 30).
 @fragment
 fn fs_wide(in: WideOut) -> @location(0) vec4<f32> {
     let hw = u.vp.z;
-    let dist = in.dist_w * in.clip.w;
-    let along = in.along_w * in.clip.w;
+    let dist = in.dist_w / in.w;
+    let along = in.along_w / in.w;
     let side = clamp(hw + 0.5 - abs(dist), 0.0, 1.0);
     let beyond = max(-along, along - in.len);
     let cap = clamp(hw + 0.5 - beyond, 0.0, 1.0);
