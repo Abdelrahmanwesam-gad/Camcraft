@@ -9,6 +9,11 @@ on the circle, so metal stands outside each side: 0.24 mm at 100 mm, 0.72 mm at
   itself: one loop, with each side at 0.99 or more of the radius of the corners.
   `VerifyContext::analytic_stock` says that the stock is a declared shape, so a
   model that really is a polygon stays as it is.
+- The cutter is read at samples, 22.5 degrees apart on its rim, so a contact
+  between two of them was missed: by the calculation on #9316, almost 0.5 mm for
+  a 50 mm cutter. The nearest point of a circle is known, so each ring gets one
+  more sample toward the axis, and a rapid across one more station, the nearest
+  to the axis. What remains is the gouge tolerance.
 - The re-reads that clear a rapid by the solids under the tool read the mesh of
   the round made wider until it holds the circle. Without it, a low part under
   the tool cleared the same rapid again.
@@ -27,13 +32,19 @@ clear by 0.05 mm at a corner of the mesh posts too.
   other laws, so it holds clear jobs (the table on #9258).
 - The outline grown by the error on all sides: it holds a clear hop at each
   corner of the mesh.
+- All corners at one radius, so that a round that leans is read as before: it
+  posts leaning jobs that are in the metal, which the circle holds.
+- More samples on the rim: slower for each stock, and a bound remains.
 - A finer mesh for each round stock: it changes the simulation, the display and
   each stored stamp, and an error remains.
 - The number read from the stock of the setup: with a carried stock it can be
   the stock of a different setup. The outline is what the law reads.
 
-**Limits.** A round that lies on its side or that leans in a 3+2 plane reads as
-before. The laws for a feed and for the shank and the holder read the mesh as
+**Limits.** A round that lies on its side reads as before. A flat round that
+leans by a few degrees is read as an upright one with the largest radius of its
+shadow: that holds the metal, and it also holds a hop that is clear by less than
+the difference (0.8 mm for 500 x 60 mm at 3 degrees). A tool that leans is read
+again on the mesh (`rapids_posed`), as before. The laws for a feed and for the shank and the holder read the mesh as
 before too: the holder on a rapid is #9258.
 
 **Cost to change later.** Small: one module, one field and one salt.

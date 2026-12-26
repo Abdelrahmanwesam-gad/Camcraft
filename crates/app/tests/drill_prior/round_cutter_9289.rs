@@ -23,13 +23,17 @@ use camcraft_app::{model, posting};
 
 use super::low_hop_beside_9001::{catalog_tool, drill, long_mill, slot};
 
-/// The middle of a side of the mesh, and one of its corners, in degrees.
+/// The middle of a side of the mesh, and two of its corners, in degrees. At
+/// `BETWEEN` the contact is in the middle of two rim samples of the cutter.
 const SIDE: f64 = 84.375;
 const CORNER: f64 = 90.0;
+const BETWEEN: f64 = 78.75;
 
 /// One job: a stock 30 mm high, and a drill with two holes on a tangent.
 struct Job {
     stock: StockShape,
+    /// The diameter of the drill, its shank and its holder.
+    cutter: f64,
     /// How far the stock reaches at the contact.
     reach: f64,
     deg: f64,
@@ -51,6 +55,7 @@ struct Job {
 fn round(dia: f64, deg: f64, deep: f64) -> Job {
     Job {
         stock: StockShape::Cylinder { diameter: dia, height: 30.0 },
+        cutter: 6.0,
         reach: dia / 2.0,
         deg,
         deep,
@@ -99,7 +104,7 @@ fn held(job: &Job) -> (bool, bool) {
         h.execute(&w, SetSetupStockSource::new(&w, "Setup2", StockSource::FromPrevious).expect("carry"));
         h.execute(&w, camcraft_app::commands::ActivateSetup::new(&w, Some("Setup2")).expect("activate"));
     }
-    let thin = Tool { diameter: 6.0, flute_len: 30.0, shank_d: 6.0, shank_len: 30.0, holder_d: 6.0, holder_len: 25.0, ..catalog_tool("DR-0600") };
+    let thin = Tool { diameter: job.cutter, flute_len: 30.0, shank_d: job.cutter, shank_len: 30.0, holder_d: job.cutter, holder_len: 25.0, ..catalog_tool("DR-0600") };
     h.execute(&w, AddTool::new(&w, "Drill", thin).expect("tool"));
     h.execute(&w, AddTool::new(&w, "Mill", long_mill()).expect("tool"));
     let part: Mesh = if job.wide_part {
@@ -117,7 +122,7 @@ fn held(job: &Job) -> (bool, bool) {
     }
     let mut params = drill(0.0, job.hop, 3.0);
     let (s, c) = job.deg.to_radians().sin_cos();
-    let (at, half) = (job.reach + 3.0 - job.deep, job.reach * 1.2);
+    let (at, half) = (job.reach + job.cutter / 2.0 - job.deep, job.reach * 1.2);
     if let OpParams::Drill { holes, clearance_z, .. } = &mut params {
         for (hole, t) in holes.iter_mut().zip([if job.dive { 0.0 } else { -half }, half]) {
             hole.xy = Point2::new(c * at + s * t, s * at - c * t);
@@ -137,12 +142,24 @@ fn held(job: &Job) -> (bool, bool) {
 #[test]
 fn a_cutter_in_the_true_round_is_held_at_each_angle() {
     for (dia, most) in [(100.0, 0.2), (300.0, 0.7)] {
-        for deg in [SIDE, CORNER] {
+        for deg in [SIDE, CORNER, BETWEEN] {
             for deep in [0.05, 0.1, most] {
                 assert_eq!(held(&round(dia, deg, deep)), (true, true), "{dia} mm at {deg}, {deep} mm in it");
             }
             assert_eq!(held(&round(dia, deg, -0.05)), (false, false), "{dia} mm at {deg}, clear");
         }
+    }
+}
+
+/// A wide cutter went almost 0.5 mm into the round between two rim samples.
+#[test]
+fn a_wide_cutter_is_held_between_two_rim_samples() {
+    for cutter in [20.0, 50.0] {
+        let job = |deep| Job { cutter, ..round(100.0, BETWEEN, deep) };
+        for deep in [0.05, 0.3] {
+            assert_eq!(held(&job(deep)), (true, true), "{cutter} mm cutter, {deep} mm in it");
+        }
+        assert_eq!(held(&job(-0.05)), (false, false), "{cutter} mm cutter, clear");
     }
 }
 

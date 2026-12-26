@@ -11,9 +11,12 @@
 //! verdict.
 //!
 //! The outline itself says if it is such a polygon: one loop, with each side
-//! nearly as far from the centre as the corners. A box, a stock that lies on
-//! its side and a stock that leans are none, and they read as before.
+//! nearly as far from the centre as the corners. A box and a stock that lies on
+//! its side are none, and they read as before. A flat round that leans by a few
+//! degrees passes too: its circle has the largest radius of the shadow, so it
+//! holds the metal, and a hop that is clear by less than the difference is held.
 
+use super::rapids::RINGS;
 use super::types::VerifyContext;
 use crate::geo2d::{Point2, Region, point_segment_distance};
 use crate::geometry::{Point3, Triangle};
@@ -52,6 +55,27 @@ impl<'a> RoundStock<'a> {
     /// Whether `q` stands in the true round and outside its mesh.
     pub(super) fn in_sliver(&self, q: Point2) -> bool {
         (q.x - self.centre.x).hypot(q.y - self.centre.y) < self.radius && !self.outline.contains(q)
+    }
+
+    /// The samples of the tool's footprint of radius `d` about `c` that come
+    /// nearest to the axis: one on each ring of [`super::rapids::footprint`],
+    /// with the radius its lift is read at there. A ring round the axis has none.
+    pub(super) fn toward(self, c: Point2, d: f64) -> impl Iterator<Item = (Point2, f64)> {
+        let (dx, dy) = (self.centre.x - c.x, self.centre.y - c.y);
+        let far = dx.hypot(dy);
+        let ring = move |k: usize| d * k as f64 / RINGS as f64;
+        (1..=RINGS)
+            .filter(move |k| ring(*k) > 0.0 && ring(*k) <= far)
+            .map(move |k| (Point2::new(c.x + dx * ring(k) / far, c.y + dy * ring(k) / far), ring(k - 1)))
+    }
+
+    /// The point of the line from `a` to `b` that is nearest to the axis.
+    pub(super) fn nearest_on(&self, a: Point2, b: Point2) -> Point2 {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let along = (self.centre.x - a.x) * dx + (self.centre.y - a.y) * dy;
+        let t = along / (dx * dx + dy * dy);
+        let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
+        Point2::new(a.x + dx * t, a.y + dy * t)
     }
 
     /// `facets` (the mesh of this stock) made wider about its axis until each
@@ -127,6 +151,34 @@ mod tests {
         assert!(!run(5.0, false, false), "the mesh alone is not met");
         assert!(!run(5.0, true, true), "in its own channel");
         assert!(!run(10.0, false, true), "level with the top");
+    }
+
+    /// The rim samples of the footprint are 22.5 degrees apart, and a wide
+    /// cutter went 0.5 mm into a round between two of them. The sample toward
+    /// the axis finds each contact, for a rapid across and for a rapid down.
+    #[test]
+    fn a_contact_between_two_rim_samples_is_found_at_each_angle() {
+        use crate::cl::{Move, MoveKind, Toolpath};
+        use crate::verify::{ToolGeom, Warning, verify};
+        let region = ring(50.0, 32, 0.0);
+        for r in [3.0, 25.0] {
+            let tool = ToolGeom { radius: r, nose_radius: 0.0, flute_len: 30.0, shank_radius: r, shank_len: 30.0, holder_radius: r, holder_len: 30.0 };
+            let cx = VerifyContext { region: &region, tool: &tool, stock_top_z: 10.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-6, ..on(&region, true) };
+            for step in 0..64 {
+                let (s, c) = (f64::from(step) * 5.625_f64 + 0.7 * f64::from(step % 3)).to_radians().sin_cos();
+                let held = |deep: f64, down: bool| {
+                    let far = 50.0 + r - deep;
+                    let at = |t: f64, z: f64| Point3::new(5.0 + c * far - s * t, s * far + c * t - 3.0, z);
+                    let (from, to) = if down { (at(0.0, 20.0), at(0.0, 5.0)) } else { (at(33.0, 5.0), at(-40.0, 5.0)) };
+                    let path = Toolpath { moves: vec![Move::new(MoveKind::Rapid, from, to, None)], ..Toolpath::default() };
+                    verify(&path, &cx).contains(&Warning::RapidInStock { at: 0 })
+                };
+                for down in [false, true] {
+                    assert!(held(0.02, down), "radius {r}, step {step}, down {down}: in the round");
+                    assert!(!held(-0.001, down), "radius {r}, step {step}, down {down}: clear");
+                }
+            }
+        }
     }
 
     /// The wider solid holds the circle at the middle of a side, and its top stays.
