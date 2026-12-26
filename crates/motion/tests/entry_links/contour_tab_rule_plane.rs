@@ -1,0 +1,160 @@
+//! #8648: the plane of the traverse after a tabbed level dropped its lead-out.
+//! It is the plane of the level link, or the plunge height over the top of the
+//! stock where that is higher, never over clearance. The rule holds for each
+//! way to the next cut and in the two emitters. The shape of the entry stays.
+//!
+//! Gate map (#8648): covers camcraft_motion::machining2d (contour, contour_avoid_emit, contour_avoid_piece_emit, contour_band_start, tab_leads).
+//! Provenance: our own plane rule and inputs; no vendor material consulted.
+
+use camcraft_motion::approach::Approach;
+use camcraft_motion::cl::{Move, MoveKind, Toolpath};
+use camcraft_motion::entry::Entry3D;
+use camcraft_motion::geo2d::{Loop, Point2, Region};
+use camcraft_motion::geometry::{Point3, Triangle};
+use camcraft_motion::links::{FeedStart, Link, Links};
+use camcraft_motion::machining2d::{ContourParams, Lead, Side, TAB_LEAD_OUT, contour, contour_avoid};
+use camcraft_motion::tools::ToolGeom;
+use camcraft_motion::verify::{AvoidItem, AvoidSpec, Cutter};
+
+const CLEAR: f64 = 25.0;
+const RETRACT: f64 = 2.0;
+const PLUNGE: f64 = 5.0;
+const TAB: f64 = 2.0;
+const BOTTOM: f64 = -9.0;
+
+fn squares() -> Region {
+    let sq = |x: f64| Loop::new([(0.0, 0.0), (30.0, 0.0), (30.0, 30.0), (0.0, 30.0)].map(|(a, b)| Point2::new(x + a, b)).to_vec()).unwrap();
+    Region::new(vec![sq(0.0), sq(50.0)]).unwrap()
+}
+
+/// Stock `carried` over Top Z 0. The application states the material's top
+/// only where the stock is higher than the plunge height.
+fn params(level: Link, transition: Option<Entry3D>, stepdown: f64, carried: f64, feed_start: FeedStart) -> ContourParams {
+    ContourParams {
+        tool_diameter: 6.0,
+        stock_to_leave: 0.0,
+        clearance_z: CLEAR,
+        retract_z: RETRACT,
+        top_z: 0.0,
+        bottom_z: BOTTOM,
+        stepdown,
+        feed: 500.0,
+        plunge_feed: 100.0,
+        climb: true,
+        side: Side::Outside,
+        lead: Lead::Linear { length: 1.5 },
+        tolerance: 0.01,
+        tab_count: 2,
+        tab_width: 4.0,
+        tab_height: TAB,
+        entry: Entry3D::Plunge,
+        helix_radius: 1.0,
+        blend_turns: false,
+        blend_radius: None,
+        links: Links {
+            level,
+            transition,
+            ramp_angle: 20.0,
+            approach: Approach {
+                stock_top: (carried > 0.0).then_some(carried),
+                material_top: (carried > PLUNGE).then_some(carried),
+                plunge_height: PLUNGE,
+                feed_start,
+                center_cutting: true,
+                tool_flute: 25.0,
+                ..Approach::DEFAULT
+            },
+            ..Links::PLANAR
+        },
+        picks: Default::default(),
+        stock_footprint: None,
+        stock_solid: None,
+    }
+}
+
+/// A "Do not touch" plate that stands across the ring's right side at `x`.
+fn plate(x: f64) -> AvoidSpec {
+    let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 25.0, shank_radius: 3.0, shank_len: 30.0, holder_radius: 14.0, holder_len: 20.0 };
+    let tri = Triangle::new(Point3::new(x, 10.0, -12.0), Point3::new(x, 20.0, -12.0), Point3::new(x + 7.0, 15.0, 4.0));
+    AvoidSpec { items: vec![AvoidItem { label: "plate".into(), tris: vec![tri], edges: vec![] }], cutter: Cutter::flat(&tool), clearance: 1.0 }
+}
+
+fn paths(p: &ContourParams) -> [(&'static str, Toolpath); 3] {
+    let reg = squares();
+    let trimmed = contour_avoid(&reg, p, &plate(82.0)).unwrap();
+    assert!(trimmed.notes.iter().any(|n| n.contains("trimmed blocked contour")), "the plate trims the right square: {:?}", trimmed.notes);
+    [("plain", contour(&reg, p).unwrap()), ("far item", contour_avoid(&reg, p, &plate(300.0)).unwrap()), ("trimmed", trimmed)]
+}
+
+fn across(m: &Move) -> bool {
+    (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 1e-6
+}
+
+/// The planes of the rapids across that leave a tabbed level. The hop at one
+/// millimetre over a tab, along the cuts of the levels above, is its own law
+/// (#3685) and does not count.
+fn planes_after_tabs(t: &Toolpath) -> Vec<(usize, f64)> {
+    let tab_top = BOTTOM + TAB;
+    let mut tabbed = false;
+    let mut out = Vec::new();
+    for (i, m) in t.moves.iter().enumerate().filter(|(_, m)| across(m)) {
+        if m.kind != MoveKind::Rapid {
+            tabbed = m.to.z < tab_top - 1e-6;
+        } else if tabbed && (m.to.z - (tab_top + 1.0)).abs() > 1e-6 {
+            out.push((i, m.from.z.min(m.to.z)));
+        }
+    }
+    out
+}
+
+fn sweep(mut each: impl FnMut(&str, &ContourParams, &str, &Toolpath)) {
+    for level in [Link::Retract, Link::Clearance, Link::Auto, Link::KeepDown] {
+        for transition in [None, Some(Entry3D::Arc), Some(Entry3D::Ramp)] {
+            for (stepdown, carried) in [(3.5, 0.0), (1.4, 1.5), (3.5, 7.0)] {
+                for feed_start in [FeedStart::Auto, FeedStart::AboveMaterial(0.4)] {
+                    let p = params(level, transition, stepdown, carried, feed_start);
+                    for (word, t) in paths(&p) {
+                        each(&format!("{level:?} {transition:?} step {stepdown} stock {carried} {feed_start:?} {word}"), &p, word, &t);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Also where the stock is lower than the retract plane, and where a stated
+/// feed start is lower than the plunge height.
+#[test]
+fn a_traverse_after_a_dropped_lead_keeps_the_plunge_height_over_the_stock() {
+    let mut read = std::collections::BTreeMap::new();
+    let mut bad = Vec::new();
+    sweep(|label, p, word, t| {
+        assert!(t.notes.iter().any(|n| n == TAB_LEAD_OUT), "{label}: a lead-out is dropped");
+        let rule = (p.links.approach.material_top.unwrap_or(p.top_z) + PLUNGE).min(CLEAR);
+        for (i, z) in planes_after_tabs(t) {
+            *read.entry(word.to_string()).or_insert(0) += 1;
+            if z < rule - 1e-6 {
+                bad.push(format!("{label}: move {i} at Z {z}, the rule is Z {rule}"));
+            }
+        }
+    });
+    assert!(bad.is_empty(), "{} traverses are low: {:#?}", bad.len(), &bad[..bad.len().min(12)]);
+    assert!(read.len() == 3 && read.values().all(|&n| n > 100), "each emitter is read: {read:?}");
+}
+
+/// The lift moves the traverse, not the entry: the first arc onto the second
+/// square starts at the retract plane, as after a whole level.
+#[test]
+fn the_wall_arc_after_a_dropped_lead_starts_where_it_did() {
+    let mut arcs = 0;
+    sweep(|label, p, _, t| {
+        if p.links.transition != Some(Entry3D::Arc) || p.stepdown < 3.0 || p.links.approach.stock_top.is_some() {
+            return;
+        }
+        for m in t.moves.iter().filter(|m| m.kind != MoveKind::Rapid && across(m) && m.to.z < m.from.z) {
+            arcs += 1;
+            assert!(m.from.z <= RETRACT + 1e-6, "{label}: a cut across starts at Z {}", m.from.z);
+        }
+    });
+    assert!(arcs > 100, "the arcs are read: {arcs}");
+}
