@@ -31,6 +31,7 @@ use super::ring::dist;
 /// and nothing posted, where nothing is cut yet or the level is within one
 /// stepdown of the opened stock. `begins`: `c` is the untabbed wall-side
 /// start of its ring in this band. `first`: the tool stands at clearance.
+/// `link_hop`: the plane of the traverse, `hop_z` or over it (#8648).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn open_band_start(
     b: &mut PathBuilder,
@@ -38,7 +39,7 @@ pub(super) fn open_band_start(
     c: &RingCut,
     begins: bool,
     opened: &mut Opened,
-    (first, hop_z): (bool, f64),
+    (first, hop_z, link_hop): (bool, f64, f64),
     said: &mut Said,
     notes: &mut Vec<String>,
     arc: &mut Option<OpenedArc>,
@@ -95,14 +96,14 @@ pub(super) fn open_band_start(
             c.z, c.e2.x, c.e2.y
         ),
     );
-    let plane = if p.links.level == Link::Retract && !first { lift_plane(p, hop_z) } else { p.clearance_z };
+    let plane = if p.links.level == Link::Retract && !first { lift_plane(p, link_hop) } else { p.clearance_z };
     said.ridges.over = false; // these passes are flat, over no ridge
     let mut prev = None;
     for &z in &planes {
         let arced = c.arm == Entry3D::Arc
             && p.lead != Lead::None
             && !c.lead.is_empty()
-            && wall_arc_to(b, eng, arc, c.e2, z, wall_arc_top(p, &[z], 0, lift_plane(p, hop_z)), 1, hop_z, c.lead.first()).is_ok();
+            && wall_arc_to(b, eng, arc, c.e2, z, wall_arc_top(p, &[z], 0, lift_plane(p, hop_z)), 1, link_hop, c.lead.first()).is_ok();
         if !arced {
             let step = Step {
                 arm: c.arm,

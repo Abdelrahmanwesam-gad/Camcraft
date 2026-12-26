@@ -83,7 +83,7 @@ pub(super) fn emit_band_avoid(
         let first_tabbed = super::tab_above::own_first(band, rz, is_tabbed);
         let safe_carried = super::tab_leads::carried_safe_z(p);
         let lift_hi = if sink.prev_dropped_out || tabbed { hop_z.max(safe_carried) } else { hop_z };
-        let arc_top = wall_arc_top(p, rz, rzi, lift_hi);
+        let arc_top = wall_arc_top(p, rz, rzi, hop_z);
         let drop_hi = (if sink.first_entry || p.links.level == Link::Clearance { p.clearance_z } else { lift_hi })
             .max(arc_top)
             .max(z);
@@ -261,7 +261,7 @@ pub(super) fn emit_band_avoid(
             let own = band_arm(p, sink.first_entry, same_level && rzi == 0);
             let start = RingCut { e2, poly: &poly, lead: &lead, walk: &walk, out: &lead_off, z, above, lead_top, arm: own, inside: use_inside };
             let begins = rzi == 0 && k == 0 && !tabbed && !inside;
-            let banded = open_band_start(b, &eng, &start, begins, &mut sink.opened, (sink.first_entry, hop_z), &mut sink.said, &mut sink.lead_notes, &mut last_arc[li])?;
+            let banded = open_band_start(b, &eng, &start, begins, &mut sink.opened, (sink.first_entry, hop_z, link_hop_z), &mut sink.said, &mut sink.lead_notes, &mut last_arc[li])?;
             // #8925: over the ridge of an earlier vertical lead-in, a dive.
             let asked = if sink.first_entry || banded.is_some() { own } else { p.links.arm(p.entry) };
             let (arm, lead_top, ridged) = sink.said.ridges.enter(p, asked, e2, &lead, (z, lead_top), k, &mut sink.lead_notes);

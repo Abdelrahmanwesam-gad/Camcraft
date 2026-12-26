@@ -68,18 +68,15 @@ impl CutLeads {
     }
 }
 
-/// #8648: minimum traverse plane to clear carried stock (and the approach's
-/// feed-start height) after a dropped tabbed-level lead or window hop,
-/// capped at `p.clearance_z`.
+/// #8648: the lowest plane of a traverse after a dropped tabbed-level lead or
+/// between two tab windows: the plunge height over the top of the stock, or a
+/// stated feed start where that is higher, held under `p.clearance_z`.
 pub(super) fn carried_safe_z(p: &super::contour::ContourParams) -> f64 {
     let ap = &p.links.approach;
     let top = p.entry_top();
-    let h = if ap.plunge_height.is_finite() && ap.plunge_height > 0.0 { ap.plunge_height } else { 0.0 };
-    let z = match ap.feed_start.rapid_stop(h, top, p.clearance_z) {
-        Ok(Some(z)) if z.is_finite() => z,
-        _ => top + h,
-    };
-    z.min(p.clearance_z)
+    let h = if ap.plunge_height.is_finite() { ap.plunge_height.max(0.0) } else { 0.0 };
+    let stated = ap.feed_start.rapid_stop(h, top, p.clearance_z).ok().flatten().filter(|z| z.is_finite());
+    stated.map_or(top + h, |z| z.max(top + h)).min(p.clearance_z)
 }
 
 /// #8648: `(lift_over_carried, link_hop_z)` when a preceding cut dropped its

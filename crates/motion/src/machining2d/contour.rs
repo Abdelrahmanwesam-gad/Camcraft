@@ -203,7 +203,7 @@ pub(super) fn emit_band(
             let own = band_arm(p, first_entry, same_level && rzi == 0);
             let begins = rzi == 0 && k == 0 && !tabbed && !inside;
             let c = RingCut { e2, poly: &poly, lead: &lead, walk: &walk, out: &lead_off, z, above: p.clearance_z, lead_top, arm: own, inside };
-            let start = open_band_start(b, &eng, &c, begins, &mut opened_by, (first_entry, hop_z), said, lead_notes, &mut last_arc[li])?;
+            let start = open_band_start(b, &eng, &c, begins, &mut opened_by, (first_entry, hop_z, link_hop_z), said, lead_notes, &mut last_arc[li])?;
             // #8925: over the ridge of an earlier vertical lead-in, a dive.
             let asked = if first_entry || start.is_some() { own } else { p.links.arm(p.entry) };
             first_entry &= start.is_none();
@@ -236,7 +236,7 @@ pub(super) fn emit_band(
             let kept = keep_arc && ring_link(b, p, &legal, &[&band.plan, cut, &link_leads], e2, z, link_hop_z, tabbed, &mut lifted, true, Some(asked), None);
             let try_arc = (wall_arc_on || keep_arc && !kept) && !tabbed && !no_lead_in;
             if try_arc {
-                let z_top = wall_arc_top(p, rz, rzi, link_hop_z);
+                let z_top = wall_arc_top(p, rz, rzi, hop_z);
                 let first = lead.first().or(walk.first());
                 match wall_arc_to(b, &eng, &mut last_arc[li], e2, z, z_top, rzi.max(usize::from(start.is_some())), link_hop_z, first) {
                     Ok(()) => arced = true,
