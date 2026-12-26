@@ -45,8 +45,8 @@ pub(super) fn drilled(world: &World, h: &mut History, f: &Fix, name: &str, drill
     h.execute(world, AddTool::new(world, &tool, t.clone()).expect("drill"));
     let mut p = operation::seed_params(OpType::Drill.ordinal());
     operation::seed_for_tool(world, &mut p, &t);
-    if let OpParams::Drill { clearance_z, holes, break_through, break_through_from, .. } = &mut p {
-        *clearance_z = Height::fixed(CLEAR);
+    if let OpParams::Drill { top_z, clearance_z, holes, break_through, break_through_from, .. } = &mut p {
+        (*clearance_z, *top_z) = (Height::fixed(CLEAR), Height::fixed(f.top.max(20.0) + 2.0));
         *holes = vec![Hole { through: drill.floor <= 0.0, ..hole(drill.x, 0.0, drill.d, f.top, drill.floor) }];
         *break_through = Some(drill.run);
         if drill.tip {
