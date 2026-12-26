@@ -58,7 +58,7 @@ use crate::stock_follow;
 
 /// The part alignment of the setup that names `stock` as its stock, when
 /// that setup holds the part turned (#326).
-fn aligned_owner(world: &World, stock: &str) -> Option<Location> {
+pub(super) fn aligned_owner(world: &World, stock: &str) -> Option<Location> {
     crate::setup::names(world)
         .into_iter()
         .filter(|s| crate::setup::def_of(world, s).is_some_and(|d| d.stock == stock))
@@ -243,6 +243,12 @@ impl MoveModel {
         Ok(command)
     }
 
+    /// Several moves in one command agree on each operation, in any order of
+    /// the bodies (#8952).
+    pub(super) fn join(moves: &mut [Self]) -> Result<(), CommandError> {
+        super::turn_places::join(moves.iter_mut().map(|m| &mut m.places))
+    }
+
     /// The placement this move stores, as validated (#4565: the
     /// alignment command reports the pose that it owns).
     #[must_use]
@@ -263,6 +269,27 @@ impl MoveModel {
     /// stock is easy to miss from the part's own pose.
     pub fn following_stock(&self) -> impl Iterator<Item = &str> {
         self.stock.iter().map(|m| m.name.as_str())
+    }
+
+    /// Exact before and after placements for every following stock.
+    pub fn following_stock_poses(
+        &self,
+    ) -> impl Iterator<Item = (&str, Location, Location)> {
+        self.stock
+            .iter()
+            .map(|m| (m.name.as_str(), m.before, m.after))
+    }
+
+    /// The exact document placement before this command.
+    #[must_use]
+    pub fn before(&self) -> Location {
+        self.prev
+    }
+
+    /// The exact solved document placement after this command.
+    #[must_use]
+    pub fn after(&self) -> Location {
+        self.next
     }
 
     /// Each following stock's facets where the move leaves it (setup
