@@ -63,11 +63,16 @@ fn a_drill_outside_of_the_folder_opens_only_its_own_place() {
         change(&world, OP, |d| (d.suppressed, d.disabled_instances) = (true, vec![]));
         path_of(generated(&world, &mut h, true), "a suppressed folder makes no copies");
     }
-    for (x, open) in [(60.0, true), (59.9, false)] {
-        let (world, mut h) = bored(&f, &[("D1", 0.0), ("D2", x)]);
+    // The second drill 0.1 mm beside its place, just wide enough, and 3 nm too thin.
+    for (x, d, open) in [(60.0, 12.0, true), (59.9, 12.0, false), (60.0, 10.2, true), (60.0, 10.199_997, false)] {
+        let (world, mut h) = base(&f);
+        drilled(&world, &mut h, &f, "D1", through(12.0));
+        drilled(&world, &mut h, &f, "D2", Drilled { x, ..through(d) });
+        add(&world, &mut h, &f);
         folder(&world, &mut h, &ROW, &[OP]);
         let planned = generated(&world, &mut h, true);
-        if open { drop(path_of(planned, "each place is drilled")) } else { core(planned, "the second drill stands 0.1 beside its place") }
+        let what = format!("the second drill has {d} at X{x}");
+        if open { drop(path_of(planned, &what)) } else { core(planned, &what) }
     }
 }
 
