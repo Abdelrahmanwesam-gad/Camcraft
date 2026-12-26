@@ -3,6 +3,8 @@
 //! each winding. A body that goes into the stock is still refused: a strap
 //! 0.06 mm in, a shim wholly in the block, and the 0.05 mm shim itself when
 //! it goes 0.001 mm in (the tie margin `TIE_MM` breaks only the tie).
+//! The same holds 3 m from the origin, where the float pad of the meshes is
+//! larger than `TIE_MM` (#9324).
 //! Provenance: our own shims and straps over plain clamping practice
 //! (machine-tool handbooks); no vendor material consulted.
 //!
@@ -25,6 +27,9 @@ use camcraft_app::world::new_world;
 const TOOL: &str = "EM-0600-4FL";
 /// The block's top (mm): the stock is 104 x 24, Z 0..12, X -52..52.
 const TOP: f64 = 12.0;
+/// How far the far job stands from the origin in X (mm): its meshes have a
+/// pad of about 3e-6 mm, three times `TIE_MM`.
+const FAR: f64 = 3000.0;
 
 fn p(x: f64, y: f64, z: f64) -> Point3 {
     Point3::new(x, y, z)
@@ -36,14 +41,16 @@ fn body(lo: Point3, hi: Point3, outward: bool) -> Vec<Triangle> {
     all.iter().map(|t| if outward { *t } else { Triangle::new(t.a, t.c, t.b) }).collect()
 }
 
-/// The part 100 x 20, Z 0..10, in its block 104 x 24, Z 0..12, one face pass
-/// over the stock in Setup1, and `steel` as its one fixture.
-fn job(steel: Vec<Triangle>) -> World {
+/// The part 100 x 20, Z 0..10, in its block 104 x 24, Z 0..12, both `ox`
+/// along X, one face pass over the stock in Setup1, and `steel` as its one
+/// fixture.
+fn job(steel: Vec<Triangle>, ox: f64) -> World {
     let world = new_world();
     let mut h = History::default();
-    h.execute(&world, ImportModel::from_mesh("part", cube(p(-50.0, -10.0, 0.0), p(50.0, 10.0, 10.0))));
+    h.execute(&world, ImportModel::from_mesh("part", cube(p(ox - 50.0, -10.0, 0.0), p(ox + 50.0, 10.0, 10.0))));
     let block = StockShape::Box { dx: 104.0, dy: 24.0, dz: 12.0 };
-    h.execute(&world, SetStock::new(&world, block, Location::default()).expect("stock"));
+    let at = Location { pos: p(ox, 0.0, 0.0), ..Location::default() };
+    h.execute(&world, SetStock::new(&world, block, at).expect("stock"));
     let tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("tool");
     h.execute(&world, AddTool::new(&world, TOOL, tool).expect("add tool"));
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
@@ -76,13 +83,14 @@ fn held(world: &World) -> Vec<String> {
     report.problems.into_iter().filter(|p| p.contains(FIXTURE_IN_WORK)).collect()
 }
 
-/// Each row of `rows` in each winding, with what the gate says of it.
+/// Each row of `rows` in each winding, in the job at the origin and in the
+/// job `FAR` from it (the row moved with it), with what the gate says.
 fn read(rows: &[(&str, Point3, Point3)]) -> Vec<(String, Vec<String>, Vec<String>)> {
     let mut out = Vec::new();
     for &(name, lo, hi) in rows {
-        for outward in [true, false] {
-            let world = job(body(lo, hi, outward));
-            out.push((format!("{name}, outward {outward}"), judge(&world).problems, held(&world)));
+        for (ox, outward) in [(0.0, true), (0.0, false), (FAR, true), (FAR, false)] {
+            let world = job(body(p(lo.x + ox, lo.y, lo.z), p(hi.x + ox, hi.y, hi.z), outward), ox);
+            out.push((format!("{name}, at x {ox}, outward {outward}"), judge(&world).problems, held(&world)));
         }
     }
     out

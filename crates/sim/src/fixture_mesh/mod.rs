@@ -211,6 +211,14 @@ impl FixtureMesh {
     pub fn contains(&self, p: Point3) -> bool {
         ray::inside(self, v(p))
     }
+
+    /// The float-dust pad (mm) at this mesh's coordinate scale: a point no
+    /// farther than this from the surface along a ray reads as on it, and
+    /// so as inside ([`Self::contains`]). Read only (#9137).
+    #[must_use]
+    pub fn pad(&self) -> f64 {
+        self.pad
+    }
 }
 
 /// The swept band the GJK search reads: the cylinder of radius `r`

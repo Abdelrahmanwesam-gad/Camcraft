@@ -19,8 +19,8 @@
 //!   the two surfaces cross are read too (#9034).
 //! - **Touching is not interpenetrating.** An overlap counts only from
 //!   [`PENETRATION_MM`] on, so mated faces stay quiet. A facet sample
-//!   stands [`TIE_MM`] short of the depth, so a shim exactly the depth thick
-//!   that only touches is quiet too (#9137).
+//!   stands [`TIE_MM`] or more short of the depth, so a shim exactly the
+//!   depth thick that only touches is quiet too (#9137).
 //! - **The winding is not trusted.** A closed mesh can hold bodies that
 //!   wind in different ways. A sample counts when it is proven to stand in
 //!   the two bodies, or when the two sides of its facet are in the other one.
@@ -44,13 +44,26 @@ use crate::setup_align;
 /// How deep (mm) a sample must sit inside the other body to count: the
 /// mated faces touch by design, and touching is not interpenetrating.
 pub const PENETRATION_MM: f64 = 0.05;
-/// How far short of the depth (mm) a facet sample stands (#9137). A body
-/// exactly the depth thick that only touches the other puts a sample at the
-/// full depth on the face that the two share, and a point on a surface reads
-/// as inside (`FixtureMesh::contains`). Standing short breaks that tie and
-/// nothing else: 1e-6 mm is a thousandth of the 1 um step of a machine axis,
-/// and far above the f64 rounding of a facet centre (some 1e-12 mm at 10 m).
+/// How far short of the depth (mm) a facet sample stands at least (#9137).
+/// A body exactly the depth thick that only touches the other puts a sample
+/// at the full depth on the face that the two share, and a point on a
+/// surface reads as inside (`FixtureMesh::contains`). Standing short breaks
+/// that tie and nothing else: 1e-6 mm is a thousandth of the 1 um step of a
+/// machine axis.
 pub const TIE_MM: f64 = 1e-6;
+/// The most (mm) that a facet sample stands short of the depth: a tenth of
+/// 0.001 mm, so a body 0.001 mm past the allowance is always seen.
+pub const TIE_MAX_MM: f64 = 1e-4;
+/// How many pads of the two meshes a facet sample stands short at least. A
+/// point reads as on a surface when it is no farther than the mesh's pad
+/// (1e-9 of its largest coordinate) along a ray, and a ray is never shorter
+/// than the plain distance; two pads leave a margin. With
+/// [`TIE_MAX_MM`] this holds up to coordinates of 50 m; past that the tie
+/// stops at [`TIE_MAX_MM`] and a touching shim reads as inside again (the
+/// safe side).
+const TIE_PADS: f64 = 2.0;
+// The bounds of the clamp in `sunk`: checked when the crate builds.
+const _: () = assert!(TIE_MM <= TIE_MAX_MM && TIE_MAX_MM < 1e-3);
 /// At most this many facet samples per body (a stride beyond).
 const MAX_SAMPLES: usize = 20_000;
 
@@ -293,12 +306,14 @@ fn bounds(tris: &[Triangle]) -> Option<([f64; 3], [f64; 3])> {
 }
 
 /// A sample of `body` inside the closed `mesh`, if any: a point `depth` off
-/// a facet centre (less [`TIE_MM`]) that stands in the mesh and in the body
-/// itself (`own`, its closed solid, if it has one), or a facet with its two
-/// sides in the mesh.
+/// a facet centre (less the tie, [`TIE_MM`] or more) that stands in the
+/// mesh and in the body itself (`own`, its closed solid, if it has one), or
+/// a facet with its two sides in the mesh.
 fn sunk(body: &[Triangle], own: Option<&FixtureMesh>, mesh: &FixtureMesh, depth: f64) -> Option<[f64; 3]> {
     let stride = body.len().div_ceil(MAX_SAMPLES).max(1);
-    let reach = depth - TIE_MM;
+    // At 1155 mm and more the pad (#9324) is larger than TIE_MM.
+    let pad = mesh.pad().max(own.map_or(0.0, FixtureMesh::pad));
+    let reach = depth - (TIE_PADS * pad).clamp(TIE_MM, TIE_MAX_MM);
     body.iter().step_by(stride).find_map(|t| {
         let n = (t.b - t.a).cross(t.c - t.a);
         let l = n.dot(n).sqrt();
