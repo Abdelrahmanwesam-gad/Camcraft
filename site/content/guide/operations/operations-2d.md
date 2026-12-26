@@ -227,8 +227,8 @@ row (**Clearance**, **Retract**, **Top**, **Bottom**) shows its result under
 it as the Z in the setup's work offset; where no work offset Z can be
 claimed (a turned, flipped or part-in-spindle WCS), it shows the world Z
 and says why. **Generate**, **Apply** and **Close** are at the foot of the
-page; **Rename**, **Clear toolpath** and **Delete operation** are in its
-more menu.
+page; **Rename**, **Clear toolpath**, **Discard edits** and **Delete
+operation** are in its more menu.
 
 **Finish in this operation** (Passes group) cuts a finish sequence after the
 rough pass. Off, the operation has no finish record. On, it starts from a
@@ -1464,6 +1464,19 @@ to reach the part. The same is true for a part with a sloped or a round face
 above Bottom. The message names the part. To carve only the stock above the
 part, set Bottom above the part.
 
+A pick on the stock, for example its top face, follows the same rule when the
+picked area covers the top face of such a part, also of a picked part beside
+the stock. The edges of the engraving, and
+the ground round raised letters, are carved. Set Bottom to the floor of the
+engraving, or to the ground: a deeper Bottom is refused. The V-bit must also
+follow the walls of the engraving. When a wall is flatter than the flank of the
+V-bit, or when a steep face stands in the picked recess, the V-Carve is refused
+and the message gives the depth of the cut. A V-bit with a wider angle can
+follow a flatter wall. Where two walls meet at a corner of the part that points
+into the engraving, they must be steeper than the flank. Set Top to the height
+of the part beside the picked outline: when the part is higher than Top there, the flank of the V-bit cuts it,
+and the V-Carve is refused.
+
 | Tab | Setting | Default |
 |---|---|---|
 | Heights | Top Z | the model top (the start depth) |
@@ -1488,7 +1501,9 @@ chamfer mill (V-bit)"; "the cone of ... has ... mm of flute, short of the
 ... mm maximum depth of this V-Carve"; "floor stepover ... mm leaves bands
 the tool cannot reach (at most ... mm for this carving: ...)"; "V-Carve needs Top of Part Z: set
 the height"; "this model has a flat floor ... mm under Top beside that
-outline"; "this model closes a hole of that outline under Top".
+outline"; "this model closes a hole of that outline under Top"; "the picked
+recess has a steep finished face that the V-bit cannot follow"; "this part
+stands over Top of Part Z beside the picked area".
 
 ## 2D Chamfer
 

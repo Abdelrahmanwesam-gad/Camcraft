@@ -1206,7 +1206,7 @@ mod feature_pick_tests {
             )
             .expect("operation"),
         );
-        state.op_ui.name = "G1".into();
+        state.op_ui.name = "G1".into(); state.ui_target = crate::state::UiTarget::Operation("G1".into());
         state
     }
 
