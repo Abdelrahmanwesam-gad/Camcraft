@@ -181,40 +181,60 @@ fn a_column_between_walls_alone_is_solid() {
     }
 }
 
-/// #9286: a block with a true bore, whose facets do not meet at equal corners:
-/// each wall is cut into facets at another height than the wall beside it. No
-/// shell of it is closed, and the bore is air.
-#[test]
-fn a_bore_of_a_model_with_unequal_corners_stays_air() {
+/// A block of 20 by 20 by 30 with a true square bore that is turned by 0.3 rad. Its
+/// sides are `low` from the middle at Z0 and `high` at Z30. Its facets do not meet at equal corners: each wall is cut at
+/// another height than the wall beside it. The numbers are those of an STL file.
+fn bored(low: f64, high: f64) -> Vec<Triangle> {
     let quad = |c: [[f64; 3]; 4]| {
-        let [a, b, c, d] = c.map(|[x, y, z]| Point3::new(x, y, z));
+        let [a, b, c, d] = c.map(|p| {
+            let [x, y, z] = p.map(|v| f64::from(v as f32));
+            Point3::new(x, y, z)
+        });
         [Triangle::new(a, b, c), Triangle::new(a, c, d)]
     };
     let mut mesh = Vec::new();
-    // The rim of the block, counterclockwise, and that of the bore, clockwise.
-    let block = [[-10.0, -10.0], [10.0, -10.0], [10.0, 10.0], [-10.0, 10.0]];
-    let bore = [[-4.0, -4.0], [-4.0, 4.0], [4.0, 4.0], [4.0, -4.0]];
-    for (n, ring) in [block, bore].into_iter().enumerate() {
-        for i in 0..4 {
-            let ([x, y], [u, v]) = (ring[i], ring[(i + 1) % 4]);
-            let cut = 7.0 + 3.1 * i as f64 + 1.7 * n as f64;
+    let rim = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+    let (sin, cos) = 0.3_f64.sin_cos();
+    let block = |i: usize, _: f64| rim[i % 4].map(|v: f64| v * 10.0);
+    let bore = |i: usize, z: f64| {
+        let ([x, y], r) = (rim[i % 4], low + (high - low) * z / 30.0);
+        [(x * cos - y * sin) * r, (x * sin + y * cos) * r]
+    };
+    for i in 0..4 {
+        for (from, to, on, cut) in [(i, i + 1, &block as &dyn Fn(usize, f64) -> [f64; 2], 7.0), (i + 1, i, &bore, 8.7)] {
+            let cut = cut + 3.1 * i as f64;
             for (lo, hi) in [(0.0, cut), (cut, 30.0)] {
-                mesh.extend(quad([[x, y, lo], [u, v, lo], [u, v, hi], [x, y, hi]]));
+                let ([a, b], [c, d], [e, f], [g, h]) = (on(from, lo), on(to, lo), on(to, hi), on(from, hi));
+                mesh.extend(quad([[a, b, lo], [c, d, lo], [e, f, hi], [g, h, hi]]));
             }
         }
+        // The top and the bottom, from the rim of the block to that of the bore.
+        for (z, p, q) in [(30.0, i, i + 1), (0.0, i + 1, i)] {
+            let ([a, b], [c, d], [e, f], [g, h]) = (block(p, z), block(q, z), bore(q, z), bore(p, z));
+            mesh.extend(quad([[a, b, z], [c, d, z], [e, f, z], [g, h, z]]));
+        }
     }
-    for (x0, x1, y0, y1) in [(-10.0, -4.0, -10.0, 10.0), (4.0, 10.0, -10.0, 10.0), (-4.0, 4.0, -10.0, -4.0), (-4.0, 4.0, 4.0, 10.0)] {
-        mesh.extend(quad([[x0, y0, 30.0], [x1, y0, 30.0], [x1, y1, 30.0], [x0, y1, 30.0]]));
-        mesh.extend(quad([[x0, y0, 0.0], [x0, y1, 0.0], [x1, y1, 0.0], [x1, y0, 0.0]]));
-    }
-    assert!(shells(&mesh).closed.is_empty(), "no shell is closed");
+    mesh
+}
+
+/// #9286: no shell of these models is closed, and the bore is air. In a bore with a
+/// draft, a corner in the middle of an edge is not on that edge: its noise is much
+/// larger in height than it is across.
+#[test]
+fn a_bore_of_a_model_with_unequal_corners_stays_air() {
     let low = slab(-10.0, 10.0, 0.0, 10.0);
-    let top = |x: f64, y: f64| uncovered_tops(&mesh, &low, &[x], &[y]).map(|t| t[0]);
-    for (x, y) in [(0.0, 0.0), (3.0, 0.3), (-3.9, 3.9), (0.3, -2.0)] {
-        assert_eq!(top(x, y), Some(f64::NEG_INFINITY), "the bore at X{x} Y{y}");
-    }
-    for (x, y) in [(7.0, 0.3), (0.3, -7.0), (-10.0, 10.0), (10.0, 0.0)] {
-        assert_eq!(top(x, y), Some(30.0), "the block at X{x} Y{y}");
+    for (r0, r1) in [(4.0, 4.0), (4.0, 3.3), (3.3, 4.0), (4.0, 3.9), (4.0, 3.95)] {
+        let mesh = bored(r0, r1);
+        assert!(shells(&mesh).closed.is_empty(), "no shell is closed");
+        let (xs, ys): (Vec<f64>, Vec<f64>) = ((-9..=9).map(|i| f64::from(i) * 0.37).collect(), (-350..=350).map(|j| f64::from(j) * 0.01).collect());
+        let read = uncovered_tops(&mesh, &low, &xs, &ys).expect("read");
+        let bore = read.iter().enumerate().filter(|(k, _)| xs[k % xs.len()].hypot(ys[k / xs.len()]) < r0.min(r1) - 0.1);
+        let (all, solid) = bore.fold((0, 0), |(n, solid), (_, top)| (n + 1, solid + usize::from(top.is_finite())));
+        assert!(all > 5000 && solid == 0, "{solid} solid columns of {all} in the bore from {r0} to {r1}");
+        for (x, y) in [(7.0, 0.3), (0.3, -7.0), (-10.0, 10.0), (10.0, 0.0)] {
+            let top = uncovered_tops(&mesh, &low, &[x], &[y]).map(|t| t[0]);
+            assert_eq!(top, Some(30.0), "the block at X{x} Y{y}, bore from {r0} to {r1}");
+        }
     }
 }
 

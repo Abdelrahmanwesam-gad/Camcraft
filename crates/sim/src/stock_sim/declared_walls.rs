@@ -25,6 +25,11 @@ use crate::geometry::{Point3, Triangle};
 /// column on the side of the block also comes inside by this.
 const INWARD: f64 = 7.3e-5;
 
+/// The least height of an opening, mm. The numbers of an STL file are short, so a
+/// corner in the middle of an edge is not on that edge. On a steep edge that is
+/// much more in height than across, and the walls beside it do not cancel there.
+const LEAST: f64 = 0.01;
+
 /// For each point (`xs[i]`, `ys[j]`), row by row: is a surface of the facets
 /// `open` missing in that column? `lo` and `hi` are the bounds of the whole
 /// block. `xs` and `ys` do not descend.
@@ -134,13 +139,17 @@ fn add(count: &mut Vec<(f64, i32)>, z: f64, n: i32) {
     }
 }
 
-/// Is the count not zero at a height under `lowest` or over `highest`? For a
-/// column without a surface that is each height.
+/// Is the count not zero at the heights under `lowest` or over `highest`, for more
+/// than [`LEAST`] without a break? For a column without a surface that is each
+/// height.
 fn is_open(count: &[(f64, i32)], (lowest, highest): (f64, f64)) -> bool {
-    let mut net = 0;
-    count.windows(2).any(|w| {
-        let (from, to) = (w[0].0, w[1].0);
-        net += w[0].1;
-        net != 0 && (to.min(lowest) - from > UNDER || to - from.max(highest) > UNDER)
+    let (mut net, mut from) = (0, 0.0);
+    count.iter().any(|(z, n)| {
+        let was = net;
+        net += n;
+        if was == 0 {
+            from = *z;
+        }
+        was != 0 && (z.min(lowest) - from > LEAST || z - from.max(highest) > LEAST)
     })
 }

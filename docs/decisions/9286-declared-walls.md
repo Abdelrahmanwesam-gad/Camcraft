@@ -20,6 +20,12 @@ corners. So a model from a file with unequal corners keeps its true holes.
 the column. Each line of the cut adds one from its start up and takes one from its
 end up. The lines of a closed body cancel. What stays is the hole.
 
+**An opening is more than 0.01 mm high.** The numbers of an STL file are short. A
+corner in the middle of an edge is then not on that edge, and in a bore with a
+draft the walls beside it do not cancel over a small height. Without this limit,
+the rows of the grid at such corners read as solid across the bore. The height is
+that of the whole opening, not of its parts between two corners.
+
 **One of the four sides is enough.** A model can miss a wall too. If two sides had
 to agree, a body with one wall left would read as air. That is the unsafe side.
 
@@ -29,6 +35,14 @@ to agree, a body with one wall left would read as air. That is the unsafe side.
   its bottom, and one of them is inside out. Their walls cancel in the overlap, as
   those of a bore do, so the overlap reads as air. No count of walls can divide the
   two cases.
+- **Unsafe side, open: #9293 has this row too.** A model that is open at its top
+  and its bottom and has each facet in both directions. Each facet and its copy
+  are a closed shell with no inside, and their walls cancel. No column has a
+  surface, so the one list of #9245 does not show the material.
+- On a bore with a very small draft, or in a very large model, that noise can be
+  higher than 0.01 mm. Some rows of the bore then read as solid. It is the safe
+  side. Where it starts was not measured; a draft of 0.05 mm in 30 mm on a bore
+  of 8 mm reads as air.
 - Air in line with a missing wall reads as material. One missing facet in the wall
   of a block makes the columns that look out through it solid, also in a true bore
   or beside the block. The post is then refused more than necessary. It is the safe
