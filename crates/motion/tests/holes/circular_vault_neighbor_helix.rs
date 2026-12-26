@@ -176,6 +176,74 @@ fn a_vault_helix_that_stays_down_does_not_cut_over_a_steep_turn() {
     assert!(planned > 0, "one of the jobs is planned");
 }
 
+/// The bite of each row, or its refusal: every row is read before one fails.
+fn all_safe(rows: &[(String, CircularParams)]) {
+    let (mut planned, mut deep) = (0, Vec::new());
+    for (label, p) in rows {
+        match plan(p) {
+            Ok(t) => {
+                let d = deepest(&t, p, 0.25);
+                println!("{label}: {d:.3} mm at a stepdown of {} mm", p.stepdown);
+                planned += 1;
+                if d <= 0.9 * p.stepdown || d > p.stepdown + 1e-3 {
+                    deep.push(format!("{label}: {d:.3} mm"));
+                }
+            }
+            Err(why) => {
+                println!("{label}: refused");
+                assert!(why.contains(CROSSES), "{label}: {why:.300}");
+            }
+        }
+    }
+    assert!(deep.is_empty(), "deeper than one stepdown, or no cut: {deep:#?}");
+    assert!(planned > 0, "one of the jobs is planned");
+}
+
+/// A low retract plane limits the start of one level, so its helix flies one
+/// steep turn. The helix of the next level is not limited: it flies two flatter
+/// turns, and its last turn goes over the high side of the steep one.
+#[test]
+fn a_vault_helix_under_a_low_retract_plane_cuts_one_stepdown() {
+    let mut rows = Vec::new();
+    for bottom in [-12.0, -20.0] {
+        for helix in [2.0, 2.5, 3.0, 5.0] {
+            for retract in [1.0, 2.0, 3.0, 4.0] {
+                for level in [Link::Retract, Link::KeepDown] {
+                    let mut p = report(0.0, 0.0, true, false);
+                    p.bottom_z = bottom;
+                    p.helix_radius = helix;
+                    p.retract_z = Some(retract);
+                    p.links.level = level;
+                    rows.push((format!("bottom {bottom}, helix {helix}, retract {retract}, {level:?}"), p));
+                }
+            }
+        }
+    }
+    all_safe(&rows);
+}
+
+/// A Helix transition with a stated pitch is flatter than the automatic pitch of
+/// the Helix entry above it, and still drops more than one stepdown in a turn.
+#[test]
+fn a_vault_helix_with_a_flatter_pitch_than_the_one_above_cuts_one_stepdown() {
+    let mut rows = Vec::new();
+    for helix in [2.0, 2.5, 3.0, 5.0] {
+        for pitch in [0.0, 1.0, 2.0, 3.0, 4.0] {
+            for entry_pitch in [0.0, 1.0] {
+                for y in [0.0, 10.0 / 3.0] {
+                    let mut p = report(y, 0.0, true, false);
+                    p.helix_radius = helix;
+                    p.links.transition = Some(Entry3D::Helix);
+                    p.links.helix_pitch = pitch;
+                    p.links.approach.helix_pitch = entry_pitch;
+                    rows.push((format!("Y {y:.3}, helix {helix}, entry pitch {entry_pitch}, then pitch {pitch}"), p));
+                }
+            }
+        }
+    }
+    all_safe(&rows);
+}
+
 /// The helix from the floor above would cut more than 2.1 mm in these jobs. The
 /// one from the plunge height crosses the helix of a neighbor ring. A tool that
 /// is not centre-cutting flies it in place of the arc, so its rings are read for

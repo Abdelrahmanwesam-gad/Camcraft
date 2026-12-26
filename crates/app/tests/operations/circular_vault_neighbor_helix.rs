@@ -14,6 +14,7 @@ use super::common::solid_part::{cap, circle, rect, walls};
 use camcraft_app::cl::MoveKind;
 use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, SetStock};
 use camcraft_app::geometry::Mesh;
+use camcraft_app::links::Link;
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::operation::{OpParams, SrcRef};
 use camcraft_app::schema::{Location, Toolpath};
@@ -42,6 +43,10 @@ struct Job {
     /// The level transition is Helix, with the automatic pitch.
     then_helix: bool,
     helix: f64,
+    /// The pitch of the Helix transition; 0 is the automatic one.
+    pitch: f64,
+    /// The retract plane over Top Z, with the level link Retract.
+    retract: Option<f64>,
 }
 
 /// The vault of the report, stock to leave 0.
@@ -56,6 +61,8 @@ const REPORT: Job = Job {
     entry: "helix",
     then_helix: false,
     helix: 5.0,
+    pitch: 0.0,
+    retract: None,
 };
 
 /// The cached path of the vault, after the job posted, or the refusal of its
@@ -82,9 +89,14 @@ fn vault(j: Job) -> Result<Toolpath, String> {
         "entry": j.entry, "helix_radius": j.helix,
     } }))
     .expect("Circular parameters");
-    if let OpParams::Circular { links, .. } = &mut op {
+    if let OpParams::Circular { links, retract_z, .. } = &mut op {
         links.approach.plunge_height = 5.0;
         links.transition = j.then_helix.then_some(Entry3D::Helix);
+        links.helix_pitch = j.pitch;
+        if let Some(over) = j.retract {
+            *retract_z = Some(TOP + over);
+            links.level = Link::Retract;
+        }
     }
     h.execute(&world, CreateOperation::new(&world, "C1", TOOL, SrcRef::Entity("part".into()), op).expect("create"));
     let generate = GenerateOperation::new(&world, "C1").map_err(|e| e.to_string())?;
@@ -150,6 +162,45 @@ fn safe(j: Job) -> bool {
 fn a_vault_helix_beside_the_helix_of_its_neighbor_cuts_one_stepdown() {
     safe(REPORT);
     safe(Job { y: 10.0 / 3.0, leave: 0.3, ..REPORT });
+}
+
+/// The depth of each row, or its refusal: every row is read before one fails.
+fn all_safe(jobs: &[Job]) {
+    let (mut planned, mut deep) = (0, Vec::new());
+    for &j in jobs {
+        match vault(j) {
+            Ok(t) => {
+                let d = deepest(&t);
+                println!("{j:?}: {d:.3} mm");
+                planned += 1;
+                if d <= 1.0 || d > j.step + 1e-3 {
+                    deep.push(format!("{j:?}: {d:.3} mm"));
+                }
+            }
+            Err(why) => {
+                println!("{j:?}: refused");
+                assert!(why.contains("crosses the descent of an earlier ring"), "{j:?}: {why}");
+            }
+        }
+    }
+    assert!(deep.is_empty(), "deeper than one stepdown, or no cut: {deep:#?}");
+    assert!(planned > 0, "one of the jobs is planned");
+}
+
+/// A retract plane under the plunge height makes the helix of one level steeper
+/// than that of the next one, which then goes over its high side.
+#[test]
+fn a_vault_helix_under_a_low_retract_plane_cuts_one_stepdown() {
+    let deep = Job { bottom: 2.0, ..REPORT };
+    let rows = [(2.5, 2.0), (2.5, 3.0), (3.0, 1.0), (3.0, 3.0)];
+    all_safe(&rows.map(|(helix, over)| Job { helix, retract: Some(over), ..deep }));
+}
+
+/// A stated transition pitch over the stepdown, under a steeper Helix entry.
+#[test]
+fn a_vault_helix_with_a_flatter_pitch_than_the_one_above_cuts_one_stepdown() {
+    let rows = [(2.5, 2.0), (2.5, 3.0), (5.0, 2.0), (5.0, 3.0)];
+    all_safe(&rows.map(|(helix, pitch)| Job { helix, pitch, then_helix: true, ..REPORT }));
 }
 
 /// The first helix of a ring that entered on a ramp starts over its core.
