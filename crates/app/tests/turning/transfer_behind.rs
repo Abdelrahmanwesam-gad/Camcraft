@@ -269,10 +269,9 @@ fn a_probe_that_is_older_than_the_cut_holds_the_post() {
 }
 
 /// T1 gives a piece to Sub, which has no operation. Third is on the chuck of Sub with a smaller
-/// block of its own: in the hold of Sub, or in one of its own. `own`: Sub states that block too.
-/// What the gate says of the milled M3 and of the probe of Third, and the refusal of the probe.
-fn after_a_gift(own: bool, whole: bool, same_hold: bool) -> (Vec<String>, Result<(), String>) {
-    let (world, mut h) = carry_world(true, Machine { kind: Some("mill-turn".to_owned()), ..sub_lathe() });
+/// `block` of its own: in the hold of Sub, or in one of its own. `own`: Sub states that block too.
+fn gift(kind: &str, own: bool, whole: bool, same_hold: bool, block: &StockShape) -> (World, History) {
+    let (world, mut h) = carry_world(true, Machine { kind: Some(kind.to_owned()), ..sub_lathe() });
     let catalog = camcraft_app::tools::catalog().into_iter().find(|(_, t)| t.kind == camcraft_app::tools::ToolKind::Probe);
     h.execute(&world, AddTool::new(&world, "PROBE-6", catalog.expect("a catalog probe").1).expect("probe"));
     let t = transfer();
@@ -289,8 +288,15 @@ fn after_a_gift(own: bool, whole: bool, same_hold: bool) -> (Vec<String>, Result
             h.execute(&world, SetSetupStockSource::new(&world, name, StockSource::Own).expect("its own stock"));
         }
         let at = Location { pos: Point3::new(0.0, 0.0, END_B), ..Location::default() };
-        h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 6.0, dy: 6.0, dz: 30.0 }, at).expect("a block"));
+        h.execute(&world, SetStock::new(&world, block.clone(), at).expect("a block"));
     }
+    (world, h)
+}
+
+/// What the gate says of the part of T1: with a milled M3 and the probe in Third. And the refusal
+/// of the probe.
+fn after_a_gift(own: bool, whole: bool, same_hold: bool) -> (Vec<String>, Result<(), String>) {
+    let (world, mut h) = gift("mill-turn", own, whole, same_hold, &StockShape::Box { dx: 6.0, dy: 6.0, dz: 30.0 });
     let face = OpParams::Face {
         floor_stock: 0.0, holes: Default::default(), blend_turns: false, blend_radius: None, tilt: None, stepover: 2.0,
         clearance_z: Height::fixed(60.0), cut_z: Height::fixed(END_B + 29.0), top_z: None, stepdown: None,
@@ -314,6 +320,22 @@ fn a_part_that_a_transfer_brought_is_not_the_own_block_of_a_later_setup() {
         let (gate, probe) = after_a_gift(own, whole, true);
         assert!(gate.iter().any(|p| p.contains("M3")) && gate.iter().any(|p| p.contains("ProbeWCS1")), "{own} {whole}: {gate:?}");
         assert!(probe.as_ref().is_err_and(|e| e.contains(GAVE) && e.contains(UNKNOWN)), "{own} {whole}: {probe:?}");
+    }
+}
+
+/// The same for a turned F3, which no check of the stock beside a block judges.
+#[test]
+fn turning_on_a_part_that_a_transfer_brought_is_held_to_the_stock_of_that_part() {
+    let bar = StockShape::Cylinder { diameter: 10.0, height: 50.0 - END_B };
+    for kind in ["lathe", "mill-turn"] {
+        for (own, whole, same_hold) in [(true, false, true), (true, true, true), (false, true, true), (false, false, true), (true, false, false)] {
+            let (world, mut h) = gift(kind, own, whole, same_hold, &bar);
+            h.execute(&world, CreateOperation::new(&world, "F3", INSERT, SrcRef::Entity("part".into()), facing()).expect("F3"));
+            h.execute(&world, GenerateOperation::new(&world, "F3").expect("F3 generates"));
+            let gate = camcraft_app::posting::verification_gate(&world);
+            let said = gate.iter().filter(|p| p.contains("operation F3") && p.contains(GAVE)).count();
+            assert_eq!(said, usize::from(same_hold), "{kind} {own} {whole} {same_hold}: {gate:?}");
+        }
     }
 }
 

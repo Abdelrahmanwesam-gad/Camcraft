@@ -10,7 +10,8 @@
 //! - It goes past a setup on a different machine: the post writes one file for each machine, so the
 //!   setups of this machine follow each other there.
 //! - A transfer from another spindle puts a part into this chuck, also when the setup that gets it
-//!   has no operation. That part is not the block of a later setup that states its own stock.
+//!   has no operation. That part is not the block of a later setup that states its own stock, so
+//!   each operation there is refused at the post, turning too.
 //! - **A hand-over** reads the block and the operations of the giving setup only. A bar round that
 //!   block, or a cut in it (a flat, a part-off), is not read: the transfer is refused by name.
 //! - **A milled path** in a setup that comes back to the spindle has the same bar beside its block.
@@ -44,18 +45,14 @@ pub(crate) fn returned_to(world: &World, setup: &str, cuts: bool) -> Option<Stri
         return None;
     }
     let held = held(world, setup, cuts, true)?;
-    let (what, first) = (held.what(), &held.setup);
-    Some(if held.by.is_none() {
-        format!(
-            "{what} still stands in the chuck of its work spindle, and the program was at another spindle since - put the work of '{setup}' in setup '{first}'"
-        )
-    } else if first == setup {
-        format!("{what} stands in the chuck of its work spindle, not the stock that '{setup}' states - let '{setup}' take the stock that the setup before it leaves")
-    } else {
-        format!(
-            "{what} stands in the chuck of its work spindle, not the stock that '{setup}' states - put the work of '{setup}' in setup '{first}', and let '{first}' take the stock that the setup before it leaves"
-        )
-    })
+    if held.by.is_some() {
+        return Some(held.not_the_stock_of(setup));
+    }
+    Some(format!(
+        "{} still stands in the chuck of its work spindle, and the program was at another spindle since - put the work of '{setup}' in setup '{}'",
+        held.what(),
+        held.setup
+    ))
 }
 
 /// What stands in a chuck.
@@ -71,6 +68,16 @@ impl Held {
         self.by.as_ref().map_or_else(
             || format!("the workpiece of setup '{}'", self.setup),
             |by| format!("the part that the transfer '{by}' gave to setup '{}'", self.setup),
+        )
+    }
+
+    /// The refusal of `setup`, whose own stock is not this part that a transfer brought.
+    fn not_the_stock_of(&self, setup: &str) -> String {
+        let to = &self.setup;
+        let work = if to == setup { String::new() } else { format!("put the work of '{setup}' in setup '{to}', and ") };
+        format!(
+            "{} stands in the chuck of its work spindle, not the stock that '{setup}' states - {work}let '{to}' take the stock that the setup before it leaves",
+            self.what()
         )
     }
 }
@@ -134,9 +141,30 @@ fn works(world: &World, setup: &str) -> bool {
     super::program(world).iter().any(|(_, _, o)| !matches!(o.params, OpParams::Probe { .. }) && in_setup(world, o, setup))
 }
 
+/// The refusals of the program at each post: of the probes, and of each setup that states its own
+/// stock while the part that a transfer brought stands in its chuck.
+pub(crate) fn program_problems(world: &World) -> Vec<String> {
+    let mut out = probe_problems(world);
+    let ops = super::program(world);
+    if !ops.iter().any(|(_, _, o)| matches!(o.params, OpParams::Transfer(_))) {
+        return out;
+    }
+    for setup in crate::setup::names(world) {
+        if setup_stock::effective(world, &setup) != Some(StockSource::Own) {
+            continue;
+        }
+        // The hand-over order names a transfer, and a receiving setup with its own stock.
+        let Some((name, ..)) = ops.iter().find(|(_, _, o)| !matches!(o.params, OpParams::Transfer(_)) && in_setup(world, o, &setup)) else { continue };
+        if let Some(held) = held(world, &setup, false, true).filter(|h| h.by.is_some() && h.setup != setup) {
+            out.push(format!("operation {name}: {}", held.not_the_stock_of(&setup)));
+        }
+    }
+    out
+}
+
 /// The refusal of each work-offset probe of the program on such a return, read at each post: a
 /// probe can be older than the cut.
-pub(crate) fn probe_problems(world: &World) -> Vec<String> {
+fn probe_problems(world: &World) -> Vec<String> {
     let of = |setup: String| {
         let probe = crate::commands::setup_probe::find_setup_probe(world, &setup)?;
         let e = crate::model::find_by_name(world, &probe)?;

@@ -853,8 +853,9 @@ stock heights in the second stage (the parted face is known exactly).
   the program is run again for the next part. Dropped: a reading of that stock, because a turned
   stock has no walk there. The work goes in one setup.
 - **A part that a transfer brought is never the own block of a later setup in that chuck**, also when
-  the setup that gets it has no operation, or states its own stock. The milled path, the probe of the
-  work offset and the next transfer of the later setup are refused by name. Dropped: a refusal of each
+  the setup that gets it has no operation, or states its own stock. Each operation, the
+  probe of the work offset and the next transfer of the later setup are refused by name at the post,
+  on a lathe and on a mill-turn, for turning too. Dropped: a refusal of each
   receiving setup with its own stock, because a setup with no operation is a normal step of the work.
 - **Not changed:** an unload transfer, and a setup of another machine between the giving and the
   receiving setup, are read over all machines. That refuses more than is necessary.
