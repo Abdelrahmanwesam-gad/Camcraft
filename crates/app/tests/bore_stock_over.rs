@@ -274,3 +274,71 @@ fn coaxial_hole_still_raises_when_earlier_hole_did_not_clear_the_rapid() {
     assert!(rapids.is_empty(), "{rapids:?}");
     assert!(posted.is_ok(), "{posted:?}");
 }
+
+/// #9161 review blocker: Op1 clears a D12 hole with a 4 mm end mill from Z20
+/// to Z12; Op2 follows with an 8 mm end mill on the same axis from Z12 to Z4
+/// using Clearance level links. Where the post gate's sure prior grid does not
+/// acquit Op2's first rapid, bore_carry must raise it above the block so Op2
+/// posts cleanly.
+#[test]
+fn smaller_prior_cutter_bore_raises_when_sure_grid_does_not_acquit_first_rapid() {
+    use camcraft_app::links::{Link, Links};
+    let world = new_world();
+    let mut h = History::default();
+    let block = StockShape::Box { dx: 60.0, dy: 60.0, dz: TOP };
+    h.execute(&world, SetStock::new(&world, block, Location::default()).expect("stock"));
+    let t4 = catalog().into_iter().find(|(n, _)| *n == "EM-0400-2FL").map(|(_, t)| t).expect("EM-0400-2FL");
+    let t8 = catalog().into_iter().find(|(n, _)| *n == "EM-0800-4FL").map(|(_, t)| t).expect("EM-0800-4FL");
+    h.execute(&world, AddTool::new(&world, "T4", t4).expect("tool"));
+    h.execute(&world, AddTool::new(&world, "T8", t8).expect("tool"));
+
+    let mut op1 = bore(vec![Hole { xy: Point2::new(0.0, 0.0), radius: 6.0, entry_z: TOP, floor_z: 12.0, through: false, stepped: false }]);
+    if let OpParams::Bore { stepdown, .. } = &mut op1 {
+        *stepdown = 4.0;
+    }
+    h.execute(&world, CreateOperation::new(&world, "Op1", "T4", SrcRef::Stock, op1).expect("create Op1"));
+    h.execute(&world, GenerateOperation::new(&world, "Op1").expect("generate Op1"));
+
+    let mut op2 = bore(vec![Hole { xy: Point2::new(0.0, 0.0), radius: 6.0, entry_z: 12.0, floor_z: 4.0, through: false, stepped: false }]);
+    if let OpParams::Bore { links, stepdown, .. } = &mut op2 {
+        *links = Links { level: Link::Clearance, ..Links::PLANAR };
+        *stepdown = 2.0;
+    }
+    h.execute(&world, CreateOperation::new(&world, "Op2", "T8", SrcRef::Stock, op2).expect("create Op2"));
+    h.execute(&world, GenerateOperation::new(&world, "Op2").expect("generate Op2"));
+
+    let e = model::find_by_name(&world, "Op2").expect("Op2");
+    let cache = model::toolpath_of(&world, &e).expect("Op2 path");
+    let rapids: Vec<_> = cache.warnings.iter().filter(|w| matches!(w, Warning::RapidInStock { .. })).collect();
+    assert!(rapids.is_empty(), "Op2 rapid warnings: {rapids:?}");
+    let posted = posting::post_setup_unwritten(&world);
+    assert!(posted.is_ok(), "Op2 must post cleanly: {posted:?}");
+}
+
+/// #9161 safety pin for `foot_r` in `over_mouth`: an earlier hole clears the
+/// centre of a later offset hole's rapid down, but the tool footprint rim
+/// still extends into uncut stock. `over_mouth` must raise the second hole so
+/// it produces zero `RapidInStock` (mutating `foot_r = 0.0` leaves the rapid
+/// at Z14 inside stock).
+#[test]
+fn offset_second_hole_with_centre_cleared_but_rim_in_stock_raises() {
+    use camcraft_app::links::{Link, Links};
+    let h1 = Hole { xy: Point2::new(0.0, 0.0), radius: 5.0, entry_z: TOP, floor_z: 12.0, through: false, stepped: false };
+    // Centre (3.0, 0.0) lies inside h1 (radius 5.0), so the rapid centre is
+    // cleared to Z12, while the 4 mm tool rim reaches X 7+ into uncut Z20 stock.
+    let h2 = Hole { xy: Point2::new(3.0, 0.0), radius: 5.0, entry_z: 12.0, floor_z: 4.0, through: false, stepped: false };
+    let mut op = bore(vec![h1, h2]);
+    if let OpParams::Bore { links, .. } = &mut op {
+        *links = Links { level: Link::KeepDown, ..Links::PLANAR };
+    }
+    let (path, rapids, _) = run_op("CC", None, op);
+    let stops: Vec<f64> = path
+        .moves
+        .iter()
+        .filter(|m| m.kind == MoveKind::Rapid && m.from.x == m.to.x && m.from.y == m.to.y && m.to.z < m.from.z)
+        .map(|m| m.to.z)
+        .collect();
+    assert_eq!(stops.len(), 2, "expected one entry rapid per hole, got {stops:?}");
+    assert!(near(stops[1], TOP + PLUNGE), "second hole rim is in stock and must raise to Z22, got Z {}", stops[1]);
+    assert!(rapids.is_empty(), "{rapids:?}");
+}

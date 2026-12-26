@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use super::super::super::{GenError, Z_TOL};
 use super::super::super::drill_prior::PriorCell;
-use super::super::{CARRIED_STOCK_NOTE, carried, disc, law_pad, raw_top};
+use super::super::{CARRIED_STOCK_NOTE, disc, raw_top};
 use super::LevelStock;
 use crate::cl::{Move, MoveKind, Toolpath};
 use crate::geo2d::Point2;
@@ -88,8 +88,22 @@ impl LevelStock<'_> {
     ) -> Option<f64> {
         let sweep = (h.radius - p.stock_to_leave).max(self.tool_r);
         let near = beside(self.stock(), h, sweep + self.tool_r);
-        let m = carried(Some(h.top_z), &disc(h.xy, sweep)?, &near, self.analytic.then_some(&mut *prior))?;
-        let prior_grid = prior.get();
+        let region = disc(h.xy, sweep)?;
+        let raw_m = match raw_top(&region, &near) {
+            Ok(Some(z)) if z.is_finite() && z > h.top_z + Z_TOL => z,
+            _ => return None,
+        };
+        // #9161: the post gate acquits vertical rapids only on the sure prior
+        // grid (`prior_reread::acquit_dives`, #6260; a carried stock has none,
+        // #7236). Read the program ahead on the same sure grid so the plain
+        // plan is never kept where the post gate will still convict a rapid.
+        let sure_grid = self.analytic.then(|| prior.sure()).flatten();
+        let m = sure_grid
+            .and_then(|d| crate::stock_sim::region_top(&region, &Columns::of_grid(d)))
+            .map_or(raw_m, |z| raw_m.min(z));
+        if !m.is_finite() || m <= h.top_z + Z_TOL {
+            return None;
+        }
         let foot_r = (self.tool_r - chord_tol).max(0.0);
         for i in range {
             let Some(mv) = path.moves.get(i) else {
@@ -110,12 +124,8 @@ impl LevelStock<'_> {
                 Some(Ok(None)) => continue,
                 _ => m,
             };
-            let before_op = prior_grid
-                .and_then(|d| {
-                    let cols = Columns::of_grid(d);
-                    let reach = self.tool_r + law_pad(cols.cell());
-                    crate::verify::prior_surface(&cols, q, reach)
-                })
+            let before_op = sure_grid
+                .and_then(|d| crate::verify::prior_surface(&Columns::of_grid(d), q, self.tool_r))
                 .map_or(raw, |pz| pz.min(raw));
             if mv.to.z >= before_op - Z_TOL {
                 continue;
@@ -169,14 +179,29 @@ fn push_move_cuts(m: &Move, chord_tol: f64, i: usize, out: &mut Vec<Cut>) {
 fn own_surface_before(cuts: &[Cut], upto: usize, c: Point2, foot_r: f64, tool_r: f64) -> f64 {
     let reach = tool_r + 1e-9;
     let reach2 = reach * reach;
+    let pad = foot_r + reach;
+    let near: Vec<(Point2, Point2, f64)> = cuts
+        .iter()
+        .take_while(|&&(_, _, _, idx)| idx < upto)
+        .filter(|&&(a, b, _, _)| {
+            let (min_x, max_x) = if a.x <= b.x { (a.x, b.x) } else { (b.x, a.x) };
+            let (min_y, max_y) = if a.y <= b.y { (a.y, b.y) } else { (b.y, a.y) };
+            !(max_x < c.x - pad || min_x > c.x + pad || max_y < c.y - pad || min_y > c.y + pad)
+        })
+        .map(|&(a, b, z, _)| (a, b, z))
+        .collect();
+    if near.is_empty() {
+        return f64::INFINITY;
+    }
     let mut highest = f64::NEG_INFINITY;
     for s in footprint(c, foot_r) {
         let mut best = f64::INFINITY;
-        for &(a, b, z, idx) in cuts {
-            if idx >= upto {
-                break;
-            }
-            if z < best && dist2_seg(s, a, b) <= reach2 {
+        for &(a, b, z) in &near {
+            if z < best
+                && !(a.x.max(b.x) < s.x - reach || a.x.min(b.x) > s.x + reach)
+                && !(a.y.max(b.y) < s.y - reach || a.y.min(b.y) > s.y + reach)
+                && dist2_seg(s, a, b) <= reach2
+            {
                 best = z;
             }
         }
@@ -229,4 +254,38 @@ fn beside(stock: &[Triangle], h: &BoreHole, r: f64) -> Vec<Triangle> {
         .filter(|t| reach(h.xy.x, [t.a.x, t.b.x, t.c.x]) && reach(h.xy.y, [t.a.y, t.b.y, t.c.y]))
         .copied()
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geometry::Point3;
+
+    #[test]
+    fn sloped_move_credits_shallower_z_on_span_and_deeper_z_at_deep_end() {
+        // Sloped cut from (0, 0, 20) down to (10, 0, 10) with tool_r = 4.
+        let mv = Move::new(MoveKind::Feed, Point3::new(0.0, 0.0, 20.0), Point3::new(10.0, 0.0, 10.0), Some(300.0));
+        let path = Toolpath::new(vec![mv]);
+        let cuts = extract_cuts(&path, 0.01);
+        let (foot_r, tool_r) = (3.99, 4.0);
+        // Midpoint (5, 0) lies on the sloped span, not inside the deep-end disc:
+        // must credit the shallower Z (20.0), never the deeper Z (10.0).
+        let mid = own_surface_before(&cuts, 1, Point2::new(5.0, 0.0), foot_r, tool_r);
+        assert!((mid - 20.0).abs() < 1e-9, "sloped span must credit shallower Z20, got {mid}");
+        // Deep endpoint (10, 0) has its full tool footprint cleared by the deep-end disc:
+        // must credit the deeper Z (10.0).
+        let deep = own_surface_before(&cuts, 1, Point2::new(10.0, 0.0), foot_r, tool_r);
+        assert!((deep - 10.0).abs() < 1e-9, "deep-end disc must credit deeper Z10, got {deep}");
+    }
+
+    #[test]
+    fn own_surface_before_checks_full_footprint_not_centre_alone() {
+        // Cut at (3.5, 0) with tool_r = 4 clears centre (0, 0) to Z10,
+        // but leaves the far rim at (-3.99, 0) uncleared (dist 7.49 > 4).
+        let mv = Move::new(MoveKind::Feed, Point3::new(3.5, 0.0, 10.0), Point3::new(3.5, 0.0, 10.0), Some(300.0));
+        let path = Toolpath::new(vec![mv]);
+        let cuts = extract_cuts(&path, 0.01);
+        let z = own_surface_before(&cuts, 1, Point2::new(0.0, 0.0), 3.99, 4.0);
+        assert!(z.is_infinite(), "partial footprint overlap must not clear rapid, got {z}");
+    }
 }
