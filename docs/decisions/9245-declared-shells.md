@@ -38,7 +38,20 @@ an example: a facet and its own copy join into a closed shell with no inside. Th
 one list shows that material. The rule comes from the counted review of #9277,
 which ran ten such models.
 
+**Over a convex carried stock, each column is also read whole.** Where the declared
+stock is closed, a column there is material from its highest to its lowest surface,
+as before this change. One open facet anywhere in the model started the reading by
+shells instead, and the one list can have a hollow that is not there. A small open
+scrap far from the cut then took a refusal away. The rule comes from the counted
+review of head `2082825d` of #9277. It also refuses a true hollow under the carried
+stock, as before.
+
 **Known limits.**
+
+- **Unsafe side, not new: #9293 has this row.** The one list can miss material of a
+  model that has each facet in both directions. An example is a two-sided block
+  without two of its sides, with closed blocks in it, over a carried stock that is
+  not convex. No part of it is open, so its walls are not read.
 
 - A part that is not closed and that has neither a top nor a bottom in a column (a
   box that is open at its two ends) has no surface there to count. #9286 reads the

@@ -25,19 +25,19 @@
 //!   surface of the part is in it then, or only those of another body. The walls
 //!   beside the column tell it from a bore. It is solid through all of the
 //!   declared stock too.
-//! - **A body with each facet in both directions** (#9293, `declared_sheets`) has
-//!   no count that reads a direction. The number of its walls beside a column
-//!   tells where it is material. That column is solid through all too.
 //! - **No column reads less than the one list does.** The surfaces of the whole
 //!   declared stock are read as one list also, as those of the carried stock are,
 //!   and each column keeps the higher one of the two readings. A facet and its own
 //!   copy the other way round are a closed shell with no inside: the shells alone
 //!   would miss the material of a model that has each facet in both directions.
+//! - **Over a convex carried stock, each column is read whole.** With a closed
+//!   declared stock, nothing is read here, and the caller takes all from the highest
+//!   to the lowest surface as material. A part that is not closed, anywhere in the
+//!   declared stock, does not make a column read less than that.
 
 use super::declared_gaps::{UNDER, crossings};
-use super::declared_sheets::sheets;
 use super::declared_shells::shells;
-use super::declared_walls::{Columns, missing, missing_in_sheets};
+use super::declared_walls::missing;
 use crate::geometry::{Point3, Triangle};
 
 /// The most facets that [`is_convex`] compares, each with all the points.
@@ -53,9 +53,8 @@ pub(super) fn uncovered_tops(declared: &[Triangle], carried: &[Triangle], xs: &[
         return Some(out);
     }
     let parts = shells(declared);
-    let at = Columns { xs, ys, bounds: bounds(declared) };
-    let sheets = sheets(declared);
-    if parts.open.is_empty() && sheets.bodies.is_empty() && is_convex(carried) {
+    let convex = is_convex(carried);
+    if convex && parts.open.is_empty() {
         return None;
     }
     let have = layers(carried, xs, ys);
@@ -73,8 +72,10 @@ pub(super) fn uncovered_tops(declared: &[Triangle], carried: &[Triangle], xs: &[
     for shell in &parts.closed {
         cover(&shell_layers(shell, xs, ys));
     }
-    cover(&open_layers(&parts.open, &sheets.shared, declared, &at));
-    cover(&through(&missing_in_sheets(&sheets.bodies, &at), at.bounds));
+    cover(&open_layers(&parts.open, declared, xs, ys));
+    if convex {
+        cover(&whole_layers(declared, xs, ys));
+    }
     cover(&layers(declared, xs, ys));
     Some(out)
 }
@@ -83,18 +84,21 @@ pub(super) fn uncovered_tops(declared: &[Triangle], carried: &[Triangle], xs: &[
 /// between their walls. They are in no closed shell of `declared`. The side that
 /// they miss can lie in another body, so a column that can be counted goes from
 /// the highest to the lowest surface of all of `declared`. One that cannot goes
-/// through the whole height of it. `shared`: the walls that two bodies have in
-/// common.
-fn open_layers(open: &[Triangle], shared: &[Triangle], declared: &[Triangle], at: &Columns) -> Vec<Layer> {
+/// through the whole height of it.
+fn open_layers(open: &[Triangle], declared: &[Triangle], xs: &[f64], ys: &[f64]) -> Vec<Layer> {
     if open.is_empty() {
         return Vec::new();
     }
     // The volume of an open part tells no side, so its facets count as they are
     // wound. A part that is inside out cannot be counted: that is the strict side.
-    let (own, all) = (crossed(open, at.xs, at.ys, true), surfaces(declared, at.xs, at.ys));
-    let (lo, hi) = at.bounds;
-    let missing = missing(open, shared, at);
-    let mut out = through(&missing, at.bounds);
+    let (own, all) = (crossed(open, xs, ys, true), surfaces(declared, xs, ys));
+    let (mut lo, mut hi) = (open[0].a, open[0].a);
+    for p in declared.iter().flat_map(|f| [f.a, f.b, f.c]) {
+        lo = Point3::new(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z));
+        hi = Point3::new(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z));
+    }
+    let missing = missing(open, (lo, hi), xs, ys);
+    let mut out: Vec<Layer> = missing.iter().enumerate().filter(|(_, m)| **m).map(|(k, _)| (k, hi.z, lo.z)).collect();
     for column in own.chunk_by(|a, b| a.0 == b.0) {
         let turns = turns(column);
         let (Some(first), Some(last)) = (turns.first(), turns.last()) else { continue };
@@ -113,18 +117,10 @@ fn open_layers(open: &[Triangle], shared: &[Triangle], declared: &[Triangle], at
     out
 }
 
-/// One layer through the whole height of the declared stock for each column of
-/// `missing`.
-fn through(missing: &[bool], (lo, hi): (Point3, Point3)) -> Vec<Layer> {
-    missing.iter().enumerate().filter(|(_, m)| **m).map(|(k, _)| (k, hi.z, lo.z)).collect()
-}
-
-/// The lowest and the highest X, Y and Z of `facets`.
-fn bounds(facets: &[Triangle]) -> (Point3, Point3) {
-    let (up, down) = (f64::INFINITY, f64::NEG_INFINITY);
-    facets.iter().flat_map(|f| [f.a, f.b, f.c]).fold((Point3::new(up, up, up), Point3::new(down, down, down)), |(lo, hi), p| {
-        (Point3::new(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z)), Point3::new(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z)))
-    })
+/// One layer for each column that meets `facets`, from the highest to the lowest
+/// surface: what the caller of [`uncovered_tops`] reads for `None`.
+fn whole_layers(facets: &[Triangle], xs: &[f64], ys: &[f64]) -> Vec<Layer> {
+    surfaces(facets, xs, ys).chunk_by(|a, b| a.0 == b.0).map(|c| (c[0].0, c[0].1, c[c.len() - 1].1)).collect()
 }
 
 /// The surfaces of one column, highest first, with the facets on the two sides

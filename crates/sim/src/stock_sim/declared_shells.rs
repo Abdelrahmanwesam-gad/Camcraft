@@ -27,9 +27,9 @@ pub(super) struct Shells {
 }
 
 /// A corner by the bits of its numbers.
-pub(super) type Corner = [u64; 3];
+type Corner = [u64; 3];
 
-pub(super) fn corner(p: Point3) -> Corner {
+fn corner(p: Point3) -> Corner {
     // A sum with 0 makes one zero of the two.
     [p.x, p.y, p.z].map(|v| (v + 0.0).to_bits())
 }
@@ -84,7 +84,7 @@ pub(super) fn shells(facets: &[Triangle]) -> Shells {
 }
 
 /// The root of `i` in `up`, with a shorter way to it for the next call.
-pub(super) fn root(up: &mut [usize], mut i: usize) -> usize {
+fn root(up: &mut [usize], mut i: usize) -> usize {
     while up[i] != i {
         up[i] = up[up[i]];
         i = up[i];

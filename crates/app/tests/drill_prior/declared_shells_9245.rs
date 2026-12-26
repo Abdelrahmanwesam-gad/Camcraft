@@ -16,7 +16,7 @@ use camcraft_app::stock::StockShape;
 
 use super::declared_gaps_9139::notes;
 use super::declared_over_9073::{Doc, refused};
-use super::declared_under_9199::{channel_mesh, disc_beside_the_channel, from_channel, lay};
+use super::declared_under_9199::{channel_mesh, disc, disc_beside_the_channel, from_channel, lay, side_on};
 
 /// One box for each span of X, in the frame of Setup1, from Z0 to `top`.
 fn boxes(spans: &[(f64, f64)], top: f64) -> Vec<Triangle> {
@@ -29,12 +29,17 @@ fn boxes(spans: &[(f64, f64)], top: f64) -> Vec<Triangle> {
 fn job(facets: Vec<Triangle>) -> Doc {
     let mut d = from_channel();
     lay(&mut d, "Setup2");
+    declare(&mut d, facets);
+    disc_beside_the_channel(&mut d);
+    d
+}
+
+/// `facets` as the stock that the active setup declares.
+fn declare(d: &mut Doc, facets: Vec<Triangle>) {
     let w = &d.world;
     d.history.execute(w, ImportModel::from_mesh("fill", Mesh::from_facets(facets)));
     d.history.execute(w, SetStock::new(w, StockShape::FromModel { source: "fill".into() }, Location::default()).expect("declared"));
     d.history.execute(w, DeleteEntity::new(w, "fill").expect("the source model"));
-    disc_beside_the_channel(&mut d);
-    d
 }
 
 /// Three boxes in a chain, and a plug that overlaps the two legs of the channel,
@@ -147,29 +152,6 @@ fn a_holder_in_a_declared_model_with_opposite_faces_holds_the_post() {
     }
 }
 
-/// #9293: bodies with no face at their two ends whose walls cancel at the holder:
-/// two that overlap there with one of them inside out, and one that is two-sided.
-#[test]
-fn a_holder_in_open_bodies_whose_walls_cancel_holds_the_post() {
-    let tube = |(y0, y1): (f64, f64), (z0, z1): (f64, f64)| {
-        let mut b = cube(Point3::new(-50.0, y0, z0), Point3::new(50.0, y1, z1)).facets.to_vec();
-        b.retain(|f| [f.b, f.c].iter().any(|p| (p.x - f.a.x).abs() > 1e-9));
-        assert_eq!(b.len(), 8, "a box without its two ends");
-        b
-    };
-    let inside_out = |b: Vec<Triangle>| b.iter().map(|f| Triangle::new(f.a, f.c, f.b)).collect::<Vec<_>>();
-    // In the block of the carried stock, and the first one alone is in the floor only.
-    let (first, second) = (|| tube((-20.0, 20.0), (0.0, 30.0)), || tube((-20.0, 20.0), (5.0, 30.0)));
-    for (what, facets) in [
-        ("two that overlap, both out", [first(), second()].concat()),
-        ("two that overlap, the second in", [first(), inside_out(second())].concat()),
-        ("two that overlap, the first in", [inside_out(first()), second()].concat()),
-        ("one, two-sided", two_sided(&first(), true)),
-    ] {
-        refused(what, &job(facets));
-    }
-}
-
 /// The same open channel, as one shell and as two legs on a floor: the holder is in
 /// air, as with nothing declared.
 #[test]
@@ -181,5 +163,27 @@ fn a_declared_model_with_the_same_channel_names_no_holder() {
         let (feed, warns, _) = d.verdict();
         assert!(!feed, "{what}: {warns:?}");
         assert_eq!(notes(&d), Vec::<String>::new(), "{what}");
+    }
+}
+
+/// The carried stock is a box, which is convex, and Setup1 cut it through. The
+/// declared model goes 20 mm deeper there. A small scrap that is not closed, far
+/// from the disc, does not take the refusal away.
+#[test]
+fn a_far_open_scrap_does_not_release_a_holder_under_a_carried_box() {
+    let block = |x: (f64, f64), y: (f64, f64), z: (f64, f64)| cube(Point3::new(x.0, y.0, z.0), Point3::new(x.1, y.1, z.1)).facets.to_vec();
+    let sides = without(block((-50.0, 50.0), (-20.0, 40.0), (0.0, 30.0)), |p| (p.x - 50.0).abs() < 1e-9);
+    let sides = without(sides, |p| (p.x + 50.0).abs() < 1e-9);
+    assert_eq!(sides.len(), 8, "a block without its sides at X");
+    let low = |y: (f64, f64)| block((-45.0, 45.0), y, (2.0, 30.0));
+    let filled = [two_sided(&sides, true), low((0.0, 20.0)), low((36.0, 39.0))].concat();
+    let mut scrap = block((40.0, 44.0), (-15.0, -12.0), (5.0, 8.0));
+    let front = scrap.iter().position(|f| [f.a, f.b, f.c].iter().all(|p| (p.y + 15.0).abs() < 1e-9)).expect("a side");
+    scrap.remove(front);
+    for (what, facets) in [("without the scrap", filled.clone()), ("with the scrap", [filled, scrap].concat())] {
+        let mut d = side_on(Some(40.0));
+        declare(&mut d, facets);
+        disc(&mut d);
+        refused(what, &d);
     }
 }

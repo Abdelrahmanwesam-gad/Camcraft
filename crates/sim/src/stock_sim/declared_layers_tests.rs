@@ -138,6 +138,20 @@ fn a_missing_top_or_bottom_is_solid() {
     assert_eq!(at(&open_at(0.0, 30.0, 30.0), &slab(-10.0, 10.0, 0.0, 10.0), 3.0), Some(30.0), "over a convex stock");
 }
 
+/// #9245: only the floor of a body is there, so no wall tells that its top is
+/// missing. The one surface of the column cannot be counted: the column is solid to
+/// the top of the declared stock, which another body gives here.
+#[test]
+fn a_surface_with_no_wall_beside_it_is_solid_to_the_top() {
+    let mut floor = slab(-10.0, 10.0, 0.0, 30.0);
+    floor.retain(|f| [f.a, f.b, f.c].iter().all(|p| p.z.abs() < 1e-9));
+    assert_eq!(floor.len(), 2, "the two facets at Z0");
+    let far = [floor, slab(40.0, 44.0, 0.0, 30.0)].concat();
+    for x in [3.0, 0.3] {
+        assert_eq!(at(&far, &lying_channel(), x), Some(20.0), "X{x}");
+    }
+}
+
 /// A leg without its top and its bottom, and without each side of `gone`, by its
 /// X and Y: a side at X10 is `(10.0, 0.0)`.
 fn tube(z0: f64, z1: f64, gone: &[(f64, f64)]) -> Vec<Triangle> {
@@ -281,102 +295,6 @@ fn a_model_with_two_opposite_faces_at_one_place_is_solid() {
     }
 }
 
-/// The four walls of a box, without its top and its bottom.
-fn walls((x0, y0): (f64, f64), (x1, y1): (f64, f64)) -> Vec<Triangle> {
-    let mut facets = cube(Point3::new(x0, y0, 0.0), Point3::new(x1, y1, 30.0)).facets.to_vec();
-    facets.retain(|f| [f.a, f.b, f.c].iter().any(|p| (p.z - f.a.z).abs() > 1e-9));
-    assert_eq!(facets.len(), 8);
-    facets
-}
-
-/// `facets` the other way round.
-fn inside_out(facets: &[Triangle]) -> Vec<Triangle> {
-    facets.iter().map(|f| Triangle::new(f.a, f.c, f.b)).collect()
-}
-
-/// #9293: where two open bodies overlap and one is inside out, their walls cancel
-/// as those of a bore do. The first wall on one side tells that it is material.
-#[test]
-fn open_bodies_that_overlap_are_solid_however_they_are_wound() {
-    let low = slab(-30.0, 30.0, 0.0, 10.0);
-    let long = ((-20.0, -4.0), (20.0, 4.0));
-    for (what, a, b, columns) in [
-        ("side by side", ((-10.0, -10.0), (10.0, 10.0)), ((-4.0, -10.0), (16.0, 10.0)), [(-8.0, 0.3), (3.0, 0.3), (14.0, 0.3)]),
-        ("over a corner", ((-10.0, -10.0), (10.0, 10.0)), ((-4.0, -2.0), (16.0, 18.0)), [(3.0, -6.0), (3.0, 4.0), (14.0, 14.0)]),
-        ("a cross", long, ((-4.0, -20.0), (4.0, 20.0)), [(-12.0, 0.3), (1.0, 0.3), (0.3, 15.0)]),
-        ("a wall in common", ((-10.0, -10.0), (10.0, 10.0)), ((-4.0, -10.0), (10.0, 10.0)), [(-8.0, 0.3), (3.0, 0.3), (3.0, -6.0)]),
-    ] {
-        let (a, b) = (walls(a.0, a.1), walls(b.0, b.1));
-        for (wound, facets) in [
-            ("both out", [a.clone(), b.clone()].concat()),
-            ("the second in", [a.clone(), inside_out(&b)].concat()),
-            ("the first in", [inside_out(&a), b.clone()].concat()),
-            ("both in", [inside_out(&a), inside_out(&b)].concat()),
-            ("two-sided", [two_sided(&a), two_sided(&b)].concat()),
-            ("the second two-sided", [a.clone(), two_sided(&b)].concat()),
-        ] {
-            for (x, y) in columns {
-                let top = uncovered_tops(&facets, &low, &[x], &[y]).map(|t| t[0]);
-                assert_eq!(top, Some(30.0), "{what}, {wound}, at X{x} Y{y}");
-            }
-            if (what, wound) == ("a wall in common", "two-sided") {
-                continue; // They are read as one body: the strict side.
-            }
-            // Air beside the two, in line with their walls and not.
-            for (x, y) in [(-25.0, 0.3), (25.0, 0.3), (-25.0, 25.0), (0.3, -25.0)] {
-                let top = uncovered_tops(&facets, &low, &[x], &[y]).map(|t| t[0]);
-                assert_eq!(top, Some(f64::NEG_INFINITY), "{what}, {wound}, air at X{x} Y{y}");
-            }
-        }
-    }
-}
-
-/// #9293: a model with each facet in both directions, without its top and its
-/// bottom, or without one of them.
-#[test]
-fn an_open_model_with_two_sided_walls_is_solid() {
-    let fine = |facets: Vec<Triangle>| -> Vec<Triangle> {
-        // Each facet in four, so that some have no edge on the open rim.
-        let mid = |p: Point3, q: Point3| Point3::new((p.x + q.x) * 0.5, (p.y + q.y) * 0.5, (p.z + q.z) * 0.5);
-        let four = |f: &Triangle| {
-            let (ab, bc, ca) = (mid(f.a, f.b), mid(f.b, f.c), mid(f.c, f.a));
-            [Triangle::new(f.a, ab, ca), Triangle::new(ab, f.b, bc), Triangle::new(ca, bc, f.c), Triangle::new(ab, bc, ca)]
-        };
-        facets.iter().flat_map(four).collect()
-    };
-    for (what, facets) in [
-        ("four walls", tube(0.0, 30.0, &[])),
-        ("four walls of small facets", fine(fine(tube(0.0, 30.0, &[])))),
-        ("open at its top", open_at(0.0, 30.0, 30.0)),
-        ("open at its bottom", open_at(0.0, 30.0, 0.0)),
-    ] {
-        for x in [3.0, 0.3] {
-            assert_eq!(at(&two_sided(&facets), &lying_channel(), x), Some(20.0), "{what} at X{x}");
-        }
-    }
-    // Two closed boxes that touch: their shared face is no body of its own, and the
-    // channel under them stays air where they are not.
-    let pair = [slab(-10.0, -7.0, 0.0, 30.0), slab(-7.0, -5.0, 0.0, 30.0)].concat();
-    assert_eq!(at(&pair, &lying_channel(), 3.0), Some(f64::NEG_INFINITY), "beside a face that two boxes share");
-    // Eight closed boxes round a bore. Each of them shares a face with the next one.
-    let (cuts, mut ring) = ([-10.0, -4.0, 4.0, 10.0], Vec::new());
-    for (i, j) in (0..9).map(|k| (k % 3, k / 3)).filter(|c| *c != (1, 1)) {
-        ring.extend(cube(Point3::new(cuts[i], cuts[j], 0.0), Point3::new(cuts[i + 1], cuts[j + 1], 30.0)).facets.to_vec());
-    }
-    assert_eq!(at(&ring, &slab(-10.0, 10.0, 0.0, 10.0), 3.0), Some(f64::NEG_INFINITY), "the bore between the boxes");
-}
-
-/// #9293: the bore of a model with unequal corners stays air where the whole model
-/// is inside out.
-#[test]
-fn a_bore_of_a_model_that_is_inside_out_stays_air() {
-    let low = slab(-10.0, 10.0, 0.0, 10.0);
-    let mesh = inside_out(&bored(4.0, 3.3));
-    let (xs, ys): (Vec<f64>, Vec<f64>) = ((-6..=6).map(|i| f64::from(i) * 0.37).collect(), (-22..=22).map(|j| f64::from(j) * 0.1).collect());
-    let read = uncovered_tops(&mesh, &low, &xs, &ys).expect("read");
-    assert_eq!(read.iter().filter(|top| top.is_finite()).count(), 0, "solid columns in the bore");
-}
-
 /// #9245: one closed shell whose surfaces do not go in and out in turn: all from
 /// the highest to the lowest one is solid.
 #[test]
@@ -397,4 +315,23 @@ fn a_shell_that_crosses_itself_is_solid() {
     }
     assert!(crate::stock_sim::declared_shells::shells(&mesh).open.is_empty(), "closed");
     assert_eq!(at(&mesh, &lying_channel(), 3.0), Some(20.0));
+}
+
+/// #9245: over a convex carried stock, a scrap that is not closed and stands far
+/// away does not change how a column reads. In the one list, the two-sided block
+/// gives a hollow that is not there, and the underside of the carried stock is in it.
+#[test]
+fn a_far_open_scrap_takes_nothing_from_a_column_over_a_convex_stock() {
+    let mut sides = slab(-10.0, 10.0, 0.0, 30.0);
+    sides.retain(|f| [f.a, f.b, f.c].iter().any(|p| (p.x - f.a.x).abs() > 1e-9));
+    assert_eq!(sides.len(), 8, "a block without its sides at X");
+    let filled = [two_sided(&sides), slab(-9.0, 9.0, 20.0, 28.0), slab(-9.0, 9.0, 1.0, 4.0)].concat();
+    let mut scrap = slab(40.0, 44.0, 5.0, 8.0);
+    scrap.remove(0);
+    let torn = [filled.clone(), scrap].concat();
+    let carried = slab(-10.0, 10.0, 10.0, 30.0);
+    for x in [3.0, 0.3] {
+        assert_eq!(at(&filled, &carried, x), None, "no part is open: the caller reads the column whole");
+        assert_eq!(at(&torn, &carried, x), Some(10.0), "from the underside of the carried stock down, at X{x}");
+    }
 }
