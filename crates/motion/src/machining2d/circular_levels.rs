@@ -16,13 +16,14 @@ pub(super) fn stock_top(p: &CircularParams) -> f64 {
 
 /// Forced orders make no assumption about the material a neighboring
 /// ring removed. Take full ladders to the band's floor. Material over
-/// Top Z gets its own ladder, also bounded by the maximum stepdown.
+/// Top Z gets its own ladder, also bounded by the maximum stepdown. The
+/// rim ring of an Auto vault takes that ladder too (#9237).
 pub(super) fn ring_levels(p: &CircularParams, k: usize, rho: f64) -> Result<Vec<f64>, GenError> {
     let a = &p.links.approach;
     let r = p.tool_diameter * 0.5;
     let floor = if p.vault { p.bowl_z((rho + r).min(p.radius)) } else { p.bottom_z };
-    let over = stock_over(p.top_z, a.stock_top, 1e-9 * p.top_z.abs().max(1.0));
-    if p.pass_start != PassStart::Auto {
+    let over = stock_over(p.top_z, Some(stock_top(p)), 1e-9 * p.top_z.abs().max(1.0));
+    if p.pass_start != PassStart::Auto || (p.vault && k == 0 && over) {
         let top = stock_top(p);
         let mut zs = if top > p.top_z {
             cut_levels(top, p.top_z, ladder_stepdown(a, top, p.top_z, p.stepdown))?
@@ -74,15 +75,15 @@ fn steps_down_to(p: &CircularParams, opening: f64) -> Result<Vec<f64>, GenError>
 /// The plunge height under a ring's first level. In an Auto vault a helix can
 /// open a new column there (#9237): the Helix transition, or the helix that
 /// stands in for a tool that is not centre-cutting. The column reaches over the
-/// core inside the ring, which stands one first level higher than the ring's
-/// own floor. The helix starts over that core, not a Ramp entry's 0.1 mm over
+/// core inside the ring, which stands one level higher than the ring's own
+/// floor. The helix starts over that core, not a Ramp entry's 0.1 mm over
 /// the floor.
 fn lower_plunge_height(p: &CircularParams, set: f64) -> f64 {
     let helix = p.links.transition.is_some_and(|t| t == Entry3D::Helix || !p.links.approach.center_cutting);
     if p.pass_start != PassStart::Auto || !p.vault || !helix {
         return set;
     }
-    set.max(p.stepdown.max(stock_top(p) - p.top_z) + 0.1)
+    set.max(p.stepdown + 0.1)
 }
 
 /// One ring down its ladder, each level under the first with

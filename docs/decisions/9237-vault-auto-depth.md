@@ -63,16 +63,21 @@ ring. Each inner ring now steps down from the top of the material, as Pass
 start Outside and Inside do. Before, its first level met the extra stock and
 one stepdown at once (5 mm with 3 mm of extra stock and a 2 mm stepdown). The
 checks stopped the Arc jobs of this group, and the steps to Top Z alone let
-them post. The rim ring still takes the extra stock in one cut, as its note
-says, so the deepest cut is the larger of the extra stock and one stepdown.
+them post. The rim ring takes the same steps: it cut the extra stock in one
+pass, up to 6 mm deep in a sweep, and some of those jobs did not post before.
+No cut of an Auto vault is deeper than one stepdown now. The entries, the
+retract plane and the clearance check read the top of the stock, as Pass start
+Outside and Inside do: a clearance plane inside that stock is refused by name.
+The `Carried stock` note of an Auto vault names the first step, not the whole
+extra stock.
 
 **A helix under the first level starts over the core.** A Ramp entry sets the
 plunge height to 0.1 mm (#1807). A Helix transition read the same value, so it
 started just over the floor of its own ring, and the core inside that ring
 stood up to one first level higher: 3.7 mm deep at a 3 mm stepdown. The same
 helix stands in for a Plunge transition when the tool is not centre-cutting.
-The plunge height under the first level of a ring is now at least the first
-level plus 0.1 mm for these transitions. The Ramp entry keeps its 0.1 mm.
+The plunge height under the first level of a ring is now at least one
+stepdown plus 0.1 mm for these transitions. The Ramp entry keeps its 0.1 mm.
 
 **The helix stays in its ring.** An Auto vault now has the `Cert::RingDisk`
 and the crossing check that a set Pass start has. Before, the room of each

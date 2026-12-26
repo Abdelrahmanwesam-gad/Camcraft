@@ -228,13 +228,13 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
     // must stay inside (the pocket's law, its disk's shape).
     let center_region = disk(p.center, rc);
     let forced = p.pass_start != PassStart::Auto;
-    let top = if forced { stock_top(p) } else { p.links.approach.entry_top(p.top_z) };
-    if forced && p.clearance_z < top {
+    let stepped = forced || p.vault; // each ring steps down through the stock over Top Z
+    let top = if stepped { stock_top(p) } else { p.links.approach.entry_top(p.top_z) };
+    if stepped && p.clearance_z < top {
         return Err(GenError::Invalid("the clearance plane must clear the stock above the rings".into()));
     }
-    // A forced ring may enter uncut stock above Top Z. Use clearance for
-    // any hop whose configured plane lies inside that stock.
-    let retract = p.retract_z.filter(|&z| !forced || z >= top);
+    // A stepped ring may enter stock over Top Z: a hop plane inside it uses clearance.
+    let retract = p.retract_z.filter(|&z| !stepped || z >= top);
     let mut motion = Motion::new(p.clearance_z, retract, p.feed, p.plunge_feed);
     // #9237: an Auto vault helix wider than the stepover crosses the next
     // ring. A centre-cutting tool is fed straight down. A tool that does
