@@ -31,14 +31,13 @@ to agree, a body with one wall left would read as air. That is the unsafe side.
 
 **Known limits.**
 
-- **Unsafe side, open: #9293.** Two bodies overlap, each is open at its top and at
-  its bottom, and one of them is inside out. Their walls cancel in the overlap, as
-  those of a bore do, so the overlap reads as air. No count of walls can divide the
-  two cases.
-- **Unsafe side, open: #9293 has this row too.** A model that is open at its top
-  and its bottom and has each facet in both directions. Each facet and its copy
-  are a closed shell with no inside, and their walls cancel. No column has a
-  surface, so the one list of #9245 does not show the material.
+- **Unsafe side.** Two bodies overlap, each is open at its top and at its bottom,
+  and one of them is inside out. Their walls cancel in the overlap, as those of a
+  bore do. This count cannot divide the two cases. #9293 adds a reading that does,
+  and names what remains.
+- **Unsafe side.** A model that is open at its top and its bottom and has each facet
+  in both directions. Its walls cancel in this count. #9293 reads it by the number
+  of its walls.
 - On a bore with a very small draft, or in a very large model, that noise can be
   higher than 0.01 mm. Some rows of the bore then read as solid. It is the safe
   side. Where it starts was not measured; a draft of 0.05 mm in 30 mm on a bore

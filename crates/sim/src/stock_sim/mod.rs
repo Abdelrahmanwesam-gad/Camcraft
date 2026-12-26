@@ -107,6 +107,7 @@ mod dexel_tip;
 mod dexel_outline;
 mod declared_gaps;
 mod declared_layers;
+mod declared_sheets;
 mod declared_shells;
 mod declared_walls;
 mod deviate;

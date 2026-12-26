@@ -147,6 +147,27 @@ fn a_holder_in_a_declared_model_with_opposite_faces_holds_the_post() {
     }
 }
 
+/// #9293: bodies with no face at their two ends whose walls cancel at the holder:
+/// two that overlap there with one of them inside out, and one that is two-sided.
+#[test]
+fn a_holder_in_open_bodies_whose_walls_cancel_holds_the_post() {
+    let tube = |y0: f64, y1: f64| {
+        let mut b = cube(Point3::new(-50.0, y0, 0.0), Point3::new(50.0, y1, 30.0)).facets.to_vec();
+        b.retain(|f| [f.b, f.c].iter().any(|p| (p.x - f.a.x).abs() > 1e-9));
+        assert_eq!(b.len(), 8, "a box without its two ends");
+        b
+    };
+    let inside_out = |b: Vec<Triangle>| b.iter().map(|f| Triangle::new(f.a, f.c, f.b)).collect::<Vec<_>>();
+    for (what, facets) in [
+        ("two that overlap, both out", [tube(-20.0, 30.0), tube(-30.0, 20.0)].concat()),
+        ("two that overlap, the second in", [tube(-20.0, 30.0), inside_out(tube(-30.0, 20.0))].concat()),
+        ("two that overlap, the first in", [inside_out(tube(-20.0, 30.0)), tube(-30.0, 20.0)].concat()),
+        ("one, two-sided", two_sided(&tube(-20.0, 20.0), true)),
+    ] {
+        refused(what, &job(facets));
+    }
+}
+
 /// The same open channel, as one shell and as two legs on a floor: the holder is in
 /// air, as with nothing declared.
 #[test]
