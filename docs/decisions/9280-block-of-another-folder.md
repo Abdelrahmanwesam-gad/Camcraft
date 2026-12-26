@@ -1,20 +1,26 @@
 ## #9280 - The holder law also reads a block that only another folder shows
 
-**Decided:** The law of the shank and the holder on a low rapid (`operation/rapid_stack.rs`) also takes the places where the operations ahead of the other folders cut. A place that is not proved to be on a block before it has a block of its own, as an own copy has since #9212 and #9271. Each enabled copy of the operation is read against that block too.
+**Decided:** The law of the shank and the holder on a low rapid (`operation/rapid_stack.rs`) also takes the places where the operations ahead of the other folders cut (`rest/others.rs`). A place that is not proved to be on a block before it has a block of its own, as an own copy has since #9212 and #9271. Each enabled copy of the operation is read against that block too.
 
-- The places come from the same list that #9270 uses for the stock inside the edge of the first block (`rest::copies::cut_ahead`). So the two laws know the same blocks.
-- Only an operation ahead that cut something counts, and only its enabled copies.
-- The places are in the stamp of an operation that this law can read, when a different folder has a place that the operation has not. A copy of the other folder that goes on or off then makes the operation out of date, also when that folder cuts all the copies of the operation in the same way. An operation without such a place keeps its stamp.
-- When the program ahead cannot be read, or when it has more than 256 such places, each low rapid with a shank or a holder that is wider than the cutter is refused. That is the rule that #9212 has for more than 256 copies.
+- This is so for each operation: with copies, with copy 1 alone, and in no folder. The table of the issue says that a drill at copy 1 alone is correct there. That was wrong: its holder goes through the second block from Y-30 to Y-25. Such a job is refused now.
+- The places come from the same list that #9270 uses for the stock inside the edge of the first block. So the two laws know the same blocks.
+- An operation at its own place only meets each cut of a folder ahead where it is. So those cuts are taken from the blocks, at each enabled copy. A drill in no folder that hops in the slot of copy 3 still posts.
+- A folder ahead with copy 1 off shows its blocks too. Its cuts are not taken from them for an operation in no folder, because it reads there as one that cuts nothing (#9101).
+- The places are in the stamp of an operation that this law can read, when a different folder has a place that the operation has not. A copy of the other folder that goes on or off then makes the operation out of date. An operation behind such a folder reads Stale one time.
+- When the program ahead cannot be read, or when it has more than 1024 such places, each low rapid with a shank or a holder that is wider than the cutter is refused.
 
 **Why:** the Prime Directive. The drill went at rapid into a second block, 18 mm under its top, and the program posted.
 
-**Considered and dropped:** to count the cuts that the other folder makes in its own block. The law counts only what is cut at each copy in the same way. The rest counts as standing, so a clear hop there can be refused. That is the known limit of #9212, on the safe side.
+**Considered and dropped:**
+
+- To read only operations that have copies of their own, as the issue asked. A drill in no folder at the same place posted the same crash.
+- To count the cuts of another folder in its own block also for an operation with copies. The law reads one grid for all copies, and counts only what is cut at each copy in the same way. The rest counts as standing, so a clear hop there can be refused. That is the known limit of #9212, on the safe side.
 
 **Limits:**
 
-- An operation that is cut at its own place only, in no folder or with copy 1 alone, is not read against the block of another folder.
 - A block that only an operation later in the program shows is not known.
-- The cutter itself, and a feed, are not read at a copy (#3013). A vertical rapid is #9281.
+- What an earlier setup cut in the second block counts as standing.
+- For a stock of unknown shape each such place has a block of its own, so a clear hop can be refused.
+- The cutter itself, and a feed, are not read in such a block (#3013). A vertical rapid is #9281.
 
-**Cost to change later:** one function and one part of the stamp. No stored field and no file format changes.
+**Cost to change later:** one module and one part of the stamp. No stored field and no file format changes.

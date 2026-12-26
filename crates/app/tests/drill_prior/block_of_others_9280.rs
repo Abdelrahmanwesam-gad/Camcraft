@@ -4,19 +4,31 @@
 
 use super::*;
 
-/// The holes are at Y-32, 9 mm clear of the first block. At copy 2 they are at Y-52, and copy 3 of the slot stands on a block that
-/// reaches from Y-60 to Y-20 and is cut from Y-50 to Y-30 only.
+/// The holes are at Y-32, 9 mm clear of the first block, and at Y-52 at copy 2. Copy 3 of the slot stands on a block that reaches from
+/// Y-60 to Y-20 and is cut from Y-50 to Y-30 only. The holder is 14 mm wide: it meets that block at each of the two places.
 fn past(setup: &'static str, slot: &'static [u32], drill: &'static [u32]) -> Between {
     Between { y: 0.0, beside: -32.0, apart: 20.001, ..Between::on(setup, slot, drill) }
 }
 
+/// The same with the drill in no folder, and its holes at `y`.
+fn alone(setup: &'static str, slot: &'static [u32], y: f64) -> Between {
+    Between { beside: y, alone: true, ..past(setup, slot, &[]) }
+}
+
 #[test]
 fn a_hop_into_a_block_that_only_another_folder_shows_is_held() {
-    let ons: [&'static [u32]; 3] = [&[1, 2], &[2], &[1, 2, 3]];
     for setup in ["Setup1", "Setup2"] {
-        for drill in ons {
-            let why = past(setup, &[1, 3], drill).run().1.expect_err(setup);
-            assert!(why.contains("shank/holder") && why.contains("uncut stock"), "{setup} {drill:?}: {why}");
+        for (what, job) in [
+            ("copies 1 and 2", past(setup, &[1, 3], &[1, 2])),
+            ("only copy 2", past(setup, &[1, 3], &[2])),
+            ("all copies", past(setup, &[1, 3], &[1, 2, 3])),
+            ("only copy 1", past(setup, &[1, 3], &[1])),
+            ("in no folder", alone(setup, &[1, 3], -32.0)),
+            ("in no folder, at the place of copy 2", alone(setup, &[1, 3], -52.0)),
+            ("in no folder, and copy 1 of the slot is off", alone(setup, &[3], -52.0)),
+        ] {
+            let why = job.run().1.expect_err(what);
+            assert!(why.contains("shank/holder") && why.contains("uncut stock"), "{setup}, {what}: {why}");
         }
     }
 }
@@ -25,11 +37,13 @@ fn a_hop_into_a_block_that_only_another_folder_shows_is_held() {
 fn a_hop_that_is_clear_of_the_block_of_another_folder_posts() {
     for setup in ["Setup1", "Setup2"] {
         for (what, job) in [
-            ("only copy 1 of the drill, in air", past(setup, &[1, 3], &[1])),
             ("no copy shows a second block", past(setup, &[1], &[1, 2])),
             ("the holder hops over the block", Between { hop: 31.0, ..past(setup, &[1, 3], &[1, 2]) }),
             ("copy 2 hops in the 20 mm of air between the blocks", Between { y: 0.0, apart: 30.0, ..Between::on(setup, &[1, 3], &[1, 2]) }),
             ("only copy 2, in the same air", Between { y: 0.0, apart: 30.0, ..Between::on(setup, &[1, 3], &[2]) }),
+            ("in no folder, in the same air", Between { apart: 30.0, ..alone(setup, &[1, 3], -30.0) }),
+            ("in no folder, and each copy is on the first block", alone(setup, &[1, 2], -32.0)),
+            ("in no folder, in the slot of copy 3", alone(setup, &[1, 3], -40.002)),
         ] {
             job.run().1.unwrap_or_else(|e| panic!("{setup}, {what}: {e}"));
         }
@@ -39,13 +53,16 @@ fn a_hop_that_is_clear_of_the_block_of_another_folder_posts() {
 /// With copies 1 and 2 the slot cuts each copy of the drill in the same way, and with copy 1 alone it does not.
 #[test]
 fn a_copy_of_another_folder_that_is_switched_on_makes_the_drill_stale() {
-    let ons: [&'static [u32]; 2] = [&[1, 2], &[1]];
-    for slot in ons {
-        let (mut d, posted) = past("Setup1", slot, &[1, 2]).run();
-        posted.unwrap_or_else(|e| panic!("{slot:?}: {e}"));
-        assert!(d.fresh("Drill1"), "{slot:?}");
+    for (what, job) in [
+        ("the same copies", past("Setup1", &[1, 2], &[1, 2])),
+        ("copy 1", past("Setup1", &[1], &[1, 2])),
+        ("in no folder", alone("Setup1", &[1, 2], -32.0)),
+    ] {
+        let (mut d, posted) = job.run();
+        posted.unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert!(d.fresh("Drill1"), "{what}");
         switch_of(&mut d, "Slot", 3, true);
-        assert!(!d.fresh("Drill1"), "{slot:?}: a block more stands there");
-        assert!(posting::post_setup_unwritten(&d.world).is_err(), "{slot:?}: the old path is held");
+        assert!(!d.fresh("Drill1"), "{what}: a block more stands there");
+        assert!(posting::post_setup_unwritten(&d.world).is_err(), "{what}: the old path is held");
     }
 }

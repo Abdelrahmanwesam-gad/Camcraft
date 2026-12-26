@@ -51,7 +51,8 @@ pub fn prior_plan(world: &World, name: &str, setup: Option<&str>, tool_r: f64) -
     }
 }
 
-/// The operations ahead in the setup of a path that cut each place of it in the same way (#9212).
+/// The operations ahead in the setup of a path that cut each place of it in the same way (#9212). A path at its own place only
+/// meets each cut of a folder ahead, so it has them at each copy (#9280).
 pub(crate) struct SharedCuts(Vec<Ahead>);
 
 impl SharedCuts {
@@ -59,7 +60,9 @@ impl SharedCuts {
     /// A refused carry.
     pub(crate) fn of(world: &World, name: &str, setup: Option<&str>) -> Result<Self, String> {
         let (Credited::Whole(chain) | Credited::Copies(chain, _)) = credited(world, name, setup, true)?;
-        Ok(Self(chain.segments.into_iter().next_back().map_or_else(Vec::new, |s| s.ops.into_iter().filter(|a| a.cut).collect())))
+        let mut ops: Vec<Ahead> = chain.segments.into_iter().next_back().map_or_else(Vec::new, |s| s.ops.into_iter().filter(|a| a.cut).collect());
+        ops.extend(super::others::at_their_copies(world, name, &ops));
+        Ok(Self(ops))
     }
 
     /// `dex` less what they surely cut from it, as [`PriorPlan::simulate_sure`].

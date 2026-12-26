@@ -27,6 +27,8 @@ struct Between {
     /// The copies that are on.
     slot: &'static [u32],
     drill: &'static [u32],
+    /// "Drill1" is in no folder, and "drill" is not read.
+    alone: bool,
     /// A Face over the first block, down to Z10.
     faced: bool,
 }
@@ -39,7 +41,7 @@ fn switch_of(d: &mut Doc, member: &str, copy: u32, on: bool) {
 
 impl Between {
     fn on(setup: &'static str, slot: &'static [u32], drill: &'static [u32]) -> Self {
-        Self { setup, y: -10.0, beside: 0.0, hop: 12.0, apart: 20.0, slot, drill, faced: false }
+        Self { setup, y: -10.0, beside: 0.0, hop: 12.0, apart: 20.0, slot, drill, alone: false, faced: false }
     }
 
     /// The document, and what the post says or the refusal of "Drill1". It has a holder of 14 mm.
@@ -65,10 +67,10 @@ impl Between {
         d.add("Drill1", "Drill", SrcRef::Entity("part".into()), drill(self.y + self.beside, self.hop, 3.0));
         let w = &d.world;
         let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: self.apart };
-        for member in ["Slot", "Drill1"] {
+        for member in ["Slot", "Drill1"].into_iter().take(if self.alone { 1 } else { 2 }) {
             d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &[member.to_owned()]).expect("folder"));
         }
-        for (member, on) in [("Slot", self.slot), ("Drill1", self.drill)] {
+        for (member, on) in [("Slot", self.slot), ("Drill1", self.drill)].into_iter().take(if self.alone { 1 } else { 2 }) {
             (1..=3).filter(|n| !on.contains(n)).for_each(|n| switch_of(&mut d, member, n, false));
         }
         d.generate("Slot");

@@ -28,7 +28,8 @@ pub(super) struct TrueStock {
     /// Its stock is judged as the box round it.
     boxed: bool,
     /// The places of a path that a pattern folder posts at more than its own
-    /// one (#9212). Empty for a path that is read at the first place only.
+    /// one (#9212), or that has `others`. Empty for a path that is read against
+    /// the first block only.
     places: Vec<[f64; 3]>,
     /// The places where only an operation ahead of another folder cuts (#9280).
     others: Vec<[f64; 3]>,
@@ -41,6 +42,9 @@ pub(super) struct TrueStock {
 
 /// The most copies, and the most blocks near a path, that are read one by one.
 const MOST_COPIES: usize = 256;
+/// The most places of other folders that are read. Most of them are on a block
+/// that is known, so they are more than the copies.
+const MOST_OTHERS: usize = 1024;
 /// Two shifts nearer than this (mm) are one.
 const SAME: f64 = 1e-6;
 
@@ -49,11 +53,11 @@ impl TrueStock {
     pub(super) fn of(world: &flecs_ecs::prelude::World, op_name: &str, setup: Option<&str>, boxed: bool) -> Self {
         let carried = boxed.then(|| Carried::of(world, op_name, setup)).flatten();
         let places = crate::rest::places(world, op_name);
-        if places == [[0.0; 3]] {
+        let others = crate::rest::places_of_others(world, op_name, setup).ok();
+        if places == [[0.0; 3]] && others.as_ref().is_some_and(Vec::is_empty) {
             return Self { carried, boxed, places: Vec::new(), others: Vec::new(), too_many: false, cuts: None };
         }
-        let read = |v: &Vec<[f64; 3]>| v.len() <= MOST_COPIES;
-        match crate::rest::places_of_others(world, op_name, setup).ok().filter(|o| read(&places) && read(o)) {
+        match others.filter(|o| places.len() <= MOST_COPIES && o.len() <= MOST_OTHERS) {
             Some(others) => Self { carried, boxed, places, others, too_many: false, cuts: crate::rest::SharedCuts::of(world, op_name, setup).ok() },
             None => Self { carried, boxed, places: Vec::new(), others: Vec::new(), too_many: true, cuts: None },
         }
@@ -105,7 +109,8 @@ impl TrueStock {
         if self.too_many {
             return None;
         }
-        let shifts = self.shifts(|v| true_shape && solids.iter().any(|a| solids.iter().any(|b| share_a_point(a, b, v))));
+        let boxes: Vec<_> = solids.iter().filter_map(|f| crate::setup_align::bounds(f.iter().flat_map(|t| [t.a, t.b, t.c])).map(|b| (*f, b))).collect();
+        let shifts = self.shifts(|v| true_shape && boxes.iter().any(|a| boxes.iter().any(|b| share_a_point(a, b, v))));
         let mut out = Vec::new();
         for f in solids {
             let own = Span::of(f.iter().flat_map(|t| [t.a, t.b, t.c]));
@@ -123,9 +128,7 @@ impl TrueStock {
 
 /// Is a point found that is in the solid `a` and in `b` moved by `v`? `false`
 /// is no proof that there is none.
-fn share_a_point(a: &[Triangle], b: &[Triangle], v: [f64; 3]) -> bool {
-    let ends = |f: &[Triangle]| crate::setup_align::bounds(f.iter().flat_map(|t| [t.a, t.b, t.c]));
-    let (Some(p), Some(q)) = (ends(a), ends(b)) else { return false };
+fn share_a_point((a, p): &(&[Triangle], crate::geometry::Aabb), (b, q): &(&[Triangle], crate::geometry::Aabb), v: [f64; 3]) -> bool {
     let lo = [p.min.x.max(q.min.x + v[0]), p.min.y.max(q.min.y + v[1]), p.min.z.max(q.min.z + v[2])];
     let hi = [p.max.x.min(q.max.x + v[0]), p.max.y.min(q.max.y + v[1]), p.max.z.min(q.max.z + v[2])];
     if (0..3).any(|k| lo[k] + SAME >= hi[k]) {

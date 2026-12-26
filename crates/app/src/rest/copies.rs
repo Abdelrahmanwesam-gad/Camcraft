@@ -29,6 +29,7 @@ use flecs_ecs::prelude::World;
 use super::ahead::Ahead;
 use super::stock_state::load_moves;
 use super::across::{Chain, Segment, carried_block, chain_of};
+use super::others::cut_ahead;
 use super::plate::Plate;
 use crate::cl::{Toolpath, transform::translate};
 use crate::geometry::Point3;
@@ -67,16 +68,25 @@ pub(super) struct Placing {
 impl Placing {
     /// None for an operation that is cut at its own place only.
     pub(super) fn of(world: &World, name: &str) -> Option<Self> {
+        Some(Self::of_each(world, name)).filter(|p| !p.own.iter().all(|(_, o)| near(*o, [0.0; 3])))
+    }
+
+    /// For each operation; one that is in no folder has one copy, at its own place.
+    pub(super) fn of_each(world: &World, name: &str) -> Self {
         let mut active: Vec<_> = folders(world).into_iter().filter(|(_, def)| !def.suppressed).collect();
-        let at = active.iter().position(|(_, def)| def.members.iter().any(|m| m == name))?;
-        let (folder, def) = active.swap_remove(at);
-        let own = enabled_offsets(&def);
-        if own.iter().all(|(_, o)| near(*o, [0.0; 3])) {
-            return None;
-        }
+        let at = active.iter().position(|(_, def)| def.members.iter().any(|m| m == name));
+        let (folder, own, same) = at.map(|at| active.swap_remove(at)).map_or_else(
+            || (String::new(), vec![(1, [0.0; 3])], Vec::new()),
+            |(folder, def)| (folder, enabled_offsets(&def), def.members),
+        );
         let shifts = |def| enabled_offsets(def).into_iter().map(|(_, o)| o).collect::<Vec<_>>();
         let others = active.iter().flat_map(|(_, def)| def.members.iter().map(|m| (m.clone(), shifts(def)))).collect();
-        Some(Self { folder, own, same: def.members.into_iter().collect(), others })
+        Self { folder, own, same: same.into_iter().collect(), others }
+    }
+
+    /// No other folder has a member.
+    pub(super) fn no_others(&self) -> bool {
+        self.others.is_empty()
     }
 
     pub(super) fn places(&self, a: &Ahead) -> Vec<V> {
@@ -117,27 +127,6 @@ pub(crate) fn places(world: &World, name: &str) -> Vec<V> {
     Placing::of(world, name).map_or_else(|| vec![[0.0; 3]], |p| p.own.into_iter().map(|(_, c)| c).collect())
 }
 
-/// Where the operations ahead of the other folders cut, in the frame of the operation.
-fn cut_ahead(p: &Placing, chain: &Chain, turns: &[Vec<CarryTurn>]) -> Vec<V> {
-    let ops = chain.segments.iter().zip(turns).flat_map(|(s, t)| s.ops.iter().filter(|a| a.cut && !p.with(a)).map(move |a| (a, t)));
-    ops.flat_map(|(a, t)| p.places(a).into_iter().map(move |v| turned(t, v))).collect()
-}
-
-/// The places of [`cut_ahead`] where `name` has no copy of its own: a block can stand there too (#9280). None for an operation
-/// that is cut at its own place only.
-///
-/// # Errors
-/// As [`chain_of`].
-pub(crate) fn places_of_others(world: &World, name: &str, setup: Option<&str>) -> Result<Vec<V>, String> {
-    let Some(p) = Placing::of(world, name) else { return Ok(Vec::new()) };
-    let chain = chain_of(world, name, setup, false)?;
-    let mut out = cut_ahead(&p, &chain, &turns_after(&chain));
-    out.retain(|v| !near(*v, [0.0; 3]) && !p.own.iter().any(|(_, c)| near(*c, *v)));
-    out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    out.dedup_by(|a, b| near(*a, *b));
-    Ok(out)
-}
-
 /// The setup that the chain leads to, when it crosses one and declares a block of its own.
 fn declares(world: &World, chain: &Chain) -> Option<String> {
     let setup = chain.segments.last().filter(|_| chain.crosses())?.setup.clone();
@@ -145,7 +134,7 @@ fn declares(world: &World, chain: &Chain) -> Option<String> {
 }
 
 /// A direction through the turns.
-fn turned(turns: &[CarryTurn], v: V) -> V {
+pub(super) fn turned(turns: &[CarryTurn], v: V) -> V {
     let at = |p: V| {
         let q = turns.iter().fold(Point3::new(p[0], p[1], p[2]), |p, t| t.apply(p));
         [q.x, q.y, q.z]
@@ -242,7 +231,7 @@ fn whole(p: &Placing, chain: &Chain) -> bool {
 }
 
 /// For each setup of the chain, the turns from it to the last one.
-fn turns_after(chain: &Chain) -> Vec<Vec<CarryTurn>> {
+pub(super) fn turns_after(chain: &Chain) -> Vec<Vec<CarryTurn>> {
     (0..chain.segments.len()).map(|i| chain.segments[i + 1..].iter().filter_map(|s| s.turn).collect()).collect()
 }
 
@@ -266,7 +255,7 @@ fn seen_by_each(world: &World, p: &Placing, chain: &Chain) -> Result<Option<Vec<
         return Ok(None);
     }
     // Where the program cuts so far: a block can stand at a copy of another folder too (#9270).
-    let places: Vec<V> = p.own.iter().map(|(_, c)| *c).chain(cut_ahead(p, chain, &turns)).collect();
+    let places: Vec<V> = p.own.iter().map(|(_, c)| *c).chain(cut_ahead(p, chain, &turns, |a| a.cut)).collect();
     let (mut out, mut work) = (Vec::with_capacity(p.own.len()), 0usize);
     for (_, c) in &p.own {
         let mut met = false;
