@@ -43,7 +43,7 @@ use flecs_ecs::prelude::World;
 
 use crate::geometry::{Aabb, Point3, Triangle, transform_point};
 use crate::model;
-use crate::pick::winding::{BodyWinding, healed, winding_of};
+use crate::pick::winding::closed_bodies;
 use crate::schema::Location;
 use crate::setup;
 use crate::setup_align;
@@ -260,8 +260,7 @@ impl Block {
     /// the full block. The gaps up to `TOL` are closed first: a T-vertex is no
     /// hole.
     fn is_closed(&self) -> bool {
-        let read = winding_of(&healed(&self.facets, TOL).facets);
-        !read.bodies.is_empty() && read.bodies.iter().all(|b| matches!(b, BodyWinding::Outward | BodyWinding::InsideOut))
+        closed_bodies(&self.facets, TOL).is_some()
     }
 
     /// How far `p` stands outside the outline of this own stock, seen from +Z.
