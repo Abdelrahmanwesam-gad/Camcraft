@@ -226,6 +226,10 @@ fn an_auto_vault_steps_each_ring_down_through_stock_above_top_z() {
         assert!(g <= 2e-3, "{label}: {g:.3} mm below the bowl; notes {:?}", t.path.notes);
         let first = format!("the first level engages {:.3} mm", over.min(stepdown));
         assert!(t.path.notes.iter().any(|n| n.contains(&first)), "{label}: {:?}", t.path.notes);
+        // The ramp starts over that stock too. From Top Z it had no height to
+        // ramp down, and an axial dive stood in for it on each ring.
+        let dives = t.path.notes.iter().any(|n| n.contains("too short to ramp"));
+        assert!(entry != "ramp" || so > 4.0 || !dives, "{label}: {:?}", t.path.notes);
     }
 }
 
