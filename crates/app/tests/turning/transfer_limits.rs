@@ -11,11 +11,12 @@
 //!
 //! Gate map (#4599): covers camcraft_app::machine (lathe_stroke, the spindle check),
 //! camcraft_app::setup_spindle (narrowed), camcraft_app::operation::transfer (sync speed, unload),
-//! camcraft_app::operation::standing_path (stock after a hand-over).
+//! camcraft_app::operation::standing_path (stock after a hand-over), camcraft_app::rest (the stamp).
 //! Lane shape: all tests here run in seconds.
 
-use camcraft_app::commands::{ChangeTool, SetSetupStockSource};
+use camcraft_app::commands::{ChangeTool, CreatePatternFolder, SetSetupStockSource};
 use camcraft_app::machine::AxisLimits;
+use camcraft_app::schema::PatternKind;
 use camcraft_app::setup_stock::{self, StockSource};
 use camcraft_app::tools::{catalog, Tool};
 
@@ -148,6 +149,27 @@ fn the_rest_of_stage_two_starts_from_the_hand_over() {
     // The piece is 1 mm longer when the parting plane is 1 mm lower.
     let longer = PartOffCut { bottom_z: Height::fixed(PLANE - 1.0), ..cut() };
     assert_ne!(piece, read(TransferOp { part_off: Some(longer), ..transfer() }));
+}
+
+#[test]
+fn the_copies_of_a_folder_behind_a_hand_over_are_in_the_stamp_of_its_member() {
+    // #9212 reads the program ahead at each copy. The chain of M1 ends at the hand-over, and its
+    // stamp must hold the places of the copies there too: F1 is ahead and has no copy.
+    let read = |spacing: Option<f64>| {
+        let (world, mut h) = carry_world(true, Machine { kind: Some("mill-turn".to_owned()), ..sub_lathe() });
+        hand_over(&world, &mut h, transfer());
+        face_in_sub(&world, &mut h).expect("F1 generates in Sub");
+        let contour = camcraft_app::operation::seed_params(camcraft_app::operation::OpType::Contour.ordinal());
+        h.execute(&world, CreateOperation::new(&world, "M1", MILL, SrcRef::Entity("part".into()), contour).expect("M1"));
+        if let Some(spacing) = spacing {
+            let row = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing };
+            h.execute(&world, CreatePatternFolder::new(&world, &row, Default::default(), &["M1".to_owned()]).expect("a folder"));
+        }
+        camcraft_app::rest::carried_digest(&world, "M1", Some("Sub")).expect("the hand-over is in it")
+    };
+    assert_eq!(read(Some(3.0)), read(Some(3.0)), "one document has one digest");
+    assert_ne!(read(Some(3.0)), read(Some(4.0)));
+    assert_ne!(read(Some(3.0)), read(None));
 }
 
 /// A mill-turn or a lathe whose first work spindle states 1500 rpm and the machine 5000.
