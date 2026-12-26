@@ -164,19 +164,43 @@ fn a_transfer_out_of_the_receiving_setup_is_refused_by_name() {
     assert!(said.contains("T2"), "refused by name: {said}");
 }
 
+/// T1 with a grip of `grip` in a chuck whose jaws are `jaws` high.
+fn with_grip(grip: f64, jaws: f64, unload: bool) -> (World, History) {
+    let (world, mut h) = carry_world(false, sub_lathe());
+    let Accessory::ThreeJawChuck(c) = sub_chuck() else { panic!("a three-jaw chuck") };
+    let deep = Accessory::ThreeJawChuck(camcraft_app::accessory::JawChuck { jaw_height: jaws, ..c });
+    let place = InsertAccessory::new(&world, &deep, Some("Sub"), AccessoryPlacement::At(Location::default())).expect("the chuck");
+    h.execute(&world, place);
+    h.execute(&world, ActivateSetup::new(&world, Some("Main")).expect("activate"));
+    h.execute(&world, AlignPartToSetup::new(&world, "Sub", Some(flip_at(jaws - grip))).expect("turned over"));
+    hand_over(&world, &mut h, TransferOp { grip_length: grip, unload, ..transfer() });
+    (world, h)
+}
+
 /// T1 with a grip of `grip` in a chuck whose jaws are 40 mm high, and F1 behind it.
 fn gripped(grip: f64) -> String {
-    refused(|| {
-        let (world, mut h) = carry_world(false, sub_lathe());
-        let Accessory::ThreeJawChuck(c) = sub_chuck() else { panic!("a three-jaw chuck") };
-        let deep = Accessory::ThreeJawChuck(camcraft_app::accessory::JawChuck { jaw_height: 40.0, ..c });
-        let place = InsertAccessory::new(&world, &deep, Some("Sub"), AccessoryPlacement::At(Location::default())).expect("the chuck");
-        h.execute(&world, place);
-        h.execute(&world, ActivateSetup::new(&world, Some("Main")).expect("activate"));
-        h.execute(&world, AlignPartToSetup::new(&world, "Sub", Some(flip_at(40.0 - grip))).expect("turned over"));
-        hand_over(&world, &mut h, TransferOp { grip_length: grip, ..transfer() });
-        (world, h)
-    })
+    refused(|| with_grip(grip, 40.0, false))
+}
+
+/// The same cut with no operation behind it: an unload, and a Sub with no work, `own` with its own
+/// stock. The post of the program is held too.
+#[test]
+fn the_blade_beside_the_jaws_needs_no_later_operation_to_be_refused() {
+    let between = "between the jaws of the receiving chuck and the blade";
+    for (unload, own) in [(true, true), (true, false), (false, false)] {
+        for (grip, jaws, says) in [(38.0, 40.0, Some(between)), (37.5, 40.0, Some(between)), (37.0, 30.0, Some("is deeper than chuck")), (37.0, 40.0, None)] {
+            let (world, mut h) = with_grip(grip, jaws, unload);
+            if own {
+                h.execute(&world, SetSetupStockSource::new(&world, "Sub", StockSource::Own).expect("its own stock"));
+            }
+            let gate = camcraft_app::posting::verification_gate(&world);
+            let of_t1 = |w: &str| gate.iter().any(|p| p.contains("T1") && p.contains(w));
+            match says {
+                Some(w) => assert!(of_t1(w), "{unload} {own} {grip} {jaws}: {gate:?}"),
+                None => assert!(!of_t1(between) && !of_t1("is deeper than chuck"), "{unload} {own}: {gate:?}"),
+            }
+        }
+    }
 }
 
 #[test]

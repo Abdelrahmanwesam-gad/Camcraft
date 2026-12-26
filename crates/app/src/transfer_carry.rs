@@ -56,6 +56,10 @@ mod behind;
 #[path = "transfer_carry_stock.rs"]
 mod stock;
 pub(crate) use behind::{program_problems, returned_to};
+#[path = "transfer_carry_piece.rs"]
+mod piece;
+use piece::Piece;
+pub(crate) use piece::cut_problem;
 pub use stock::{Handed, carried_stock};
 pub(crate) use stock::{box_into, job_stock, shell_into};
 
@@ -136,38 +140,6 @@ pub(crate) fn grab(world: &World, from: &str, to: &str) -> Option<Result<Grab, S
     Some(build(world, from, to, (&name, entity, &t), &ahead))
 }
 
-/// The part-off cut the hand-over reads: its operation, its cached moves, its kept piece and
-/// its blade width.
-struct Cut {
-    op: String,
-    moves: Vec<crate::cl::Move>,
-    kept: crate::turning::PartKept,
-    width: f64,
-}
-
-/// The transfer's own cut. A Part operation ahead of a transfer is not read as its cut (second
-/// review of #4600): it frees the piece before the receiving spindle grips it.
-fn the_cut(world: &World, from: &str, (name, entity, t): (&str, Entity, &TransferOp)) -> Result<Cut, String> {
-    let (op, e, kerf) = match &t.part_off {
-        Some(c) => (name.to_owned(), entity, c.kerf),
-        None => {
-            return Err(format!(
-                "{name}: the transfer states no part-off cut, so setup '{from}' hands over no piece cut off the bar - give the transfer its own part-off cut (part_off)"
-            ));
-        }
-    };
-    let path = model::toolpath_of(world, &e)
-        .ok_or_else(|| format!("{name}: the part-off cut '{op}' has no toolpath yet - generate it"))?
-        .path;
-    let width = model::operation_of(world, &e)
-        .and_then(|o| model::find_by_name(world, &o.tool))
-        .and_then(|t| model::tool_of(world, &t))
-        .map(|t| t.width)
-        .filter(|w| w.is_finite() && *w > 0.0)
-        .ok_or_else(|| format!("{name}: the blade of the part-off cut '{op}' states no width"))?;
-    Ok(Cut { op, moves: path.moves, kept: kerf.kept, width })
-}
-
 /// Is the stage-1 operation `op` (entity `e`) sure to leave the piece round (the module law)?
 fn round(world: &World, op: &Operation, e: &Entity, origin: Point3) -> bool {
     use crate::lathe_voice::{LatheVoice, voice};
@@ -197,18 +169,6 @@ fn chuck_of(world: &World, name: &str, to: &str) -> Result<(String, Location, Ac
         })
 }
 
-/// Where the chuck holds the part, in its own frame from its face: the jaws of a jaw chuck
-/// (from the step, or the face), or the nose of a collet chuck.
-fn jaw_span(a: &Accessory) -> Option<(f64, f64)> {
-    match a {
-        Accessory::ThreeJawChuck(c) | Accessory::FourJawChuck(c) => {
-            Some((if c.stepped() { c.step_height } else { 0.0 }, c.jaw_height))
-        }
-        Accessory::ColletChuck(c) => Some((-c.nose_length, 0.0)),
-        _ => None,
-    }
-}
-
 /// Why setup `from` cannot hand a part over that it took from the setup before it, or `None`: the
 /// place and the length of the piece are read from a stock that `from` states itself.
 pub(crate) fn second_hand(world: &World, name: &str, from: &str) -> Option<String> {
@@ -231,47 +191,8 @@ fn build(world: &World, from: &str, to: &str, tr: (&str, Entity, &TransferOp), a
     if let Some(why) = crate::operation::transfer::grip_problem(name, t) {
         return Err(why);
     }
-    let cut = the_cut(world, from, tr)?;
-    if cut.kept != crate::turning::PartKept::CutOff {
-        return Err(format!(
-            "{name}: the part-off cut '{}' keeps the piece in the main chuck - a transfer hands over the piece cut off the free end",
-            cut.op
-        ));
-    }
     let origin = crate::setup_turn::wcs_origin(world, from);
-    let (r, station) = crate::stock_sim::deepest_cut(&cut.moves, [origin.x, origin.y])
-        .ok_or_else(|| format!("{name}: the part-off cut '{}' has no cutting move", cut.op))?;
-    if r > crate::stock_sim::SEVER_TOL {
-        return Err(format!(
-            "{name}: the part-off cut '{}' stops at diameter {:.3} mm - it does not cut through, so the piece is still joined to the bar",
-            cut.op,
-            2.0 * r
-        ));
-    }
-    // The blade's CL is its band's centre; the whole kerf stands on the chuck side.
-    let flank = station + 0.5 * cut.width;
-    let stock = model::stock_world_aabb_for(world, Some(from)).ok_or_else(|| format!("{name}: setup '{from}' states no stock to hand over"))?;
-    if !(flank > stock.min.z && flank < stock.max.z) {
-        return Err(format!(
-            "{name}: the kerf flank at z {flank:.3} is outside the stock of setup '{from}' (z {:.3}..{:.3})",
-            stock.min.z, stock.max.z
-        ));
-    }
-    let len = stock.max.z - flank;
-    if t.grip_length > len + FRAME_TOL {
-        return Err(format!(
-            "{name}: the grip length {} mm is longer than the piece the transfer hands over: {len:.3} mm, from the kerf at z {flank:.3} to the stock end at z {:.3}",
-            t.grip_length, stock.max.z
-        ));
-    }
-    let gap = len - t.grip_length;
-    if gap < BLADE_GAP - FRAME_TOL {
-        return Err(format!(
-            "{name}: the grip length {} mm leaves {:.3} mm between the jaws of the receiving chuck and the blade that cuts the {len:.3} mm piece off - at least {BLADE_GAP} mm is needed: grip the piece less deep",
-            t.grip_length,
-            gap.max(0.0)
-        ));
-    }
+    let Piece { stock, flank } = piece::cut_off(world, from, tr)?;
     if t.phase_deg.is_none()
         && let Some((op, _, _)) = ahead.iter().find(|(_, e, o)| !round(world, o, e, origin))
     {
@@ -284,15 +205,7 @@ fn build(world: &World, from: &str, to: &str, tr: (&str, Entity, &TransferOp), a
     if (up.z - 1.0).abs() > FRAME_TOL {
         return Err(format!("{name}: chuck '{chuck}' of setup '{to}' does not stand face up on the spindle line"));
     }
-    let (j0, j1) = jaw_span(&figures)
-        .ok_or_else(|| format!("{name}: chuck '{chuck}' of setup '{to}' states no jaws or nose to grip the part"))?;
-    if j1 - t.grip_length < j0 - FRAME_TOL {
-        return Err(format!(
-            "{name}: the grip length {} mm is deeper than chuck '{chuck}' holds the part: z {j0:.3}..{j1:.3} from its face, {:.3} mm",
-            t.grip_length,
-            j1 - j0
-        ));
-    }
+    let (_, j1) = piece::jaws(name, t, to, (&chuck, &figures))?;
     let turn = frame_turn(world, name, from, to)?;
     let line = turn.apply(Point3::new(origin.x, origin.y, 0.0));
     if (line.x - at.pos.x).abs() > FRAME_TOL || (line.y - at.pos.y).abs() > FRAME_TOL {

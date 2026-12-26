@@ -859,6 +859,11 @@ stock heights in the second stage (the parted face is known exactly).
   receiving setup with its own stock, because a setup with no operation is a normal step of the work.
 - **Not changed:** an unload transfer, and a setup of another machine between the giving and the
   receiving setup, are read over all machines. That refuses more than is necessary.
+- **The cut of a transfer is judged by the transfer itself, at each post.** The cut must free the
+  piece, leave 1 mm between the blade and the receiving jaws, and the grip must fit the jaws of the
+  bound chuck. Before, only a later operation on the piece asked for these checks, so an unload or a
+  receiving setup with no work had none. The part alignment, the C phase and a missing chuck are
+  still read only with a later operation.
 - **A milled setup that comes back to a chuck with another workpiece is refused by name**, on a
   mill-turn, for the same reason: no walk of the stock goes past the other spindle. A probe counts
   as milled there. A setup with turning operations only is not held: no check of the stock beside a

@@ -89,6 +89,8 @@ pub(super) fn gate(world: &World, name: &str, from: Option<&str>, t: &TransferOp
     }
     if let Some(from) = from {
         out.extend(crate::transfer_carry::second_hand(world, name, from));
+        // The blade cuts beside the receiving jaws, also when no later operation reads the piece.
+        out.extend(crate::transfer_carry::cut_problem(world, name, from, t));
     }
     let ahead = setup_stock::previous(world, to);
     if let Some(from) = from.filter(|f| ahead.as_deref() == Some(*f)) {
