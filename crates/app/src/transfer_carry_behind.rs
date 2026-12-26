@@ -84,9 +84,11 @@ impl Held {
 
 /// The nearest setup before `setup` whose workpiece stands in the same chuck and is not the block
 /// of `setup`. With `cuts`, the same block with a cut in it counts too. With `back`, only a setup
-/// counts that the program left for another spindle since, or a part that a transfer brought.
+/// counts that the program left for another spindle since, or a part that a transfer brought. Such a
+/// part goes first: the setups after it in the same hold worked on it.
 fn held(world: &World, setup: &str, cuts: bool, back: bool) -> Option<Held> {
     let mut left = false;
+    let mut found = None;
     let mut at = setup.to_owned();
     // Each step goes to an earlier setup, so the walk ends at the first one.
     while let Some(first) = setup_stock::previous(world, &at) {
@@ -99,17 +101,17 @@ fn held(world: &World, setup: &str, cuts: bool, back: bool) -> Option<Held> {
                 left = true;
             }
         } else if !setup_stock::same_hold(world, &first, setup) || emptied(world, &first) {
-            return None;
+            break;
         } else if (left || !back)
             && (setup_stock::effective(world, &first) == Some(StockSource::FromPrevious)
                 || (cuts && works(world, &first))
                 || crate::stock_sim::route::other_workpiece(world, &first, setup))
         {
-            return Some(Held { setup: first, by: None });
+            found.get_or_insert_with(|| Held { setup: first.clone(), by: None });
         }
         at = first;
     }
-    None
+    found
 }
 
 /// Are the two setups on one work spindle? `None` where they are on different machines.
