@@ -35,14 +35,16 @@ of each ring is still its own band floor, so the bowl is the same shape.
 
 - Giving Auto the full ladder Pass start Outside already uses, and flying
   its helices the way a forced order does. That drops the opening plane when
-  it is off the step grid, and it walks the same entries as #9231, which is
-  still open. The opening plane stays a level.
+  it is off the step grid, and it walks the same entries as #9231. The
+  opening plane stays a level.
 - Refusing the job, or only naming the depth in a note, when the opening
   bite can be stepped. A posted path that is still too deep would remain
   wrong output. This is not the wide helix of a tool that cannot cut at
   its centre: that plunge is refused by name.
 - Stepping stock that stands above Top Z on the inner rings. The rim ring
   already ladders that stock. The reported jobs have no stock above Top Z.
+  With such stock the first level of an inner ring is still too deep (5 mm at
+  a 2 mm stepdown), and so is a Helix transition. Those jobs are #9290.
 - A flat circle outward of the ring, at an inner ring's level. The bowl at
   the rim is Top Z, so that circle would gouge it.
 - A flat circle inward, at `rho - helix radius`, between levels. It did
@@ -57,6 +59,16 @@ of each ring is still its own band floor, so the bowl is the same shape.
 - Pulling the helix in with `Cert::RingDisk` or the local helix flag. That
   is the #9231 path, and it can refuse or cross. The pitch cap leaves the
   helix where the planner put it and limits the drop.
+
+**With #9231.** That repair closes the helix turns of a ring that has a
+`Cert::RingDisk`, which only a set Pass start gives. An Auto vault keeps
+`Cert::Region` and `helix_about`, so the two repairs change different jobs,
+and no operation takes the salts of both.
+
+**Stricter than one reading.** A pre-read of the head before the refusal
+measured the wide Helix of a tool that does not cut at its centre: it ramped
+along the first cut, at one stepdown. The refusal is the safe side. To post
+that job again is a separate change with its own proof.
 
 **Cost to change later.** `steps_down_to` in `circular_levels.rs`, the
 pitch cap in `circular.rs`, and the Auto vault salt. Putting the inner
