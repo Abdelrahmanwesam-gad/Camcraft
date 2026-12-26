@@ -29,6 +29,8 @@ struct Between {
     drill: &'static [u32],
     /// "Drill1" is in no folder, and "drill" is not read.
     alone: bool,
+    /// The diameter of the holder.
+    holder: f64,
     /// A Face over the first block, down to Z10.
     faced: bool,
     /// "Under" ahead of the two, with a T-slot cutter: a folder with copies 1 and 3 on.
@@ -43,10 +45,10 @@ fn switch_of(d: &mut Doc, member: &str, copy: u32, on: bool) {
 
 impl Between {
     fn on(setup: &'static str, slot: &'static [u32], drill: &'static [u32]) -> Self {
-        Self { setup, y: -10.0, beside: 0.0, hop: 12.0, apart: 20.0, slot, drill, alone: false, faced: false, undercut: false }
+        Self { setup, y: -10.0, beside: 0.0, hop: 12.0, apart: 20.0, slot, drill, alone: false, holder: 14.0, faced: false, undercut: false }
     }
 
-    /// The document, and what the post says or the refusal of "Drill1". It has a holder of 14 mm.
+    /// The document, and what the post says or the refusal of "Drill1".
     fn run(self) -> (Doc, Result<(), String>) {
         let mut d = Doc::new(30.0, None);
         d.activate(self.setup);
@@ -91,7 +93,7 @@ impl Between {
         }
         d.add("Slot", "Mill", SrcRef::Stock, slot);
         let w = &d.world;
-        let tool = Tool { diameter: 6.0, flute_len: 8.0, shank_d: 6.0, shank_len: 4.0, holder_d: 14.0, holder_len: 25.0, ..catalog_tool("DR-0600") };
+        let tool = Tool { diameter: 6.0, flute_len: 8.0, shank_d: 6.0, shank_len: 4.0, holder_d: self.holder, holder_len: 25.0, ..catalog_tool("DR-0600") };
         d.history.execute(w, AddTool::new(w, "Drill", tool).expect("tool"));
         d.add("Drill1", "Drill", SrcRef::Entity("part".into()), drill(self.y + self.beside, self.hop, 3.0));
         let w = &d.world;

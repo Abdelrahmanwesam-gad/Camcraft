@@ -73,7 +73,9 @@ fn a_tool_that_gets_no_credit_shows_its_block_too() {
             assert!(drill_is_held(Between { undercut: true, ..job }).1, "{setup}, {what}");
         }
     }
-    for job in [past("Setup1", &[1], &[1, 2]), Between::on("Setup1", &[1], &[1, 2])] {
+    // The last one has no holder that the holder law reads, so the law of #9270 has it alone.
+    let on = Between::on("Setup1", &[1], &[1, 2]);
+    for job in [past("Setup1", &[1], &[1, 2]), on, Between { holder: 6.0, ..on }] {
         let mut d = Between { undercut: true, ..job }.run().0;
         switch_of(&mut d, "Under", 3, false);
         d.generate("Drill1");
