@@ -72,7 +72,7 @@ fn a_drill_outside_of_the_folder_opens_only_its_own_place() {
 }
 
 /// The reader of the copies with what the program does not drill: a suppressed drill at the place of one copy, and a probe that sets the
-/// offset inside of one folder. A probe that sets nothing changes nothing.
+/// offset after the drills. A probe that sets nothing changes nothing.
 #[test]
 fn a_copy_loses_its_hole_to_a_suppressed_drill_and_to_a_probe() {
     let f = wide();
@@ -86,10 +86,12 @@ fn a_copy_loses_its_hole_to_a_suppressed_drill_and_to_a_probe() {
     }
     for (slot, open) in [(None, true), (Some(0), false)] {
         let (world, mut h) = base(&f);
-        drilled(&world, &mut h, &f, "D1", through(12.0));
+        for (name, x) in [("D1", 0.0), ("D2", 60.0)] {
+            drilled(&world, &mut h, &f, name, Drilled { x, ..through(12.0) });
+        }
         touch(&world, &mut h, slot);
         add(&world, &mut h, &f);
-        folder(&world, &mut h, &ROW, &["D1", "Touch", OP]);
+        folder(&world, &mut h, &ROW, &[OP]);
         let planned = generated(&world, &mut h, true);
         if open { drop(path_of(planned, "the zero stays")) } else { core(planned, "the zero moves after the drill, at each copy") }
     }
@@ -245,8 +247,8 @@ fn the_stock_is_read_at_each_copy() {
         let (world, mut h) = lowered(&f);
         touch(&world, &mut h, Some(0));
         add(&world, &mut h, &f);
-        for members in [&[][..], &[OP], &["Low", "Touch"]] {
-            if !members.is_empty() && folder_of_member(&world, members[0]).is_none() {
+        for members in [&[][..], &[OP], &["Low"]] {
+            if !members.is_empty() {
                 folder(&world, &mut h, &ROW, members);
             }
             let raw = high(&path_of(generated(&world, &mut h, true), "after the probe"));
