@@ -16,7 +16,7 @@ use camcraft_app::{model, setup, stock_proposal, wcs_stock_anchor};
 
 use crate::interact;
 use crate::op_draft::tests::{depth, open, two_pockets, type_depth};
-use crate::state::{CommandKind, State};
+use crate::state::{CommandKind, State, UiTarget};
 use crate::wcs_anchor_z::place_cell;
 
 const SW: usize = 6;
@@ -313,4 +313,29 @@ fn a_picked_zero_in_a_batch_names_the_origin_once_and_is_one_undo_step() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// #9107 with #8281: behind another page the draft of the operation page is
+/// brought up to the document at the end of a frame. The proposed block that
+/// goes to the parts in that frame is a change of the document too, so it goes
+/// first: the draft is marked with the version that stands after it.
+#[test]
+fn the_left_page_is_up_to_date_with_the_block_that_moved_in_that_frame() {
+    let mut st = proposed();
+    let tool = camcraft_app::tools::catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog tool");
+    st.history.execute(&st.world, AddTool::new(&st.world, TOOL, tool).expect("tool"));
+    let params = seed_params(OpType::Pocket.ordinal());
+    st.history.execute(&st.world, CreateOperation::new(&st.world, "Rough", TOOL, SrcRef::Stock, params).expect("pocket"));
+    st.doc_version += 1;
+    open(&mut st, "Rough");
+    crate::actions::target(&mut st, UiTarget::Stock);
+    st.drain_actions();
+    assert_eq!((st.pane_target(), st.op_ui.name.as_str()), (UiTarget::Stock, "Rough"));
+    let from = origin(&st, None);
+    second_part(&mut st);
+    let version = st.doc_version;
+    st.follow_the_document();
+    named_once(&st, from, "the end of the frame");
+    assert!(st.doc_version > version, "the block that moved is a change of the document");
+    assert_eq!(st.op_synced, (String::new(), st.doc_version), "the draft is marked with the last version");
 }
