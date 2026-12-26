@@ -6,6 +6,8 @@
 
 **Note (wall-skim after a captured die):** A second cut that only skims the wall after a captured die (tabbed or untabbed) removes no remaining enclosed piece from `part.union(stock)` minus the earlier cut, so it is now visibly refused with `the cut frees no material` (`NothingFreed`), whereas `main` posted it.
 
+**Note (tabbed cut losing tab steel to an earlier cut):** In `slug.rs::scan`, when a tabbed cut (`whole` is `Some`) runs after earlier cuts (`s.material` is `Some`, `s.stock` is `Some`, `!job.burnout`, `!m.is_empty()`), if the cut-off's tab zone (`whole_kerf.difference(&main_kerf)` grown by `TOUCH`) overlaps material removed by an earlier cut (`part.union(stock).difference(material)`), verification refuses with `WireFinding::TabsDoNotHold` so a thinned tab never posts.
+
 **Dropped:**
 - Dropping `s.part.union(st)` unconditionally for non-burnout cuts: lost `main`'s refusals when a part stood taller than its untouched stock.
 - Keeping a single per-height `stock_cut: bool` flag (with `emptied_spans`): dropped `main`'s `TabsDoNotHold` refusal on a stepped stock when an earlier cut at `X0` cleared the boss there while a second tabbed cut ran on an untouched body at `X25`.

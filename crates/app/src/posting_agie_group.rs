@@ -59,6 +59,35 @@ pub(super) fn jobs(
         .collect()
 }
 
+/// Why a die group rejects any count other than two operations (#2977).
+pub(super) const DIE_GROUP_TWO_ONLY: &str =
+    "A die group holds two openings of one plate. The control checked die groups of two openings only";
+
+/// The jobs of a die group: each operation selects one through-opening of the
+/// same retained plate. Each selected rim must match one opening. The post
+/// refuses two works whose cutting areas meet, so a group cannot select the
+/// same opening twice and leave the other opening uncut.
+fn die_group(
+    world: &World,
+    operations: &[(&str, Operation)],
+    models: &[(String, flecs_ecs::prelude::Entity)],
+) -> Result<Vec<AgieJob>, String> {
+    if operations.len() != 2 {
+        return Err(DIE_GROUP_TWO_ONLY.into());
+    }
+    let [(plate, _)] = models else {
+        return Err("The operations of a die group must select through-openings of the same retained plate, with no other model".into());
+    };
+    let setup = operations.first().and_then(|(_, op)| op.setup.as_deref());
+    if !crate::sketch::placed_in(world, setup).is_empty() {
+        return Err("The retained plate of a die group must be the only workpiece; remove the placed drawing".into());
+    }
+    operations
+        .iter()
+        .map(|(name, op)| operation::agie_job(world, op, name, plate, operations.len()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -67,7 +96,7 @@ mod tests {
 
     #[test]
     fn a_punch_group_sharing_a_modeled_punch_is_refused() {
-        let world = World::new();
+        let world = crate::world::new_world();
         let make = || Operation {
             tool: "EDM-W025".into(),
             src: SrcRef::Entity("Retained1".into()),
@@ -104,33 +133,4 @@ mod tests {
             .expect("shared modeled punch must be refused");
         assert!(err.contains("different modeled punches"), "{err}");
     }
-}
-
-/// Why a die group rejects any count other than two operations (#2977).
-pub(super) const DIE_GROUP_TWO_ONLY: &str =
-    "A die group holds two openings of one plate. The control checked die groups of two openings only";
-
-/// The jobs of a die group: each operation selects one through-opening of the
-/// same retained plate. Each selected rim must match one opening. The post
-/// refuses two works whose cutting areas meet, so a group cannot select the
-/// same opening twice and leave the other opening uncut.
-fn die_group(
-    world: &World,
-    operations: &[(&str, Operation)],
-    models: &[(String, flecs_ecs::prelude::Entity)],
-) -> Result<Vec<AgieJob>, String> {
-    if operations.len() != 2 {
-        return Err(DIE_GROUP_TWO_ONLY.into());
-    }
-    let [(plate, _)] = models else {
-        return Err("The operations of a die group must select through-openings of the same retained plate, with no other model".into());
-    };
-    let setup = operations.first().and_then(|(_, op)| op.setup.as_deref());
-    if !crate::sketch::placed_in(world, setup).is_empty() {
-        return Err("The retained plate of a die group must be the only workpiece; remove the placed drawing".into());
-    }
-    operations
-        .iter()
-        .map(|(name, op)| operation::agie_job(world, op, name, plate, operations.len()))
-        .collect()
 }

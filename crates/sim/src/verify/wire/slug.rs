@@ -247,6 +247,25 @@ fn scan(job: &WireJob<'_>, wire: &Wire, whole: Option<&Wire>, passes: &[Pass], o
         // `part.union(stock)`) so untouched regions keep `main`'s verdict.
         // Burnouts always keep `main`'s union so `Core` / `TabsDoNotHold` are
         // still reported when remaining stock holds none of the part.
+        // #8510: when a tabbed cut runs after earlier cuts, refuse if the
+        // cut-off's tab zone lost steel from `part.union(stock)` so a thinned
+        // tab (e.g. 0.03 mm left of a 2 mm tab) never posts.
+        if !job.burnout
+            && let (Some(w), Some(st), Some(m)) = (whole, &s.stock, &s.material)
+            && !m.is_empty()
+        {
+            let main_mat = s.part.union(st).map_err(|e| unreadable(e.to_string()))?;
+            let whole_kerf = kerf_of(w, passes, s.z).map_err(unreadable)?;
+            let main_kerf = kerf_of(wire, passes, s.z).map_err(unreadable)?;
+            let tab_zone = whole_kerf.difference(&main_kerf).map_err(|e| unreadable(e.to_string()))?;
+            let removed = main_mat.difference(m).map_err(|e| unreadable(e.to_string()))?;
+            let lost = tab_zone.offset(TOUCH).map_err(|e| unreadable(e.to_string()))?.intersect(&removed).map_err(|e| unreadable(e.to_string()))?;
+            if lost.area() > 0.0 {
+                out.any = Some((s.z, centre(&lost)));
+                out.any_product = true;
+                return Ok(out);
+            }
+        }
         let material = match (&s.material, &s.stock) {
             (Some(m), _) if !job.burnout => Ok(m.clone()),
             (_, Some(st)) => s.part.union(st),

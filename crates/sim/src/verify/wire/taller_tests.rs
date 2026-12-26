@@ -226,7 +226,8 @@ fn concave_prior_cut_keeps_island_and_separate_block_in_its_notch() {
     let u_part = u_shaped_region();
     assert!(u_part.area() > 0.0);
     let mat0 = secs2[0].material.as_ref().expect("material");
-    assert!(mat0.area() >= 72.0 - 1e-2, "expected untouched notch block (>= 72 mm^2), got {}", mat0.area());
+    let notch_area = mat0.intersect(&block_n).expect("notch intersect").area();
+    assert!(notch_area >= 72.0 - 1e-2, "expected untouched notch block (>= 72 mm^2), got {notch_area}");
 }
 
 /// Review 8087889881 SHOULD-FIX: with no stock stated (`stock: None`),
@@ -263,4 +264,60 @@ fn prior_cut_splitting_part_above_stock_does_not_refuse() {
     let mut top_only = vec![secs.pop().expect("top")];
     cut_sections(&mut top_only, &[prior], true).expect("part split above stock must not refuse");
     assert_eq!(super::slug::components(top_only[0].material.as_ref().expect("mat")).expect("comps").len(), 2);
+}
+
+/// Review 8094150156 BLOCKER: a tabbed die cut on `H` (x 15..25, y -5..5)
+/// after captured punch `U` must refuse when the tab at (19.33, -5) (width 2)
+/// loses steel to `U`, while a tab placed clear of `U` at (22.5, -5) passes.
+#[test]
+fn tabbed_die_losing_tab_steel_to_prior_cut_is_refused() {
+    let tp_u = u_shaped_path();
+    let plate = rect(-50.0, -30.0, 50.0, 30.0).difference(&rect(15.0, -5.0, 25.0, 5.0)).expect("plate");
+    let stock = rect(-50.0, -30.0, 50.0, 30.0);
+    let prior = PriorCut { name: "U", path: &tp_u, kerf_offset: K, skim_offsets: &[], side: CutSide::Punch, taper: false, z_span: (0.0, 12.0) };
+    let mut secs = stock_rows(&plate, [stock.clone(), stock.clone(), stock]);
+    cut_sections(&mut secs, &[prior], true).expect("cut_sections tabbed die");
+
+    // Tab centred at (19.33, -5) with width 2 (x 18.33..20.33): overlaps U's removed region.
+    let p = |x: f64, y: f64| Point3::new(x, y, 0.0);
+    let make_die = |tx: f64| {
+        let start = Point2::new(tx + 1.0, 0.0);
+        let mut b = PathBuilder::new(p(start.x, start.y));
+        for (x, y) in [(tx + 1.0, -4.8), (24.8, -4.8), (24.8, 4.8), (15.2, 4.8), (15.2, -4.8), (tx - 1.0, -4.8), (tx + 1.0, -4.8), (start.x, start.y)] {
+            b.push(MoveKind::Feed, p(x, y), None);
+        }
+        (start, b.finish())
+    };
+    let (s_bad, tp_bad) = make_die(19.33);
+    let v_bad = job(CutSide::Die, &tp_bad, s_bad, secs.clone(), Some(6));
+    assert!(
+        matches!(v_bad.findings.as_slice(), [WireFinding::TabsDoNotHold { z, .. }] if (*z - 0.001).abs() < 1e-9),
+        "expected TabsDoNotHold (lost tab steel) at 19.33, got: {v_bad:?}"
+    );
+    let (s_ok, tp_ok) = make_die(22.5);
+    let v_ok = job(CutSide::Die, &tp_ok, s_ok, secs, Some(6));
+    assert!(v_ok.findings.is_empty(), "tab clear of U at 22.5 must pass, got: {v_ok:?}");
+}
+
+/// Review 8094150156 NIT: an open earlier cut removes only its kerf (not its
+/// enclosed interior), and `z_span` leaves sections outside the span untouched.
+#[test]
+fn open_prior_cut_keeps_enclosed_interior_and_z_span_guard_holds() {
+    let stock = square(15.0);
+    let part = square(10.0);
+    let start = Point2::new(-12.0, 0.0);
+    let tp = path(5.0 + K, start);
+
+    // Open cut crossing around the 5 mm square keeps the interior intact.
+    let prior_open = PriorCut { name: "OpenLoop", path: &tp, kerf_offset: K, skim_offsets: &[], side: CutSide::Open, taper: false, z_span: (0.0, 12.0) };
+    let mut secs_open = stock_rows(&part, [stock.clone(), stock.clone(), stock.clone()]);
+    cut_sections(&mut secs_open, &[prior_open], false).expect("cut_sections open");
+    assert!(secs_open[0].material.as_ref().expect("mat").contains(Point2::new(0.0, 0.0)), "open cut must keep enclosed interior");
+
+    // Prior cut restricted to z_span (10..12) leaves z=0.001 and z=6.0 intact.
+    let prior_hi = PriorCut { name: "HighOnly", path: &tp, kerf_offset: K, skim_offsets: &[], side: CutSide::Punch, taper: false, z_span: (10.0, 12.0) };
+    let mut secs_hi = stock_rows(&part, [stock.clone(), stock.clone(), stock]);
+    cut_sections(&mut secs_hi, &[prior_hi], false).expect("cut_sections z_span");
+    assert!(secs_hi[0].material.as_ref().expect("mat0").contains(Point2::new(0.0, 0.0)), "z=0.001 outside z_span must stay intact");
+    assert!(!secs_hi[2].material.as_ref().expect("mat2").contains(Point2::new(0.0, 0.0)), "z=11.999 inside z_span must be cut");
 }
