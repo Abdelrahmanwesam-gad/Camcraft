@@ -21,12 +21,6 @@ use super::{OpParams, SrcRef};
 use crate::geometry::Point3;
 use crate::verify::Mode;
 
-/// Whether #9281 judges the rapids of this op at a copy of its folder: the
-/// whole tool counts, so a path that goes down has one in question.
-fn at_a_copy(params: &OpParams) -> bool {
-    !matches!(params.kind().info().mode, Mode::Radial | Mode::Rotary | Mode::Revolve)
-}
-
 /// Whether this op can hold a rapid that #9001 judges.
 fn applies(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> bool {
     if matches!(params.kind().info().mode, Mode::Undercut | Mode::Radial | Mode::Rotary | Mode::Revolve) {
@@ -77,6 +71,18 @@ fn lowest_and_top(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpP
     (low.is_finite() && top.is_finite()).then_some((low, top))
 }
 
+/// #9281, #9319: a member of a folder that is posted at more than its own place is read at each copy, on the stock that the program ahead
+/// leaves there. Each other operation writes nothing here, so a project without a pattern folder keeps its stamps. `true` for a member.
+fn write_copies(world: &World, op_name: &str, setup: Option<&str>, places: &[[f64; 3]], h: &mut std::hash::DefaultHasher) -> bool {
+    let copies = places != [[0.0; 3]];
+    if copies && !skip_salt() {
+        h.write(b"each-rapid-at-each-copy-9281");
+        places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
+        crate::rest::write_ahead(world, op_name, setup, h);
+    }
+    copies
+}
+
 /// Write the salt into `h` where [`applies`] holds.
 pub(in crate::operation) fn write(
     world: &World,
@@ -87,13 +93,7 @@ pub(in crate::operation) fn write(
     h: &mut std::hash::DefaultHasher,
 ) {
     let places = crate::rest::places(world, op_name);
-    let copies = places != [[0.0; 3]];
-    if !skip_salt() && copies && at_a_copy(params) {
-        // #9281: each rapid of the whole tool is read at each copy.
-        h.write(b"each-rapid-at-each-copy-9281");
-        places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
-        crate::rest::write_places_ahead(world, op_name, setup, h);
-    }
+    let copies = write_copies(world, op_name, setup, &places, h);
     if !skip_salt() && applies(world, tool_name, setup, src, params) {
         // #9049 changed the text: a verdict of the law before it can miss a
         // contact at the corner of a cell.
@@ -280,6 +280,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// #9281: an operation in no folder writes nothing for its copies, and one in a folder does.
+    #[test]
+    fn only_a_member_of_a_folder_with_copies_writes_them() {
+        use crate::commands::{CreateOperation, CreatePatternFolder};
+        use crate::schema::PatternKind;
+        let w = world(19.0);
+        let mut h = History::default();
+        for name in ["In", "Out"] {
+            h.execute(&w, CreateOperation::new(&w, name, "EM8", SrcRef::Stock, face(11.0, None)).expect("operation"));
+        }
+        let kind = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: 90.0 };
+        h.execute(&w, CreatePatternFolder::new(&w, &kind, Default::default(), &["In".to_owned()]).expect("folder"));
+        let wrote = |name: &str| {
+            let mut d = std::hash::DefaultHasher::new();
+            let copies = write_copies(&w, name, None, &crate::rest::places(&w, name), &mut d);
+            assert_eq!(copies, d.finish() != std::hash::DefaultHasher::new().finish());
+            copies
+        };
+        assert!(wrote("In") && !wrote("Out") && !wrote("no such operation"));
     }
 
     /// A side plane reads the block's own height along the tool: 50 mm of

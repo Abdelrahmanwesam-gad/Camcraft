@@ -9,11 +9,12 @@
 
 use std::hash::Hasher;
 
+use flecs_ecs::core::EntityViewGet;
 use flecs_ecs::prelude::World;
 
 use super::across::{Chain, Segment, carried_body, chain_of};
-use super::ahead::Ahead;
-use super::copies::{MOST_MOVES, V, all_places, moved};
+use super::ahead::{Ahead, digest_of};
+use super::copies::{MOST_MOVES, Placing, V, all_places, moved, places};
 use super::stock_state::load_moves;
 use crate::stock_sim::carry_overlap::Solid;
 
@@ -63,19 +64,57 @@ impl OnePart {
 /// `a` at each copy of its folder, on or off: so a copy that goes on or off changes no proof, and the part is never larger than it is.
 /// None for an operation that has no moves or no width to read, and for too much work.
 fn at_all_copies(world: &World, a: &Ahead, work: &mut usize) -> Option<Vec<Ahead>> {
-    let mut a = a.clone();
-    if !a.cut {
-        // A folder with copy 1 off counts for no reader (#9101), so its moves are not in the chain.
-        a.cut = true;
-        load_moves(world, std::slice::from_mut(&mut a));
-        let mut h = std::hash::DefaultHasher::new();
-        a.moves.iter().flat_map(|m| [m.from, m.to]).flat_map(|p| [p.x, p.y, p.z]).for_each(|v| h.write_u64(v.to_bits()));
-        a.path = h.finish();
-    }
+    let a = as_read(world, a, true);
     let places = all_places(world, &a.name);
     *work = work.saturating_add(a.moves.len().saturating_mul(places.len()));
     if a.moves.is_empty() || a.radius.is_nan() || a.radius <= 0.0 || *work > MOST_MOVES {
         return None;
     }
     places.into_iter().map(|v| moved(&a, v)).collect()
+}
+
+/// `a` as the readings at a copy take it. One of a folder with copy 1 off counts for no other reader (#9101), so its path is not in the
+/// chain and is put in here. `with_moves`: the moves of such a one too.
+fn as_read(world: &World, a: &Ahead, with_moves: bool) -> Ahead {
+    let mut a = a.clone();
+    if !a.cut {
+        a.cut = true;
+        a.path = path_of(world, &a.name).0;
+        if with_moves {
+            load_moves(world, std::slice::from_mut(&mut a));
+        }
+    }
+    a
+}
+
+/// The signatures of the path of `name` and of its tool axes.
+fn path_of(world: &World, name: &str) -> (u64, u64) {
+    let sigs = crate::model::find_by_name(world, name).and_then(|e| e.entity_view(world).try_get::<&crate::schema::Toolpath>(|t| (t.path_sig(), t.pose_sig())));
+    sigs.unwrap_or((0, 0))
+}
+
+/// For the stamp of a member of a folder: all that the readings at its copies take from the program ahead and from the stock. Each
+/// operation goes in as [`as_read`] gives it, counted by the other readers or not, with each place of its folder and the ones that are on.
+pub(crate) fn write_ahead(world: &World, name: &str, setup: Option<&str>, h: &mut std::hash::DefaultHasher) {
+    if crate::operation::write_setup_stock(world, setup, h).is_none() {
+        h.write(b"no stock to read");
+    }
+    let Ok(chain) = chain_of(world, name, setup, false) else { return h.write(b"the program ahead is refused") };
+    let placing = Placing::of(world, name);
+    chain.term(world, h);
+    let put = |places: Vec<V>, h: &mut std::hash::DefaultHasher| {
+        h.write_usize(places.len());
+        places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
+    };
+    for s in &chain.segments {
+        for a in s.ops.iter().filter(|a| !a.suppressed) {
+            h.write_u64(digest_of(&[as_read(world, a, false)]));
+            h.write_u64(path_of(world, &a.name).1);
+            // One of the same folder cuts each copy itself.
+            h.write_u8(u8::from(placing.as_ref().is_some_and(|p| p.with(a))));
+            put(all_places(world, &a.name), h);
+            put(places(world, &a.name), h);
+        }
+        h.write_u8(0xfe);
+    }
 }

@@ -325,11 +325,6 @@ pub(super) fn term(world: &World, name: &str, chain: &Chain) -> Option<u64> {
         crate::operation::write_setup_stock(world, Some(&setup), &mut h)?;
     }
     h.write(b"camcraft-pattern-copies-9212");
-    if chain.cut_before() {
-        // Also one that does not count: it can end the proof of one part.
-        h.write(b"one-part-9319");
-        chain.ops().for_each(|a| { h.write(a.name.as_bytes()); h.write(&[0, u8::from(a.suppressed), u8::from(a.cut)]) });
-    }
     let put = |places: &mut dyn Iterator<Item = V>, h: &mut std::hash::DefaultHasher| {
         let all: Vec<V> = places.collect();
         h.write_usize(all.len());
