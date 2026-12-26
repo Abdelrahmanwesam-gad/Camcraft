@@ -42,6 +42,9 @@ another body.
 - Two correct jobs come back: closed bodies that share whole faces (the five boxes of
   #9308), and a bore in a file with 3 decimals.
 
+**The cost in time.** The closed test of a model of 482,400 facets takes 4.5 s in a debug
+build, the first time. A release build was not measured.
+
 **Known limits.**
 
 - Models of users were not measured.

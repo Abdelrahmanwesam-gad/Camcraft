@@ -61,6 +61,14 @@ fn a_model_that_is_not_surely_closed_is_solid_through_its_bounds() {
         tube((-7.38, 8.62), (-11.38, 8.62), z),
         tube((-11.07, -7.07), (-3.07, 8.93), z),
     ];
+    // Each wall and its copy, cut along the other diagonal, are closed with no volume.
+    let loose: Vec<Triangle> = [((-9.0, -10.0), (9.0, -10.0)), ((10.0, -9.0), (10.0, 9.0)), ((9.0, 10.0), (-9.0, 10.0)), ((-10.0, 9.0), (-10.0, -9.0))]
+        .iter()
+        .flat_map(|((x0, y0), (x1, y1))| {
+            let [a, b, c, d] = [(*x0, *y0, 0.0), (*x1, *y1, 0.0), (*x1, *y1, 30.0), (*x0, *y0, 30.0)].map(|(x, y, z)| Point3::new(x, y, z));
+            [Triangle::new(a, b, c), Triangle::new(a, c, d), Triangle::new(a, d, b), Triangle::new(b, d, c)]
+        })
+        .collect();
     let twice = block((-10.0, 10.0), (-10.0, 10.0), z);
     for (what, facets) in [
         ("open at its top and bottom", one()),
@@ -73,6 +81,7 @@ fn a_model_that_is_not_surely_closed_is_solid_through_its_bounds() {
         ("two-sided, an edge in common with a closed box", [two_sided(&one()), block((10.0, 20.0), (10.0, 20.0), z)].concat()),
         ("three, one in", three.concat()),
         ("one closed body two times", [twice.clone(), twice].concat()),
+        ("four two-sided walls that do not touch", loose),
     ] {
         assert!(closed_bodies(&facets, CLOSE_TOL).is_none(), "{what}: not surely closed");
         for (over, carried, top) in [("the channel", channel(), 20.0), ("a low block", block((-30.0, 30.0), (-30.0, 30.0), (0.0, 10.0)), 30.0)] {
