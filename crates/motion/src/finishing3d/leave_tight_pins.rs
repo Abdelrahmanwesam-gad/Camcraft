@@ -1,7 +1,9 @@
 //! #8072: pins of the reading after its first review. A slot that the pass
 //! stays out of, walls with draft, the grown ball's search against a plain
 //! search of our own, the lattice, the top, rapids, winding, ties, and the
-//! cancel. Self-made parts. Provenance: our own tests.
+//! cancel. After the second review: a lid, the plain check of the place, an
+//! allowance that prints as zero, a pit of three walls. Self-made parts.
+//! Provenance: our own tests.
 
 use super::tests::{along_y, fp, run, slot, stock_on, R};
 use super::*;
@@ -32,11 +34,11 @@ fn drafted(floor: f64, draft: f64, dx: f64, turn: f64) -> Vec<Triangle> {
 fn a_slot_that_the_pass_stays_out_of_is_named_on_its_floor() {
     let part = slot(6.4);
     let path = lines(&[-8.0, 8.0], 10.0 + R + 0.3);
-    let found = tight_spot(&part, &path, &fp(), leave(0.3), None).expect("read").expect("the slot is named");
+    let found = tight_spot(&part, None, &path, &fp(), leave(0.3), None).expect("read").expect("the slot is named");
     assert!((found.at.z - 4.0).abs() < 1e-9 && found.at.x.abs() < 3.2, "on the floor: {found:?}");
     assert!((found.kept - stock_on(&path, found.at)).abs() < 1e-9 && found.kept > 6.0, "{found:?}");
     // A slot that takes the grown ball too is the pass's own miss.
-    assert_eq!(tight_spot(&slot(8.0), &path, &fp(), leave(0.3), None).expect("read"), None);
+    assert_eq!(tight_spot(&slot(8.0), None, &path, &fp(), leave(0.3), None).expect("read"), None);
 }
 
 /// Between walls that lean a little the ball wedges over the floor, or just
@@ -152,9 +154,11 @@ fn plain_gap(tris: &[Triangle], p: Point3, rho: f64) -> f64 {
 
 /// A rippled relief (the part of the first review's finding): the grown
 /// ball's search must not say "does not fit" where a plain search of the
-/// same ball comes within 0.03 mm.
+/// same ball comes within 0.03 mm. It needs the start toward the real
+/// ball's centre and the aim from each rest; the other starts change
+/// nothing here.
 #[test]
-fn the_grown_ball_is_searched_from_several_sides() {
+fn the_grown_ball_is_aimed_at_the_place_again_from_each_rest() {
     let z = |x: f64, y: f64| 9.0 + 2.2 * (x * 0.55 + 0.3 * y).sin() * (y * 0.4).cos() + 0.8 * (x * 1.1 - y * 0.7).sin();
     let p = |i: i32, j: i32| Point3::new(f64::from(i), f64::from(j), z(f64::from(i), f64::from(j)));
     let part: Vec<Triangle> = (-18..18)
@@ -169,7 +173,8 @@ fn the_grown_ball_is_searched_from_several_sides() {
         let Some(c) = ground.stand(q, n, R) else { continue };
         for at in ground.touched(c, R, |_| true) {
             asked += 1;
-            if ground.gap(at, c, R + s, fits) > fits {
+            // The search from the sides only, with no walk after it.
+            if ground.aimed(at, c, R + s, fits).0 > fits {
                 said += 1;
                 let plain = plain_gap(&part, at, R + s);
                 assert!(plain > 0.03, "at {at:?} the search says no fit, and a plain search comes within {plain}");
@@ -208,4 +213,82 @@ fn in_a_slot_that_gets_wider_the_grown_ball_comes_from_the_wide_side() {
         }
     }
     assert!(asked > 20 && said > 0 && said < asked, "{said} of {asked}");
+}
+
+/// The slot's floor is a lid over an opening: the model's own facets have
+/// no floor. A place on the lid is not named: the place is on a wall, where
+/// the ball that stands on the lid touches it. With the floor as the model's
+/// own, the floor is named.
+#[test]
+fn a_place_on_a_lid_is_not_named() {
+    let (part, path) = (slot(6.4), lines(&[-8.0, 8.0], 10.0 + R + 0.3));
+    let own: Vec<Triangle> = part.iter().copied().filter(|t| [t.a, t.b, t.c].iter().any(|p| p.z > 4.0 + 1e-9)).collect();
+    assert_eq!(own.len(), part.len() - 2, "all but the floor");
+    let wall = tight_spot(&part, Some(&own), &path, &fp(), leave(0.3), None).expect("read").expect("a wall is named");
+    assert!((wall.at.z - 4.0 - R).abs() < 1e-3 && (wall.at.x.abs() - 3.2).abs() < 1e-9, "on a wall, not on the lid: {wall:?}");
+    let whole = tight_spot(&part, Some(&part), &path, &fp(), leave(0.3), None).expect("read").expect("the floor is named");
+    assert_eq!(Some(whole), tight_spot(&part, None, &path, &fp(), leave(0.3), None).expect("read"));
+    assert!((whole.at.z - 4.0).abs() < 1e-9, "{whole:?}");
+}
+
+/// A place is named only after a plain search of the grown ball's stands
+/// finds none within the gate. At the open end of a slot the ball comes down
+/// past the end of the part, and from there it reaches the first of the
+/// floor: the push-out search does not find that way, the plain one does.
+#[test]
+fn a_place_that_a_plain_search_reaches_is_not_named() {
+    let (part, s) = (slot(6.9), 0.5);
+    let fits = 0.05 + s * s / (R + s);
+    let path = lines(&[0.0], 6.0 + R);
+    let found = tight_spot(&part, None, &path, &fp(), leave(s), None).expect("read").expect("the floor, away from its ends");
+    let plain = plain_gap(&part, found.at, R + s);
+    assert!(plain > fits && found.at.y.abs() < 11.0, "{found:?}: a plain search comes within {plain}");
+    // The first place read lies 0.375 mm from the end, and is reached.
+    let first = Point3::new(found.at.x, -11.625, 4.0);
+    assert!(plain_gap(&part, first, R + s) < fits, "{}", plain_gap(&part, first, R + s));
+    // The parts of the second review where the push-out search stopped 0.02
+    // to 0.03 mm short: a slot that gets wider, and two round bosses.
+    let field = |nx: i32, ny: i32, z: &dyn Fn(f64, f64) -> f64| -> Vec<Triangle> {
+        let p = |i: i32, j: i32| (34.0 * f64::from(i) / f64::from(nx) - 17.0, 26.0 * f64::from(j) / f64::from(ny) - 13.0);
+        let p = |i: i32, j: i32| Point3::new(p(i, j).0, p(i, j).1, z(p(i, j).0, p(i, j).1));
+        (0..nx).flat_map(|i| (0..ny).map(move |j| (i, j))).flat_map(|(i, j)| [Triangle::new(p(i, j), p(i + 1, j), p(i + 1, j + 1)), Triangle::new(p(i, j), p(i + 1, j + 1), p(i, j + 1))]).collect()
+    };
+    let wider = field(120, 5, &|x, y| 17.49 + 2.51 * ((x.abs() - 1.528 - 0.048 * (y + 15.0)) / 0.54).clamp(0.0, 1.0));
+    let boss = |x: f64, y: f64, side: f64| ((4.76 - x.hypot(y - side * 7.794)) / 0.21).clamp(0.0, 1.0);
+    let bosses = field(62, 48, &|x, y| 10.0 + 2.49 * boss(x, y, 1.0).max(boss(x, y, -1.0)));
+    for (part, d, s) in [(wider, 3.0, 1.0), (bosses, 6.0, 0.5)] {
+        let job = Finish3DParams { tool_diameter: d, tolerance: 0.03, top_z: 20.5, clearance_z: 34.0, bottom_z: 0.5, waterlines: false, ..fp() };
+        let fits = 0.03 + s * s / (d * 0.5 + s);
+        if let Some(found) = run(&part, &job, s, None).1 {
+            let plain = plain_gap(&part, found.at, d * 0.5 + s);
+            assert!(plain > fits - 1e-3, "{found:?}: a plain search comes within {plain} of it, the gate is {fits}");
+        }
+    }
+}
+
+/// An allowance that prints as 0.000 mm is none, and the first that prints
+/// as more is read.
+#[test]
+fn an_allowance_that_prints_as_zero_reads_nothing() {
+    // 6.0006 wide: the ball fits, with 0.0005 around it (6.001) it does not.
+    let (part, path) = (slot(6.0006), lines(&[-8.0, 8.0], 10.0 + R + 0.3));
+    for s in [0.0, -0.0, 1e-9, 1e-7, 0.000_499] {
+        assert_eq!(tight_spot(&part, None, &path, &fp(), leave(s), None).expect("read"), None, "{s}");
+    }
+    let found = tight_spot(&part, None, &path, &fp(), leave(0.0005), None).expect("read").expect("0.0005 mm prints as 0.001");
+    assert!((found.at.z - 4.0).abs() < 1e-9, "{found:?}");
+}
+
+/// A pit of three walls whose edges lean 8 degrees: the push solves the three
+/// together, so the ball comes to rest at the one point that touches all.
+#[test]
+fn a_ball_in_a_pit_of_three_leaning_walls_comes_to_rest() {
+    let a = f64::to_radians(8.0);
+    let rim = |k: i32| f64::to_radians(90.0 + 120.0 * f64::from(k)).sin_cos();
+    let rim = |k: i32| Point3::new(40.0 * a.tan() * rim(k).1, 40.0 * a.tan() * rim(k).0, 40.0);
+    let part: Vec<Triangle> = (0..3).map(|k| Triangle::new(Point3::new(0.0, 0.0, 0.0), rim(k), rim(k + 1))).collect();
+    let ground = Ground { sups: build_sups(&part, 1.0), top: 60.0, bottom: 0.0, area: None };
+    let c = ground.rest(Point3::new(0.05, 0.02, 14.0), 1.0).expect("a rest");
+    let off: Vec<f64> = part.iter().map(|t| dist(closest_pt_tri(c, &[t.a, t.b, t.c]), c)).collect();
+    assert!(off.iter().all(|d| (d - 1.0).abs() < 1e-4) && c.x.hypot(c.y) < 1e-3, "{c:?} {off:?}");
 }

@@ -65,26 +65,41 @@ law (f).
 
 ## #8072 - the note on narrow ground
 
-**Decided.** A 3D Finish that leaves stock names one place where the tool
-goes in and the tool with that stock around it does not: of the places that
-it read, the one where the pass stays farthest off the model. It is a note
+**Decided.** A 3D Finish that leaves stock names one place where the ball of
+the tool goes in and the ball with that stock around it does not: of the
+places that it read, the one where the pass stays farthest off the model. It is a note
 of the operation: it changes no move, no verdict and no posted line.
 
 > 3D Finish: narrow ground keeps more than the 0.300 mm stock to leave - the
-> tool fits at X-8.62 Y-0.12 Z8.00 (mm, model coordinates; one of the places
-> that keep as much), but not with that stock around it: this pass stays
-> 6.983 mm off the model there
+> tool's ball fits at X-8.62 Y-0.12 Z8.00 (mm, model coordinates; one of the
+> places that keep as much), but not with that stock around it: this pass
+> stays 6.983 mm off the model there
 
 **Why a note.** On such ground the pass keeps more than the allowance. That
 is not a gouge, and `verify` says nothing: the ball never came near it. The
 next finish pass meets the full amount, so the user must know it. A hold
 would refuse a correct semi-finish.
 
-- **Where the tool itself fits.** A place is named when the tool touches the
+- **Where the ball itself fits.** A place is named when the ball touches the
   model there, the pattern cuts ground of that slope, the ball grown by the
   allowance cannot come as near, and the finished path does leave more. All
-  four are read. Ground that is too narrow for the tool itself, or that the
+  four are read. Ground that is too narrow for the ball itself, or that the
   area, the top or the bottom keeps the tool from, is not named.
+- **Only the ball is read.** "Fits" is said of the ball. The shank and the
+  holder are not read: in a slot that is deeper than the flutes, or narrower
+  than the shank, the note can name a place that the whole tool does not
+  reach. The note says "the tool's ball" for that reason. The pass itself
+  keeps its own checks of shank and holder; the note changes none of them.
+- **A lid is no ground.** With "Fill openings" the pass is cut on the model
+  with lids over its openings, and the ball of the reading stands on a lid as
+  the pass does. A point of a lid is not named: the reading gets the model's
+  own facets too, and a place that is not on one of them is dropped. Where
+  the ball on a lid also touches a wall of the model, that point of the wall
+  can be named.
+- **An allowance that prints as zero gives no note.** The note prints the
+  allowance to 0.001 mm. Under 0.0005 mm it would read "more than the 0.000
+  mm stock to leave", so the reading returns nothing. 0.0005 mm is the first
+  value that is read.
 - **The pass need not stand over the place.** A slot that the grown ball
   cannot enter is the very case, and the pass stays out of it. The first
   version asked for a ball of the pass over the place and so named a lesser
@@ -98,14 +113,25 @@ would refuse a correct semi-finish.
   point, wherever the lattice falls. A push out of one wall at a time needs
   thousands of steps between walls that lean 1 or 2 degrees, so a push solves
   the last three facets together.
-- **The grown ball is searched from several sides.** One search finds the
-  rest nearest to its start, not to the place. The grown ball starts toward
-  the real ball's centre, straight up and along each facet of the place, and
-  is aimed at the place again from each rest. Then the nearest rest walks
-  toward the place in short steps, each one pushed out again: in a slot that
-  gets wider, the grown ball comes nearest from the wide side. A plain search
-  of our own is the pin, on a rippled relief and on such a slot: no place is
-  named where it comes nearer than the gate.
+- **The grown ball is searched twice.** First by push-out, which is cheap
+  and is asked for each place that could change the answer. One such search
+  finds the rest nearest to its start, not to the place. The grown ball
+  starts toward the real ball's centre, straight up and along each facet of
+  the place, and is aimed at the place again from each rest. Then the
+  nearest rest walks toward the place in short steps, each one pushed out
+  again. The pins need the first start, the aim from each rest and the walk;
+  no pin of ours needs the other starts, and they stay as a cheap second way.
+- **Then a plain search, before the place is named.** The push-out search
+  stopped 0.02 to 0.03 mm short of the gate in 3 of 614 notes of the second
+  review. So the place that would be named is asked once more: the grown
+  ball is dropped down each column of a square about the place, five times,
+  each time closer about the best stand. If a stand comes within the gate,
+  the place is not named, nor is any other place within the gate of that
+  stand, and the next place is asked; after 32 such stands the reading gives
+  no note. The statement of the note is therefore: two searches found no
+  stand of the grown ball within the gate of the place. The plain search
+  reads stands 0.09 mm apart at first for a 6 mm ball, so a narrower way in
+  can still be missed.
 - **The amount is this pass's.** It is the distance from the place to the
   nearest ball of this pass, read exactly. It stays only where no earlier
   operation took more: a smaller tool before this pass can have cleaned the
@@ -114,7 +140,7 @@ would refuse a correct semi-finish.
   keeps the same. The first one read is named, and the note says "one of the
   places that keep as much".
 - **Units and coordinates.** Each length is in the document's unit, and the
-  unit is named. The place is in model coordinates, those of the path before
+  unit is named. A coordinate that rounds to zero is printed with no sign. The place is in model coordinates, those of the path before
   the work offset is taken off at the post. An operation planned in a turned
   frame (a tilted plane, a work offset rotated about Z) gives the place in
   that frame, and the note says "the turned frame of this operation".
@@ -127,6 +153,14 @@ would refuse a correct semi-finish.
   extent of the pass plus the ball radius. The note gives a place that was
   read. It does not say that no other place exists or that no place keeps
   more, and a pocket under an overhang is not read.
+- **No note is no proof.** A tight place between two columns of the lattice
+  is missed, and so no note does not say that the part has no tight place.
+  On the 1840 own jobs of the second review, its check found a tight place
+  where no note came in 4 jobs with no filled opening: 3 at the second head
+  already (a slot under an inch document, two slots with draft), and 1 more
+  now, two round bosses, where the plain search reaches each place that was
+  read and the tight ground, 0.2 mm wide, lies between two columns. In 4
+  more jobs with filled openings the place of the check lies on a lid.
 - **Saved projects.** The note is made when the operation is generated. A
   project saved before this change shows it only after the operation is
   generated again.
@@ -154,6 +188,7 @@ large meshes are in the pull request.
   miss a place that keeps more.
 
 **Cost to change later.** Low. `finishing3d/leave_tight.rs` holds the
-reading, `leave_tight_pass.rs` the pass and the lattice, and
+reading, `leave_tight_pass.rs` the pass and the lattice, `leave_tight_step.rs`
+the push, `leave_tight_plain.rs` the plain search and the lid rule, and
 `operation/finish3d_tool.rs` the text, with one call in the 3D Finish
 generator.

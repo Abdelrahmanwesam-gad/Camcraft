@@ -71,7 +71,7 @@ fn vee(half: f64) -> Vec<Triangle> {
 pub(super) fn run(part: &[Triangle], fp: &Finish3DParams, s: f64, area: Option<&Region>) -> (Toolpath, Option<TightSpot>) {
     let leave = Leave::of(s).expect("an allowance");
     let path = leave.lift(parallel(part, &leave.plan(fp).expect("plan")).expect("path"));
-    let spot = tight_spot(part, &path, fp, leave, area).expect("read");
+    let spot = tight_spot(part, None, &path, fp, leave, area).expect("read");
     (path, spot)
 }
 
@@ -158,7 +158,7 @@ fn a_pattern_answers_for_the_ground_it_cuts() {
     let read = |part: &[Triangle]| {
         let leave = Leave::of(0.3).expect("an allowance");
         let path = leave.lift(super::super::waterline(part, &leave.plan(&fp).expect("plan")).expect("path"));
-        tight_spot(part, &path, &fp, leave, None).expect("read")
+        tight_spot(part, None, &path, &fp, leave, None).expect("read")
     };
     assert_eq!(read(&slot(14.0)), None, "the floor of a wide slot");
     let found = read(&slot(6.4)).expect("the walls of the narrow slot");
@@ -200,7 +200,7 @@ fn no_allowance_and_a_pattern_of_chosen_ground_read_nothing() {
         (FinishPattern::Waterline, true),
         (FinishPattern::Scallop, true),
     ] {
-        let found = tight_spot(&part, &path, &Finish3DParams { pattern, ..fp() }, leave, None).expect("read");
+        let found = tight_spot(&part, None, &path, &Finish3DParams { pattern, ..fp() }, leave, None).expect("read");
         assert_eq!(found.is_some(), reads, "{pattern:?}");
     }
 }
@@ -208,7 +208,7 @@ fn no_allowance_and_a_pattern_of_chosen_ground_read_nothing() {
 #[test]
 fn a_path_with_no_cut_reads_nothing() {
     let leave = Leave::of(0.3).expect("an allowance");
-    assert_eq!(tight_spot(&slot(6.4), &Toolpath::new(Vec::new()), &fp(), leave, None).expect("read"), None);
+    assert_eq!(tight_spot(&slot(6.4), None, &Toolpath::new(Vec::new()), &fp(), leave, None).expect("read"), None);
 }
 
 /// One cut along the middle of a slot that the grown ball does not enter.
@@ -221,7 +221,7 @@ fn the_path_answers_at_the_points_that_the_tool_touches() {
     let read = |z: f64| {
         let at = |y: f64| Point3::new(0.0, y, z);
         let path = Toolpath::new(vec![Move::new(MoveKind::Feed, at(-12.0), at(12.0), Some(1000.0))]);
-        tight_spot(&part, &path, &fp(), leave, None).expect("read")
+        tight_spot(&part, None, &path, &fp(), leave, None).expect("read")
     };
     let high = read(6.0).expect("a cut 2 mm over the floor");
     assert!((high.at.z - 4.0).abs() < 1e-9 && high.kept > 1.9, "{high:?}");
@@ -243,15 +243,15 @@ fn steep_ground_with_no_wall_rings_is_not_named() {
 #[test]
 fn ground_over_the_top_is_not_named_and_a_rapid_is_no_cut() {
     let (part, beside) = (slot(6.4), lines(&[-8.0, 8.0], 10.0 + R + 0.3));
-    assert!(tight_spot(&part, &beside, &fp(), leave(0.3), None).expect("read").is_some());
+    assert!(tight_spot(&part, None, &beside, &fp(), leave(0.3), None).expect("read").is_some());
     let low = Finish3DParams { top_z: 3.0, ..fp() };
-    assert_eq!(tight_spot(&part, &beside, &low, leave(0.3), None).expect("read"), None, "the slot's floor is over the top");
+    assert_eq!(tight_spot(&part, None, &beside, &low, leave(0.3), None).expect("read"), None, "the slot's floor is over the top");
     let mut rapid = beside.clone();
     let at = |y: f64| Point3::new(0.0, y, 4.0);
     rapid.moves.push(Move::new(MoveKind::Rapid, at(-12.0), at(12.0), None));
-    assert_eq!(tight_spot(&part, &rapid, &fp(), leave(0.3), None).expect("read"), tight_spot(&part, &beside, &fp(), leave(0.3), None).expect("read"));
+    assert_eq!(tight_spot(&part, None, &rapid, &fp(), leave(0.3), None).expect("read"), tight_spot(&part, None, &beside, &fp(), leave(0.3), None).expect("read"));
     rapid.moves.push(Move::new(MoveKind::Feed, at(-12.0), at(12.0), Some(1000.0)));
-    assert_eq!(tight_spot(&part, &rapid, &fp(), leave(0.3), None).expect("read"), None, "a cut along the floor cleans it");
+    assert_eq!(tight_spot(&part, None, &rapid, &fp(), leave(0.3), None).expect("read"), None, "a cut along the floor cleans it");
 }
 
 /// Of places that keep the same, the first one read is named, and the spot
@@ -273,10 +273,10 @@ fn of_places_that_keep_alike_the_first_is_named() {
     let part = slot(6.4);
     let up = |y: f64, z: f64| Point3::new(-8.0, y, z);
     let leaning = Toolpath::new(vec![Move::new(MoveKind::Feed, up(-12.0, 10.3), up(12.0, 14.3), Some(1000.0)), Move::new(MoveKind::Feed, Point3::new(8.0, -12.0, 20.0), Point3::new(8.0, 12.0, 20.0), Some(1000.0))]);
-    let one = tight_spot(&part, &leaning, &fp(), leave(0.3), None).expect("read").expect("the slot");
+    let one = tight_spot(&part, None, &leaning, &fp(), leave(0.3), None).expect("read").expect("the slot");
     assert!(!one.alike && one.at.y > 11.0 && (one.kept - stock_on(&leaning, one.at)).abs() < 1e-9, "{one:?}");
     let turned: Vec<Triangle> = part.iter().map(|t| Triangle::new(t.a, t.c, t.b)).collect();
-    assert_eq!(tight_spot(&turned, &leaning, &fp(), leave(0.3), None).expect("read"), Some(one));
+    assert_eq!(tight_spot(&turned, None, &leaning, &fp(), leave(0.3), None).expect("read"), Some(one));
 }
 
 /// The distance to the pass is the exact one, near and far, and the columns
@@ -299,6 +299,12 @@ fn the_pass_is_read_exactly_and_the_lattice_is_a_quarter_radius() {
             }
         }
     }
+    // A piece is binned by its middle: its end comes half a piece nearer.
+    // The piece two cells from `q` is the nearer one, by its end.
+    let cut = |a: (f64, f64), b: (f64, f64)| Move::new(MoveKind::Feed, Point3::new(a.0, a.1, -R), Point3::new(b.0, b.1, -R), Some(1000.0));
+    let two = Toolpath::new(vec![cut((0.0, 2.5), (3.0, 2.5)), cut((4.7, 0.1), (7.7, 0.1))]);
+    let far = Pass::of(&two, R, R).expect("a pass").kept(Point3::new(2.9, 0.1, 0.0), R, f64::NEG_INFINITY, f64::INFINITY);
+    assert!((far - (1.8 - R)).abs() < 1e-9, "{far}");
     let plate = along_y(&[(-9.0, 5.0), (9.0, 5.0)]);
     let cols = columns(&plate, &pass, R);
     assert_eq!(cols.len(), 24 * 32, "18 x 24 mm at 0.75 mm");
@@ -312,24 +318,24 @@ fn a_cancel_stops_the_reading_at_the_next_column() {
     let (part, beside) = (slot(6.4), lines(&[-8.0, 8.0], 10.0 + R + 0.3));
     let _serial = crate::parallel::BatchScope::install();
     let asked = AtomicUsize::new(0);
-    let quiet = read(&part, &beside, &fp(), leave(0.0), None, &|| {
+    let quiet = read(&part, None, &beside, &fp(), leave(0.0), None, &|| {
         asked.fetch_add(1, Ordering::Relaxed);
         Ok(())
     });
     assert!(matches!(quiet, Ok(None)) && asked.load(Ordering::Relaxed) == 0, "no allowance: no column is read");
-    let all = read(&part, &beside, &fp(), leave(0.3), None, &|| {
+    let all = read(&part, None, &beside, &fp(), leave(0.3), None, &|| {
         asked.fetch_add(1, Ordering::Relaxed);
         Ok(())
     });
     let columns = asked.swap(0, Ordering::Relaxed);
     assert!(all.expect("read").is_some() && columns > 500, "{columns} columns");
-    let stopped = read(&part, &beside, &fp(), leave(0.3), None, &|| if asked.fetch_add(1, Ordering::Relaxed) == 40 { Err(GenError::Cancelled) } else { Ok(()) });
+    let stopped = read(&part, None, &beside, &fp(), leave(0.3), None, &|| if asked.fetch_add(1, Ordering::Relaxed) == 40 { Err(GenError::Cancelled) } else { Ok(()) });
     assert!(matches!(stopped, Err(GenError::Cancelled)), "{stopped:?}");
     assert_eq!(asked.load(Ordering::Relaxed), 41, "no column is read after the cancel");
     // The door that the generator uses asks this thread's cancel flag.
     let _scope = crate::cancel::Scope::install(std::sync::Arc::new(AtomicBool::new(true)));
     let before = crate::cancel::inner_points_reached();
-    assert!(matches!(tight_spot(&part, &beside, &fp(), leave(0.3), None), Err(GenError::Cancelled)));
+    assert!(matches!(tight_spot(&part, None, &beside, &fp(), leave(0.3), None), Err(GenError::Cancelled)));
     assert_eq!(crate::cancel::inner_points_reached() - before, 1);
 }
 
@@ -339,7 +345,7 @@ fn geodesic_answers_for_steep_ground_with_the_switch_off() {
     for waterlines in [true, false] {
         let geodesic = Finish3DParams { pattern: FinishPattern::Geodesic, waterlines, ..fp() };
         assert!(cuts(&geodesic, true) && cuts(&geodesic, false), "{waterlines}");
-        let found = tight_spot(&vee(30.0), &lines(&[-8.0, 8.0], 14.0), &geodesic, leave(1.0), None).expect("read");
+        let found = tight_spot(&vee(30.0), None, &lines(&[-8.0, 8.0], 14.0), &geodesic, leave(1.0), None).expect("read");
         assert!(found.is_some(), "{waterlines}");
     }
 }

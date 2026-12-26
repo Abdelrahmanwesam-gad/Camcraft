@@ -13,14 +13,18 @@
 //! - the point is no higher than the top of the operation;
 //! - the pattern cuts ground of that slope ([`cuts`]), so a pass that leaves
 //!   nothing goes there;
+//! - the point lies on the model's own facets, not on a lid over an opening;
 //! - the ball grown by the allowance, set down on the same point from
 //!   several sides and aimed at it again from each rest, comes to rest
 //!   farther off than the gate below, or finds no rest;
 //! - the finished path keeps more than `s` there, past the gate. The pass
 //!   need not stand over the place: a slot that it stays out of is the case.
 //!
-//! The place that keeps the most is the one named. What it keeps is the
-//! distance to the nearest ball of this pass, read exactly.
+//! The place that keeps the most is the one named, after a plain search of
+//! the grown ball's stands about it (`plain`) finds none nearer than the gate
+//! either; else the next place is asked, `PLAIN` times at most. What it keeps
+//! is the distance to the nearest ball of this pass, read exactly. Only the
+//! ball is read: not the shank, not the holder.
 //!
 //! So ground that is too tight for the tool itself is not named: no pass of
 //! this tool cleans it, with an allowance or without.
@@ -39,7 +43,7 @@
 //!
 //! Between two walls that lean a little, pushes out of one facet at a time
 //! take thousands of steps. So a push also solves the last three facets
-//! together ([`out_of`]), which is one step for a wedge.
+//! together (`out_of`), which is one step for a wedge.
 //!
 //! Provenance: our own composition over this module's support questions; the
 //! push-out search is the textbook alternating projection onto offset
@@ -59,6 +63,11 @@ use super::support::{build_sups, closest_pt_tri, column_clear, Sup};
 #[path = "leave_tight_pass.rs"]
 mod pass;
 use pass::{columns, dist, Pass};
+#[path = "leave_tight_plain.rs"]
+mod plain;
+#[path = "leave_tight_step.rs"]
+mod step;
+use step::{along, dot, out_of, Side};
 
 /// Most pushes of one search: a ball that is not clear by then has no stand.
 const MAX_PUSHES: usize = 96;
@@ -83,6 +92,8 @@ const ALIKE: f64 = 5.0e-4;
 const APART: f64 = 0.01;
 /// The same amount, but for the noise of its arithmetic (mm).
 const TIE: f64 = 1.0e-9;
+/// Most places that the plain search is asked about.
+const PLAIN: usize = 32;
 
 /// One place that keeps more than the allowance: the model point that the
 /// tool touches, and the stock between it and the nearest ball of the pass.
@@ -111,15 +122,17 @@ fn cuts(fp: &Finish3DParams, shallow: bool) -> bool {
 /// The place of the finished `path` (upright, at its posted heights) that
 /// keeps the most of those read, or `None`. `fp` is the operation as stated:
 /// the real ball and heights. `area` is the region that holds the tool
-/// centre, if one does.
-pub fn tight_spot(facets: &[Triangle], path: &Toolpath, fp: &Finish3DParams, leave: Leave, area: Option<&Region>) -> Result<Option<TightSpot>, GenError> {
-    read(facets, path, fp, leave, area, &crate::cancel::check_inner)
+/// centre, if one does. `facets` is what the pass was cut on; where that is
+/// the model with lids over its openings, `own` is the model without them.
+/// An allowance that prints as 0.000 mm is none.
+pub fn tight_spot(facets: &[Triangle], own: Option<&[Triangle]>, path: &Toolpath, fp: &Finish3DParams, leave: Leave, area: Option<&Region>) -> Result<Option<TightSpot>, GenError> {
+    read(facets, own, path, fp, leave, area, &crate::cancel::check_inner)
 }
 
 /// [`tight_spot`]; `tick` is asked before each column and ends the reading.
-fn read(facets: &[Triangle], path: &Toolpath, fp: &Finish3DParams, leave: Leave, area: Option<&Region>, tick: &(dyn Fn() -> Result<(), GenError> + Sync)) -> Result<Option<TightSpot>, GenError> {
+fn read(facets: &[Triangle], own: Option<&[Triangle]>, path: &Toolpath, fp: &Finish3DParams, leave: Leave, area: Option<&Region>, tick: &(dyn Fn() -> Result<(), GenError> + Sync)) -> Result<Option<TightSpot>, GenError> {
     let (r, s) = (fp.tool_diameter * 0.5, leave.mm());
-    if s <= 0.0 || !(cuts(fp, true) || cuts(fp, false)) {
+    if s < ALIKE || !(cuts(fp, true) || cuts(fp, false)) {
         return Ok(None);
     }
     let enough = s + fp.tolerance + s * s / (r + s);
@@ -128,9 +141,11 @@ fn read(facets: &[Triangle], path: &Toolpath, fp: &Finish3DParams, leave: Leave,
     let ground = Ground { sups: build_sups(facets, r + s), top: top + r + s, bottom: fp.bottom_z + r, area };
     let columns = columns(facets, &pass, r);
     let rows: Vec<&[(Point3, Point3)]> = columns.chunks(256).collect();
-    let found = crate::parallel::map_parts(&rows, |row| {
+    // One row of columns, without the places within the gate of a stand of
+    // the grown ball that the plain search found.
+    let read_row = |row: &[(Point3, Point3)], stands: &[Point3]| {
         let mut found = Found::default();
-        for &(q, n) in *row {
+        for &(q, n) in row {
             tick()?;
             if pass.kept(q, r, enough, enough) <= enough {
                 continue;
@@ -141,24 +156,38 @@ fn read(facets: &[Triangle], path: &Toolpath, fp: &Finish3DParams, leave: Leave,
             let spots = |c: Point3| ground.touched(c, r, |shallow| cuts(fp, shallow)).into_iter().map(move |at| (at, c));
             for (at, c) in spots(c).chain(spots(low).filter(|_| low != c)) {
                 let kept = pass.kept(at, r, enough, f64::INFINITY);
-                if at.z > fp.top_z + TOUCH || kept <= enough || !found.asks(at, kept) {
+                if at.z > fp.top_z + TOUCH || kept <= enough || !found.asks(at, kept) || stands.iter().any(|g| dist(at, *g) <= r + enough) {
                     continue;
                 }
-                if ground.gap(at, c, r + s, enough - s) > enough - s {
-                    found.take(at, kept); // else the grown ball gets there too: the pattern's own miss
+                // A point of a lid is no ground. And where the grown ball gets too, the miss is the pattern's own.
+                if own.is_none_or(|m| plain::on(m, at)) && ground.gap(at, c, r + s, enough - s) > enough - s {
+                    found.take(at, kept);
                 }
             }
         }
         Ok(found)
-    })?;
-    let all = found.into_iter().fold(Found::default(), |mut all, part| {
-        all.next = all.next.max(part.next);
-        if let Some(t) = part.worst {
-            all.take(t.at, t.kept);
+    };
+    let mut parts = crate::parallel::map_parts(&rows, |row| read_row(row, &[]))?;
+    let mut stands = Vec::new();
+    for _ in 0..PLAIN {
+        let all = parts.iter().fold(Found::default(), |mut all, part| {
+            all.next = all.next.max(part.next);
+            if let Some(t) = part.worst {
+                all.take(t.at, t.kept);
+            }
+            all
+        });
+        let Some((t, k)) = all.worst.and_then(|t| Some((t, parts.iter().position(|part| part.worst.is_some_and(|w| w.at == t.at))?))) else { break };
+        let (near, stand) = ground.plain(t.at, r + s, enough - s);
+        if near > enough - s {
+            return Ok(all.spot());
         }
-        all
-    });
-    Ok(all.spot())
+        // The grown ball gets there: the row is read again without the
+        // places that this stand of it reaches.
+        stands.push(stand);
+        parts[k] = read_row(rows[k], &stands)?;
+    }
+    Ok(None)
 }
 
 /// The place that keeps the most so far, and the most that another keeps.
@@ -200,9 +229,6 @@ struct Ground<'a> {
     bottom: f64,
     area: Option<&'a Region>,
 }
-
-/// A half-space that holds a ball centre `x`: `n . x >= b`, `n` of length 1.
-type Side = (Point3, f64);
 
 impl Ground<'_> {
     /// The facets that a ball at `c` can meet.
@@ -292,6 +318,22 @@ impl Ground<'_> {
     /// one pushed out again: in a slot that gets wider the ball comes
     /// nearest from the wide side. A gap of `fits` or less ends the search.
     fn gap(&self, p: Point3, c: Point3, rho: f64, fits: f64) -> f64 {
+        let (mut best, mut at) = self.aimed(p, c, rho, fits);
+        let mut step = WALK;
+        for _ in 0..WALKS {
+            let Some(g) = at.filter(|_| best > fits && step > WALK / 64.0) else { break };
+            let to = Point3::new(g.x + (p.x - g.x) * step, g.y + (p.y - g.y) * step, g.z + (p.z - g.z) * step);
+            match self.rest(to, rho).map(|h| (dist(h, p) - rho, h)) {
+                Some((d, h)) if d < best - 1.0e-6 => (best, at) = (d, Some(h)),
+                _ => step *= 0.5,
+            }
+        }
+        best
+    }
+
+    /// The first part of [`Self::gap`], before the walk: the nearest rest of
+    /// the ball that is set on `p` from each side, and how near it is.
+    fn aimed(&self, p: Point3, c: Point3, rho: f64, fits: f64) -> (f64, Option<Point3>) {
         let l = dist(c, p);
         let mut starts = vec![Point3::new((c.x - p.x) / l, (c.y - p.y) / l, (c.z - p.z) / l), Point3::new(0.0, 0.0, 1.0)];
         starts.extend(self.near(p).filter(|f| f.m.is_finite() && dist(closest_pt_tri(p, &f.tri), p) < TOUCH).map(|f| f.m));
@@ -308,7 +350,7 @@ impl Ground<'_> {
                     (best, at) = (d - rho, Some(g));
                 }
                 if best <= fits {
-                    return best;
+                    return (best, at);
                 }
                 if d - rho > last - 1.0e-6 || d <= 0.0 {
                     break;
@@ -316,63 +358,8 @@ impl Ground<'_> {
                 (n, last) = (Point3::new((g.x - p.x) / d, (g.y - p.y) / d, (g.z - p.z) / d), d - rho);
             }
         }
-        let mut step = WALK;
-        for _ in 0..WALKS {
-            let Some(g) = at.filter(|_| best > fits && step > WALK / 64.0) else { break };
-            let to = Point3::new(g.x + (p.x - g.x) * step, g.y + (p.y - g.y) * step, g.z + (p.z - g.z) * step);
-            match self.rest(to, rho).map(|h| (dist(h, p) - rho, h)) {
-                Some((d, h)) if d < best - 1.0e-6 => (best, at) = (d, Some(h)),
-                _ => step *= 0.5,
-            }
-        }
-        best
+        (best, at)
     }
-}
-
-/// The centre `c` moved out of `side`, and with the same step out of the
-/// sides `held` from the pushes before: the shortest move that puts it on
-/// all of them, where each one pushes (no side pulls the ball back). The
-/// largest such set is taken; `side` alone always is one.
-fn out_of(c: Point3, side: Side, held: [Option<Side>; 2]) -> Point3 {
-    let sets: [&[Option<Side>]; 4] = [&[Some(side), held[0], held[1]], &[Some(side), held[0]], &[Some(side), held[1]], &[Some(side)]];
-    for set in sets {
-        let Some(set) = set.iter().copied().collect::<Option<Vec<Side>>>() else { continue };
-        // The Gram matrix of the normals, and how far each side is off.
-        let mut m: Vec<Vec<f64>> = set.iter().map(|(a, b)| set.iter().map(|(o, _)| dot(*a, *o)).chain([b - dot(*a, c)]).collect()).collect();
-        if let Some(push) = solve(&mut m).filter(|push| push.iter().all(|l| *l >= 0.0)) {
-            return set.iter().zip(push).fold(c, |c, ((n, _), l)| along(c, *n, l));
-        }
-    }
-    along(c, side.0, side.1 - dot(side.0, c))
-}
-
-/// The answer of the linear system `m` (each row: the factors, then the
-/// right side), by elimination; `None` when its sides are not independent.
-fn solve(m: &mut [Vec<f64>]) -> Option<Vec<f64>> {
-    let n = m.len();
-    for k in 0..n {
-        let pivot = (k..n).max_by(|a, b| m[*a][k].abs().total_cmp(&m[*b][k].abs()))?;
-        m.swap(k, pivot);
-        if m[k][k].abs() < 1.0e-9 {
-            return None;
-        }
-        for i in (0..n).filter(|i| *i != k) {
-            let f = m[i][k] / m[k][k];
-            for j in k..=n {
-                m[i][j] -= f * m[k][j];
-            }
-        }
-    }
-    Some((0..n).map(|k| m[k][n] / m[k][k]).collect())
-}
-
-fn dot(a: Point3, b: Point3) -> f64 {
-    a.x * b.x + a.y * b.y + a.z * b.z
-}
-
-/// The point `l` from `p` along `n`.
-fn along(p: Point3, n: Point3, l: f64) -> Point3 {
-    Point3::new(p.x + n.x * l, p.y + n.y * l, p.z + n.z * l)
 }
 
 #[cfg(test)]

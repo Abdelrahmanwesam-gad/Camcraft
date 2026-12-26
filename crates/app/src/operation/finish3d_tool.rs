@@ -97,8 +97,9 @@ pub fn seed_finish3d_for_tool(params: &mut OpParams, kind: ToolKind) {
 }
 
 /// #8072: the note of a 3D Finish that leaves `leave` mm, for the place
-/// `spot` that takes the tool and not the tool with that stock around it.
-/// Lengths are in the document's unit, which is named. The place is in
+/// `spot` that takes the tool's ball and not the ball with that stock around
+/// it (the shank and the holder are not read). Lengths are in the document's
+/// unit, which is named; a zero is printed with no sign. The place is in
 /// model coordinates: those of the path before the work offset is taken off
 /// at the post. `turned` says that the operation was planned in a turned
 /// frame (a tilted plane, or a work offset rotated about Z); the place is
@@ -108,12 +109,16 @@ pub fn seed_finish3d_for_tool(params: &mut OpParams, kind: ToolKind) {
 /// stays only where no earlier operation took more.
 #[must_use]
 pub fn narrow_note(spot: &crate::finishing3d::TightSpot, leave: f64, unit: crate::units::Unit, turned: bool) -> String {
-    let len = |mm: f64, decimals: usize| crate::units::len(mm, unit, decimals);
+    let len = |mm: f64, decimals: usize| {
+        let text = crate::units::len(mm, unit, decimals);
+        let zero = text.bytes().all(|b| matches!(b, b'-' | b'0' | b'.'));
+        if zero { text.replace('-', "") } else { text }
+    };
     let u = unit.suffix();
     let frame = if turned { "the turned frame of this operation" } else { "model coordinates" };
     let alike = if spot.alike { "; one of the places that keep as much" } else { "" };
     format!(
-        "3D Finish: narrow ground keeps more than the {} {u} stock to leave - the tool fits at X{} Y{} Z{} ({u}, {frame}{alike}), but not with that stock around it: this pass stays {} {u} off the model there",
+        "3D Finish: narrow ground keeps more than the {} {u} stock to leave - the tool's ball fits at X{} Y{} Z{} ({u}, {frame}{alike}), but not with that stock around it: this pass stays {} {u} off the model there",
         len(leave, 3),
         len(spot.at.x, 2),
         len(spot.at.y, 2),

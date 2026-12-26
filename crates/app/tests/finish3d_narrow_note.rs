@@ -3,7 +3,7 @@
 //! reads: the place, the amount and their unit. A slot that the pass stays
 //! out of is named on its floor, by each pattern that would cut it. The
 //! area of the operation and its filled openings are read as the pass reads
-//! them.
+//! them. A lid is no ground to name, and a turned frame is said.
 //!
 //! Provenance: our own parts (plates with a closed slot, a bore, two open
 //! slots); no vendor material, no user file.
@@ -12,9 +12,9 @@
 //! finish_clip), camcraft_motion::finishing3d (leave_tight).
 
 use camcraft_app::cl::{MoveKind, Toolpath};
-use camcraft_app::commands::{AddTool, History, ImportModel, SetStock, SetUnits};
+use camcraft_app::commands::{AddTool, History, ImportModel, SetStock, SetUnits, SetWcsOrigin};
 use camcraft_app::finishing3d::FinishPattern::{self, Contour, Flow, MorphSpiral, Parallel, Radial, Scallop, Spiral, Waterline};
-use camcraft_app::geometry::{Mesh, Point3, Triangle, cube, feature::FaceKind};
+use camcraft_app::geometry::{Mesh, Point3, Triangle, cube, feature::FaceKind, quat_from_euler};
 use camcraft_app::operation::{self, FeatureSel, GeoSel, Height, OpParams, OpType, SrcRef};
 use camcraft_app::schema::{Location, Operation};
 use camcraft_app::stock::StockShape;
@@ -37,7 +37,13 @@ fn quad(t: &mut Vec<Triangle>, a: Point3, b: Point3, c: Point3, d: Point3) {
 /// A closed plate 36 x 28, 14 high, with a pit of the `outline` (counter-
 /// clockwise about the origin) down to `floor`.
 fn pit(outline: &[(f64, f64)], floor: f64) -> Vec<Triangle> {
+    holed(outline, floor, 0.0)
+}
+
+/// [`pit`] with a hole of radius `hole` in its floor, 4 deep (0: no hole).
+fn holed(outline: &[(f64, f64)], floor: f64, hole: f64) -> Vec<Triangle> {
     let top = 14.0;
+    let inner = |p: (f64, f64)| (p.0 * hole / p.0.hypot(p.1), p.1 * hole / p.0.hypot(p.1));
     // Each outline point seen from the origin, on the plate's edge.
     let edge: Vec<(f64, f64)> = outline
         .iter()
@@ -53,7 +59,13 @@ fn pit(outline: &[(f64, f64)], floor: f64) -> Vec<Triangle> {
         let (b, fb) = (outline[(i + 1) % outline.len()], edge[(i + 1) % outline.len()]);
         quad(&mut t, p3(a.0, a.1, top), p3(fa.0, fa.1, top), p3(fb.0, fb.1, top), p3(b.0, b.1, top));
         quad(&mut t, p3(b.0, b.1, top), p3(b.0, b.1, floor), p3(a.0, a.1, floor), p3(a.0, a.1, top));
-        t.push(Triangle::new(p3(0.0, 0.0, floor), p3(a.0, a.1, floor), p3(b.0, b.1, floor)));
+        // The floor: a fan, or a ring about the hole with the hole's wall and bottom.
+        let (ia, ib, low) = if hole > 0.0 { (inner(a), inner(b), floor - 4.0) } else { (a, b, floor) };
+        if hole > 0.0 {
+            quad(&mut t, p3(ia.0, ia.1, floor), p3(a.0, a.1, floor), p3(b.0, b.1, floor), p3(ib.0, ib.1, floor));
+            quad(&mut t, p3(ib.0, ib.1, floor), p3(ib.0, ib.1, low), p3(ia.0, ia.1, low), p3(ia.0, ia.1, floor));
+        }
+        t.push(Triangle::new(p3(0.0, 0.0, low), p3(ia.0, ia.1, low), p3(ib.0, ib.1, low)));
         // Where the edge turns a corner of the plate, the corner is a point of the rim.
         let mut rim = vec![fa];
         if on_x(fa) != on_x(fb) {
@@ -145,10 +157,12 @@ struct Job {
     rings: bool,
     fill: Option<f64>,
     inch: bool,
+    /// The work offset is turned this many degrees about Z.
+    turn: f64,
 }
 
 fn job(pattern: FinishPattern, leave: f64) -> Job {
-    Job { pattern, leave, rings: true, fill: None, inch: false }
+    Job { pattern, leave, rings: true, fill: None, inch: false, turn: 0.0 }
 }
 
 /// The path of the job on `part`, with the source `src` of the document.
@@ -166,6 +180,9 @@ fn generate_in(part: &[Triangle], stock: [f64; 3], heights: [f64; 3], j: Job, sr
     }
     h.execute(&world, ImportModel::from_mesh("PART", Mesh::from_facets(part.to_vec())));
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx: stock[0], dy: stock[1], dz: stock[2] }, Location::default()).expect("stock"));
+    if j.turn != 0.0 {
+        h.execute(&world, SetWcsOrigin::new(&world, Location { pos: p3(0.0, 0.0, 0.0), rot: quat_from_euler(0.0, 0.0, j.turn.to_radians()) }).expect("offset"));
+    }
     let base = catalog().into_iter().next().map(|(_, t)| t).expect("catalog tool");
     let ball = Tool { kind: ToolKind::BallNose, diameter: 2.0 * R, flutes: Some(2), flute_len: 30.0, shank_d: 2.0 * R, shank_len: 40.0, holder_d: 44.0, holder_len: 35.0, corner_r: 0.0, nose_radius: 0.0, tip_angle: 0.0, rpm: 10000.0, ..base };
     h.execute(&world, AddTool::new(&world, "B", ball).expect("tool"));
@@ -197,7 +214,7 @@ fn number(note: &str, key: &str) -> f64 {
 
 /// The place and the amount of the note, as printed.
 fn said(note: &str) -> (Point3, f64) {
-    (p3(number(note, "the tool fits at X"), number(note, " Y"), number(note, " Z")), number(note, "this pass stays "))
+    (p3(number(note, "the tool's ball fits at X"), number(note, " Y"), number(note, " Z")), number(note, "this pass stays "))
 }
 
 /// How far the cutting moves of `path` stay off the model point `q`.
@@ -252,12 +269,11 @@ fn two_slots_under_a_large_allowance_are_named_by_each_pattern() {
     }
 }
 
-/// No allowance, or one that is no more than arithmetic noise, gives no
-/// note. Nor does a slot that takes the ball with its allowance.
+/// No allowance, or one that prints as 0.000 mm, gives no note. Nor does a slot that takes the ball with its allowance.
 #[test]
 fn no_allowance_and_a_wide_slot_give_no_note() {
     let closed = pit(&stadium(3.15, 9.0, CORNER, 0.0), 8.0);
-    for leave in [0.0, -0.0, 1e-9] {
+    for leave in [0.0, -0.0, 1e-9, 1e-7, 0.0004] {
         assert_eq!(narrow(&generate(&closed, job(Parallel, leave), whole)), None, "{leave}");
     }
     assert_eq!(narrow(&generate(&open_slot(8.0), job(Parallel, 0.3), whole)), None);
@@ -272,12 +288,16 @@ fn the_text_of_the_note() {
     let spot = TightSpot { at: p3(-8.62, 0.13, 8.0), kept: 6.9834, alike: true };
     assert_eq!(
         narrow_note(&spot, 0.3, Unit::Millimeters, false),
-        "3D Finish: narrow ground keeps more than the 0.300 mm stock to leave - the tool fits at X-8.62 Y0.13 Z8.00 (mm, model coordinates; one of the places that keep as much), but not with that stock around it: this pass stays 6.983 mm off the model there"
+        "3D Finish: narrow ground keeps more than the 0.300 mm stock to leave - the tool's ball fits at X-8.62 Y0.13 Z8.00 (mm, model coordinates; one of the places that keep as much), but not with that stock around it: this pass stays 6.983 mm off the model there"
     );
     assert_eq!(
         narrow_note(&TightSpot { alike: false, ..spot }, 0.3, Unit::Inches, true),
-        "3D Finish: narrow ground keeps more than the 0.01181 in stock to leave - the tool fits at X-0.3394 Y0.0051 Z0.3150 (in, the turned frame of this operation), but not with that stock around it: this pass stays 0.27494 in off the model there"
+        "3D Finish: narrow ground keeps more than the 0.01181 in stock to leave - the tool's ball fits at X-0.3394 Y0.0051 Z0.3150 (in, the turned frame of this operation), but not with that stock around it: this pass stays 0.27494 in off the model there"
     );
+    // A length that rounds to zero is printed with no sign.
+    let middle = TightSpot { at: p3(-0.004, -0.0001, 8.0), ..spot };
+    assert!(narrow_note(&middle, 0.3, Unit::Millimeters, false).contains(" fits at X0.00 Y0.00 Z8.00 (mm"), "{}", narrow_note(&middle, 0.3, Unit::Millimeters, false));
+    assert!(narrow_note(&middle, 0.3, Unit::Inches, false).contains(" fits at X-0.0002 Y0.0000 Z0.3150 (in"), "{}", narrow_note(&middle, 0.3, Unit::Inches, false));
 }
 
 /// The note in a millimetre and in an inch document: each length in the
@@ -290,14 +310,14 @@ fn the_note_prints_the_place_and_the_amount_in_the_documents_unit() {
     let mm = generate(&closed, job(Parallel, 0.3), whole);
     let note = narrow(&mm).expect("a note");
     let (at, amount) = said(note);
-    assert!(note.starts_with("3D Finish: narrow ground keeps more than the 0.300 mm stock to leave - the tool fits at X"), "{note}");
+    assert!(note.starts_with("3D Finish: narrow ground keeps more than the 0.300 mm stock to leave - the tool's ball fits at X"), "{note}");
     assert!(note.contains(" (mm, model coordinates") && note.ends_with(&format!("), but not with that stock around it: this pass stays {amount:.3} mm off the model there")), "{note}");
     assert!(at.x.abs() < 3.15 && at.y < -3.5 && (at.z - 8.0).abs() < 0.006, "X and Y as they are: {note}");
     assert!((amount - stays_off(&mm, at)).abs() < 0.02, "{note}");
     let inch = generate(&closed, Job { inch: true, ..job(Parallel, 0.3) }, whole);
     let note_in = narrow(&inch).expect("a note");
     let (at_in, amount_in) = said(note_in);
-    assert!(note_in.starts_with("3D Finish: narrow ground keeps more than the 0.01181 in stock to leave - the tool fits at X"), "{note_in}");
+    assert!(note_in.starts_with("3D Finish: narrow ground keeps more than the 0.01181 in stock to leave - the tool's ball fits at X"), "{note_in}");
     assert!(note_in.contains(" (in, model coordinates") && note_in.ends_with(&format!("this pass stays {amount_in:.5} in off the model there")), "{note_in}");
     for (shown, mm) in [(at_in.x, at.x), (at_in.y, at.y), (at_in.z, at.z), (amount_in, amount)] {
         assert!((shown * 25.4 - mm).abs() < 0.006, "{note_in} / {note}");
@@ -334,4 +354,37 @@ fn a_slot_outside_the_picks_or_under_a_lid_is_not_named() {
     let lidded = generate(&closed, Job { fill: Some(8.0), ..job(Parallel, 0.3) }, whole);
     assert!(lidded.notes.iter().any(|n| n.contains("opening")), "the slot is filled: {:?}", lidded.notes);
     assert_eq!(narrow(&lidded), None, "{:?}", lidded.notes);
+}
+
+/// A hole in the slot's floor under a lid: the ball stands on the lid, and
+/// the lid is no ground. The place named lies on the model, not over the
+/// hole. And under a work offset turned about Z the note says whose X and Y
+/// it prints: those of the turned frame.
+#[test]
+fn a_lid_is_not_named_and_a_turned_frame_is_said() {
+    // The part of the second review: a slot 6.29 wide and 6.08 deep along Y,
+    // with a hole of 3.08 in its floor.
+    let outline = stadium(3.144, 4.24, 3.08, 90.0);
+    let part = holed(&outline, 7.92, 1.54);
+    // Over the hole: inside each edge of its rim by more than 0.02 mm.
+    let rim: Vec<(f64, f64)> = outline.iter().map(|p| (p.0 * 1.54 / p.0.hypot(p.1), p.1 * 1.54 / p.0.hypot(p.1))).collect();
+    let over_hole = |q: Point3| rim.iter().zip(rim.iter().cycle().skip(1)).all(|(a, b)| ((b.0 - a.0) * (q.y - a.1) - (b.1 - a.1) * (q.x - a.0)) / (b.0 - a.0).hypot(b.1 - a.1) > 0.02);
+    assert!(over_hole(p3(0.1, -0.1, 7.92)) && !over_hole(p3(1.6, 0.0, 7.92)));
+    for fill in [None, Some(3.124)] {
+        let path = generate(&part, Job { fill, ..job(Parallel, 0.3) }, whole);
+        let (at, amount) = said(narrow(&path).unwrap_or_else(|| panic!("{fill:?}: {:?}", path.notes)));
+        assert_eq!(path.notes.iter().any(|n| n.contains("opening")), fill.is_some(), "{:?}", path.notes);
+        assert!(at.z > 7.9 && !over_hole(at), "{fill:?}: on the model, not over the hole: {at:?}");
+        assert!((amount - stays_off(&path, at)).abs() < 0.02, "{fill:?}: {at:?} {amount}");
+    }
+    let closed = pit(&stadium(3.15, 9.0, CORNER, 0.0), 8.0);
+    let turned = generate(&closed, Job { turn: 30.0, ..job(Parallel, 0.3) }, whole);
+    let note = narrow(&turned).unwrap_or_else(|| panic!("{:?}", turned.notes));
+    let (at, amount) = said(note);
+    assert!(note.contains(" (mm, the turned frame of this operation"), "{note}");
+    // The path comes back in model coordinates: the place, turned back by
+    // the 30 degrees, is where the path leaves the amount, in the slot.
+    let (sin, cos) = f64::to_radians(30.0).sin_cos();
+    let back = p3(at.x * cos - at.y * sin, at.x * sin + at.y * cos, at.z);
+    assert!((amount - stays_off(&turned, back)).abs() < 0.02 && (at.z - 8.0).abs() < 0.006 && back.y.abs() < 3.15, "{note}: {back:?} {}", stays_off(&turned, back));
 }
