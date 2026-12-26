@@ -269,6 +269,13 @@ fn the_stock_is_read_at_each_copy() {
     folder(&world, &mut h, &ROW, &[OP]);
     let path = path_of(generated(&world, &mut h, true), "Circular, two copies");
     assert!(high(&path) >= 26.0 && first(&path) >= 20.9, "the first level is one stepdown under the raw stock: Z{}", first(&path));
+    // A probe that moves the zero after the stock was lowered: the ladder starts at the raw stock at one place too.
+    let (world, mut h) = lowered(&f);
+    touch(&world, &mut h, Some(0));
+    let p = circular(&world, 20.0, 20.0, 0.0);
+    h.execute(&world, CreateOperation::new(&world, OP, EM10, SrcRef::Entity(PART.into()), p).expect("create"));
+    let path = path_of(generated(&world, &mut h, true), "Circular, after the probe");
+    assert!(high(&path) >= 26.0 && first(&path) >= 20.9, "the zero moved: Z{}, Z{}", high(&path), first(&path));
 }
 
 /// The ramp limit of the tool reaches the wall helix through the application.
