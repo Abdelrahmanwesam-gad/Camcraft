@@ -133,6 +133,9 @@ impl Copies {
 
 /// The block of the first place, when it is a box: all of an area over it is then in it. Its bottom and its top.
 fn covers(first: &[Triangle], area: Span) -> Option<(f64, f64)> {
+    if !verify::closed_solids(&[first.to_vec()]) {
+        return None;
+    }
     let b = crate::setup_align::bounds(first.iter().flat_map(|t| [t.a, t.b, t.c]))?;
     let corner = |p: Point3| {
         let at = |v: f64, lo: f64, hi: f64| (v - lo).abs() < SAME || (v - hi).abs() < SAME;
@@ -242,7 +245,7 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
     }
     let Some(near) = near.filter(|_| bounded && cx.model_excess.is_finite()) else {
         // Each copy has the box of the first place under it: nothing stands past that box.
-        let all_in_it = !raw.carried.boxed && copies.places.iter().all(|(_, c)| c[2] == 0.0) && covers(first, swept(path, cx, &low)).is_some();
+        let all_in_it = cx.model_excess.is_finite() && !raw.carried.boxed && copies.places.iter().all(|(_, c)| c[2] == 0.0) && covers(first, swept(path, cx, &low)).is_some();
         return if all_in_it { None } else { unread(path, cx, &low, warns) };
     };
     let mut hit: Vec<Vec<usize>> = Vec::with_capacity(near.solids.len());
