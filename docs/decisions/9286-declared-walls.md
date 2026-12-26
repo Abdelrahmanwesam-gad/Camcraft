@@ -25,6 +25,10 @@ to agree, a body with one wall left would read as air. That is the unsafe side.
 
 **Known limits.**
 
+- **Unsafe side, open: #9293.** Two bodies overlap, each is open at its top and at
+  its bottom, and one of them is inside out. Their walls cancel in the overlap, as
+  those of a bore do, so the overlap reads as air. No count of walls can divide the
+  two cases.
 - Air in line with a missing wall reads as material. One missing facet in the wall
   of a block makes the columns that look out through it solid, also in a true bore
   or beside the block. The post is then refused more than necessary. It is the safe
