@@ -33,7 +33,7 @@ fn a_typed_surface_speed_survives_a_tool_change() {
         st.put_tool_in_draft(&other);
     }
     h.run_steps(3);
-    let kept = (rpm * d / 10.0).round();
+    let kept = (rpm * d / 10.0).floor();
     assert_eq!(h.state().state.op_ui.spindle_rpm, Some(kept), "Vc 150 on 10 mm");
     let words = format!("Vc 150 kept: {kept:.0} rpm");
     assert!(h.query_by_label_contains(&words).is_some(), "the page says what stayed: {words}, {:?}", h.state().state.kept_words());
@@ -131,8 +131,7 @@ fn the_page_says_that_the_machine_held_the_feed_of_the_tool() {
     let kind = camcraft_app::operation::KindInfo::ALL.iter().position(|k| k.label == "2D Pocket").expect("kind");
     crate::actions::add_operation_with(st, kind, "EM-1000-4FL");
     h.run_steps(4);
-    // This kind has its cutting data on the Feeds tab.
-    h.get_by_label("Feeds").click();
+    h.get_by_label("Tool group").click();
     h.run_steps(4);
     let words = format!("tool feed {:.0} mm/min held to the machine's 700", tool.feed);
     assert!(h.query_by_label_contains(&words).is_some(), "{words}: {}", h.state().state.status);

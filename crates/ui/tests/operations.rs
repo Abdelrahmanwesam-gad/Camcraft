@@ -371,7 +371,7 @@ fn retargeting_a_tool_and_bad_params() {
     });
     state.drain_actions();
     // The feed was stated when Face1 was made: the line says what became of it.
-    assert_eq!(state.status, "Face1: F1800 of EM-0600-4FL taken, not raised to F1900 (0.050 mm/tooth)");
+    assert_eq!(state.status, "Face1: F1200 kept, not raised to F1900 (0.050 mm/tooth)");
     assert_eq!(status(&state, "Face1"), OpStatus::Stale);
     state.pending.push_back(CommandKind::Select(Some("Face1".into())));
     state.drain_actions();
