@@ -23,7 +23,7 @@ struct Between {
     beside: f64,
     /// The two holes are at this X and at the same one below zero, if it is not the usual place.
     ends: Option<f64>,
-    /// The height of the hop.
+    /// The height of the hop, and of the R plane.
     hop: f64,
     apart: f64,
     /// The copies of each of the two folders, and which way along Y they go.
@@ -103,6 +103,9 @@ impl Between {
         // Not generated here: the slot has no copies yet, so the stock can stand at the holes.
         let w = &d.world;
         let mut holes = drill(self.y + self.beside, self.hop, 3.0);
+        if let OpParams::Drill { top_z, .. } = &mut holes {
+            *top_z = Height::fixed(self.hop);
+        }
         if let (OpParams::Drill { holes, .. }, Some(x)) = (&mut holes, self.ends) {
             holes.iter_mut().zip([-x, x]).for_each(|(hole, x)| hole.xy.x = x);
         }

@@ -18,6 +18,7 @@ use crate::stock_sim::{self, CarryTurn, Dexel, SimOp, carry::Held};
 /// IS the prior), an error when the stock grid cannot be built (the
 /// caller treats that as an unknown prior - raw stock).
 pub fn prior_plan(world: &World, name: &str, setup: Option<&str>, tool_r: f64) -> Result<Option<PriorPlan>, String> {
+    let tool_r = super::alone::least_radius(world, name, setup, tool_r);
     let at = &shifts(world, name)[..];
     match credited(world, name, setup, false)? {
         Credited::Whole(chain) => {
@@ -31,15 +32,16 @@ pub fn prior_plan(world: &World, name: &str, setup: Option<&str>, tool_r: f64) -
         }
         // #9212: what cuts each copy in the same way, and the rest of the program ahead as each of them sees it.
         Credited::Copies(common, seen) => {
-            // One lattice for all: it resolves each tool that a copy meets.
-            let radii = common.ops().filter(|a| a.cut).chain(seen.iter().flat_map(|(c, _)| c.ops())).map(|a| a.nose.unwrap_or(a.radius));
-            let min_r = radii.filter(|r| *r > 0.0).fold(tool_r, f64::min);
+            // One lattice for all: it resolves each tool ahead.
+            let min_r = tool_r;
             let kept = highest::kept(world, setup, min_r, &seen, at);
             let mut copies = Vec::with_capacity(seen.len());
             for (chain, plate) in seen {
                 let plan = seen_plan(world, setup, min_r, chain, at)?;
                 let box_xy = plan.box_xy.map(|b| plate.as_ref().map_or(b, Plate::bounds));
-                copies.push(PriorPlan { box_xy, plate, in_folder: true, ..plan }.proved());
+                let plan = PriorPlan { box_xy, plate, in_folder: true, ..plan };
+                // The first place is read as it is in no folder.
+                copies.push(if copies.is_empty() { plan } else { plan.proved() });
             }
             let bare = Chain { segments: common.segments.iter().map(|s| Segment { setup: s.setup.clone(), turn: s.turn, ops: Vec::new() }).collect() };
             let plan = match plan_of(world, setup, min_r, (common, None), at)? {
@@ -51,18 +53,21 @@ pub fn prior_plan(world: &World, name: &str, setup: Option<&str>, tool_r: f64) -
     }
 }
 
-/// The operations ahead in the setup of a path that cut each place of it in the same way (#9212). A path at its own place only
-/// meets each cut of a folder ahead, so it has them at each copy (#9280).
+/// The operations ahead in the setup of a path that cut each place of it in the same way (#9212).
 pub(crate) struct SharedCuts(Vec<Ahead>);
+
+/// An operation of an earlier setup is in the program ahead: the stock that comes into the setup can be smaller than its uncut
+/// shape. `true` where the program ahead is refused.
+pub(crate) fn cut_before(world: &World, name: &str, setup: Option<&str>) -> bool {
+    super::across::chain_of(world, name, setup, false).map_or(true, |chain| chain.cut_before())
+}
 
 impl SharedCuts {
     /// # Errors
     /// A refused carry.
     pub(crate) fn of(world: &World, name: &str, setup: Option<&str>) -> Result<Self, String> {
         let (Credited::Whole(chain) | Credited::Copies(chain, _)) = credited(world, name, setup, true)?;
-        let mut ops: Vec<Ahead> = chain.segments.into_iter().next_back().map_or_else(Vec::new, |s| s.ops.into_iter().filter(|a| a.cut).collect());
-        ops.extend(super::others::at_their_copies(world, name, &ops));
-        Ok(Self(ops))
+        Ok(Self(chain.segments.into_iter().next_back().map_or_else(Vec::new, |s| s.ops.into_iter().filter(|a| a.cut).collect())))
     }
 
     /// `dex` less what they surely cut from it, as [`PriorPlan::simulate_sure`].

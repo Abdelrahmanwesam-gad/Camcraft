@@ -15,6 +15,11 @@ fn alone(setup: &'static str, slot: &'static [u32], y: f64) -> Between {
     Between { beside: y, alone: true, ..past(setup, slot, &[]) }
 }
 
+/// The hop, or the rapid down to it: the holder is in the block on the two of them.
+fn names_a_hit(why: &str) -> bool {
+    why.contains("shank/holder") && why.contains("uncut stock") || why.contains("travels through stock")
+}
+
 #[test]
 fn a_hop_into_a_block_that_only_another_folder_shows_is_held() {
     for setup in ["Setup1", "Setup2"] {
@@ -28,7 +33,7 @@ fn a_hop_into_a_block_that_only_another_folder_shows_is_held() {
             ("in no folder, and copy 1 of the slot is off", alone(setup, &[3], -52.0)),
         ] {
             let why = job.run().1.expect_err(what);
-            assert!(why.contains("shank/holder") && why.contains("uncut stock"), "{setup}, {what}: {why}");
+            assert!(names_a_hit(&why), "{setup}, {what}: {why}");
         }
     }
 }
@@ -66,13 +71,28 @@ fn a_place_further_away_does_not_hide_a_block() {
             ("the own copy 4 is the one further away", four(&[1, 3], &[1, 4], -31.0)),
         ] {
             let why = job.run().1.expect_err(what);
-            assert!(why.contains("shank/holder") && why.contains("uncut stock"), "{setup}, {dir}, {what}: {why}");
+            assert!(names_a_hit(&why), "{setup}, {dir}, {what}: {why}");
         }
         for (what, job) in [
             ("in the slot of copy 3", four(&[1, 2, 3, 4], &[], -40.002)),
             ("each copy in its own slot", four(&[1, 2, 3, 4], &[1, 2, 3, 4], 0.0)),
         ] {
             job.run().1.unwrap_or_else(|e| panic!("{setup}, {dir}, {what}: {e}"));
+        }
+    }
+}
+
+/// Copies 1 and 3 of the drill hop 13 mm past the edge of the first block and at Y-47. There the block under copy 2 of the slot
+/// stands, and the slot is beside the hole. The two own places are in air.
+#[test]
+fn a_copy_that_hops_in_the_block_under_a_copy_of_the_slot_is_held() {
+    let job = |setup, slot| Between { y: 10.0, beside: 23.0, apart: 40.0, ..Between::on(setup, slot, &[1, 3]) };
+    for setup in ["Setup1", "Setup2"] {
+        for holder in [6.0, 14.0] {
+            for slot in [&[1, 2, 3][..], &[1, 2]] {
+                let why = Between { holder, ..job(setup, slot) }.run().1.expect_err("18 mm under the top");
+                assert!(names_a_hit(&why), "{setup}, {holder}, {slot:?}: {why}");
+            }
         }
     }
 }
@@ -94,9 +114,9 @@ fn slot_row() -> Doc {
     d
 }
 
-fn holder_hits(d: &Doc, op: &str) -> bool {
+fn is_hit(d: &Doc, op: &str) -> bool {
     let path = model::toolpath_of(&d.world, &model::find_by_name(&d.world, op).expect("op")).expect("path");
-    path.warnings.iter().any(|w| matches!(w, Warning::ShankHit { .. }))
+    path.warnings.iter().any(|w| matches!(w, Warning::ShankHit { .. } | Warning::RapidInStock { .. }))
 }
 
 /// Seen along the tool, copy 3 of the slot is 40 mm over the first block with one turn, and under it with the other one. The hop is
@@ -118,13 +138,13 @@ fn a_block_that_stands_higher_along_the_tool_makes_the_path_stale() {
             holes.iter_mut().for_each(|h| (h.entry_z, h.floor_z) = (top, top - 2.0));
         }
         d.add("Drill1", "Drill", SrcRef::Stock, params);
-        assert!(d.fresh("Drill1") && !holder_hits(&d, "Drill1"), "{turn}: clear over the first block");
+        assert!(d.fresh("Drill1") && !is_hit(&d, "Drill1"), "{turn}: clear over the first block");
         posting::post_setup_unwritten(&d.world).unwrap_or_else(|e| panic!("{turn}: {e:?}"));
         switch_of(&mut d, "Slot", 3, true);
-        assert_eq!(d.fresh("Drill1"), !over, "{turn}: a block more");
-        assert_eq!(posting::post_setup_unwritten(&d.world).is_err(), over, "{turn}: the old path");
+        assert!(!d.fresh("Drill1"), "{turn}: a block more");
+        assert!(posting::post_setup_unwritten(&d.world).is_err(), "{turn}: the old path");
         d.generate("Drill1");
-        assert_eq!(holder_hits(&d, "Drill1"), over, "{turn}: the new path");
+        assert_eq!(is_hit(&d, "Drill1"), over, "{turn}: the new path");
     }
 }
 
@@ -140,11 +160,11 @@ fn a_block_that_stands_higher_along_a_tilted_tool_makes_the_path_stale() {
             (*top_z, *bottom_z) = (Height::fixed(24.0), Height::fixed(21.0));
         }
         d.add("Disc", "Short", SrcRef::Stock, disc);
-        assert!(d.fresh("Disc") && !holder_hits(&d, "Disc"), "{a_deg}: clear over the first block");
+        assert!(d.fresh("Disc") && !is_hit(&d, "Disc"), "{a_deg}: clear over the first block");
         switch_of(&mut d, "Slot", 3, true);
-        assert_eq!(d.fresh("Disc"), !over, "{a_deg}: a block more");
+        assert!(!d.fresh("Disc"), "{a_deg}: a block more");
         d.generate("Disc");
-        assert_eq!(holder_hits(&d, "Disc"), over, "{a_deg}: the new path");
+        assert_eq!(is_hit(&d, "Disc"), over, "{a_deg}: the new path");
     }
 }
 
@@ -164,12 +184,12 @@ fn a_hop_in_the_slot_of_copy_2_on_one_block_stays_held() {
     }
 }
 
-/// What Generate finds for "Drill1" itself: a refusal, or a holder in the stock.
+/// What Generate finds for "Drill1" itself: a refusal, or the tool in the stock.
 fn drill_is_held(job: Between) -> (Doc, bool) {
     let (d, posted) = job.run();
     let refused = posted.is_err_and(|why| why.contains("would cross uncut stock"));
     let e = model::find_by_name(&d.world, "Drill1").expect("op");
-    let struck = model::toolpath_of(&d.world, &e).is_some_and(|t| t.warnings.iter().any(|w| matches!(w, Warning::ShankHit { .. })));
+    let struck = model::toolpath_of(&d.world, &e).is_some_and(|t| t.warnings.iter().any(|w| matches!(w, Warning::ShankHit { .. } | Warning::RapidInStock { .. })));
     (d, refused || struck)
 }
 

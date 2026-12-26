@@ -26,25 +26,29 @@ pub(super) struct TrueStock {
     /// The true shape of a carried stock, where it is proved.
     pub carried: Option<Carried>,
     /// Its stock is judged as the box round it.
-    boxed: bool,
+    pub(super) boxed: bool,
     /// The places of a path that a pattern folder posts at more than its own
-    /// one (#9212), or that has `others`. Empty for a path that is read against
-    /// the first block only.
+    /// one (#9212). Empty for a path that is read at the first place only.
     places: Vec<[f64; 3]>,
-    /// The places where only an operation ahead of another folder cuts (#9280).
+    /// The places where only an operation ahead of another folder cuts (#9280),
+    /// for a tilted plane: [`super::rapid_copies`] has them for an upright path.
     others: Vec<[f64; 3]>,
-    /// There are more copies than are read one by one, or the program ahead
-    /// cannot be read.
+    /// The same for [`Self::in_plane`]; none when they cannot be read.
+    elsewhere: Option<Vec<[f64; 3]>>,
+    /// There are more copies than are read one by one, or the program ahead of
+    /// a tilted path cannot be read.
     too_many: bool,
+    /// An earlier setup has cut the carried stock: two of the parts can stand
+    /// nearer to each other than their uncut blocks could.
+    cut_before: bool,
     /// What the operations ahead cut at each copy in the same way.
     cuts: Option<crate::rest::SharedCuts>,
 }
 
 /// The most copies, and the most blocks near a path, that are read one by one.
 const MOST_COPIES: usize = 256;
-/// The most places of other folders that are read. Most of them are on a block
-/// that is known, so they are more than the copies.
-const MOST_OTHERS: usize = 1024;
+/// The most places of other folders that are read one by one.
+pub(super) const MOST_OTHERS: usize = 1024;
 /// Two shifts nearer than this (mm) are one.
 const SAME: f64 = 1e-6;
 
@@ -53,14 +57,14 @@ impl TrueStock {
     pub(super) fn of(world: &flecs_ecs::prelude::World, op_name: &str, setup: Option<&str>, boxed: bool) -> Self {
         let carried = boxed.then(|| Carried::of(world, op_name, setup)).flatten();
         let places = crate::rest::places(world, op_name);
-        let others = crate::rest::places_of_others(world, op_name, setup).ok();
-        if places == [[0.0; 3]] && others.as_ref().is_some_and(Vec::is_empty) {
-            return Self { carried, boxed, places: Vec::new(), others: Vec::new(), too_many: false, cuts: None };
+        let too_many = places.len() > MOST_COPIES;
+        let elsewhere = crate::rest::places_of_others(world, op_name, setup).ok().filter(|o| o.len() <= MOST_OTHERS);
+        let one = places == [[0.0; 3]];
+        let cut_before = boxed && !(one && elsewhere.as_ref().is_some_and(Vec::is_empty)) && crate::rest::cut_before(world, op_name, setup);
+        if one || too_many {
+            return Self { carried, boxed, places: Vec::new(), others: Vec::new(), elsewhere, too_many, cut_before, cuts: None };
         }
-        match others.filter(|o| places.len() <= MOST_COPIES && o.len() <= MOST_OTHERS) {
-            Some(others) => Self { carried, boxed, places, others, too_many: false, cuts: crate::rest::SharedCuts::of(world, op_name, setup).ok() },
-            None => Self { carried, boxed, places: Vec::new(), others: Vec::new(), too_many: true, cuts: None },
-        }
+        Self { carried, boxed, places, others: Vec::new(), elsewhere, too_many, cut_before, cuts: crate::rest::SharedCuts::of(world, op_name, setup).ok() }
     }
 
     /// The same in the frame of a 3+2 plane, without the cuts: they are upright.
@@ -70,7 +74,13 @@ impl TrueStock {
             let p = frame.to_local(Point3::new(c[0], c[1], c[2]));
             [p.x - zero.x, p.y - zero.y, p.z - zero.z]
         };
-        Self { carried: self.carried.as_ref().map(|c| c.in_plane(frame)), boxed: self.boxed, places: self.places.iter().map(turned).collect(), others: self.others.iter().map(turned).collect(), too_many: self.too_many, cuts: None }
+        let others: Vec<_> = self.elsewhere.iter().flatten().map(turned).collect();
+        let mut places: Vec<_> = self.places.iter().map(turned).collect();
+        if places.is_empty() && !others.is_empty() {
+            places.push([0.0; 3]);
+        }
+        let too_many = self.too_many || self.elsewhere.is_none();
+        Self { carried: self.carried.as_ref().map(|c| c.in_plane(frame)), boxed: self.boxed, places, others, elsewhere: None, too_many, cut_before: self.cut_before, cuts: None }
     }
 
     /// How the places see the blocks: the shift of each place from each block.
@@ -78,15 +88,15 @@ impl TrueStock {
     /// place, so a copy stands on a block before it when a point of the stock is
     /// in the two (`shared`). Without that proof it has a block of its own, and
     /// the path is read there too, as at the first place: no width of the stock
-    /// decides, so a wrong one can hide no block. Each place where an operation
+    /// decides, so a wrong one can hide no block. The first block is
+    /// always read at the first place, also with copy 1 off, as for a path in no
+    /// folder: a copy can only add a refusal. Each place where only an operation
     /// ahead of another folder cuts shows a block too, if it is not proved to be
     /// on the first one (#9280): only that one is known to stand.
     fn shifts(&self, shared: impl Fn([f64; 3]) -> bool) -> Vec<[f64; 3]> {
         let from = |c: &[f64; 3], b: &[f64; 3]| [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
         let mut blocks = vec![[0.0; 3]];
-        let mut own = false;
         for c in &self.places {
-            own |= !shared(*c);
             if blocks.iter().all(|b| !shared(from(c, b))) {
                 blocks.push(*c);
             }
@@ -95,7 +105,7 @@ impl TrueStock {
         // says which one has it. So one never hides the other.
         blocks.extend(self.others.iter().filter(|c| !shared(**c)));
         let mut out: Vec<[f64; 3]> = blocks.iter().flat_map(|b| self.places.iter().map(|c| from(c, b))).collect();
-        out.extend(own.then_some([0.0; 3]));
+        out.push([0.0; 3]);
         out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         out.dedup_by(|a, b| a.iter().zip(b.iter()).all(|(a, b)| (a - b).abs() < SAME));
         out
@@ -108,8 +118,7 @@ impl TrueStock {
         if self.too_many {
             return None;
         }
-        let boxes: Vec<_> = solids.iter().filter_map(|f| crate::setup_align::bounds(f.iter().flat_map(|t| [t.a, t.b, t.c])).map(|b| (*f, b))).collect();
-        let shifts = self.shifts(|v| true_shape && boxes.iter().any(|a| boxes.iter().any(|b| share_a_point(a, b, v))));
+        let shifts = self.shifts(|v| true_shape && !self.cut_before && solids.iter().any(|a| solids.iter().any(|b| share_a_point(a, b, v))));
         let mut out = Vec::new();
         for f in solids {
             let own = Span::of(f.iter().flat_map(|t| [t.a, t.b, t.c]));
@@ -127,7 +136,9 @@ impl TrueStock {
 
 /// Is a point found that is in the solid `a` and in `b` moved by `v`? `false`
 /// is no proof that there is none.
-fn share_a_point((a, p): &(&[Triangle], crate::geometry::Aabb), (b, q): &(&[Triangle], crate::geometry::Aabb), v: [f64; 3]) -> bool {
+pub(super) fn share_a_point(a: &[Triangle], b: &[Triangle], v: [f64; 3]) -> bool {
+    let ends = |f: &[Triangle]| crate::setup_align::bounds(f.iter().flat_map(|t| [t.a, t.b, t.c]));
+    let (Some(p), Some(q)) = (ends(a), ends(b)) else { return false };
     let lo = [p.min.x.max(q.min.x + v[0]), p.min.y.max(q.min.y + v[1]), p.min.z.max(q.min.z + v[2])];
     let hi = [p.max.x.min(q.max.x + v[0]), p.max.y.min(q.max.y + v[1]), p.max.z.min(q.max.z + v[2])];
     if (0..3).any(|k| lo[k] + SAME >= hi[k]) {
@@ -166,31 +177,31 @@ fn inside(f: &[Triangle], p: Point3) -> bool {
 
 /// A box in XY: x0, y0, x1, y1.
 #[derive(Clone, Copy)]
-struct Span([f64; 4]);
+pub(super) struct Span(pub(super) [f64; 4]);
 
 impl Span {
-    fn of(points: impl Iterator<Item = Point3>) -> Self {
+    pub(super) fn of(points: impl Iterator<Item = Point3>) -> Self {
         let none = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
         Self(points.fold(none, |s, p| [s[0].min(p.x), s[1].min(p.y), s[2].max(p.x), s[3].max(p.y)]))
     }
 
-    fn moved(self, v: [f64; 2]) -> Self {
+    pub(super) fn moved(self, v: [f64; 2]) -> Self {
         let s = self.0;
         Self([s[0] + v[0], s[1] + v[1], s[2] + v[0], s[3] + v[1]])
     }
 
-    fn grown(self, r: f64) -> Self {
+    pub(super) fn grown(self, r: f64) -> Self {
         let s = self.0;
         Self([s[0] - r, s[1] - r, s[2] + r, s[3] + r])
     }
 
-    fn meet(self, o: Self) -> Self {
+    pub(super) fn meet(self, o: Self) -> Self {
         let (s, o) = (self.0, o.0);
         Self([s[0].max(o[0]), s[1].max(o[1]), s[2].min(o[2]), s[3].min(o[3])])
     }
 
     /// A box that is not known meets each other one.
-    fn meets(self, o: Self) -> bool {
+    pub(super) fn meets(self, o: Self) -> bool {
         let m = self.meet(o).0;
         !(m[0] > m[2] || m[1] > m[3])
     }
@@ -242,8 +253,8 @@ fn widest(cx: &VerifyContext) -> f64 {
 /// The solids that a carried stock is inside of, and the largest distance that
 /// a true stock stands past its mesh.
 pub(super) struct Carried {
-    solids: Vec<Vec<Triangle>>,
-    error: f64,
+    pub(super) solids: Vec<Vec<Triangle>>,
+    pub(super) error: f64,
 }
 
 impl Carried {
