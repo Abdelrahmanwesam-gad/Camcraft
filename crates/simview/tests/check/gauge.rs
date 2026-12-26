@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use camcraft_gcode::Dialect;
+use camcraft_gcode::{DReading, Dialect};
 use camcraft_sim::geometry::Point3;
 use camcraft_simview::check::args::{parse, Parsed, ToolSpec};
 use camcraft_simview::check::{gauge, program as nc};
@@ -106,12 +106,17 @@ fn spec(flute: f64, holder: f64) -> ToolSpec {
 /// The Z of the end of each move of `body` (tip, work frame, `G54` at
 /// machine Z-500), each with its line, with T1 70 mm and T2 100 mm long.
 fn ends(body: &str, origin: bool) -> Vec<(usize, f64, f64)> {
-    let text = format!("G21\nG90 G17 G94 G54 G40 G49 G80\nT1 M6\nS1000 M3\nG0 X0. Y0. Z10.\n{body}M30\n");
     let wcs = if origin { BTreeMap::from([(1, [0.0, 0.0, -500.0])]) } else { BTreeMap::new() };
-    let mut p = nc::read(&text, Dialect::fanuc(), &wcs, None).expect("the program parses");
+    settled(body, &wcs).expect("the program parses")
+}
+
+/// [`ends`] with the offsets `wcs`, or the refusal of the reader. D1 is a cutter radius of 5 mm.
+fn settled(body: &str, wcs: &BTreeMap<u8, [f64; 3]>) -> Result<Vec<(usize, f64, f64)>, String> {
+    let text = format!("G21\nG90 G17 G94 G54 G40 G49 G80\nT1 M6\nS1000 M3\nG0 X0. Y0. Z10.\n{body}M30\n");
+    let mut p = nc::read_with(&text, Dialect::fanuc(), wcs, None, &[], None, Some((DReading::Radius, &[(1, 5.0)])))?;
     let tools = BTreeMap::from([(1, spec(20.0, 50.0)), (2, spec(20.0, 80.0))]);
     gauge::settle(&mut p, &tools);
-    p.sections.iter().flat_map(|s| s.lines.iter().zip(&s.moves).map(|(l, m)| (*l, m.from.z, m.to.z))).filter(|(l, ..)| *l > 5).collect()
+    Ok(p.sections.iter().flat_map(|s| s.lines.iter().zip(&s.moves).map(|(l, m)| (*l, m.from.z, m.to.z))).filter(|(l, ..)| *l > 5).collect())
 }
 
 #[test]
@@ -150,6 +155,20 @@ fn the_middle_of_a_helix_from_the_gauge_line_is_between_the_two_tips() {
     // Half a circle has no middle point.
     let at = ends("G53 G0 Z0.\nG2 X10. Y0. Z300. I5. J0. F500.\n", true);
     assert_eq!(at, [(6, 10.0, 430.0), (7, 430.0, 300.0)]);
+    // The next line is an inside corner: cutter compensation trims the end of the turn, and the
+    // two halves do not close.
+    let at = ends("G53 G0 Z0.\nG41 D1 G1 X20. Y0. F500.\nG3 X20. Y0. Z300. I-30. J0.\nG1 X-5.\nG40 G1 Y20.\n", true);
+    assert_eq!(at, [(6, 10.0, 430.0), (7, 430.0, 430.0), (8, 430.0, 365.0), (8, 365.0, 300.0), (9, 300.0, 300.0), (10, 300.0, 300.0)]);
+}
+
+#[test]
+fn a_helix_of_more_than_one_turn_is_refused_by_name() {
+    // #9309: a P word on the arc block would state the turns. The reader does not read it as one turn.
+    let wcs = BTreeMap::from([(1, [0.0, 0.0, -500.0])]);
+    for words in ["P3", "L3"] {
+        let why = settled(&format!("G53 G0 Z0.\nG2 X0. Y0. Z300. I5. J0. {words} F500.\n"), &wcs).expect_err("not read");
+        assert!(why.contains(&format!("word '{}'", &words[..1])) && why.contains('7'), "{words}: {why}");
+    }
 }
 
 #[test]

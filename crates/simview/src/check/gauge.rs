@@ -77,18 +77,20 @@ fn lower_middles(moves: &mut [Move], gauge: &[[bool; 2]], lines: &[usize], down:
     for i in 1..moves.len().min(gauge.len()).min(lines.len()) {
         let (before, rest) = moves.split_at_mut(i);
         let (Some(a), Some(b)) = (before.last_mut(), rest.first_mut()) else { continue };
-        if gauge[i - 1] == [true, false] && gauge[i] == [false, false] && lines[i - 1] == lines[i] && one_turn(a, b) {
+        if gauge[i - 1] == [true, false] && gauge[i] == [false, false] && lines[i - 1] == lines[i] && halves(a, b, down) {
             a.to.z -= down / 2.0;
             b.from.z -= down / 2.0;
         }
     }
 }
 
-/// Whether `a` and `b` are the two halves of one full circle in XY.
-fn one_turn(a: &Move, b: &Move) -> bool {
+/// Whether `a` and `b` are the two halves of one circle in XY: one centre and one direction, with
+/// the middle between the two stated heights (`a` starts `down` under its own). Cutter
+/// compensation can trim the two outer ends, so they do not have to meet.
+fn halves(a: &Move, b: &Move, down: f64) -> bool {
     let near = |x: f64, y: f64| (x - y).abs() <= 1e-6;
     let (Some(p), Some(q)) = (&a.arc, &b.arc) else { return false };
-    p.plane == ArcPlane::Xy && q.plane == ArcPlane::Xy && p.ccw == q.ccw && near(p.center.x, q.center.x) && near(p.center.y, q.center.y) && near(a.from.x, b.to.x) && near(a.from.y, b.to.y)
+    p.plane == ArcPlane::Xy && q.plane == ArcPlane::Xy && p.ccw == q.ccw && near(p.center.x, q.center.x) && near(p.center.y, q.center.y) && near(a.to.z, (a.from.z + down + b.to.z) / 2.0)
 }
 
 /// The centre of a G18 or G19 arc goes with its start: the program states it from there. The
