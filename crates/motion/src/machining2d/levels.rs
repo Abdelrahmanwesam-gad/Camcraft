@@ -196,6 +196,8 @@ pub(super) struct Motion {
     pub(super) air: Option<super::air_entry::AirRoom>,
     /// #6482: known stock footprint in XY (`None`: every plunge is over stock).
     pub(super) stock_footprint: Option<Region>,
+    /// The most that one turn of a helix may drop (#9310); `None`: the pitch alone.
+    pub(super) helix_drop: Option<f64>,
 }
 
 impl Motion {
@@ -229,6 +231,7 @@ impl Motion {
             ring_links: None,
             air: None,
             stock_footprint: None,
+            helix_drop: None,
         }
     }
 
@@ -279,6 +282,20 @@ impl Motion {
     pub(super) fn with_stock_footprint(mut self, footprint: Option<Region>) -> Self {
         self.stock_footprint = footprint.filter(|r| !r.is_empty());
         self
+    }
+
+    /// Limit the drop of each helix turn (#9310).
+    pub(super) fn with_helix_drop(mut self, most: Option<f64>) -> Self {
+        self.helix_drop = most;
+        self
+    }
+
+    /// The pitch of a helix of radius `r`: `pitch` (`0`: one turn for each
+    /// helix diameter of drop), held at [`Self::helix_drop`]. A pitch under
+    /// the limit comes back as it is.
+    pub(super) fn held_pitch(&self, r: f64, pitch: f64) -> f64 {
+        let drop = if pitch > 0.0 { pitch } else { 2.0 * r };
+        self.helix_drop.filter(|&most| drop > most).unwrap_or(pitch)
     }
 
     /// True when the tool disc at `xy` overlaps known stock, `xy` is non-finite,

@@ -1,0 +1,181 @@
+//! #9310: a Circular vault with Pass start Outside, a Helix entry and stock over
+//! its Top Z. The levels of that stock and of the bowl are not equal steps, so a
+//! helix turn could be steeper than the turn above it. The job posted with a
+//! 4.23 mm cut at a 3 mm stepdown and no warning. It cuts one stepdown now.
+//!
+//! Gate map (#9310): covers app::operation (generate), app::posting,
+//! motion::machining2d (circular, circular_levels, descent, levels).
+//!
+//! Provenance: our own plate (`common::solid_part`), our own jobs and our own
+//! height map; no vendor material.
+
+use super::common::solid_part::{cap, circle, rect, walls};
+
+use camcraft_app::cl::MoveKind;
+use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, SetStock};
+use camcraft_app::geometry::Mesh;
+use camcraft_app::links::Link;
+use camcraft_app::operation::{OpParams, SrcRef};
+use camcraft_app::schema::{Location, Toolpath};
+use camcraft_app::stock::StockShape;
+use camcraft_app::tools::catalog;
+use camcraft_app::world::new_world;
+use camcraft_app::{model, posting, project};
+
+const TOP: f64 = 20.0;
+/// Half the side of the plate and its stock.
+const HALF: f64 = 30.0;
+
+/// A vault from the top of the plate, with `over` of stock over it.
+#[derive(Clone, Copy)]
+struct Job {
+    tool: &'static str,
+    /// The tool radius.
+    r: f64,
+    center: (f64, f64),
+    radius: f64,
+    leave: f64,
+    stepover: f64,
+    stepdown: f64,
+    depth: f64,
+    helix: f64,
+    plunge: f64,
+    over: f64,
+    level: Link,
+}
+
+const ROUND: Job = Job {
+    tool: "EM-1000-4FL",
+    r: 5.0,
+    center: (0.0, 0.0),
+    radius: 20.0,
+    leave: 0.0,
+    stepover: 4.0,
+    stepdown: 3.0,
+    depth: 12.0,
+    helix: 4.0,
+    plunge: 5.0,
+    over: 3.0,
+    level: Link::KeepDown,
+};
+
+/// The cached path of the job after it posted.
+fn vault(j: &Job) -> Result<Toolpath, String> {
+    let world = new_world();
+    let mut h = History::default();
+    let (o, i) = (rect(-HALF, -HALF, HALF, HALF), circle(j.center, j.radius + 0.2, 128));
+    let mut f = Vec::new();
+    walls(&o, 0.0, TOP, true, &mut f);
+    walls(&i, 0.0, TOP, false, &mut f);
+    cap(&o, Some(&i), 0.0, false, &mut f);
+    cap(&o, Some(&i), TOP, true, &mut f);
+    h.execute(&world, ImportModel::from_mesh("part", Mesh::from_facets(f)));
+    let shape = StockShape::Box { dx: 2.0 * HALF, dy: 2.0 * HALF, dz: TOP + j.over };
+    h.execute(&world, SetStock::new(&world, shape, Location::default()).expect("stock"));
+    let tool = catalog().into_iter().find(|(n, _)| *n == j.tool).map(|(_, t)| t).expect("catalog tool");
+    h.execute(&world, AddTool::new(&world, j.tool, tool).expect("tool"));
+    let mut op = project::params_from_json(&serde_json::json!({ "circular": {
+        "center": [j.center.0, j.center.1], "radius": j.radius, "vault": true, "pass_start": "outside",
+        "stepover": j.stepover, "stock_to_leave": j.leave, "clearance_z": 35.0,
+        "top_z": TOP, "bottom_z": TOP - j.depth, "stepdown": j.stepdown,
+        "feed": 800.0, "plunge_feed": 200.0, "climb": true,
+        "entry": "helix", "helix_radius": j.helix,
+    } }))
+    .expect("Circular parameters");
+    if let OpParams::Circular { links, .. } = &mut op {
+        links.approach.plunge_height = j.plunge;
+        links.level = j.level;
+    }
+    h.execute(&world, CreateOperation::new(&world, "C1", j.tool, SrcRef::Entity("part".into()), op).expect("create"));
+    let generate = GenerateOperation::new(&world, "C1").map_err(|e| e.to_string())?;
+    h.execute(&world, generate);
+    posting::post_setup_unwritten(&world).expect("the job posts");
+    let e = model::find_by_name(&world, "C1").expect("op");
+    Ok(model::toolpath_of(&world, &e).expect("cached path"))
+}
+
+/// The deepest bite of a feed in the plain box stock with its top at `top0`, on
+/// a 0.25 mm grid. The tool removes with its full radius, and a bite counts
+/// 0.07 mm inside it: a cell that only the edge of the tool touches is no bite.
+fn deepest(t: &Toolpath, r: f64, top0: f64) -> f64 {
+    let cell = 0.25;
+    let n = (2.0 * HALF / cell) as usize;
+    let mut top = vec![top0; n * n];
+    let mut worst = 0.0_f64;
+    let span = |c: f64| (((c - r + HALF) / cell).floor().max(0.0) as usize)..(((c + r + HALF) / cell).ceil().max(0.0) as usize).min(n);
+    for m in t.path.moves.iter().filter(|m| m.kind != MoveKind::Rapid) {
+        for (a, b) in m.segments3(0.002) {
+            let len = (b.x - a.x).hypot(b.y - a.y).hypot(b.z - a.z);
+            let steps = (len / (cell * 0.5)).ceil().max(1.0) as usize;
+            for s in 0..=steps {
+                let u = s as f64 / steps as f64;
+                let (px, py, pz) = (a.x + u * (b.x - a.x), a.y + u * (b.y - a.y), a.z + u * (b.z - a.z));
+                if pz >= top0 {
+                    continue;
+                }
+                for j in span(py) {
+                    for i in span(px) {
+                        let (cx, cy) = ((i as f64 + 0.5) * cell - HALF, (j as f64 + 0.5) * cell - HALF);
+                        let off = (cx - px).hypot(cy - py);
+                        let h = &mut top[j * n + i];
+                        if off <= r && pz < *h {
+                            if off <= r - 0.07 {
+                                worst = worst.max(*h - pz);
+                            }
+                            *h = pz;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    worst
+}
+
+/// The jobs that cut deeper than one stepdown, each with its reading.
+fn deep(jobs: &[Job]) -> Vec<String> {
+    let mut deep = Vec::new();
+    for j in jobs {
+        let label = format!("radius {}, stock {} over, stepdown {}, {:?}", j.radius, j.over, j.stepdown, j.level);
+        let t = vault(j).unwrap_or_else(|e| panic!("{label}: {e:.300}"));
+        let d = deepest(&t, j.r, TOP + j.over);
+        assert!(d > 0.9 * j.stepdown, "{label}: the path cuts the stock, {d:.3}");
+        if d > j.stepdown + 1e-3 {
+            deep.push(format!("{label}: {d:.3} mm deep"));
+        }
+    }
+    deep
+}
+
+/// These jobs posted with cuts of 4.230, 2.967 and 2.355 mm before #9310.
+#[test]
+fn a_posted_vault_under_stock_over_top_z_cuts_one_stepdown() {
+    let deep = deep(&[ROUND, Job { over: 2.0, stepdown: 2.0, ..ROUND }, Job { stepdown: 1.5, ..ROUND }]);
+    assert!(deep.is_empty(), "{deep:#?}");
+}
+
+/// The three jobs of the issue that have all their inputs. The first one posted
+/// with a cut of 1.504 mm at a 0.980 mm stepdown and is refused by name now. The
+/// second one cut one stepdown before too, and the third one was refused.
+#[test]
+fn the_jobs_of_the_issue_cut_one_stepdown_or_are_refused_by_name() {
+    let small = Job { tool: "EM-0600-4FL", r: 3.0, over: 2.0, ..ROUND };
+    let first = Job { radius: 11.061331, stepover: 2.886706, stepdown: 0.979585, depth: 12.650716, helix: 2.696699, ..small };
+    let second = Job {
+        center: (-6.359471, 8.675372),
+        radius: 18.408683,
+        leave: 0.3,
+        stepover: 2.111491,
+        stepdown: 1.654183,
+        depth: 10.453245,
+        helix: 1.77565,
+        plunge: 2.0,
+        level: Link::Clearance,
+        ..small
+    };
+    let third = Job { radius: 12.820517, leave: 0.3, stepover: 2.186059, stepdown: 2.244395, depth: 6.510997, helix: 2.363164, ..small };
+    let why = vault(&first).map(|t| deepest(&t, first.r, TOP + first.over)).expect_err("refused");
+    assert!(why.contains("crosses the descent of an earlier ring"), "{why:.300}");
+    let deep = deep(&[second, Job { level: Link::Retract, ..second }, third]);
+    assert!(deep.is_empty(), "{deep:#?}");
+}

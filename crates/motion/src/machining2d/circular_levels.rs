@@ -1,13 +1,36 @@
 //! Circular depth ladders. Provenance: the clean-room paraboloid in
 //! `circular.rs` and the common maximum-axial-depth cut-level law.
 
-use super::{CircularParams, GenError, PassStart};
+use super::{CircularParams, Entry3D, GenError, PassStart};
 use super::super::equal_steps::{cut_levels_for, ladder_stepdown};
 use super::super::levels::{cut_levels, stock_over};
 
 pub(super) fn stock_top(p: &CircularParams) -> f64 {
     let a = &p.links.approach;
     a.entry_top(p.top_z).max(a.stock_top.unwrap_or(p.top_z))
+}
+
+/// The most that one turn of a helix may drop (#9310): one stepdown, for a
+/// vault with Pass start Outside under stock over Top Z. The levels of that
+/// stock and the levels of the bowl are not equal steps. So the helix of one
+/// level can have fewer turns, and a different slope, than the helix above it,
+/// and a turn that drops more than one stepdown cuts its own drop. Pass start
+/// Inside keeps its helix: no job of 800 was too deep there, and the limit
+/// refuses jobs that are correct.
+pub(super) fn helix_drop(p: &CircularParams) -> Option<f64> {
+    (p.vault && p.pass_start == PassStart::Outside && stock_top(p) > p.top_z).then_some(p.stepdown)
+}
+
+/// The note of a helix pitch or angle that the user typed and that
+/// [`helix_drop`] does not let the path use.
+pub(super) fn held_pitch_note(p: &CircularParams) -> Option<String> {
+    let most = helix_drop(p)?;
+    let entry = if p.entry == Entry3D::Helix { p.links.approach.entry_pitch(p.helix_radius) } else { 0.0 };
+    let change = if p.links.transition == Some(Entry3D::Helix) { p.links.helix_pitch } else { 0.0 };
+    let typed = entry.max(change);
+    (typed > most).then(|| {
+        format!("Circular: helix pitch held at {most:.3} mm, one stepdown (it was {typed:.3} mm): under stock over Top Z a steeper turn can cut more than one stepdown")
+    })
 }
 
 /// Forced orders make no assumption about the material a neighboring
