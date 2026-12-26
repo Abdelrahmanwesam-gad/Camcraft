@@ -16,7 +16,8 @@ use crate::machining2d::face::GenError;
 const CENTRE_CUTTING: f64 = 10.0;
 
 /// The links as the page shows them for `entry`: a number that was typed for another entry stays stored when its row is
-/// hidden, and it neither drives a path nor refuses one.
+/// hidden, and it neither drives a path nor refuses one. The row Max ramp angle belongs to a Ramp transition and to the
+/// Keep down link: neither is planned here. The Auto link is one of the 2D Contour.
 pub(super) fn shown(links: &Links, entry: Entry3D) -> Links {
     let (mut l, d) = (*links, Approach::DEFAULT);
     let a = &mut l.approach;
@@ -32,20 +33,13 @@ pub(super) fn shown(links: &Links, entry: Entry3D) -> Links {
     if l.transition != Some(Entry3D::Helix) {
         l.helix_pitch = 0.0;
     }
-    if !l.reads_ramp_angle() {
-        l.ramp_angle = DEFAULT_RAMP_ANGLE;
-    }
+    l.ramp_angle = DEFAULT_RAMP_ANGLE;
     l
 }
 
-/// The angle that the user gave for the entry helix, with the name of its row: 0 in Helix angle is Auto. Max ramp angle
-/// counts only while its row is shown.
-fn typed(links: &Links) -> Option<(f64, &'static str)> {
-    if links.approach.helix_angle != 0.0 {
-        Some((links.approach.helix_angle, "Helix angle"))
-    } else {
-        links.reads_ramp_angle().then_some((links.ramp_angle, "Max ramp angle"))
-    }
+/// The angle that the user gave for the entry helix: 0 in Helix angle is Auto.
+fn typed(links: &Links) -> Option<f64> {
+    Some(links.approach.helix_angle).filter(|deg| *deg != 0.0)
 }
 
 /// The steepest helix that a tool may take, and true when its maker states it.
@@ -59,8 +53,8 @@ pub(super) fn steepest(max_ramp: Option<f64>) -> (f64, bool) {
 /// A typed angle over the limit of both strategies, refused by name.
 pub(super) fn supported(links: &Links) -> Result<(), GenError> {
     match typed(links) {
-        Some((deg, row)) if !(deg > 0.0 && deg <= MAX_HELIX_ANGLE_DEG + 1e-9) => {
-            Err(refuse(&format!("cannot enter by a helix of {deg:.1} degrees: set {row} over 0 and up to {MAX_HELIX_ANGLE_DEG:.0} degrees")))
+        Some(deg) if !(deg > 0.0 && deg <= MAX_HELIX_ANGLE_DEG + 1e-9) => {
+            Err(refuse(&format!("cannot enter by a helix of {deg:.1} degrees: set Helix angle over 0 and up to {MAX_HELIX_ANGLE_DEG:.0} degrees")))
         }
         _ => Ok(()),
     }
@@ -74,9 +68,8 @@ pub(super) fn entry(p: &CircularParams, way: Way, max_ramp: Option<f64>) -> Resu
         return Err(refuse("cannot enter by a helix: the maker of this tool allows no ramp. Use Plunge, or another tool"));
     }
     match typed(&shown(&p.links, p.entry)) {
-        Some((deg, row)) if deg > most + 1e-9 => Err(refuse(&format!("cannot enter by a helix of {deg:.1} degrees: the maker of this tool allows {most:.1}. Set {row} to that or less"))),
-        Some((deg, "Helix angle")) => Ok((deg, "as typed in Helix angle")),
-        Some((deg, _)) => Ok((deg, "as typed in Max ramp angle")),
+        Some(deg) if deg > most + 1e-9 => Err(refuse(&format!("cannot enter by a helix of {deg:.1} degrees: the maker of this tool allows {most:.1}. Set Helix angle to that or less"))),
+        Some(deg) => Ok((deg, "as typed in Helix angle")),
         None => {
             let (rule, why) = match way {
                 Way::Helix(_) if p.links.approach.center_cutting => (CENTRE_CUTTING, "the rule for a tool that cuts at its centre"),
@@ -98,7 +91,8 @@ pub(super) fn under_clearance(deg: f64, radius: f64, levels: impl Iterator<Item 
         let half = round * deg.to_radians().tan();
         let over = levels.clone().find_map(|(z, top)| {
             let least = (top + HELIX_AIR).min(clearance);
-            let n = ((least - z) / half - 1e-9).ceil().max(1.0);
+            // As the helix itself counts them.
+            let n = ((least - z) / half).ceil().max(1.0);
             (z + n * half > clearance + 1e-7).then_some((least - z) / n)
         });
         // A hair steeper than the exact height, so that the count of the half turns stays.

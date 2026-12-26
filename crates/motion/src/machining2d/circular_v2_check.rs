@@ -203,6 +203,9 @@ pub(super) fn judge(path: &Toolpath, f: &Facts<'_>) -> Result<(), String> {
     if !ends(path.start().map(|p| p.z)) || !ends(path.end().map(|p| p.z)) {
         return Err("does not start and end at the clearance plane".to_string());
     }
+    if path.moves.iter().any(|m| m.from.z.max(m.to.z) > f.clearance + SAME_Z) {
+        return Err("planned a move over the clearance plane".to_string());
+    }
     // The feeds between two times at the clearance plane are one level.
     let mut cuts: Vec<Vec<&Move>> = vec![Vec::new()];
     for m in &path.moves {

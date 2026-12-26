@@ -85,10 +85,10 @@ fn the_page_or_the_rule_gives_the_angle_and_the_path_says_which() {
             near(deg, typed);
             assert!(note.contains("as typed in Helix angle"), "{note}");
         }
-        // The row of Max ramp angle is shown with an Auto level link only.
-        let (deg, note) = get(kind, links(|l| (l.level, l.ramp_angle) = (Link::Auto, 5.0)), None);
-        near(deg, 5.0);
-        assert!(note.contains("as typed in Max ramp angle"), "{note}");
+        // An Auto level link is one of the 2D Contour: here it is the clearance plane, and it shows no row for an angle.
+        for (typed, limit, want) in [(3.0, None, rule), (5.0, None, rule), (45.0, None, rule), (3.0, Some(2.0), 2.0)] {
+            near(get(kind, links(|l| (l.level, l.ramp_angle) = (Link::Auto, typed)), limit).0, want);
+        }
     }
     let dead = links(|l| l.approach.center_cutting = false);
     assert!(plan(Kind::Rings, Entry3D::Helix, dead, None, 60.0).is_ok_and(|p| read(&p).1.contains("does not cut at its centre")));
@@ -103,8 +103,6 @@ fn each_limit_holds_for_each_helix_in_material() {
             assert!(e.contains("set Helix angle over 0 and up to 15 degrees") || e.contains("angle"), "{kind:?} {deg}: {e}");
         }
         assert!(plan(kind, Entry3D::Helix, links(|l| l.approach.helix_angle = 15.0), None, 60.0).is_ok());
-        let e = why(kind, Entry3D::Helix, links(|l| (l.level, l.ramp_angle) = (Link::Auto, 45.0)), None);
-        assert!(e.contains("set Max ramp angle over 0 and up to 15 degrees"), "{e}");
         // A typed angle is not changed without a word: it is refused.
         let e = why(kind, Entry3D::Helix, links(|l| l.approach.helix_angle = 8.0), Some(4.0));
         assert!(e.contains("the maker of this tool allows 4.0. Set Helix angle to that or less"), "{e}");
@@ -162,6 +160,26 @@ fn no_helix_starts_over_the_clearance_plane() {
             }
         }
         let path = plan(kind, entry, links(|l| l.approach.helix_angle = 12.0), None, 20.3).expect("low");
-        assert!(kind == Kind::Helical || path.notes.iter().any(|n| n.contains("starts under the clearance plane")), "{:?}", path.notes);
+        assert!(kind == Kind::Helical || path.notes.iter().any(|n| n.contains("starts under the clearance plane") && n.contains("goes down at") && n.contains("and not 12.00")), "{:?}", path.notes);
+    }
+}
+
+/// An angle whose half turns fit the height to within the rounding: the count here and the count of the helix are the same.
+#[test]
+fn a_height_of_whole_half_turns_stays_under_the_clearance_plane() {
+    for kind in ENTRY {
+        let get = |deg: f64| plan(kind, Entry3D::Helix, links(|l| l.approach.helix_angle = deg), None, 20.1).unwrap_or_else(|e| panic!("{kind:?} {deg}: {e}"));
+        let round = get(3.0).moves.iter().filter(|m| m.to.z < m.from.z).find_map(|m| m.arc.map(|a| std::f64::consts::PI * a.radius_sweep(m.from, m.to).0)).expect("a helix");
+        for n in 2..9 {
+            for hair in [-1e-8, -5e-10, -1e-12, 0.0, 1e-12, 5e-10, 9e-10, 2e-9, 1e-8] {
+                // The first level is at Z15 and the helix starts at the clearance plane.
+                let deg = (5.1 / (f64::from(n) + hair) / round).atan().to_degrees();
+                if deg > 15.0 {
+                    continue;
+                }
+                let high = get(deg).moves.iter().map(|m| m.from.z.max(m.to.z)).fold(f64::MIN, f64::max);
+                assert!(high <= 20.1 + 1e-6, "{kind:?}: {n} half turns {hair:e}: Z{high}");
+            }
+        }
     }
 }

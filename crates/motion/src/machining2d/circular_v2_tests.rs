@@ -292,6 +292,11 @@ fn the_proofs_read_the_moves_and_name_what_is_wrong() {
         let k = m.iter().position(|m| m.to.z > 15.0 && m.from.z == 15.0 && m.arc.is_some()).expect("the way off");
         (m[k].to.z, m[k + 1].from.z) = (20.0, 20.0);
     });
+    red("a lift over the clearance plane", "over the clearance plane", &|m| {
+        let k = m.iter().rposition(|m| m.from.z == 30.0 && m.to.z < 30.0).expect("a way down");
+        let (at, up) = (m[k].from, crate::geometry::Point3::new(m[k].from.x, m[k].from.y, 31.7));
+        m.splice(k..k, [Move::new(MoveKind::Rapid, at, up, None), Move::new(MoveKind::Rapid, up, at, None)]);
+    });
     red("only two levels", "each level", &|m| m.truncate(half));
     let e = judged(good.clone(), |f| f.hole_top = 20.1).expect_err("a rib over the hole");
     assert!(e.contains("too near the material at Z20.100"), "{e}");

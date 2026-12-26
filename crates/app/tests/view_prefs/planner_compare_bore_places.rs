@@ -6,7 +6,7 @@
 
 use super::drills::{Drilled, drilled, through};
 use super::*;
-use camcraft_app::commands::{CreatePatternFolder, EditOperationParams};
+use camcraft_app::commands::{CreatePatternFolder, EditOperationParams, ReorderOperation};
 use camcraft_app::operation::OpStatus;
 use camcraft_app::pattern_folder::folder_of_member;
 use camcraft_app::schema::{PatternDef, PatternKind, PatternOrder};
@@ -91,26 +91,28 @@ fn a_drill_in_a_folder_opens_the_places_of_its_copies() {
     }
 }
 
+/// The probe "Touch", which sets the work offset `slot`.
+fn touch(world: &World, h: &mut History, slot: Option<u8>) {
+    let mut p = operation::seed_params(OpType::Probe.ordinal());
+    let OpParams::Probe { set_wcs, .. } = &mut p else { panic!("a probe") };
+    *set_wcs = slot;
+    let (_, t) = catalog().into_iter().find(|(_, t)| t.kind == camcraft_app::tools::ToolKind::Probe).expect("a probe in the catalog");
+    h.execute(world, AddTool::new(world, "PROBE", t).expect("tool"));
+    h.execute(world, CreateOperation::new(world, "Touch", "PROBE", SrcRef::Entity(PART.into()), p).expect("create the probe"));
+}
+
 /// A probe that sets the work offset moves the zero: a drill before it opens no place that is known.
 #[test]
 fn a_probe_that_sets_the_offset_ends_the_credit_of_a_drill() {
     let f = wide();
-    let probe = |world: &World, h: &mut History, slot: Option<u8>| {
-        let mut p = operation::seed_params(OpType::Probe.ordinal());
-        let OpParams::Probe { set_wcs, .. } = &mut p else { panic!("a probe") };
-        *set_wcs = slot;
-        let (_, t) = catalog().into_iter().find(|(_, t)| t.kind == camcraft_app::tools::ToolKind::Probe).expect("a probe in the catalog");
-        h.execute(world, AddTool::new(world, "PROBE", t).expect("tool"));
-        h.execute(world, CreateOperation::new(world, "Touch", "PROBE", SrcRef::Entity(PART.into()), p).expect("create the probe"));
-    };
     for (slot, first, open) in [(Some(0), true, false), (None, true, true), (Some(0), false, true)] {
         let (world, mut h) = base(&f);
         if !first {
-            probe(&world, &mut h, slot);
+            touch(&world, &mut h, slot);
         }
         drilled(&world, &mut h, &f, "D1", through(12.0));
         if first {
-            probe(&world, &mut h, slot);
+            touch(&world, &mut h, slot);
         }
         add(&world, &mut h, &f);
         let planned = generated(&world, &mut h, true);
@@ -132,6 +134,35 @@ fn the_places_are_in_the_stamp() {
     assert_eq!(status(), OpStatus::Ok);
     folder(&world, &mut h, &ROW, &[OP]);
     assert_eq!(status(), OpStatus::Stale, "a folder with two copies");
+}
+
+/// Two changes that leave the cuts ahead as they are and still take the credit of the drill away.
+#[test]
+fn a_drill_that_loses_its_place_makes_the_path_stale() {
+    let f = wide();
+    let status = |world: &World| operation::status_of(world, &model::find_by_name(world, OP).expect("op"));
+    let (world, mut h) = bored(&f, &[("D1", 0.0)]);
+    path_of(generated(&world, &mut h, true), "alone");
+    folder(&world, &mut h, &ROW, &["D1"]);
+    change(&world, "D1", |d| d.disabled_instances = vec![1, 2]);
+    assert_eq!(status(&world), OpStatus::Stale, "each copy of the drill is off");
+    core(generated(&world, &mut h, true), "each copy of the drill is off");
+
+    // A Circular without a path, a probe, the drill: then the drill first.
+    let (world, mut h) = base(&f);
+    let p = circular(&world, 12.0, 20.0, 10.0);
+    h.execute(&world, CreateOperation::new(&world, "Other", EM10, SrcRef::Entity(PART.into()), p).expect("create"));
+    touch(&world, &mut h, Some(0));
+    drilled(&world, &mut h, &f, "D1", through(12.0));
+    add(&world, &mut h, &f);
+    path_of(generated(&world, &mut h, true), "the drill is after the probe");
+    assert_eq!(status(&world), OpStatus::Ok);
+    h.execute(&world, ReorderOperation::new(&world, "D1", "Touch", false).expect("reorder"));
+    h.execute(&world, ReorderOperation::new(&world, "Other", "Touch", true).expect("reorder"));
+    let order: Vec<String> = camcraft_app::setup::operation_order(&world).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(order, ["D1", "Touch", "Other", OP]);
+    assert_eq!(status(&world), OpStatus::Stale, "the drill is before the probe");
+    core(generated(&world, &mut h, true), "the drill is before the probe");
 }
 
 fn mill(world: &World) -> OpParams {

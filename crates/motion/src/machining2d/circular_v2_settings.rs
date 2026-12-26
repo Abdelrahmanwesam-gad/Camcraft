@@ -73,7 +73,7 @@ pub fn circular_v2_settings(p: &CircularParams) -> bool {
 /// The settings of the page that are not at their defaults and do nothing here, for one note on the path.
 pub(super) fn idle(p: &CircularParams) -> Vec<&'static str> {
     let d = crate::links::Links::PLANAR;
-    [(p.retract_z.is_some(), "Retract Z"), (p.links.pass != d.pass, "the link between passes"), (p.links.max_stay_down != d.max_stay_down, "the longest stay-down link"), (p.links.ramp_angle != d.ramp_angle && !p.links.reads_ramp_angle(), "the ramp angle of the level links")]
+    [(p.retract_z.is_some(), "Retract Z"), (p.links.pass != d.pass, "the link between passes"), (p.links.max_stay_down != d.max_stay_down, "the longest stay-down link"), (p.links.ramp_angle != d.ramp_angle, "the ramp angle of the level links")]
         .into_iter()
         .filter_map(|(set, name)| set.then_some(name))
         .collect()

@@ -128,15 +128,17 @@ impl Placed {
 /// The places into a stamp: a path that was planned for other copies, or for a drill that the program does not drill now,
 /// is out of date.
 pub(crate) fn write(world: &World, name: &str, op_setup: Option<&str>, h: &mut std::hash::DefaultHasher) {
+    // No folder, a folder with each copy off and the folder of the operation itself are three things.
     let hash = |shifts: Option<&[[f64; 3]]>, h: &mut std::hash::DefaultHasher| {
+        h.write_u8(u8::from(shifts.is_some()));
         let shifts = shifts.unwrap_or_default();
         h.write_usize(shifts.len());
         shifts.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
     };
     let own = folder(world, name);
     hash(own.as_ref().map(|(_, shifts)| shifts.as_slice()), h);
-    h.write_usize(before_probe(world, name, op_setup).len());
-    let mut put = |shifts: Option<Vec<[f64; 3]>>| hash(shifts.as_deref(), h);
+    let before = before_probe(world, name, op_setup);
+    h.write_u8(u8::from(!before.is_empty()));
     let here = setup::effective(world, op_setup);
     for (n, e) in setup::operation_order(world).iter().take_while(|(n, _)| n != name) {
         let Some(op) = model::operation_of(world, e).filter(|op| op.params.kind() == OpType::Drill && !op.suppressed) else { continue };
@@ -145,6 +147,10 @@ pub(crate) fn write(world: &World, name: &str, op_setup: Option<&str>, h: &mut s
         }
         let its = folder(world, n);
         let same = its.as_ref().zip(own.as_ref()).is_some_and(|(a, b)| a.0 == b.0);
-        put(if same { Some(vec![[f64::MAX; 3]]) } else { its.map(|(_, shifts)| shifts) });
+        // On which side of the probe the drill stands: a probe can pass it with no change of what is cut ahead.
+        h.write_u8(u8::from(same) + 2 * u8::from(before.contains(n)));
+        if !same {
+            hash(its.as_ref().map(|(_, shifts)| shifts.as_slice()), h);
+        }
     }
 }

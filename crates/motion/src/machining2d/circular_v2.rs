@@ -219,9 +219,10 @@ impl<'a> Shared<'a> {
 /// flatter, and a way off that rises a little less, pass that place at two heights.
 pub fn circular_v2(p: &CircularParams, job: &CircularV2Job<'_>) -> Result<Toolpath, GenError> {
     let (angle, why) = if supported(p)? == Start::Plunge { (DEFAULT_RAMP_ANGLE, "") } else { angle::entry(p, job.way, job.max_ramp)? };
-    let mut path = planned(p, job, angle, 1.0)?;
+    let (mut path, runs) = planned(p, job, angle, 1.0)?;
     if p.entry == Entry3D::Helix {
-        path.notes.push(format!("{V2_CIRCULAR}: the helix of each level goes down at {angle:.1} degrees: {why}"));
+        let how = if runs < angle - 1e-9 { format!("{runs:.2} degrees and not {angle:.2} ({why}): so it starts under the clearance plane") } else { format!("{angle:.1} degrees: {why}") };
+        path.notes.push(format!("{V2_CIRCULAR}: the helix of each level goes down at {how}"));
     }
     let crosses = |path: &Toolpath| path.moves.len() <= CROSS_READ && !verify_crossed_pairs(path, 0.01).is_empty();
     if p.entry != Entry3D::Helix || !crosses(&path) {
@@ -229,18 +230,19 @@ pub fn circular_v2(p: &CircularParams, job: &CircularV2Job<'_>) -> Result<Toolpa
     }
     for k in 1..=FLATTER {
         let flatter = angle * (1.0 - 0.03 * f64::from(k));
-        let Ok(mut other) = planned(p, job, flatter, 1.0 - 0.06 * f64::from(k)) else { break };
+        let Ok((mut other, runs)) = planned(p, job, flatter, 1.0 - 0.06 * f64::from(k)) else { break };
         if !crosses(&other) {
-            other.notes.push(format!("{V2_CIRCULAR}: the helix of each level goes down at {flatter:.2} degrees and not {angle:.2} ({why}): so it crosses no earlier move"));
+            other.notes.push(format!("{V2_CIRCULAR}: the helix of each level goes down at {runs:.2} degrees and not {angle:.2} ({why}): so it crosses no earlier move"));
             return Ok(other);
         }
     }
     Ok(path)
 }
 
-/// The path with a helix of `angle` degrees at most, and a way off the wall that rises `rise` of what it can.
-fn planned(p: &CircularParams, job: &CircularV2Job<'_>, mut angle: f64, rise: f64) -> Result<Toolpath, GenError> {
-    let (start, wanted) = (supported(p)?, angle);
+/// The path with a helix of `angle` degrees at most, and a way off the wall that rises `rise` of what it can; with the
+/// angle that its helix has.
+fn planned(p: &CircularParams, job: &CircularV2Job<'_>, mut angle: f64, rise: f64) -> Result<(Toolpath, f64), GenError> {
+    let start = supported(p)?;
     let r = 0.5 * p.tool_diameter;
     if p.stepover > r {
         return Err(refuse(&format!("cannot use a stepover of {:.3} mm: it is over the tool radius ({r:.3} mm)", p.stepover)));
@@ -335,12 +337,9 @@ fn planned(p: &CircularParams, job: &CircularV2Job<'_>, mut angle: f64, rise: f6
     let widest = read.map_or(String::new(), |l| format!("; the widest cut reads {:.2} mm (up to {:.2} mm too high)", l.widest, l.within));
     let turns = if s.track.turns == 0 { "no turn between the entry and the ring".to_string() } else { format!("{} turns a level at a {:.3} mm step", s.track.turns, s.track.pitch) };
     out.notes.push(format!("{V2_CIRCULAR}: {turns}, then one circle on the wall{widest}"));
-    if angle < wanted - 1e-9 {
-        out.notes.push(format!("{V2_CIRCULAR}: the helix goes down at {angle:.2} degrees and not {wanted:.2}, so that it starts under the clearance plane"));
-    }
     let idle = idle(p);
     if !idle.is_empty() {
         out.notes.push(format!("{V2_CIRCULAR}: {} set and not used: each level is one path with no hop", idle.join(", ")));
     }
-    Ok(out)
+    Ok((out, angle))
 }

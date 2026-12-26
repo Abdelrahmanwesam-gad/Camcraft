@@ -44,6 +44,11 @@ fn each_claim_of_the_helix_goes_red_on_its_own_fault() {
     };
     red("a gap", "one path", &|m| m.retain(|n| *n != good[9]));
     red("no lift", "clearance plane", &|m| m.truncate(good.len() - 1));
+    red("a lift over the clearance plane", "over the clearance plane", &|m| {
+        let at = m[1].from;
+        let up = Point3::new(at.x, at.y, 41.7);
+        m.splice(1..1, [Move::new(MoveKind::Rapid, at, up, None), Move::new(MoveKind::Rapid, up, at, None)]);
+    });
     red("a wrong feed", "wrong feed", &|m| m[9].feed = Some(300.0));
     red("a chord", "straight cut", &|m| m[9].arc = None);
     red("the wrong hand", "wrong way round", &|m| m[9].arc = m[9].arc.map(|a| ArcMove { ccw: false, ..a }));

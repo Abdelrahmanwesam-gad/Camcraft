@@ -170,7 +170,7 @@ fn idle(p: &BoreParams) -> Vec<&'static str> {
         (p.links.max_stay_down != d.max_stay_down, "the longest stay-down link"),
         ((p.tolerance - 0.01).abs() > 1e-9, "the tolerance (the arcs are exact)"),
         (helical && p.links.approach.equal_steps, "equal depth steps"),
-        (p.links.ramp_angle != d.ramp_angle && !p.links.reads_ramp_angle(), "the ramp angle of the level links"),
+        (p.links.ramp_angle != d.ramp_angle, "the ramp angle of the level links"),
     ]
     .into_iter()
     .filter_map(|(set, name)| set.then_some(name))

@@ -141,6 +141,9 @@ pub(super) fn judge(path: &Toolpath, f: &Facts<'_>) -> Result<(), String> {
     if !ends_clear(path, f.clearance) {
         return Err("does not start and end at the clearance plane".to_string());
     }
+    if path.moves.iter().any(|m| m.from.z.max(m.to.z) > f.clearance + SAME_Z) {
+        return Err("planned a move over the clearance plane".to_string());
+    }
     if f.rc - f.r > EXACT && f.rc - f.r > f.open - OVERLAP + EXACT {
         return Err(format!("would leave a core of {:.3} mm", 2.0 * (f.rc - f.r)));
     }
