@@ -44,12 +44,12 @@ use crate::links::{Link, Links};
 use super::arcs::ARC_FIT_TOL;
 use super::circular_helix::{Descents, descents, ring_phase};
 use super::face::GenError;
-use super::levels::{Cert, Motion, run_level_walks};
+use super::levels::{Cert, Motion};
 use super::{PASS_START_NOTE, PassStart};
 
 #[path = "circular_levels.rs"]
 mod circular_levels;
-use circular_levels::{ring_levels, stock_top};
+use circular_levels::{ring_levels, stock_top, walk_ring};
 
 #[path = "circular_flat.rs"]
 pub(super) mod circular_flat;
@@ -277,7 +277,7 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
             links.level = Link::KeepDown;
         }
     }
-    let motion = motion.with_arc_radius(p.tool_diameter).with_links(links, p.helix_radius).with_top(top).with_ring_zig();
+    let mut motion = motion.with_arc_radius(p.tool_diameter).with_links(links, p.helix_radius).with_top(top).with_ring_zig();
     // #3109, #9237: the helices of the rings share the levels' bands.
     let helix = p.entry == Entry3D::Helix || p.links.transition == Some(Entry3D::Helix);
     let mut flown = Descents::default();
@@ -357,7 +357,7 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
             b.push(MoveKind::Rapid, Point3::new(at.x, at.y, p.clearance_z), None);
         }
         let before = b.moves_len();
-        run_level_walks(&mut b, &pass, &zs, &motion, Some(&runs), cert.as_ref(), cert.as_ref());
+        walk_ring(&mut b, p, &pass, &runs, &zs, &mut motion, cert.as_ref());
         if helix
             && let Err(why) = flown.add(descents(b.moves().get(before..).unwrap_or(&[])))
         {

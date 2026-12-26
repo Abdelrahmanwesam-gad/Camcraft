@@ -40,11 +40,10 @@ of each ring is still its own band floor, so the bowl is the same shape.
   bite can be stepped. A posted path that is still too deep would remain
   wrong output. This is not the wide helix of a tool that cannot cut at
   its centre: that plunge is refused by name.
-- Stepping stock that stands above Top Z on the inner rings. The rim ring
-  already ladders that stock. The reported jobs have no stock above Top Z.
-  With such stock the first level of an inner ring is still too deep (5 mm at
-  a 2 mm stepdown). So is a Ramp entry with a Helix transition (about 2.5 mm
-  at a 2 mm stepdown, 4.3 mm at 3 mm). Those jobs are #9290.
+- Refusing an Arc entry with stock above Top Z by name. The steps below make
+  the same job correct, and they repair the other three entries too.
+- Forcing a Ramp transition where the user chose a Helix after a Ramp entry.
+  It would replace a choice that can be flown correctly.
 - A flat circle outward of the ring, at an inner ring's level. The bowl at
   the rim is Top Z, so that circle would gouge it.
 - A flat circle inward, at `rho - helix radius`, between levels. It did
@@ -58,6 +57,22 @@ of each ring is still its own band floor, so the bowl is the same shape.
   stepover that still holds the helix is its diameter.
 - Leaving the helix where the planner put it (`Cert::Region`, the disk of
   the first ring). See "The helix stays in its ring".
+
+**Stock above Top Z.** That stock also stands on the core inside the outer
+ring. Each inner ring now steps down from the top of the material, as Pass
+start Outside and Inside do. Before, its first level met the extra stock and
+one stepdown at once (5 mm with 3 mm of extra stock and a 2 mm stepdown). The
+checks stopped the Arc jobs of this group, and the steps to Top Z alone let
+them post. The rim ring still takes the extra stock in one cut, as its note
+says, so the deepest cut is the larger of the extra stock and one stepdown.
+
+**A helix under the first level starts over the core.** A Ramp entry sets the
+plunge height to 0.1 mm (#1807). A Helix transition read the same value, so it
+started just over the floor of its own ring, and the core inside that ring
+stood up to one first level higher: 3.7 mm deep at a 3 mm stepdown. The same
+helix stands in for a Plunge transition when the tool is not centre-cutting.
+The plunge height under the first level of a ring is now at least the first
+level plus 0.1 mm for these transitions. The Ramp entry keeps its 0.1 mm.
 
 **The helix stays in its ring.** An Auto vault now has the `Cert::RingDisk`
 and the crossing check that a set Pass start has. Before, the room of each

@@ -36,14 +36,16 @@ fn vault(y: f64, start: &str, helix: f64, stepdown: f64) -> Result<Toolpath, Str
 
 /// [`vault_over`] with the 4 mm stepover of the issue.
 fn vault_by(entry: &str, center_cutting: bool, y: f64, start: &str, helix: f64, stepdown: f64) -> Result<Toolpath, String> {
-    vault_over(4.0, entry, center_cutting, y, start, helix, stepdown)
+    vault_over((4.0, 0.0), entry, center_cutting, y, start, helix, stepdown)
 }
 
 /// The cached path of the vault of the issue about (0, `y`), after the job
-/// posted, or the refusal of its generation. An entry `<name>+helix` also has
-/// the Helix transition.
-fn vault_over(stepover: f64, entry: &str, center_cutting: bool, y: f64, start: &str, helix: f64, stepdown: f64) -> Result<Toolpath, String> {
-    let (entry, link) = entry.split_once('+').map_or((entry, None), |(e, _)| (e, Some(Entry3D::Helix)));
+/// posted, or the refusal of its generation. An entry `<name>+<link>` also has
+/// that transition. `over` is the height of the stock above Top Z.
+fn vault_over((stepover, over): (f64, f64), entry: &str, center_cutting: bool, y: f64, start: &str, helix: f64, stepdown: f64) -> Result<Toolpath, String> {
+    let (entry, link) = entry.split_once('+').map_or((entry, None), |(e, l)| {
+        (e, Some(if l == "helix" { Entry3D::Helix } else { Entry3D::Plunge }))
+    });
     let world = new_world();
     let mut h = History::default();
     let (o, i) = (rect(-HALF, -HALF, HALF, HALF), circle((0.0, y), 20.2, 128));
@@ -53,7 +55,7 @@ fn vault_over(stepover: f64, entry: &str, center_cutting: bool, y: f64, start: &
     cap(&o, Some(&i), 0.0, false, &mut f);
     cap(&o, Some(&i), TOP, true, &mut f);
     h.execute(&world, ImportModel::from_mesh("part", Mesh::from_facets(f)));
-    let shape = StockShape::Box { dx: 2.0 * HALF, dy: 2.0 * HALF, dz: TOP };
+    let shape = StockShape::Box { dx: 2.0 * HALF, dy: 2.0 * HALF, dz: TOP + over };
     h.execute(&world, SetStock::new(&world, shape, Location::default()).expect("stock"));
     let tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog tool");
     h.execute(&world, AddTool::new(&world, TOOL, Tool { center_cutting, ..tool }).expect("tool"));
@@ -80,9 +82,14 @@ fn vault_over(stepover: f64, entry: &str, center_cutting: bool, y: f64, start: &
 /// The deepest bite of a feed in the plain box stock, 0.05 mm inside the tool
 /// radius on a 0.25 mm grid.
 fn deepest(t: &Toolpath) -> f64 {
+    deepest_from(t, TOP)
+}
+
+/// [`deepest`] in a box stock whose top is `stock`.
+fn deepest_from(t: &Toolpath, stock: f64) -> f64 {
     let (cell, r) = (0.25, R - 0.05);
     let n = (2.0 * HALF / cell) as usize;
-    let mut top = vec![TOP; n * n];
+    let mut top = vec![stock; n * n];
     let mut worst = 0.0_f64;
     let span = |c: f64| (((c - r + HALF) / cell).floor().max(0.0) as usize)..(((c + r + HALF) / cell).ceil().max(0.0) as usize).min(n);
     for m in t.path.moves.iter().filter(|m| m.kind != MoveKind::Rapid) {
@@ -92,7 +99,7 @@ fn deepest(t: &Toolpath) -> f64 {
             for s in 0..=steps {
                 let u = s as f64 / steps as f64;
                 let (px, py, pz) = (a.x + u * (b.x - a.x), a.y + u * (b.y - a.y), a.z + u * (b.z - a.z));
-                if pz >= TOP {
+                if pz >= stock {
                     continue;
                 }
                 for j in span(py) {
@@ -188,7 +195,54 @@ fn the_helix_of_an_auto_vault_stays_in_its_ring() {
 /// 3.114 mm below the bowl. No helix fits in that ring, so the job is refused.
 #[test]
 fn an_auto_vault_ring_with_no_room_for_the_stand_in_helix_is_refused_by_name() {
-    let why = vault_over(4.99, "ramp", false, 0.0, "auto", 4.0, 2.0).map(|t| deepest(&t)).expect_err("refused");
+    let why = vault_over((4.99, 0.0), "ramp", false, 0.0, "auto", 4.0, 2.0).map(|t| deepest(&t)).expect_err("refused");
     assert!(why.contains("not centre-cutting"), "{why}");
     assert!(why.contains("no helix or ramp fits"), "{why}");
+}
+
+/// #9237: stock above Top Z also stands on the core inside the outer ring. Each
+/// inner ring met it whole: 5.000 mm deep with 3 mm of extra stock. The Arc jobs
+/// did not post before the inner rings had steps. The first level of the rim
+/// takes the extra stock in one cut, as the note says.
+#[test]
+fn an_auto_vault_steps_each_ring_down_through_stock_above_top_z() {
+    for (entry, over) in [("arc", 1.0), ("arc", 3.0), ("helix", 3.0), ("plunge", 3.0), ("ramp", 3.0)] {
+        let label = format!("{entry}, {over} mm over Top Z");
+        let t = vault_over((4.0, over), entry, true, 0.0, "auto", 1.0, 2.0).unwrap_or_else(|e| panic!("{label}: {e}"));
+        let (d, g) = (deepest_from(&t, TOP + over), below_bowl(&t, 0.0));
+        assert!(d > 0.9, "{label}: the path cuts the stock");
+        assert!(d <= over.max(2.0) + 1e-3, "{label}: {d:.3} mm deep; notes {:?}", t.path.notes);
+        assert!(g <= 2e-3, "{label}: {g:.3} mm below the bowl; notes {:?}", t.path.notes);
+    }
+}
+
+/// #9237: a helix that opens a new column under the first level of a ring also
+/// cuts the core inside that ring. After a Ramp entry it started 0.1 mm over the
+/// ring's own floor and cut that core at once: 3.7 mm (Helix transition,
+/// stepdown 3). A tool that is not centre-cutting flies the same helix in the
+/// place of a Plunge transition.
+#[test]
+fn a_helix_under_the_first_level_of_an_auto_vault_ring_starts_over_the_core() {
+    for (entry, center_cutting, so, over, helix, stepdown) in [
+        ("ramp+helix", true, 4.0, 0.0, 1.0, 2.0),
+        ("ramp+helix", true, 4.99, 0.0, 1.0, 3.0),
+        ("ramp+helix", true, 4.99, 3.0, 2.0, 3.0),
+        ("ramp+plunge", false, 4.0, 0.0, 1.0, 3.0),
+        ("ramp+plunge", false, 4.0, 0.0, 2.0, 2.0),
+    ] {
+        let label = format!("{entry}, stepover {so}, {over} mm over Top Z, helix {helix}, stepdown {stepdown}");
+        let t = vault_over((so, over), entry, center_cutting, 0.0, "auto", helix, stepdown)
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
+        let d = deepest_from(&t, TOP + over);
+        assert!(d > 1.0, "{label}: the path cuts the stock");
+        assert!(d <= stepdown.max(over) + 1e-3, "{label}: {d:.3} mm deep; notes {:?}", t.path.notes);
+    }
+}
+
+/// #9237: the crossing check of the rings' helices reads an Auto vault too. The
+/// wide transition helix of an inner ring crosses the one of its neighbor.
+#[test]
+fn an_auto_vault_whose_transition_helices_cross_is_refused_by_name() {
+    let why = vault_by("ramp+helix", true, 0.0, "auto", 4.0, 3.0).map(|t| deepest(&t)).expect_err("refused");
+    assert!(why.contains("crosses the descent of an earlier ring"), "{why}");
 }

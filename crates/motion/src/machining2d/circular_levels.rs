@@ -3,7 +3,11 @@
 
 use super::{CircularParams, GenError, PassStart};
 use super::super::equal_steps::{cut_levels_for, ladder_stepdown};
-use super::super::levels::{cut_levels, stock_over};
+use super::super::arcs::Seg;
+use super::super::levels::{Cert, Motion, WalkState, cut_levels, stock_over, walk_one_level};
+use crate::cl::PathBuilder;
+use crate::entry::Entry3D;
+use crate::geo2d::Point2;
 
 pub(super) fn stock_top(p: &CircularParams) -> f64 {
     let a = &p.links.approach;
@@ -50,15 +54,56 @@ pub(super) fn ring_levels(p: &CircularParams, k: usize, rho: f64) -> Result<Vec<
     Ok(if p.vault && !over { under_top(zs, p.top_z) } else { zs })
 }
 
-/// Planes from Top Z down to `opening`, `opening` included. Empty when
-/// Top Z is not above that plane. Stock over Top Z stays on the rim
-/// ladder (`cut_levels_for`); this span is the core the outer ring left.
+/// Planes from the top of the material down to `opening`, `opening`
+/// included: the core the outer ring left. Stock over Top Z stands on that
+/// core too, so it has its own steps, as in the forced orders (#9237).
 fn steps_down_to(p: &CircularParams, opening: f64) -> Result<Vec<f64>, GenError> {
-    if p.top_z <= opening {
-        return Ok(Vec::new());
-    }
     let a = &p.links.approach;
-    cut_levels(p.top_z, opening, ladder_stepdown(a, p.top_z, opening, p.stepdown))
+    let top = stock_top(p);
+    let mut zs = if top > p.top_z {
+        cut_levels(top, p.top_z, ladder_stepdown(a, top, p.top_z, p.stepdown))?
+    } else {
+        Vec::new()
+    };
+    if p.top_z > opening {
+        zs.extend(cut_levels(p.top_z, opening, ladder_stepdown(a, p.top_z, opening, p.stepdown))?);
+    }
+    Ok(zs)
+}
+
+/// The plunge height under a ring's first level. In an Auto vault a helix can
+/// open a new column there (#9237): the Helix transition, or the helix that
+/// stands in for a tool that is not centre-cutting. The column reaches over the
+/// core inside the ring, which stands one first level higher than the ring's
+/// own floor. The helix starts over that core, not a Ramp entry's 0.1 mm over
+/// the floor.
+fn lower_plunge_height(p: &CircularParams, set: f64) -> f64 {
+    let helix = p.links.transition.is_some_and(|t| t == Entry3D::Helix || !p.links.approach.center_cutting);
+    if p.pass_start != PassStart::Auto || !p.vault || !helix {
+        return set;
+    }
+    set.max(p.stepdown.max(stock_top(p) - p.top_z) + 0.1)
+}
+
+/// One ring down its ladder, each level under the first with
+/// [`lower_plunge_height`].
+pub(super) fn walk_ring(
+    b: &mut PathBuilder,
+    p: &CircularParams,
+    pass: &[Vec<Point2>],
+    runs: &[Vec<Seg>],
+    zs: &[f64],
+    m: &mut Motion,
+    cert: Option<&Cert<'_>>,
+) {
+    let set = m.links.approach.plunge_height;
+    let mut ws = WalkState::new(m.top_z);
+    for &z in zs {
+        walk_one_level(b, z, pass, Some(runs), m, cert, cert, None, &mut ws);
+        m.links.approach.plunge_height = lower_plunge_height(p, set);
+    }
+    m.links.approach.plunge_height = set;
+    ws.finish(b, m);
 }
 
 /// An inner vault ring's ladder: the plane `top` (the previous ring's

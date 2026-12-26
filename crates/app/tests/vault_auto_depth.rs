@@ -1,7 +1,6 @@
 //! #9237: a Circular vault with Pass start Auto, on the reported job, must
 //! not feed deeper than one stepdown. Rows 1 and 3 of the first table
-//! (helix radius 1 and 4, stepdown 2) post. Plunge and Ramp post the same
-//! way, or generation refuses them by name.
+//! (helix radius 1 and 4, stepdown 2) post. Plunge and Ramp post the same way.
 //! Provenance: the issue's own job (60 x 60 x 20 block, hole R20.2,
 //! EM-1000-4FL, R20 vault); no vendor material.
 //!
@@ -200,10 +199,9 @@ fn vault_auto_rows_of_the_first_table_stay_within_one_stepdown() {
     }
 }
 
-/// Plunge and Ramp read the same ladder. A named refusal is the other
-/// way the issue allows those two entries to end.
+/// Plunge and Ramp read the same ladder, and both post.
 #[test]
-fn vault_auto_plunge_and_ramp_stay_within_one_stepdown_or_refuse() {
+fn vault_auto_plunge_and_ramp_post_within_one_stepdown() {
     for entry in ["plunge", "ramp"] {
         let (world, mut h) = job();
         let params = params(entry, 1.0);
@@ -212,23 +210,16 @@ fn vault_auto_plunge_and_ramp_stay_within_one_stepdown_or_refuse() {
             CreateOperation::new(&world, "C1", TOOL, SrcRef::Entity("part".into()), params)
                 .expect("create"),
         );
-        match GenerateOperation::new(&world, "C1") {
-            Ok(command) => {
-                h.execute(&world, command);
-                let entity = model::find_by_name(&world, "C1").expect("op");
-                let tp = model::toolpath_of(&world, &entity).expect("path");
-                if tp.warnings.iter().any(|w| w.blocks_post()) {
-                    continue;
-                }
-                assert_within(entry, &tp.path.moves);
-            }
-            Err(e) => {
-                let msg = e.to_string();
-                assert!(
-                    msg.contains("could not generate"),
-                    "{entry} refusal must name itself: {msg}"
-                );
-            }
-        }
+        let command = GenerateOperation::new(&world, "C1")
+            .unwrap_or_else(|e| panic!("{entry} must post, refused: {e}"));
+        h.execute(&world, command);
+        let entity = model::find_by_name(&world, "C1").expect("op");
+        let tp = model::toolpath_of(&world, &entity).expect("path");
+        assert!(
+            !tp.warnings.iter().any(|w| w.blocks_post()),
+            "{entry} must post: {:?}",
+            tp.warnings
+        );
+        assert_within(entry, &tp.path.moves);
     }
 }
