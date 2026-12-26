@@ -104,15 +104,15 @@ fn first_crossing(flown: &[Move], ring: &[Move]) -> Option<[Move; 2]> {
     // ring's can cross it; the law reads those and the ring.
     let boxes: Vec<Bounds> = ring.iter().map(Bounds::of).collect();
     let mut moves: Vec<Move> =
-        flown.iter().filter(|m| boxes.iter().any(|b| b.meets(&Bounds::of(m)))).cloned().collect();
+        flown.iter().filter(|m| boxes.iter().any(|b| b.meets(&Bounds::of(m)))).copied().collect();
     let old = moves.len();
-    moves.extend(ring.iter().cloned());
+    moves.extend(ring.iter().copied());
     let path = Toolpath::new(moves);
     let [a, b] = READ_TOLS
         .iter()
         .flat_map(|&tol| crossed_pairs(&path, tol))
         .find(|&[a, b]| a < old && b >= old)?;
-    Some([path.moves.get(a)?.clone(), path.moves.get(b)?.clone()])
+    Some([*path.moves.get(a)?, *path.moves.get(b)?])
 }
 
 /// #9269: does the descent `d` of a vault ring, posted from `plane`, cross no
