@@ -4854,6 +4854,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stock: stock_region.as_ref(),
                 stock_outline: outline.as_ref(),
                 analytic_stock, // #9289
+                round_bar: super::stock_top_law::round_bar(analytic_stock, super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets)), // #9335
                 // Only the mesh-driven kinds' laws are depth-dependent;
                 // every other op verifies against its static region,
                 // untouched.
@@ -5024,7 +5025,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let missed_zone = thin_missed.as_ref().map(|region| verify::MissedZone { region, disc: ctx.tool.radius - ctx.tightened(ctx.gouge_tol) });
             // The program ahead cut too (#96 review): a convicted dive, feed plunge and steep entry (#5447) are re-read on the
             // sure prior grid (#6260). The verifier re-reads law (c)'s own reach warnings before joining the laws above.
-            super::prior_reread::acquit_dives(&path, &mut verify_prior, geom.radius, verify::RoundStock::of(&ctx), missed_zone, &mut warns);
+            super::prior_reread::acquit_dives(&path, &mut verify_prior, geom.radius, (verify::RoundStock::of(&ctx), ctx.round_bar), missed_zone, &mut warns);
             // #7469: a feed plunge that goes entirely down a hole a drill
             // ahead proved open for this tool cuts only air the program
             // proved; the law (d4) conviction for it stands down - but
@@ -5391,6 +5392,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stock: stock_region_local.as_ref(),
                 stock_outline: outline.as_ref(),
                 analytic_stock, // #9289
+                round_bar: super::stock_top_law::round_bar(analytic_stock, super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets).map(|t| f.local_facets(t)).as_deref()), // #9335
                 // The local facets: the path is local here, and
                 // the depth law reads the part in the same frame.
                 model: (depth_law == DepthLaw::Section).then_some(&m_gen.facets[..]),

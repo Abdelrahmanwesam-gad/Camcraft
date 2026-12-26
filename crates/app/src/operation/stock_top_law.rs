@@ -98,10 +98,17 @@ pub(super) fn kerf_stock<'a>(judged: Option<&'a [Triangle]>, src: &SrcRef, mater
 /// #9289: `stock` as the re-reads that clear a rapid may read it. The mesh of
 /// a round stands inside its true circle, so a rapid that law (d) holds there
 /// meets no facet of it, and a lower part under the tool cleared the rapid.
-/// The round gives a second solid that holds the circle; each other stock
-/// gives none.
+/// The round gives a second solid that holds the circle, upright or on its side
+/// (#9335); each other stock gives none.
 pub(super) fn round_solid(cx: &VerifyContext, stock: Option<&[Triangle]>) -> Option<Vec<Triangle>> {
-    verify::RoundStock::of(cx).zip(stock).map(|(r, s)| r.around(s))
+    let stock = stock?;
+    verify::RoundStock::of(cx).map(|r| r.around(stock)).or_else(|| cx.round_bar.map(|b| b.solid()))
+}
+
+/// #9335: the bar that a declared round is, from `stock` ([`kerf_stock`]'s
+/// answer, in the frame of the path), for `VerifyContext::round_bar`.
+pub(super) fn round_bar(analytic: bool, stock: Option<&[Triangle]>) -> Option<verify::RoundBar> {
+    stock.filter(|_| analytic).and_then(verify::RoundBar::of)
 }
 
 /// The solids that stand for the judged stock: itself, and [`round_solid`]
