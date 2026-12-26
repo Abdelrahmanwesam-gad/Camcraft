@@ -43,7 +43,7 @@ fn path(h: f64, start: Point2) -> Toolpath {
 }
 
 fn stock_rows(part: &Region, stocks: [Region; 3]) -> Vec<WireSection> {
-    ZS.into_iter().zip(stocks).map(|(z, s)| WireSection { z, part: part.clone(), stock: Some(s), material: None }).collect()
+    ZS.into_iter().zip(stocks).map(|(z, s)| WireSection { z, part: part.clone(), stock: Some(s), material: None, removed: None }).collect()
 }
 
 fn job(side: CutSide, tp: &Toolpath, start: Point2, sections: Vec<WireSection>, cutoff_from: Option<usize>) -> WireVerdict {
@@ -127,9 +127,9 @@ fn stepped_stock_prior_cut_at_x0_keeps_tabs_refusal_at_x25() {
     let tp_x0 = path_at(0.0, 5.0 + K, start_x0);
     let prior = PriorCut { name: "Punch1", path: &tp_x0, kerf_offset: K, skim_offsets: &[], side: CutSide::Punch, taper: false, z_span: (0.0, 12.0) };
     let mut secs = vec![
-        WireSection { z: 0.001, part: body_x25.clone(), stock: Some(base), material: None },
-        WireSection { z: 2.001, part: body_x25.clone(), stock: Some(boss_x0.clone()), material: None },
-        WireSection { z: 11.999, part: body_x25.clone(), stock: Some(boss_x0), material: None },
+        WireSection { z: 0.001, part: body_x25.clone(), stock: Some(base), material: None, removed: None },
+        WireSection { z: 2.001, part: body_x25.clone(), stock: Some(boss_x0.clone()), material: None, removed: None },
+        WireSection { z: 11.999, part: body_x25.clone(), stock: Some(boss_x0), material: None, removed: None },
     ];
     cut_sections(&mut secs, &[prior], true).expect("cut_sections stepped");
     assert!(secs[1].stock.as_ref().is_some_and(Region::is_empty));
@@ -239,7 +239,7 @@ fn no_stock_prior_cut_subtracts_from_part_and_refuses_nothing_freed() {
     let start = Point2::new(-8.0, 0.0);
     let tp = path(5.0 + K, start);
     let prior = PriorCut { name: "P1", path: &tp, kerf_offset: K, skim_offsets: &[], side: CutSide::Punch, taper: false, z_span: (0.0, 12.0) };
-    let mut secs: Vec<WireSection> = ZS.into_iter().map(|z| WireSection { z, part: part.clone(), stock: None, material: None }).collect();
+    let mut secs: Vec<WireSection> = ZS.into_iter().map(|z| WireSection { z, part: part.clone(), stock: None, material: None, removed: None }).collect();
     cut_sections(&mut secs, &[prior], true).expect("cut_sections no stock");
     assert!(secs.iter().all(|s| s.material.as_ref().is_some_and(Region::is_empty)));
     let v = job(CutSide::Punch, &tp, start, secs, None);

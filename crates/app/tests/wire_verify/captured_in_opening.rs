@@ -194,3 +194,152 @@ fn stepped_stock_prior_cut_at_x0_keeps_tabbed_refusal_at_x25() {
     let _ = std::fs::remove_file(&out);
     assert!(err.contains("the tabs do not hold it"), "{err}");
 }
+
+fn rounded_rect_pts(x0: f64, y0: f64, x1: f64, y1: f64, r: f64) -> Vec<(f64, f64)> {
+    let mut pts = Vec::new();
+    for (cx, cy, a0) in [(x1 - r, y1 - r, 0.0_f64), (x0 + r, y1 - r, 90.0), (x0 + r, y0 + r, 180.0), (x1 - r, y0 + r, 270.0)] {
+        for s in 0..=30 {
+            let t = (a0 + 3.0 * f64::from(s)).to_radians();
+            pts.push((cx + r * t.cos(), cy + r * t.sin()));
+        }
+    }
+    pts
+}
+
+fn extrude_ccw(pts: &[(f64, f64)], z0: f64, z1: f64) -> Mesh {
+    let (cx, cy) = (pts.iter().map(|p| p.0).sum::<f64>() / pts.len() as f64, pts.iter().map(|p| p.1).sum::<f64>() / pts.len() as f64);
+    let p = |(x, y): (f64, f64), z: f64| Point3::new(x, y, z);
+    let mut f = Vec::with_capacity(pts.len() * 4);
+    for i in 0..pts.len() {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        f.push(Triangle::new(Point3::new(cx, cy, z1), p(a, z1), p(b, z1)));
+        f.push(Triangle::new(Point3::new(cx, cy, z0), p(b, z0), p(a, z0)));
+        f.push(Triangle::new(p(a, z0), p(b, z0), p(b, z1)));
+        f.push(Triangle::new(p(a, z0), p(b, z1), p(a, z1)));
+    }
+    Mesh::from_facets(f)
+}
+
+fn u_mesh() -> Mesh {
+    let pts = [(-20.0, -10.0), (20.0, -10.0), (20.0, 10.0), (6.0, 10.0), (6.0, -2.0), (-6.0, -2.0), (-6.0, 10.0), (-20.0, 10.0)];
+    let (z0, z1) = (0.0, 12.0);
+    let p = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+    let mut f = Vec::new();
+    for (x0, y0, x1, y1) in [(-20.0, -10.0, 20.0, -2.0), (-20.0, -2.0, -6.0, 10.0), (6.0, -2.0, 20.0, 10.0)] {
+        let (cx, cy) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5);
+        for (a, b) in [((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))] {
+            f.push(Triangle::new(p(cx, cy, z1), p(a.0, a.1, z1), p(b.0, b.1, z1)));
+            f.push(Triangle::new(p(cx, cy, z0), p(b.0, b.1, z0), p(a.0, a.1, z0)));
+        }
+    }
+    for i in 0..pts.len() {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        f.push(Triangle::new(p(a.0, a.1, z0), p(b.0, b.1, z0), p(b.0, b.1, z1)));
+        f.push(Triangle::new(p(a.0, a.1, z0), p(b.0, b.1, z1), p(a.0, a.1, z1)));
+    }
+    Mesh::from_facets(f)
+}
+
+/// Review 8096944901 BLOCKER 2: app-level pin that actually fails when the
+/// tab-loss block in `slug.rs::scan` is switched off. Die of solid `H`
+/// (x 15..25, y -5..5, r1) with a tab at (19.33, -5) after a captured punch
+/// of `U` must refuse with `TabsDoNotHold`, while tab (22.5, -5) posts.
+#[test]
+fn tabbed_die_of_h_after_u_refuses_when_tab_loses_steel() {
+    let cps = posting::builtin_post_text("Generic ISO Wire EDM").expect("registered");
+    for (label, tab_x, expect_refused) in [("lost-19.33", 19.33, true), ("clear-22.5", 22.5, false)] {
+        let (mut h, world) = wire_iso_world();
+        h.execute(&world, ImportModel::from_mesh("u", u_mesh()));
+        h.execute(&world, ImportModel::from_mesh("h", extrude_ccw(&rounded_rect_pts(15.0, -5.0, 25.0, 5.0, 1.0), 0.0, 12.0)));
+        h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 100.0, dy: 60.0, dz: 12.0 }, Location::default()).expect("stock"));
+        let mut op1 = wire_op(WireSide::Punch, Some([-23.0, -6.0]), None);
+        if let OpParams::WireContour(w) = &mut op1 {
+            w.capture = true;
+            w.sharp_corners = true;
+        }
+        h.execute(&world, CreateOperation::new(&world, "PunchU", "EDM-W025", SrcRef::Entity("u".into()), op1).expect("op1"));
+        h.execute(&world, GenerateOperation::new(&world, "PunchU").expect("gen1"));
+        let mut op2 = wire_op(WireSide::Die, Some([20.0, 0.0]), Some([tab_x, -5.0]));
+        if let OpParams::WireContour(w) = &mut op2 {
+            w.sharp_corners = true;
+        }
+        h.execute(&world, CreateOperation::new(&world, "DieH", "EDM-W025", SrcRef::Entity("h".into()), op2).expect("op2"));
+        h.execute(&world, GenerateOperation::new(&world, "DieH").expect("gen2"));
+        let problems = posting::verification_gate(&world);
+        let out = std::env::temp_dir().join(format!("camcraft-8510-dieh-{label}-{}.nc", std::process::id()));
+        let res = posting::post_script(&world, &out, cps);
+        let _ = std::fs::remove_file(&out);
+        if expect_refused {
+            assert!(problems.iter().any(|p| p.contains("the tabs do not hold it")), "{label}: {problems:?}");
+            assert!(res.expect_err("lost tab must not post").contains("the tabs do not hold it"), "{label}");
+        } else {
+            assert!(problems.is_empty(), "{label}: {problems:?}");
+            res.expect("clear tab must post");
+        }
+    }
+}
+
+/// Review 8096944901 BLOCKER 1 (both repros): measure loss on the tab steel
+/// itself, not on `whole_kerf.difference(&main_kerf)` (which reaches one
+/// kerf offset past each end of the tab steel). A tab clearing the earlier
+/// cut by 0.01 mm posts; a tab losing 0.01 mm refuses with `TabsDoNotHold`.
+#[test]
+fn tab_clearance_and_loss_around_earlier_cut() {
+    let cps = posting::builtin_post_text("Generic ISO Wire EDM").expect("registered");
+    // Repro 1: two bodies 0.3 mm apart; n's cut ends at y = top + 0.33, gap's tab steel is y = 0..2.
+    for (label, n_top, expect_refused) in [("repro1-clear-0.01", -0.34, false), ("repro1-lost-0.01", -0.32, true)] {
+        let (mut h, world) = wire_iso_world();
+        h.execute(&world, ImportModel::from_mesh("n", camcraft_app::geometry::cube(Point3::new(10.0, -12.0, 0.0), Point3::new(19.9, n_top, 12.0))));
+        h.execute(&world, ImportModel::from_mesh("gap", extrude_ccw(&rounded_rect_pts(20.2, -5.0, 30.0, 5.0, 1.0), 0.0, 12.0)));
+        h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 100.0, dy: 60.0, dz: 12.0 }, Location::default()).expect("stock"));
+        let mut op1 = wire_op(WireSide::Punch, Some([8.0, -6.0]), None);
+        if let OpParams::WireContour(w) = &mut op1 {
+            w.capture = true;
+        }
+        h.execute(&world, CreateOperation::new(&world, "PunchN", "EDM-W025", SrcRef::Entity("n".into()), op1).expect("op1"));
+        h.execute(&world, GenerateOperation::new(&world, "PunchN").expect("gen1"));
+        let op2 = wire_op(WireSide::Punch, Some([33.0, 0.0]), Some([20.2, 1.0]));
+        h.execute(&world, CreateOperation::new(&world, "PunchGap", "EDM-W025", SrcRef::Entity("gap".into()), op2).expect("op2"));
+        h.execute(&world, GenerateOperation::new(&world, "PunchGap").expect("gen2"));
+        let problems = posting::verification_gate(&world);
+        let out = std::env::temp_dir().join(format!("camcraft-8510-{label}-{}.nc", std::process::id()));
+        let res = posting::post_script(&world, &out, cps);
+        let _ = std::fs::remove_file(&out);
+        if expect_refused {
+            assert!(problems.iter().any(|p| p.contains("the tabs do not hold it")), "{label}: {problems:?}");
+            assert!(res.expect_err("0.01 mm tab loss must refuse").contains("the tabs do not hold it"), "{label}");
+        } else {
+            assert!(problems.is_empty(), "{label}: {problems:?}");
+            res.expect("0.01 mm clearance must post");
+        }
+    }
+
+    // Repro 2: punch of box x 15..25 after captured punch of 40x20 (earlier cut ends at x = 20.33).
+    // Tab width 2 picked at (tab_x, -5) puts tab steel at [tab_x - 1, tab_x + 1].
+    for (label, tab_x, expect_refused) in [("repro2-clear-0.01", 21.34, false), ("repro2-tangent", 21.33, false), ("repro2-lost-0.01", 21.32, true)] {
+        let (mut h, world) = wire_iso_world();
+        h.execute(&world, ImportModel::from_mesh("big", camcraft_app::geometry::cube(Point3::new(-20.0, -10.0, 0.0), Point3::new(20.0, 10.0, 12.0))));
+        h.execute(&world, ImportModel::from_mesh("box", camcraft_app::geometry::cube(Point3::new(15.0, -5.0, 0.0), Point3::new(25.0, 5.0, 12.0))));
+        h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 100.0, dy: 60.0, dz: 12.0 }, Location::default()).expect("stock"));
+        let mut op1 = wire_op(WireSide::Punch, Some([-23.0, 0.0]), None);
+        if let OpParams::WireContour(w) = &mut op1 {
+            w.capture = true;
+        }
+        h.execute(&world, CreateOperation::new(&world, "PunchBig", "EDM-W025", SrcRef::Entity("big".into()), op1).expect("op1"));
+        h.execute(&world, GenerateOperation::new(&world, "PunchBig").expect("gen1"));
+        let op2 = wire_op(WireSide::Punch, Some([28.0, 0.0]), Some([tab_x, -5.0]));
+        h.execute(&world, CreateOperation::new(&world, "PunchBox", "EDM-W025", SrcRef::Entity("box".into()), op2).expect("op2"));
+        h.execute(&world, GenerateOperation::new(&world, "PunchBox").expect("gen2"));
+        let problems = posting::verification_gate(&world);
+        let out = std::env::temp_dir().join(format!("camcraft-8510-{label}-{}.nc", std::process::id()));
+        let res = posting::post_script(&world, &out, cps);
+        let _ = std::fs::remove_file(&out);
+        if expect_refused {
+            assert!(problems.iter().any(|p| p.contains("the tabs do not hold it")), "{label}: {problems:?}");
+            assert!(res.expect_err("0.01 mm tab loss must refuse").contains("the tabs do not hold it"), "{label}");
+        } else {
+            assert!(problems.is_empty(), "{label}: {problems:?}");
+            res.expect("clear/tangent tab must post");
+        }
+    }
+}

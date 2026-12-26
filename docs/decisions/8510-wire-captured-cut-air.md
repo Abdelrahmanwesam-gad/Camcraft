@@ -6,7 +6,7 @@
 
 **Note (wall-skim after a captured die):** A second cut that only skims the wall after a captured die (tabbed or untabbed) removes no remaining enclosed piece from `part.union(stock)` minus the earlier cut, so it is now visibly refused with `the cut frees no material` (`NothingFreed`), whereas `main` posted it.
 
-**Note (tabbed cut losing tab steel to an earlier cut):** In `slug.rs::scan`, when a tabbed cut (`whole` is `Some`) runs after earlier cuts (`s.material` is `Some`, `s.stock` is `Some`, `!job.burnout`, `!m.is_empty()`), if the cut-off's tab zone (`whole_kerf.difference(&main_kerf)` grown by `TOUCH`) overlaps material removed by an earlier cut (`part.union(stock).difference(material)`), verification refuses with `WireFinding::TabsDoNotHold` so a thinned tab never posts.
+**Note (tabbed cut losing tab steel to an earlier cut):** In `cut_sections`, each section snapshots `orig_mat` before the prior-cut loop and records `s.removed = Some(orig_mat.difference(&mat))` after it, so both part-body and stock-only removals are tracked. In `slug.rs::scan`, when a tabbed cut (`whole` is `Some`) runs after earlier cuts (`s.removed` is `Some`, non-empty, `!job.burnout`, and `s.material` is `None` or non-empty), we compute the exact flat-capped tab-steel strips (`tab_steel.rs`, width `2 * k` along each uncovered cut-off segment, stopping at the exact ends of `main`'s endcaps without `whole_kerf - main_kerf`'s corner cusps or any `TOUCH` growth) and refuse with `WireFinding::TabsDoNotHold` if those strips overlap `s.removed`.
 
 **Dropped:**
 - Dropping `s.part.union(st)` unconditionally for non-burnout cuts: lost `main`'s refusals when a part stood taller than its untouched stock.

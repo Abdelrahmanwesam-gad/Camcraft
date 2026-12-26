@@ -162,9 +162,9 @@ pub struct WireSection {
     pub z: f64,
     pub part: Region,
     pub stock: Option<Region>,
-    /// Remaining material after earlier cuts are subtracted from
-    /// `part.union(stock)` (#8510); `None` uses `part.union(stock)`.
+    /// Remaining material after earlier cuts (#8510); `None` uses `part.union(stock)`.
     pub material: Option<Region>,
+    pub removed: Option<Region>,
 }
 
 /// One wire cut to judge.

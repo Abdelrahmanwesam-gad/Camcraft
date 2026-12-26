@@ -146,16 +146,18 @@ pub fn cut_sections(sections: &mut [WireSection], priors: &[PriorCut<'_>], close
         return Ok(());
     }
     for s in sections.iter_mut() {
-        let mut mat = match s.stock.as_ref() {
+        let orig_mat = match s.stock.as_ref() {
             Some(st) => s.part.union(st).map_err(|e| e.to_string())?,
             None => s.part.clone(),
         };
+        let mut mat = orig_mat.clone();
         for prior in priors {
             if let Some(st) = s.stock.as_mut() {
                 *st = cut_stock(st, s.z, prior, closed_follower)?;
             }
             mat = cut_material(&mat, s.z, prior)?;
         }
+        s.removed = Some(orig_mat.difference(&mat).map_err(|e| e.to_string())?);
         s.material = Some(mat);
     }
     Ok(())
