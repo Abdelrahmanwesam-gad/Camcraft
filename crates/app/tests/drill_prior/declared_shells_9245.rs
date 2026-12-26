@@ -9,9 +9,12 @@
 //! (carried_stock), app::posting (the gate).
 //! Lane shape: all tests here run in seconds.
 
-use camcraft_app::commands::{DeleteEntity, ImportModel, SetStock};
+use camcraft_app::commands::{CreatePatternFolder, DeleteEntity, ImportModel, SetPatternInstanceEnabled, SetStock};
+use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, Triangle, cube};
-use camcraft_app::schema::Location;
+use camcraft_app::pattern_folder::folder_of_member;
+use camcraft_app::rest;
+use camcraft_app::schema::{Location, PatternKind};
 use camcraft_app::stock::StockShape;
 
 use super::declared_gaps_9139::notes;
@@ -183,6 +186,35 @@ fn a_holder_in_a_declared_model_that_is_not_closed_holds_the_post_by_name() {
         refused(what, &d);
         let said = notes(&d);
         assert!(said.len() == 1 && said[0].contains("is not a closed mesh"), "{what}: {said:?}");
+    }
+}
+
+/// #9212: the disc is in a pattern folder, and copy 2 is 8 mm along Y-. The declared model is
+/// the channel and a plug that is only under that copy. The grid is read, not the post: the
+/// hops at the first place are refused already.
+#[test]
+fn a_body_of_a_declared_model_is_read_where_a_copy_has_it() {
+    let with = |x: (f64, f64)| [channel_mesh().facets.to_vec(), cube(Point3::new(x.0, -20.0, 0.0), Point3::new(x.1, 10.0, 30.0)).facets.to_vec()].concat();
+    let (plug, in_a_leg) = (|| with((-35.0, 35.0)), || with((-45.0, -25.0)));
+    let mut torn = plug();
+    torn.pop();
+    for (what, facets, on, top) in [
+        ("the plug, copy 2 on", plug(), true, 35.0),
+        ("the plug, copy 2 off", plug(), false, -5.0),
+        ("the second body in a leg", in_a_leg(), true, -5.0),
+        ("the plug with one facet missing, copy 2 on", torn, true, 35.0),
+    ] {
+        let mut d = job(facets);
+        let w = &d.world;
+        let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 2, spacing: 8.0 };
+        d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Disc".to_owned()]).expect("folder"));
+        if !on {
+            let key = folder_of_member(w, "Disc").expect("a folder").0;
+            d.history.execute(w, SetPatternInstanceEnabled::new(w, &key, 2, false).expect("copy 2"));
+        }
+        let left = rest::prior_plan(&d.world, "Disc", Some("Setup2"), 3.0).expect("readable").expect("a plan").simulate().expect("left");
+        let at = left.top_at(left.col(Point2::new(12.0, 15.0)).expect("on the grid"));
+        assert!((at - top).abs() < 1e-6, "{what}: Z{at}, not Z{top}");
     }
 }
 

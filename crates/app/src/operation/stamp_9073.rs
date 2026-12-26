@@ -20,7 +20,9 @@
 //! #9293: a declared model has a word of its own. A model that is not surely closed is
 //! read as its solid outer box now, and a closed one body by body. A path of the word of
 //! #9199 was judged on a reading that could take declared material for air. A declared
-//! box or bar is read as before and keeps that word.
+//! box or bar is read as before and keeps that word. A path at more than one place of a
+//! pattern folder (#9212) reads such a model in the other cases too, so there it has a
+//! word also.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #8825
 //! pattern); no vendor material.
 
@@ -32,7 +34,8 @@ use std::hash::Hasher;
 /// Write the salt and the declared block into `h` where the setup of
 /// `op_name` declares a block over the carried stock.
 pub(in crate::operation) fn write(world: &World, op_name: &str, setup: Option<&str>, h: &mut std::hash::DefaultHasher) {
-    match crate::rest::declared_reach(world, op_name, setup) {
+    let reach = crate::rest::declared_reach(world, op_name, setup);
+    match reach {
         Some(DeclaredReach::Over) => {
             h.write(b"declared-over-carried-9073");
             if let Some(b) = crate::model::stock_world_aabb_for(world, setup) {
@@ -49,6 +52,13 @@ pub(in crate::operation) fn write(world: &World, op_name: &str, setup: Option<&s
             }
         }
         None => {}
+    }
+    let carried = crate::setup_stock::uses_carried_stock(world, setup) && crate::setup_stock::has_declared_stock(world, setup);
+    if reach != Some(DeclaredReach::Gaps) && carried && declares_a_model(world, setup) && !old_word() && crate::rest::places(world, op_name) != [[0.0; 3]] {
+        h.write(b"declared-copies-9293");
+        if crate::operation::write_setup_stock(world, setup, h).is_none() {
+            h.write_u8(0xfe);
+        }
     }
 }
 
@@ -137,6 +147,21 @@ mod tests {
         assert_eq!(crate::rest::declared_reach(&world, "Disc", Some("Setup2")), Some(DeclaredReach::Gaps));
         let (now, before) = stamps(&world);
         assert_eq!(now, before);
+    }
+
+    /// A declared model that is as deep as the carried box and wider: a path at one place
+    /// is read as before, and a path of a pattern folder has a word.
+    #[test]
+    fn a_path_of_a_folder_beside_a_wider_declared_model_reads_stale() {
+        let wide = cube(Point3::new(-60.0, -20.0, 0.0), Point3::new(60.0, 20.0, 30.0)).facets.to_vec();
+        let (world, mut h) = world(Some(wide));
+        assert_eq!(crate::rest::declared_reach(&world, "Disc", Some("Setup2")), None);
+        let (now, before) = stamps(&world);
+        assert_eq!(now, before, "in no folder");
+        let kind = crate::schema::PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: 50.0 };
+        h.execute(&world, crate::commands::CreatePatternFolder::new(&world, &kind, Default::default(), &["Disc".to_owned()]).expect("folder"));
+        let (now, before) = stamps(&world);
+        assert_ne!(now, before, "in a folder");
     }
 
     /// A path stored over a declared model with several shells, or with an open one, was

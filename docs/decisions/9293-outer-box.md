@@ -31,6 +31,10 @@ rule or the rule of #9277 not yet in force, reads out of date one time and does 
 until it is generated again. A declared box or bar keeps its stamp. The stamp does not ask
 if the model is closed: a path over a closed model is generated again too.
 
+**Pattern folders** (#9212). Each body is moved to each copy, as the whole declared stock is.
+The low hop at a copy reads a stock by the same rule. Where a declared model is read for the
+copies only, the path has the word `declared-copies-9293`.
+
 **What stays.**
 
 - The same mesh as the carried stock, facet by facet, has no gap, closed or not.

@@ -118,6 +118,28 @@ fn a_column_over_a_convex_stock_reads_from_its_underside() {
     }
 }
 
+/// #9212: a path that is cut at two places reads each body, or the outer box, at each of
+/// them. The chain of three shows no hollow only when its bodies are read one by one.
+#[test]
+fn each_place_of_a_path_reads_the_bodies_there() {
+    let z = |lo: f64, hi: f64| block((-20.0, -14.0), (-3.0, 3.0), (lo, hi));
+    let chain = [z(0.0, 12.0), z(9.0, 23.0), z(20.0, 30.0)].concat();
+    let mut torn = chain.clone();
+    torn.remove(0);
+    let grid = Dexel::block(-30.0, -30.0, 30.0, 30.0, 30.0, 1.0).expect("grid");
+    let air = grid.with_tops(&vec![f64::NEG_INFINITY; grid.nx * grid.ny]);
+    for (what, declared, closed) in [("a chain of three", chain, true), ("the same, one facet missing", torn, false)] {
+        let bodies = closed_bodies(&declared, CLOSE_TOL);
+        assert_eq!(bodies.is_some(), closed, "{what}");
+        for (copies, there) in [(vec![], None), (vec![[-30.0, 0.0, 0.0]], Some(20.0))] {
+            let past = DeclaredPast { declared: declared.clone(), bodies: bodies.clone(), carried: channel(), copies };
+            let filled = past.gaps(&grid).expect("readable").expect("a gap").fill(&air, Ok).expect("filled");
+            let at = |x: f64| Some(filled.top_at(filled.col(Point2::new(x, 0.5)).expect("on the grid"))).filter(|t| t.is_finite());
+            assert_eq!([at(-17.5), at(12.5), at(0.5)], [Some(20.0), there, None], "{what}");
+        }
+    }
+}
+
 /// Closed bodies are read one by one: the air round them and between them stays
 /// air, however they are wound, also where they share a face.
 #[test]
