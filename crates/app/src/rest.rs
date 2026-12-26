@@ -58,7 +58,9 @@ mod across;
 pub(crate) mod ahead;
 mod carried_cache;
 mod copies;
-pub(crate) use copies::places;
+pub(crate) use copies::{numbered_places, places};
+mod alone;
+pub(crate) use alone::{as_alone, leave_ahead, same_as_alone};
 pub use copies::{CopyGap, copy_gap};
 pub(crate) mod credit;
 mod declared_over;
@@ -67,9 +69,11 @@ mod highest;
 pub use declared_over::{DeclaredReach, declared_reach};
 pub(crate) use declared_past::{carried_solids, declared_gaps, stands_past};
 pub(crate) mod pilots;
-mod plan;
-mod plate;
-pub(crate) use plan::SharedCuts;
+mod one_part; mod plan; mod plate;
+pub(crate) use plan::{SharedCuts, cut_before};
+pub(crate) use one_part::OnePart;
+mod cuts_there;
+pub(crate) use cuts_there::{CutsThere, write_places_ahead};
 pub use plan::prior_plan;
 mod sources;
 pub use sources::{rest_source_walks, rest_sources};
@@ -83,7 +87,7 @@ pub use stock_state::{chain_misses, op_sweeps};
 pub(crate) use stock_state::reset as reset_stock_chain;
 #[cfg(test)]
 pub(crate) use stock_state::tests as stock_chain_test_fixtures;
-pub use pilots::{drills_ahead, turned_ahead, DrillAhead, TurnedAhead};
+pub use pilots::{drills_ahead, turned_ahead, DrillAhead, DrillsAhead, TurnedAhead};
 pub use staged::{prior_simulations, stage as stage_prior, StagedPrior};
 pub(crate) use across::standing_start;
 pub use across::{REST_CARRY_REFUSAL, carried_digest, carried_stock_block, crosses_setup, cuts_ahead, clipped_digest, standing_stock, bounds_in, carried_stock_body, entered_body, entered_upright_body, suppressed_cuts_ahead, suppressed_cuts_carried_in};
@@ -158,6 +162,10 @@ pub fn prior_digest(world: &World, name: &str, setup: Option<&str>) -> Option<u6
         return ahead.iter().any(|a| a.cut).then(|| digest_of(&ahead));
     }
     let mut h = std::hash::DefaultHasher::new();
+    if copies.is_some() {
+        // The two readings of `rest::alone`: the one of an operation in no folder is all here.
+        h.write_u64(as_alone(|| prior_digest(world, name, setup)).unwrap_or_default());
+    }
     chain.term(world, &mut h);
     let ahead: Vec<Ahead> = chain.into_ops();
     h.write_u64(digest_of(&ahead));

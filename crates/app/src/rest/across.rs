@@ -72,6 +72,11 @@ impl Chain {
         self.segments.len() > 1
     }
 
+    /// An operation of an earlier setup is ahead: the stock that comes in can be smaller than its uncut shape (#9319).
+    pub(super) fn cut_before(&self) -> bool {
+        self.segments.iter().rev().skip(1).any(|s| s.ops.iter().any(|a| !a.suppressed))
+    }
+
     /// The setup whose block the chain starts on.
     pub(super) fn origin(&self) -> Option<&str> {
         self.segments.first().and_then(|s| s.setup.as_deref())
@@ -325,6 +330,7 @@ pub fn carried_stock_body(
     tool_r: f64,
     block: (Point3, Point3),
 ) -> Result<Option<(Bounds, Dexel)>, String> {
+    let tool_r = super::alone::least_radius(world, name, setup, tool_r);
     // #9212: the body as each copy of a pattern folder has it.
     let chain = match super::copies::credited(world, name, setup, true)? {
         Credited::Whole(chain) => chain,
@@ -351,9 +357,7 @@ pub fn entered_body(
     setup: Option<&str>,
     tool_r: f64,
 ) -> Result<Option<(String, Arc<Body>)>, String> {
-    let mut chain = chain_of(world, name, setup, true)?;
-    super::ahead::at_own_place(world, name, chain.segments.iter_mut().flat_map(|s| s.ops.iter_mut()));
-    entered_by(world, &chain, tool_r)
+    entered_by(world, &chain_of(world, name, setup, true)?, tool_r)
 }
 
 /// [`entered_body`] of a chain in hand.
