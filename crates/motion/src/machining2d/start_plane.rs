@@ -61,7 +61,9 @@ impl Motion {
     /// retract's switch height) reads the same one. With no stock over the
     /// retract plane nothing changes, and a second call changes nothing.
     pub(super) fn over_carried(mut self) -> Self {
-        self.hop_z = motion_hop(&self);
+        if !self.links.approach.retract_links {
+            self.hop_z = motion_hop(&self);
+        }
         self
     }
 }
@@ -79,7 +81,12 @@ impl Motion {
 /// - where that column is not cut, the raised arm stands, through the stock;
 /// - where the raised arm stands down more, the link is the one of before,
 ///   move for move: down the column the tool came up, over at the retract
-///   plane. Never a new stand-in, dive or refusal.
+///   plane. No new stand-in, dive or refusal at this link.
+///
+/// The rule is for one link. An earlier link that took another entry leaves
+/// another path behind it, and a later link can then find no entry at all
+/// where the links of the retract plane found one. The caller then plans the
+/// whole operation with the links of before (`Approach::retract_links`).
 pub(super) fn push_restart(
     b: &mut PathBuilder,
     l: &Lvl,
@@ -97,7 +104,8 @@ pub(super) fn push_restart(
         let d0 = arm(b, low, m.low_hop);
         if stand_down(&d0) <= stand_down(&d) {
             let s = super::descent::start(&d0, l, leg, m);
-            if !plunge_law::into_solid(b, s, low, l.mat_top, m.tool_r()) || plunge_law::disc_cleared(b.moves(), s, low, m.tool_r()) {
+            // The whole column: stock can stand over a level's own material top.
+            if !plunge_law::into_solid(b, s, low, f64::INFINITY, m.tool_r()) || plunge_law::disc_cleared(b.moves(), s, low, m.tool_r()) {
                 let n0 = b.moves_len();
                 let mut fed = b.clone();
                 fed.push(MoveKind::Rapid, Point3::new(s.x, s.y, plane), None);
@@ -260,3 +268,7 @@ pub(super) fn lifted_or_fed<T>(
     *b = lifted;
     Some(r)
 }
+
+#[cfg(test)]
+#[path = "start_plane_tests.rs"]
+mod tests;

@@ -40,6 +40,7 @@ mod rest_previous;
 mod rest_relief;
 mod rest_zigzag;
 mod rest_zigzag_pins;
+mod retract_links_carried_stock;
 mod second_dive_carried_hop;
 mod slot_full_width;
 mod tiny_step;

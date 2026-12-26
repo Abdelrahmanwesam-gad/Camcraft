@@ -12,6 +12,8 @@ use super::level_stock::LevelStock;
 use super::{Region, Triangle, Z_TOL, disc, dives_into, law_pad, raw_top};
 use crate::cl::{Move, MoveKind, Toolpath};
 use crate::geo2d::Point2;
+use crate::links::Links;
+use crate::machining3d::Entry3D;
 use crate::machining2d::capsule_region;
 use crate::stock_sim::{Columns, Dexel, region_top};
 
@@ -21,6 +23,7 @@ impl LevelStock<'_> {
     /// before. Where no entry does, the plain path stays as it is, entry and
     /// cuts: only its traverses under the stock rise over it, to the plunge
     /// height over the top and never over `clearance` ([`raise_links`]).
+    /// A caller that plans again with the top does it by [`Self::planned_over`].
     pub fn carry_need_linked(&self, region: &Region, path: &mut Toolpath, over: (f64, f64), prior: &mut PriorCell) -> Option<f64> {
         let m = self.carried(region, prior)?;
         let (stock, dex) = (self.stock(), prior.get());
@@ -33,6 +36,48 @@ impl LevelStock<'_> {
         }
         None
     }
+
+    /// The plan with the carried top `m`: `plan(false)` with the links over
+    /// the stock, or `plan(true)` with the links of before
+    /// (`Approach::retract_links`), and which of the two it is. The links
+    /// over the stock are taken only where they cost nothing:
+    /// - where that plan is refused, the plan of before stands (or its
+    ///   refusal): an operation that was made is still made;
+    /// - where that plan feeds the tool straight down into solid more often
+    ///   or through more of it than the plan of before does, the plan of
+    ///   before stands, and the post judges its rapids as before. A
+    ///   centre-cutting tool with the Plunge entry `asked` is not compared:
+    ///   its plunge from over the stock is the entry that was asked for.
+    pub fn planned_over<E>(&self, m: f64, asked: (Entry3D, Links), mut plan: impl FnMut(bool) -> Result<Toolpath, E>) -> Result<(Toolpath, bool), E> {
+        let Ok(raised) = plan(false) else {
+            return plan(true).map(|path| (path, true));
+        };
+        let (entry, links) = asked;
+        let plunge = links.approach.center_cutting && entry == Entry3D::Plunge && links.transition.is_none_or(|t| t == Entry3D::Plunge);
+        let dives = axial_dives(&raised.moves, m, self.tool_r);
+        if plunge || dives.0 == 0 {
+            return Ok((raised, false));
+        }
+        match plan(true) {
+            Ok(old) if { let before = axial_dives(&old.moves, m, self.tool_r); dives.0 > before.0 || dives.1 > before.1 + Z_TOL } => Ok((old, true)),
+            _ => Ok((raised, false)),
+        }
+    }
+}
+
+/// The feeds of `moves` straight down into solid under the top `m` (a
+/// column that the moves before have not cut, `plunge_law`): how many, and
+/// the longest run under `m`.
+fn axial_dives(moves: &[Move], m: f64, tool_r: f64) -> (usize, f64) {
+    let (mut n, mut longest) = (0, 0.0_f64);
+    for (i, mv) in moves.iter().enumerate() {
+        let down = mv.kind != MoveKind::Rapid && mv.arc.is_none() && mv.to.z < mv.from.z - Z_TOL && (mv.to.x - mv.from.x).hypot(mv.to.y - mv.from.y) <= Z_TOL;
+        if down && camcraft_motion::plunge_law::into_solid_at(moves.get(..i).unwrap_or_default(), Point2::new(mv.to.x, mv.to.y), mv.to.z, m, tool_r) {
+            n += 1;
+            longest = longest.max(mv.from.z.min(m) - mv.to.z);
+        }
+    }
+    (n, longest)
 }
 
 /// The material at the start of the operation: the declared stock, lowered
@@ -88,6 +133,13 @@ impl Read<'_> {
             .map_or(raw, |p| p.min(raw));
         z < under - Z_TOL
     }
+
+    /// Would the way down to `p` from over the material enter solid: it
+    /// stands there, and the moves `done` have not cut its column?
+    fn dives(&self, done: &[Move], p: crate::geometry::Point3) -> bool {
+        let q = Point2::new(p.x, p.y);
+        self.stands_over(q, p.z) && camcraft_motion::plunge_law::into_solid_at(done, q, p.z, f64::INFINITY, self.tool_r)
+    }
 }
 
 /// Raise each traverse of `moves` that crosses under the material to `plane`.
@@ -95,7 +147,9 @@ impl Read<'_> {
 /// path went on: a vertical move down keeps its kind and starts at `plane`;
 /// before any other move the tool comes down the column by a rapid where
 /// nothing stands there, else at the feed of the path's plunges. No cut moves,
-/// no entry changes and no rapid ends lower than it did.
+/// no entry changes and no rapid ends lower than it did. Where one such way
+/// down would enter solid, no link rises: the path is the one of before, and
+/// the post judges its rapids as before - never a new dive.
 fn raise_links(moves: &mut Vec<Move>, plane: f64, read: &Read) {
     let crosses: Vec<bool> = moves.iter().map(|mv| mv.from.z.min(mv.to.z) < plane - Z_TOL && read.crosses(mv)).collect();
     if !crosses.contains(&true) {
@@ -131,6 +185,9 @@ fn raise_links(moves: &mut Vec<Move>, plane: f64, read: &Read) {
             Some(_) if !sideways && mv.to.z >= mv.from.z => up = Some(mv.to),
             // A rapid down keeps its own height where it started in the material.
             Some(p) if !sideways => {
+                if read.dives(&out, p) {
+                    return;
+                }
                 match feed.filter(|_| mv.kind == MoveKind::Rapid && read.stands_over(Point2::new(p.x, p.y), p.z)) {
                     Some(f) => out.extend([Move::new(MoveKind::Plunge, at(p), p, Some(f)), *mv]),
                     None => out.push(Move { from: at(mv.from), ..*mv }),
@@ -139,6 +196,9 @@ fn raise_links(moves: &mut Vec<Move>, plane: f64, read: &Read) {
             }
             Some(p) => {
                 let q = Point2::new(p.x, p.y);
+                if read.dives(&out, p) {
+                    return;
+                }
                 match feed.filter(|_| read.stands_over(q, p.z)) {
                     Some(f) => out.push(Move::new(MoveKind::Plunge, at(p), p, Some(f))),
                     None => out.push(rapid(at(p), p)),

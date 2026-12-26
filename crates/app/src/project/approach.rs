@@ -309,5 +309,6 @@ pub fn approach_from_dto(d: Option<&ApproachDto>) -> Approach {
         // #1559: runtime only - the generation lays the carried top over it.
         material_top: None,
         stay_down_closed: false,
+        retract_links: false,
     }
 }
