@@ -287,6 +287,11 @@ fn gift(kind: &str, own: bool, whole: bool, same_hold: bool, mid: Option<&str>, 
     h.execute(&world, CreateSetup::new(&world, Some("Third"), None).expect("a setup"));
     h.execute(&world, SetSetupSpindle::new(&world, "Third", Some("sub".into())).expect("its spindle"));
     h.execute(&world, SetSetupWorkOffset::new(&world, "Third", Some(2)).expect("its work offset"));
+    // The pick is stored, where the rule for the holds does not give it. Else a program that skips
+    // the idle Sub carries the bar of Main into Third, and F3 does not generate.
+    if setup_stock::effective(&world, "Third") != Some(StockSource::Own) {
+        h.execute(&world, SetSetupStockSource::new(&world, "Third", StockSource::Own).expect("its own stock"));
+    }
     if same_hold {
         h.execute(&world, AlignPartToSetup::new(&world, "Third", Some(flip_at(END_B))).expect("the hold of Sub"));
     }
@@ -301,8 +306,8 @@ fn gift(kind: &str, own: bool, whole: bool, same_hold: bool, mid: Option<&str>, 
     (world, h)
 }
 
-/// What the gate says of the part of T1: with a milled M3 and the probe in Third. And the refusal
-/// of the probe.
+/// What the gate says of the part of T1, with a milled M3 in Third. And the refusal of the probe of
+/// Third: with no path of its own, the probe then holds the post by its name.
 fn after_a_gift(own: bool, whole: bool, same_hold: bool) -> (Vec<String>, Result<(), String>) {
     let (world, mut h) = gift("mill-turn", own, whole, same_hold, None, &StockShape::Box { dx: 6.0, dy: 6.0, dz: 30.0 });
     let face = OpParams::Face {
@@ -312,10 +317,14 @@ fn after_a_gift(own: bool, whole: bool, same_hold: bool) -> (Vec<String>, Result
     };
     h.execute(&world, CreateOperation::new(&world, "M3", MILL, SrcRef::Stock, face).expect("M3"));
     h.execute(&world, GenerateOperation::new(&world, "M3").expect("M3 generates"));
+    let gate = camcraft_app::posting::verification_gate(&world);
     let on = SetSetupProbeWorkOffset::new(&world, Some("Third"), true).expect("the probe of Third");
     h.execute(&world, on);
     let probe = GenerateOperation::new(&world, "ProbeWCS1").map(|_| ()).map_err(|e| e.to_string());
-    let gate = camcraft_app::posting::verification_gate(&world);
+    if probe.is_err() {
+        let program = camcraft_app::posting::program_ops(&world).map(|ops| ops.len());
+        assert!(program.as_ref().is_err_and(|e| e.contains("ProbeWCS1")), "{program:?}");
+    }
     (gate.into_iter().filter(|p| p.contains(GAVE)).collect(), probe)
 }
 
@@ -326,7 +335,7 @@ const GAVE: &str = "the part that the transfer 'T1' gave to setup 'Sub'";
 fn a_part_that_a_transfer_brought_is_not_the_own_block_of_a_later_setup() {
     for (own, whole) in [(true, false), (true, true), (false, true), (false, false)] {
         let (gate, probe) = after_a_gift(own, whole, true);
-        assert!(gate.iter().any(|p| p.contains("M3")) && gate.iter().any(|p| p.contains("ProbeWCS1")), "{own} {whole}: {gate:?}");
+        assert!(gate.iter().any(|p| p.contains("M3")), "{own} {whole}: {gate:?}");
         assert!(probe.as_ref().is_err_and(|e| e.contains(GAVE) && e.contains(UNKNOWN)), "{own} {whole}: {probe:?}");
     }
 }
