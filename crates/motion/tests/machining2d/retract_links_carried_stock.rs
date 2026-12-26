@@ -121,3 +121,20 @@ fn the_links_of_before_are_on_the_retract_plane() {
         }
     }
 }
+
+/// The rapid of a dive stops at the plunge height over its material, held
+/// under the hop plane. Without the switch that plane is over the stock,
+/// and the first descent stops 6 mm over it. With the switch the plane is
+/// the retract plane, as before, and the stop is on the stock top.
+#[test]
+fn with_the_switch_a_dive_stops_where_it_did() {
+    for strategy in [PocketStrategy::Zigzag, PocketStrategy::OffsetRings] {
+        for (retract_links, stop) in [(true, CARRIED), (false, CARRIED + 6.0)] {
+            let mut p = params(strategy, Entry3D::Plunge, retract_links);
+            p.links.approach.plunge_height = 6.0;
+            let path = pocket(&holed(), &p).expect("pocket");
+            let down = |m: &&camcraft_motion::cl::Move| m.kind == MoveKind::Rapid && m.from.x == m.to.x && m.from.y == m.to.y && m.to.z < m.from.z;
+            assert_eq!(path.moves.iter().find(down).map(|m| m.to.z), Some(stop), "{strategy:?}, switch {retract_links}");
+        }
+    }
+}
