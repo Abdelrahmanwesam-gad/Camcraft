@@ -9,6 +9,8 @@
 //!   over), and at a different part alignment (a new hold).
 //! - It goes past a setup on a different machine: the post writes one file for each machine, so the
 //!   setups of this machine follow each other there.
+//! - A transfer from another spindle puts a part into this chuck, also when the setup that gets it
+//!   has no operation. That part is not the block of a later setup that states its own stock.
 //! - **A hand-over** reads the block and the operations of the giving setup only. A bar round that
 //!   block, or a cut in it (a flat, a part-off), is not read: the transfer is refused by name.
 //! - **A milled path** in a setup that comes back to the spindle has the same bar beside its block.
@@ -27,9 +29,10 @@ use crate::setup_stock::{self, StockSource};
 
 /// Why transfer `name` cannot give the own block of `from` away, or `None`.
 pub(super) fn still_held(world: &World, name: &str, from: &str) -> Option<String> {
-    let first = held(world, from, true, false)?;
+    let held = held(world, from, true, false)?;
+    let (what, first) = (held.what(), held.setup);
     Some(format!(
-        "{name}: setup '{from}' states its own stock, but the workpiece of setup '{first}' still stands in the same chuck, and a transfer reads only the stock and the operations of '{from}': put the work of '{first}' and the transfer in one setup"
+        "{name}: setup '{from}' states its own stock, but {what} still stands in the same chuck, and a transfer reads only the stock and the operations of '{from}': put the work of '{first}' and the transfer in one setup"
     ))
 }
 
@@ -40,23 +43,54 @@ pub(crate) fn returned_to(world: &World, setup: &str, cuts: bool) -> Option<Stri
     if setup_stock::effective(world, setup) != Some(StockSource::Own) {
         return None;
     }
-    let first = held(world, setup, cuts, true)?;
-    Some(format!(
-        "the workpiece of setup '{first}' still stands in the chuck of its work spindle, and the program was at another spindle since - put the work of '{setup}' in setup '{first}'"
-    ))
+    let held = held(world, setup, cuts, true)?;
+    let (what, first) = (held.what(), &held.setup);
+    Some(if held.by.is_none() {
+        format!(
+            "{what} still stands in the chuck of its work spindle, and the program was at another spindle since - put the work of '{setup}' in setup '{first}'"
+        )
+    } else if first == setup {
+        format!("{what} stands in the chuck of its work spindle, not the stock that '{setup}' states - let '{setup}' take the stock that the setup before it leaves")
+    } else {
+        format!(
+            "{what} stands in the chuck of its work spindle, not the stock that '{setup}' states - put the work of '{setup}' in setup '{first}', and let '{first}' take the stock that the setup before it leaves"
+        )
+    })
+}
+
+/// What stands in a chuck.
+struct Held {
+    /// The setup whose workpiece it is, or that a transfer gave it to.
+    setup: String,
+    /// The transfer that put it there from another spindle.
+    by: Option<String>,
+}
+
+impl Held {
+    fn what(&self) -> String {
+        self.by.as_ref().map_or_else(
+            || format!("the workpiece of setup '{}'", self.setup),
+            |by| format!("the part that the transfer '{by}' gave to setup '{}'", self.setup),
+        )
+    }
 }
 
 /// The nearest setup before `setup` whose workpiece stands in the same chuck and is not the block
 /// of `setup`. With `cuts`, the same block with a cut in it counts too. With `back`, only a setup
-/// counts that the program left for another spindle since.
-fn held(world: &World, setup: &str, cuts: bool, back: bool) -> Option<String> {
+/// counts that the program left for another spindle since, or a part that a transfer brought.
+fn held(world: &World, setup: &str, cuts: bool, back: bool) -> Option<Held> {
     let mut left = false;
     let mut at = setup.to_owned();
     // Each step goes to an earlier setup, so the walk ends at the first one.
     while let Some(first) = setup_stock::previous(world, &at) {
         let same = one_spindle(world, &first, setup);
         if same != Some(true) {
-            left |= same.is_some();
+            if same.is_some() {
+                if let Some(held) = brought(world, &first, setup) {
+                    return Some(held);
+                }
+                left = true;
+            }
         } else if !setup_stock::same_hold(world, &first, setup) || emptied(world, &first) {
             return None;
         } else if (left || !back)
@@ -64,7 +98,7 @@ fn held(world: &World, setup: &str, cuts: bool, back: bool) -> Option<String> {
                 || (cuts && works(world, &first))
                 || crate::stock_sim::route::other_workpiece(world, &first, setup))
         {
-            return Some(first);
+            return Some(Held { setup: first, by: None });
         }
         at = first;
     }
@@ -78,6 +112,16 @@ fn one_spindle(world: &World, first: &str, next: &str) -> Option<bool> {
     let main = machine.as_ref().and_then(|m| m.work_spindles.first()).map(|w| w.id.clone());
     let spindle = |s: &str| crate::setup_spindle::of(world, Some(s)).or_else(|| main.clone());
     Some(spindle(first) == spindle(next))
+}
+
+/// The part that a transfer of `giver` puts into the chuck of `setup`, and leaves there.
+fn brought(world: &World, giver: &str, setup: &str) -> Option<Held> {
+    super::program(world).iter().find_map(|(name, _, o)| match &o.params {
+        OpParams::Transfer(t) if !t.unload && in_setup(world, o, giver) && one_spindle(world, &t.to_setup, setup) == Some(true) => {
+            Some(Held { setup: t.to_setup.clone(), by: Some(name.clone()) })
+        }
+        _ => None,
+    })
 }
 
 /// Does a transfer of `setup` hand its whole part over? Nothing is in the chuck then.

@@ -267,3 +267,68 @@ fn a_probe_that_is_older_than_the_cut_holds_the_post() {
     h.execute(&world, GenerateOperation::new(&world, "P0").expect("P0 generates"));
     assert_eq!(said(&world), 1, "{:?}", camcraft_app::posting::verification_gate(&world));
 }
+
+/// T1 gives a piece to Sub, which has no operation. Third is on the chuck of Sub with a smaller
+/// block of its own: in the hold of Sub, or in one of its own. `own`: Sub states that block too.
+/// What the gate says of the milled M3 and of the probe of Third, and the refusal of the probe.
+fn after_a_gift(own: bool, whole: bool, same_hold: bool) -> (Vec<String>, Result<(), String>) {
+    let (world, mut h) = carry_world(true, Machine { kind: Some("mill-turn".to_owned()), ..sub_lathe() });
+    let catalog = camcraft_app::tools::catalog().into_iter().find(|(_, t)| t.kind == camcraft_app::tools::ToolKind::Probe);
+    h.execute(&world, AddTool::new(&world, "PROBE-6", catalog.expect("a catalog probe").1).expect("probe"));
+    let t = transfer();
+    hand_over(&world, &mut h, TransferOp { part_off: t.part_off.clone().filter(|_| !whole), ..t });
+    h.execute(&world, CreateSetup::new(&world, Some("Third"), None).expect("a setup"));
+    h.execute(&world, SetSetupSpindle::new(&world, "Third", Some("sub".into())).expect("its spindle"));
+    h.execute(&world, SetSetupWorkOffset::new(&world, "Third", Some(2)).expect("its work offset"));
+    if same_hold {
+        h.execute(&world, AlignPartToSetup::new(&world, "Third", Some(flip_at(END_B))).expect("the hold of Sub"));
+    }
+    for name in ["Sub", "Third"].into_iter().filter(|n| own || *n == "Third") {
+        h.execute(&world, ActivateSetup::new(&world, Some(name)).expect("activate it"));
+        if setup_stock::effective(&world, name) != Some(StockSource::Own) {
+            h.execute(&world, SetSetupStockSource::new(&world, name, StockSource::Own).expect("its own stock"));
+        }
+        let at = Location { pos: Point3::new(0.0, 0.0, END_B), ..Location::default() };
+        h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 6.0, dy: 6.0, dz: 30.0 }, at).expect("a block"));
+    }
+    let face = OpParams::Face {
+        floor_stock: 0.0, holes: Default::default(), blend_turns: false, blend_radius: None, tilt: None, stepover: 2.0,
+        clearance_z: Height::fixed(60.0), cut_z: Height::fixed(END_B + 29.0), top_z: None, stepdown: None,
+        feed: 300.0, plunge_feed: 100.0, climb: true, picks: Default::default(),
+    };
+    h.execute(&world, CreateOperation::new(&world, "M3", MILL, SrcRef::Stock, face).expect("M3"));
+    h.execute(&world, GenerateOperation::new(&world, "M3").expect("M3 generates"));
+    let on = SetSetupProbeWorkOffset::new(&world, Some("Third"), true).expect("the probe of Third");
+    h.execute(&world, on);
+    let probe = GenerateOperation::new(&world, "ProbeWCS1").map(|_| ()).map_err(|e| e.to_string());
+    let gate = camcraft_app::posting::verification_gate(&world);
+    (gate.into_iter().filter(|p| p.contains(GAVE)).collect(), probe)
+}
+
+const GAVE: &str = "the part that the transfer 'T1' gave to setup 'Sub'";
+
+/// The piece of T1 stands in the chuck of Sub, whatever the stock of the idle Sub is.
+#[test]
+fn a_part_that_a_transfer_brought_is_not_the_own_block_of_a_later_setup() {
+    for (own, whole) in [(true, false), (true, true), (false, true), (false, false)] {
+        let (gate, probe) = after_a_gift(own, whole, true);
+        assert!(gate.iter().any(|p| p.contains("M3")) && gate.iter().any(|p| p.contains("ProbeWCS1")), "{own} {whole}: {gate:?}");
+        assert!(probe.as_ref().is_err_and(|e| e.contains(GAVE) && e.contains(UNKNOWN)), "{own} {whole}: {probe:?}");
+    }
+}
+
+/// The control: Third has another part alignment, so the chuck was opened by hand.
+#[test]
+fn a_new_hold_after_a_transfer_is_not_refused_for_its_part() {
+    let (gate, probe) = after_a_gift(true, false, false);
+    assert!(gate.is_empty() && !probe.as_ref().is_err_and(|e| e.contains(GAVE)), "{gate:?} {probe:?}");
+}
+
+/// The setup ahead of Main has no work, and the chuck has the part that P0 brought from `aux`.
+#[test]
+fn a_part_that_a_transfer_brought_is_not_handed_over_as_the_own_bar() {
+    let (gate, f1) = said(&[("aux", 20.0, Gives), ("main", 12.0, Nothing)]);
+    let by = "the part that the transfer 'P0' gave to setup 'Ahead1' still stands in the same chuck";
+    assert!(gate.len() == 1 && gate[0].contains(by), "{gate:?}");
+    assert!(f1.as_ref().is_err_and(|e| e.contains(by)), "{f1:?}");
+}

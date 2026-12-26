@@ -852,6 +852,12 @@ stock heights in the second stage (the parted face is known exactly).
   part-off counts as a workpiece, and so does a bar round an own stock from a model: a second transfer from a later setup on that bar is refused, and
   the program is run again for the next part. Dropped: a reading of that stock, because a turned
   stock has no walk there. The work goes in one setup.
+- **A part that a transfer brought is never the own block of a later setup in that chuck**, also when
+  the setup that gets it has no operation, or states its own stock. The milled path, the probe of the
+  work offset and the next transfer of the later setup are refused by name. Dropped: a refusal of each
+  receiving setup with its own stock, because a setup with no operation is a normal step of the work.
+- **Not changed:** an unload transfer, and a setup of another machine between the giving and the
+  receiving setup, are read over all machines. That refuses more than is necessary.
 - **A milled setup that comes back to a chuck with another workpiece is refused by name**, on a
   mill-turn, for the same reason: no walk of the stock goes past the other spindle. A probe counts
   as milled there. A setup with turning operations only is not held: no check of the stock beside a
