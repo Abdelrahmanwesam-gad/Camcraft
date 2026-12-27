@@ -65,6 +65,18 @@ pub(super) fn corners(world: &World, op_name: &str, setup: Option<&str>) -> Vec<
     out
 }
 
+/// #9330: the corners of the uncut blocks that `setup` takes from the setups
+/// before it, with no block of its own on the way. Empty when no operation ahead
+/// of `op_name` runs in an earlier setup: the program then starts in this one.
+pub(super) fn carried_uncut(world: &World, op_name: &str, setup: Option<&str>) -> Vec<Point3> {
+    let Some(into) = crate::setup::effective(world, setup) else { return Vec::new() };
+    let order = crate::setup::names(world);
+    if entered(world, op_name, &order).is_none_or(|first| first >= crate::setup::rank(&order, Some(&into))) {
+        return Vec::new();
+    }
+    blocks(world, op_name, &into).iter().filter(|b| !b.clipped).flat_map(|b| b.corners).collect()
+}
+
 /// The points of `grid` that can be the highest along an axis: in each row the
 /// upper hull of its cells, and the two ends of the row at `floor` (an axis can
 /// point down). A column stands for its whole cell.
@@ -113,6 +125,18 @@ pub(super) struct Block {
     pub(super) read: bool,
 }
 
+/// The place in `order` of the first setup that the program ahead of `op_name`
+/// runs in.
+fn entered(world: &World, op_name: &str, order: &[String]) -> Option<usize> {
+    crate::setup::operation_order(world)
+        .iter()
+        .take_while(|(n, _)| n != op_name)
+        .filter(|(_, e)| !crate::active_program::is_suppressed(world, e))
+        .filter_map(|(_, e)| crate::program_entry::effective_setup(world, e))
+        .map(|s| crate::setup::rank(order, Some(&s)))
+        .min()
+}
+
 /// The blocks that the stock of `into` comes from, back to the last new block. The
 /// law reads them to the own stock before which the program ahead of `op_name` runs
 /// in no setup. The cut of a refused carry is not known, but the part goes with it, so its
@@ -120,7 +144,7 @@ pub(super) struct Block {
 pub(super) fn blocks(world: &World, op_name: &str, into: &str) -> Vec<Block> {
     let order = crate::setup::names(world);
     let rank = |s: &str| crate::setup::rank(&order, Some(s));
-    let entered = first_entered(world, op_name);
+    let entered = entered(world, op_name, &order);
     // Where the law does not read, only a block that was set counts, as stock and
     // as a clip.
     let mut read = true;
@@ -152,16 +176,9 @@ pub(super) fn blocks(world: &World, op_name: &str, into: &str) -> Vec<Block> {
     out
 }
 
-/// The first setup that the program ahead of `op_name` runs in: its place in the setup order.
+/// [`entered`] in the setup order of the document.
 pub(crate) fn first_entered(world: &World, op_name: &str) -> Option<usize> {
-    let order = crate::setup::names(world);
-    crate::setup::operation_order(world)
-        .iter()
-        .take_while(|(n, _)| n != op_name)
-        .filter(|(_, e)| !crate::active_program::is_suppressed(world, e))
-        .filter_map(|(_, e)| crate::program_entry::effective_setup(world, e))
-        .map(|s| crate::setup::rank(&order, Some(&s)))
-        .min()
+    entered(world, op_name, &crate::setup::names(world))
 }
 
 /// Whether `setup` has a block of its own when the program runs no operation in it
