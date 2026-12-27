@@ -231,7 +231,8 @@ also belong here.
   and thread replacement (#6374) are new.
 
 ## Known issues
-Each `P1` and `P2` issue that is open at the cut line (2026-12-27 18:16 UTC).
+Each `P1` and `P2` issue that is open at the cut line (2026-12-27 18:16 UTC),
+and three `P1` issues that were found after it (#9536, #9539, #9540).
 Their fixes ship in a later minor.
 
 **Use only closed, clean meshes as stock, and look at the holder at each copy
@@ -240,6 +241,19 @@ of a pattern folder** (#9342, #9433, #9477).
 Issues where a program can cut wrong, or where a check can pass a wrong
 program (all `P1`). A way round is given only where the issue has one. For the
 others, examine the program before you cut.
+- #9540 A rapid to the side goes through metal that an earlier setup left on a
+  stock model, and the program posts: the axis of the tool is off the block,
+  and the cutter reaches over its edge
+  - Way round: Retract over the top of the stock that stands (by reading, not
+    run).
+- #9539 Pattern folder: the same at copy 3, through a 2 mm wall, when the first
+  place of the path is off the block
+  - Way round: Retract over the top of the stock that stands, at each copy (by
+    reading, not run).
+- #9536 A higher spare pair of parallels in the vise gives a false finding, and
+  "Seat fixture" then stands the vise too low
+  - Way round: Delete the spare pair before you use "Seat fixture" (by reading,
+    not run).
 - #9477 A sheet in a stock model on a plate with one more closed body on the
   line reads as closed: a rapid goes into the block under its gap and posts
   - Way round: Use a box or a cylinder as the stock, or a closed, clean mesh.
