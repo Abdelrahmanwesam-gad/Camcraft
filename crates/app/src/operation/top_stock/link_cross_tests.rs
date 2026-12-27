@@ -26,12 +26,18 @@ fn dives(at: &[Dive]) -> Toolpath {
     b.finish()
 }
 
-/// Whether the plan of before was taken, for a tool and an entry asked.
+/// Whether the plan of before was taken, under an uncut block to `CARRIED`.
 fn takes_before(raised: &[Dive], before: Option<&[Dive]>) -> bool {
+    takes_before_under(CARRIED, raised, before)
+}
+
+/// [`takes_before`] where the uncut block stood to `block` and the program
+/// ahead lowered it to `CARRIED`.
+fn takes_before_under(block: f64, raised: &[Dive], before: Option<&[Dive]>) -> bool {
     let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, CARRIED)).facets.to_vec();
     let ls = LevelStock { upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true, top: Some(CARRIED), tool_r: 3.0, doubt: None };
     let (path, old) = ls
-        .planned_over(CARRIED, |old| match (old, before) {
+        .planned_over((CARRIED, block), |old| match (old, before) {
             (false, _) => Ok(dives(raised)),
             (true, Some(before)) => Ok(dives(before)),
             (true, None) => Err("refused"),
@@ -40,7 +46,6 @@ fn takes_before(raised: &[Dive], before: Option<&[Dive]>) -> bool {
     assert_eq!(path.moves.len(), dives(if old { before.expect("made") } else { raised }).moves.len(), "the path is the plan that was taken");
     old
 }
-
 
 #[test]
 fn a_plan_with_no_dive_is_taken_without_the_plan_of_before() {
@@ -55,6 +60,53 @@ fn a_longer_dive_keeps_the_plan_of_before() {
     assert!(takes_before(&[(0.0, 21.0, 13.0)], Some(&[(0.0, 14.0, 13.0)])));
     // The same run under the carried top: the plan over the stock.
     assert!(!takes_before(&[(0.0, 21.0, 13.0)], Some(&[(0.0, 20.0, 13.0)])));
+}
+
+/// The dives are compared to a micrometre: a dive that is 0.05 mm longer
+/// from over the stock keeps the plan of before.
+#[test]
+fn a_dive_that_is_a_twentieth_of_a_millimetre_longer_keeps_the_plan_of_before() {
+    assert!(takes_before(&[(0.0, 14.05, 13.0)], Some(&[(0.0, 14.0, 13.0)])));
+    assert!(!takes_before(&[(0.0, 14.0, 13.0)], Some(&[(0.0, 14.0, 13.0)])));
+}
+
+/// The verifier judges a plunge against the uncut block, also where the
+/// program ahead lowered the stock under it. So the air between the two
+/// counts: a dive that starts higher in that air is a longer dive.
+#[test]
+fn a_dive_that_starts_higher_under_the_top_of_the_uncut_block_keeps_the_plan_of_before() {
+    let (raised, before): (&[Dive], &[Dive]) = (&[(0.0, 21.5, 13.0)], &[(0.0, 20.0, 13.0)]);
+    assert!(takes_before_under(22.0, raised, Some(before)), "1.5 mm more under the block top");
+    assert!(!takes_before_under(CARRIED, raised, Some(before)), "air over the block is no dive");
+}
+
+/// A cut along Y 1 at Z 13, then a feed straight down at the origin from
+/// `from`: the cut opened the core of that column (the axis is 1 mm from
+/// its centre line, tool radius 3) and left the rim on Y under -2.
+fn dive_beside_a_cut(from: f64) -> Toolpath {
+    let mut b = PathBuilder::new(Point3::new(-40.0, 1.0, 30.0));
+    b.push(MoveKind::Plunge, Point3::new(-40.0, 1.0, 13.0), Some(100.0));
+    b.push(MoveKind::Feed, Point3::new(20.0, 1.0, 13.0), Some(100.0));
+    b.push(MoveKind::Rapid, Point3::new(20.0, 1.0, 30.0), None);
+    b.push(MoveKind::Rapid, Point3::new(0.0, 0.0, 30.0), None);
+    b.push(MoveKind::Rapid, Point3::new(0.0, 0.0, from), None);
+    b.push(MoveKind::Plunge, Point3::new(0.0, 0.0, 13.0), Some(100.0));
+    b.finish()
+}
+
+/// A way down a column whose core is cut and whose rim stands is a dive:
+/// the full disc of the tool decides, for each tool. Longer from over the
+/// stock, it keeps the plan of before.
+#[test]
+fn a_dive_down_a_cut_core_with_a_standing_rim_is_compared_too() {
+    let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, CARRIED)).facets.to_vec();
+    let ls = LevelStock { upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true, top: Some(CARRIED), tool_r: 3.0, doubt: None };
+    let last = dive_beside_a_cut(21.0);
+    let done = last.moves.get(..last.moves.len() - 1).unwrap_or_default();
+    assert!(!camcraft_motion::plunge_law::into_solid_at(done, Point2::new(0.0, 0.0), 13.0, CARRIED, 3.0), "the core of the column is cut");
+    let taken = |raised: f64, before: f64| ls.planned_over((CARRIED, CARRIED), |old| Ok::<_, ()>(dive_beside_a_cut(if old { before } else { raised }))).expect("a plan").1;
+    assert!(taken(21.0, 14.0), "7 mm of rim from over the stock, 1 mm from the retract plane");
+    assert!(!taken(14.0, 14.0), "the same feed");
 }
 
 #[test]
@@ -96,7 +148,7 @@ fn a_link_that_is_lower_than_the_link_of_before_keeps_the_plan_of_before() {
         b.finish()
     };
     let plans = |raised: (f64, f64), before: (f64, f64)| {
-        ls.planned_over(CARRIED, |old| Ok::<_, ()>(link(if old { before } else { raised }))).expect("a plan").1
+        ls.planned_over((CARRIED, CARRIED), |old| Ok::<_, ()>(link(if old { before } else { raised }))).expect("a plan").1
     };
     let taken = |raised: f64, before: f64| plans((-10.0, raised), (-10.0, before));
     assert!(taken(20.7, 21.02), "0.32 mm lower than the lifted link");
@@ -122,9 +174,9 @@ fn an_asked_plunge_of_a_centre_cutting_tool_is_compared_too() {
 fn a_refused_plan_over_the_stock_gives_the_plan_of_before_or_its_refusal() {
     let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, CARRIED)).facets.to_vec();
     let ls = LevelStock { upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true, top: Some(CARRIED), tool_r: 3.0, doubt: None };
-    let made = ls.planned_over(CARRIED, |old| if old { Ok(dives(&[])) } else { Err("over the stock") });
+    let made = ls.planned_over((CARRIED, CARRIED), |old| if old { Ok(dives(&[])) } else { Err("over the stock") });
     assert!(made.is_ok_and(|(_, old)| old), "the plan of before");
-    let refused = ls.planned_over(CARRIED, |old| Err::<Toolpath, _>(if old { "before" } else { "over the stock" }));
+    let refused = ls.planned_over((CARRIED, CARRIED), |old| Err::<Toolpath, _>(if old { "before" } else { "over the stock" }));
     assert_eq!(refused.err(), Some("before"), "the refusal of the plan of before");
 }
 
@@ -185,4 +237,45 @@ fn a_link_that_ends_in_air_rises_and_comes_down_by_a_rapid() {
         (Feed, (-10.0, 15.0), (-20.0, 15.0)),
     ]);
     assert_eq!(raised(&path, 0.0), want);
+}
+
+/// The same link where the path has cut only the core of the column of
+/// its end (a cut along Y 1, 1 mm beside it): the rim of the tool would
+/// cut on the way down from over the stock. No link rises.
+#[test]
+fn a_link_whose_way_down_has_a_cut_core_and_a_standing_rim_does_not_rise() {
+    use MoveKind::{Feed, Rapid};
+    let p = |x: f64, y: f64| Point3::new(x, y, 15.0);
+    let step = |kind: MoveKind, from: Point3, to: Point3| Move::new(kind, from, to, (kind != Rapid).then_some(100.0));
+    let path = vec![
+        step(Feed, p(-20.0, 1.0), p(12.0, 1.0)),
+        step(Feed, p(12.0, 1.0), p(-10.0, 1.0)),
+        step(Feed, p(-10.0, 1.0), p(-10.0, 0.0)),
+        step(Rapid, p(-10.0, 0.0), p(10.0, 0.0)),
+        step(Feed, p(10.0, 0.0), p(20.0, 0.0)),
+    ];
+    let done = path.get(..3).unwrap_or_default();
+    assert!(!camcraft_motion::plunge_law::into_solid_at(done, Point2::new(10.0, 0.0), 15.0, f64::INFINITY, 3.0), "the core of the column is cut");
+    assert_eq!(raised(&path, -50.0), path);
+}
+
+/// The way down a cut column after a raised link is fed at the feed of the
+/// path's plunges (here 40, of a plunge later in the path), not at its
+/// cutting feed (100).
+#[test]
+fn the_way_down_after_a_raised_link_has_the_plunge_feed() {
+    use MoveKind::{Feed, Plunge, Rapid};
+    let p = |x: f64, z: f64| Point3::new(x, 0.0, z);
+    let path = vec![
+        Move::new(Feed, p(-20.0, 15.0), p(12.0, 15.0), Some(100.0)),
+        Move::new(Feed, p(12.0, 15.0), p(-10.0, 15.0), Some(100.0)),
+        Move::new(Rapid, p(-10.0, 15.0), p(10.0, 15.0), None),
+        Move::new(Feed, p(10.0, 15.0), p(20.0, 15.0), Some(100.0)),
+        Move::new(Rapid, p(20.0, 15.0), p(20.0, 21.0), None),
+        Move::new(Rapid, p(20.0, 21.0), p(30.0, 21.0), None),
+        Move::new(Plunge, p(30.0, 21.0), p(30.0, 15.0), Some(40.0)),
+    ];
+    let out = raised(&path, -50.0);
+    let down: Vec<_> = out.iter().filter(|mv| mv.kind == Plunge && mv.to.x == 10.0).map(|mv| (mv.from.z, mv.to.z, mv.feed)).collect();
+    assert_eq!(down, [(21.0, 15.0, Some(40.0))]);
 }

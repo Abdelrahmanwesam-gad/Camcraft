@@ -25,12 +25,20 @@ struct Stub {
 /// The moves that the link posted after the tool stood at `LEG`. With
 /// `cut`, the path has cut the column of `START` down to the retract plane.
 fn link(stub: &Stub, cut: bool) -> Vec<(MoveKind, [f64; 3])> {
+    link_beside(stub, cut.then_some(0.0))
+}
+
+/// [`link`] where the path has cut along the line Y `cut` under the
+/// retract plane: on Y 0 through the axis of `START` (its full disc is
+/// cut), on Y 1 beside it (tool radius 3: the core is cut, the rim stands).
+fn link_beside(stub: &Stub, cut: Option<f64>) -> Vec<(MoveKind, [f64; 3])> {
     let m = Motion::new(20.0, Some(RETRACT), 600.0, 200.0).with_arc_radius(6.0);
     let mut b = PathBuilder::approached(Point3::new(-9.0, 0.0, 20.0));
-    if cut {
-        b.push(MoveKind::Plunge, Point3::new(-9.0, 0.0, 9.0), Some(200.0));
-        b.push(MoveKind::Feed, Point3::new(9.0, 0.0, 9.0), Some(600.0));
-        b.push(MoveKind::Rapid, Point3::new(9.0, 0.0, RAISED), None);
+    if let Some(y) = cut {
+        b.push(MoveKind::Rapid, Point3::new(-9.0, y, 20.0), None);
+        b.push(MoveKind::Plunge, Point3::new(-9.0, y, 9.0), Some(200.0));
+        b.push(MoveKind::Feed, Point3::new(9.0, y, 9.0), Some(600.0));
+        b.push(MoveKind::Rapid, Point3::new(9.0, y, RAISED), None);
     }
     b.push(MoveKind::Rapid, Point3::new(LEG.x, LEG.y, RAISED), None);
     let n0 = b.moves_len();
@@ -100,4 +108,17 @@ fn the_way_down_a_cut_column_is_not_taken_where_a_rapid_runs_under_the_lift() {
 fn equal_descents_keep_the_link_over_the_stock_over_an_uncut_column() {
     let stub = Stub { raised: StandDown::None, main: StandDown::None, fed: StandDown::None, fed_rapids: false };
     assert_eq!(link(&stub, false), over_the_stock());
+}
+
+/// The way down from over the stock needs the full disc of the tool cut,
+/// for each tool: over a column whose core is cut and whose rim stands, the
+/// tool is not fed down from the raised plane. A raised descent that stands
+/// down more gives way to the link of before, move for move.
+#[test]
+fn a_column_with_a_cut_core_and_a_standing_rim_is_no_way_down() {
+    let stub = Stub { raised: StandDown::Dive, main: StandDown::None, fed: StandDown::None, fed_rapids: false };
+    assert!(!crate::plunge_law::into_solid_at(&[crate::cl::Move::new(MoveKind::Feed, Point3::new(-9.0, 1.0, 9.0), Point3::new(9.0, 1.0, 9.0), Some(600.0))], START, RETRACT, f64::INFINITY, 3.0), "the core is cut");
+    assert_eq!(link_beside(&stub, Some(1.0)), of_before());
+    let down = link_beside(&stub, Some(0.0));
+    assert_eq!(down.get(..2), Some(&[(MoveKind::Rapid, [START.x, START.y, RAISED]), (MoveKind::Rapid, [START.x, START.y, RETRACT])][..]), "under the full disc of a cut the tool comes down by a rapid");
 }

@@ -177,35 +177,42 @@ fn downs(path: &Toolpath, carried: f64, kind: MoveKind) -> usize {
     path.moves.iter().filter(|m| m.kind == kind && m.from.x == m.to.x && m.from.y == m.to.y && m.to.z < m.from.z && m.to.z < carried).count()
 }
 
-/// A level link comes down by a rapid only where the path has cut the whole
-/// disc of the tool. Where it has cut the core of the column and not all
-/// of the disc, the tool feeds down from over the stock: here one link of
-/// the three. Without the core the link would stay on the raised plane and
-/// lose the entry of the retract plane.
+/// The feeds straight down from `plane`, over the carried stock, to the
+/// retract plane `low`: the way down a column to the entry of that plane.
+fn fed_from(path: &Toolpath, plane: f64, low: f64) -> usize {
+    path.moves.iter().filter(|m| m.kind == MoveKind::Plunge && m.from.x == m.to.x && m.from.y == m.to.y && m.from.z == plane && m.to.z == low).count()
+}
+
+/// A level link whose start stands over a column of which the path has cut
+/// the core, and the full disc of the tool is not proved cut (a grid of
+/// 0.1 mm finds no stock under the disc at (7.511, -3.183); the proof keeps
+/// a slack and does not reach the rim). The tool is not fed down it from
+/// over the stock: the link keeps the entry that is planned from the raised
+/// plane, and no link is under the stock. A miss of the proof costs the
+/// entry of the retract plane, never a feed of the rim into stock.
 #[test]
-fn a_level_link_feeds_down_a_column_that_is_not_cut_to_the_full_disc() {
+fn a_level_link_is_not_fed_down_a_column_whose_full_disc_is_not_proved_cut() {
     let part = area(&[(-3.699, -13.859), (14.342, 0.258), (3.699, 13.859), (-14.342, -0.258)]);
     let ask = Ask { tool: 3.0, stepover: 1.053, stepdown: 3.0, height: 5.0, links: (Link::KeepDown, Link::Clearance), entry: (Entry3D::Ramp, Some(Entry3D::Arc)), carried: 34.8, frame: (25.0, 15.0, 25.2, 35.0), blend: false };
     let path = assert_kept("a column cut in part", &part, &ask, true);
-    let fed = path.moves.iter().filter(|m| m.kind == MoveKind::Plunge && m.from.z == 35.0 && m.to.z == 25.2).count();
-    assert_eq!(fed, 1, "one link feeds down from the clearance plane to the retract plane");
-    assert_eq!((downs(&path, 34.8, MoveKind::Rapid), downs(&path, 34.8, MoveKind::Plunge), path.moves.len()), (4, 3, 201));
+    assert_eq!(fed_from(&path, 35.0, 25.2), 0, "no link feeds down from the clearance plane to the retract plane");
+    assert_eq!((downs(&path, 34.8, MoveKind::Rapid), downs(&path, 34.8, MoveKind::Plunge), path.moves.len()), (4, 2, 200));
 }
 
 /// A pass link of Offset rings round an island, with a Helix entry: the
-/// helix of the retract plane fits where the ring ahead has cut its start,
-/// so the tool crosses over the stock, feeds down that column to the
-/// retract plane and takes that helix. Without the open column the entry
-/// is planned from the raised plane and the path is another one.
+/// ring ahead has cut the core of the column where the helix of the retract
+/// plane starts at (15.7, -9.0), and not the whole disc of the tool: 0.87 mm
+/// of its rim stand over stock for the 5 mm from the stock top to that
+/// plane. The tool is not fed down that column from over the stock: the
+/// entry is planned from the raised plane, and no link is under the stock.
 #[test]
-fn a_pass_link_takes_the_helix_of_the_retract_plane_over_an_open_column() {
+fn a_pass_link_is_not_fed_down_a_column_whose_rim_stands() {
     let ring = |p: &[(f64, f64)]| Loop::new(p.iter().map(|&(x, y)| Point2::new(x, y)).collect()).expect("ring");
     let part = Region::new(vec![ring(&[(-18.0, -15.0), (18.0, -15.0), (18.0, 15.0), (-18.0, 15.0)]), ring(&[(-5.0, -5.0), (-5.0, 5.0), (5.0, 5.0), (5.0, -5.0)])]).expect("area");
     let ask = Ask { tool: 4.0, stepover: 2.0, stepdown: 5.0, height: 0.5, links: (Link::Clearance, Link::Retract), entry: (Entry3D::Helix, None), carried: 32.0, frame: (25.0, 15.0, 27.0, 35.0), blend: false };
     let path = assert_kept("rings round an island", &part, &ask, true);
-    let fed: Vec<_> = path.moves.iter().filter(|m| m.kind == MoveKind::Plunge && m.from.z == 32.5 && m.to.z == 27.0).map(|m| (m.to.x, m.to.y)).collect();
-    assert_eq!(fed, [(15.7, -9.0)], "the link feeds down the cut column to the retract plane");
-    assert_eq!((downs(&path, 32.0, MoveKind::Rapid), downs(&path, 32.0, MoveKind::Plunge), path.moves.len()), (1, 4, 226));
+    assert_eq!(fed_from(&path, 32.5, 27.0), 0, "no link feeds down from over the stock to the retract plane");
+    assert_eq!((downs(&path, 32.0, MoveKind::Rapid), downs(&path, 32.0, MoveKind::Plunge), path.moves.len()), (1, 3, 231));
 }
 
 /// A pass link Clearance is planned from the clearance plane, as it was:

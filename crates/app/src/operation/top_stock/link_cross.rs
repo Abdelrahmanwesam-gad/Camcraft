@@ -44,34 +44,39 @@ impl LevelStock<'_> {
     /// - where one of its links is lower than the link of before at that
     ///   place (a link that was lifted over a "Do not touch" item has a gap
     ///   that a link over the stock does not get), the plan of before stands;
-    /// - where it feeds the tool straight down into solid more often than
-    ///   the plan of before, or one of its dives is longer than the dive of
-    ///   that rank in the plan of before, the plan of before stands, and
-    ///   the post judges its rapids as before. This holds for an asked
-    ///   Plunge of a centre-cutting tool too: a program that the post held
-    ///   does not post with a longer plunge.
-    pub fn planned_over<E>(&self, m: f64, mut plan: impl FnMut(bool) -> Result<Toolpath, E>) -> Result<(Toolpath, bool), E> {
+    /// - where it feeds the tool straight down a column that is not proved
+    ///   open more often than the plan of before, or one of these dives is
+    ///   longer than the dive of that rank in the plan of before, the plan
+    ///   of before stands, and the post judges its rapids as before. Open
+    ///   is the full disc of the tool (`open_column`), for each tool and
+    ///   each entry: a program that the post held does not post with a
+    ///   longer feed of the core or of the rim. `block` is the top of the
+    ///   uncut stock block, against which the verifier judges a plunge.
+    pub fn planned_over<E>(&self, (m, block): (f64, f64), mut plan: impl FnMut(bool) -> Result<Toolpath, E>) -> Result<(Toolpath, bool), E> {
         let Ok(raised) = plan(false) else {
             return plan(true).map(|path| (path, true));
         };
         let Ok(old) = plan(true) else {
             return Ok((raised, false));
         };
-        let (dives, before) = (axial_dives(&raised.moves, m, self.tool_r), axial_dives(&old.moves, m, self.tool_r));
+        let (dives, before) = (axial_dives(&raised.moves, m, block.max(m), self.tool_r), axial_dives(&old.moves, m, block.max(m), self.tool_r));
         let deeper = dives.len() > before.len() || dives.iter().zip(&before).any(|(a, b)| *a > *b + Z_TOL);
         if deeper || lower_link(&raised.moves, &old.moves) { Ok((old, true)) } else { Ok((raised, false)) }
     }
 }
 
-/// The feeds of `moves` straight down into solid under the top `m` (a
-/// column that the moves before have not cut, `plunge_law`): the run of
-/// each under `m`, the longest first.
-fn axial_dives(moves: &[Move], m: f64, tool_r: f64) -> Vec<f64> {
+/// The feeds of `moves` straight down under the top `m` where the moves
+/// before have not cut the full disc of the tool (`open_column::disc_open`:
+/// the rim too, for each tool): the run of each under `block`, the longest
+/// first. `block` is the top of the uncut stock block, at least `m`: the
+/// verifier judges a plunge against it also where the program ahead lowered
+/// the stock, so the air between the two counts as dive.
+fn axial_dives(moves: &[Move], m: f64, block: f64, tool_r: f64) -> Vec<f64> {
     let mut runs = Vec::new();
     for (i, mv) in moves.iter().enumerate() {
         let down = mv.kind != MoveKind::Rapid && mv.arc.is_none() && mv.to.z < mv.from.z - Z_TOL && (mv.to.x - mv.from.x).hypot(mv.to.y - mv.from.y) <= Z_TOL;
-        if down && camcraft_motion::plunge_law::into_solid_at(moves.get(..i).unwrap_or_default(), Point2::new(mv.to.x, mv.to.y), mv.to.z, m, tool_r) {
-            runs.push(mv.from.z.min(m) - mv.to.z);
+        if down && mv.to.z < m - Z_TOL && !camcraft_motion::open_column::disc_open(moves.get(..i).unwrap_or_default(), Point2::new(mv.to.x, mv.to.y), mv.to.z, tool_r) {
+            runs.push(mv.from.z.min(block) - mv.to.z);
         }
     }
     runs.sort_by(|a, b| b.total_cmp(a));
@@ -144,10 +149,11 @@ impl Read<'_> {
     }
 
     /// Would the way down to `p` from over the material enter solid: it
-    /// stands there, and the moves `done` have not cut its column?
+    /// stands there, and the moves `done` have not cut the full disc of the
+    /// tool down that column (`open_column`)?
     fn dives(&self, done: &[Move], p: crate::geometry::Point3) -> bool {
         let q = Point2::new(p.x, p.y);
-        self.stands_over(q, p.z) && camcraft_motion::plunge_law::into_solid_at(done, q, p.z, f64::INFINITY, self.tool_r)
+        self.stands_over(q, p.z) && !camcraft_motion::open_column::disc_open(done, q, p.z, self.tool_r)
     }
 }
 
@@ -155,7 +161,8 @@ impl Read<'_> {
 /// The tool rises where it stood, crosses, and comes down where the plain
 /// path went on: a vertical move down keeps its kind and starts at `plane`;
 /// before any other move the tool comes down the column by a rapid where
-/// nothing stands there, else at the feed of the path's plunges. No cut moves,
+/// nothing stands there, else at the feed of the path's plunges, down a
+/// column whose full disc the path has cut. No cut moves,
 /// no entry changes and no rapid ends lower than it did. Where one such way
 /// down would enter solid, no link rises: the path is the one of before, and
 /// the post judges its rapids as before - never a new dive.

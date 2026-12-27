@@ -75,12 +75,14 @@ fn a_dive_that_is_longer_from_over_the_stock_keeps_the_links_of_before_behind_a_
 }
 
 /// A 2D Adaptive under 3 mm of stock, its retract plane 2 mm under the
-/// stock top, a plunge height of zero. Planned with the links over the
-/// stock its plunges at the pass starts are longer than with the links of
-/// before. The plan is the one of before: the switch reaches the kernel
-/// for this kind too.
+/// stock top, a plunge height of zero. Its plunges at the pass starts come
+/// down columns that several cuts opened to the full disc of the tool (no
+/// single cut opened the core): from over the stock they are no dives, so
+/// the links over the stock are taken and the program posts. With the core
+/// of the column as the measure these plunges counted as longer dives and
+/// the plan of before stood.
 #[test]
-fn an_adaptive_with_longer_dives_from_over_the_stock_keeps_the_links_of_before() {
+fn an_adaptive_whose_pass_starts_stand_over_open_columns_takes_the_links_over_the_stock() {
     let case = Case {
         kind: OpType::Adaptive2D,
         stock: 13.0,
@@ -100,8 +102,8 @@ fn an_adaptive_with_longer_dives_from_over_the_stock_keeps_the_links_of_before()
     };
     let (path, held) = run(&case);
     let path = path.expect("made");
-    assert_eq!(lowest_link(&path), 11.0, "the links of before are on the retract plane");
-    assert!(held.iter().any(|w| w.contains("travels through stock")), "the post holds the rapid in the stock, as before: {held:?}");
+    assert_eq!(lowest_link(&path), 13.0, "each link is over the stock");
+    assert!(held.is_empty(), "the program posts: {held:?}");
 }
 
 /// A 2D Offset under 10 mm of stock with a centre-cutting tool and the

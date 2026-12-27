@@ -11,7 +11,6 @@
 use crate::cl::{MoveKind, PathBuilder};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
-use crate::plunge_law;
 
 use super::descent::{Cuts, Descent, Lvl};
 use super::ladder_links::{StandDown, stand_down};
@@ -75,10 +74,12 @@ impl Motion {
 /// fits, now or at a later link. So the raised link never stands down more
 /// than the link of the retract plane did:
 /// - where the arm from the retract plane stands down no more, and its start
-///   is over a column this path already cut (`plunge_law`: its core by one
-///   cut, or its full disc by several), the tool crosses over the stock,
-///   feeds down that open column and flies that arm;
-/// - where that column is not cut, the raised arm stands, through the stock;
+///   is over a column whose full disc this path has cut (`open_column`: the
+///   rim too, for each tool, centre-cutting or not), the tool crosses over
+///   the stock, feeds down that open column and flies that arm;
+/// - where that column is not proved open, the raised arm stands (a column
+///   with a cut core and a standing rim is not open: no feed of the rim
+///   that the link of the retract plane does not have);
 /// - where the raised arm stands down more, the link is the one of before,
 ///   move for move: down the column the tool came up, over at the retract
 ///   plane. No new stand-in, dive or refusal at this link.
@@ -105,7 +106,7 @@ pub(super) fn push_restart(
         if stand_down(&d0) <= stand_down(&d) {
             let s = super::descent::start(&d0, l, leg, m);
             // The whole column: stock can stand over a level's own material top.
-            if !plunge_law::into_solid(b, s, low, f64::INFINITY, m.tool_r()) || plunge_law::disc_cleared(b.moves(), s, low, m.tool_r()) {
+            if crate::open_column::disc_open(b.moves(), s, low, m.tool_r()) {
                 let n0 = b.moves_len();
                 let mut fed = b.clone();
                 fed.push(MoveKind::Rapid, Point3::new(s.x, s.y, plane), None);
@@ -135,11 +136,11 @@ pub(super) type Posted = (Cuts, StandDown, Point2);
 /// start ([`push_restart`]), the raised link never stands down more than the
 /// link of the retract plane did (a named stand-in, a dive into the stock, a
 /// refusal). Where the descent from the retract plane stands down no more and
-/// starts over a column this path already cut, it is that descent: the tool
-/// crosses over the stock and comes down the column, by a rapid under the
-/// full disc of earlier cuts, else at the plunge feed. Where the column is
-/// not cut, the raised descent stands; where that one stands down more, the
-/// link is the one of before, move for move.
+/// starts over a column whose full disc this path has cut (`open_column`),
+/// it is that descent: the tool crosses over the stock and comes down the
+/// column by a rapid. Where the column is not proved open (its rim stands,
+/// say), the tool is not fed down it: the raised descent stands; where that
+/// one stands down more, the link is the one of before, move for move.
 pub(super) fn main_level_link(b: &mut PathBuilder, leg: Point2, tz: f64, low: Option<f64>, m: &Motion, post: impl Fn(&mut PathBuilder, f64) -> Posted) -> Cuts {
     let mut raised = b.clone();
     let (cuts, sd, _) = post(&mut raised, tz);
@@ -154,16 +155,11 @@ pub(super) fn main_level_link(b: &mut PathBuilder, leg: Point2, tz: f64, low: Op
         *b = raised;
         return cuts;
     }
-    let disc = plunge_law::disc_cleared(b.moves(), s, low, m.tool_r());
-    if disc || !plunge_law::into_solid(b, s, low, f64::INFINITY, m.tool_r()) {
+    if crate::open_column::disc_open(b.moves(), s, low, m.tool_r()) {
         let n0 = b.moves_len();
         let mut fed = b.clone();
         fed.push(MoveKind::Rapid, Point3::new(s.x, s.y, tz), None);
-        if disc {
-            fed.push(MoveKind::Rapid, Point3::new(s.x, s.y, low), None);
-        } else {
-            fed.push(MoveKind::Plunge, Point3::new(s.x, s.y, low), Some(m.links.approach.plunge(m.plunge_feed)));
-        }
+        fed.push(MoveKind::Rapid, Point3::new(s.x, s.y, low), None);
         let (fed_cuts, fed_sd, _) = post(&mut fed, low);
         let sideways = |mv: &crate::cl::Move| mv.kind == MoveKind::Rapid && (mv.to.x != mv.from.x || mv.to.y != mv.from.y) && mv.to.z < tz;
         if fed_sd == main_sd && !fed.moves().get(n0..).is_some_and(|new| new.iter().any(sideways)) {
