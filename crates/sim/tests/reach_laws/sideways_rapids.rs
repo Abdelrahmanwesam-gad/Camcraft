@@ -11,7 +11,7 @@
 
 use camcraft_sim::cl::{ArcMove, ArcPlane, Move, MoveKind, Toolpath};
 use camcraft_sim::geo2d::{Loop, Point2, Region};
-use camcraft_sim::geometry::Point3;
+use camcraft_sim::geometry::{Point3, Triangle, cube};
 use camcraft_sim::verify::{Mode, ToolGeom, VerifyContext, Warning, verify};
 
 /// Tool radius, mm: a slot chord along x = 0 clears |x| <= R.
@@ -84,6 +84,11 @@ fn judge_in(half: f64, moves: Vec<Move>) -> Vec<Warning> {
 
 /// The verdict in a stock with the outline `region`.
 fn judge_on(region: &Region, moves: Vec<Move>) -> Vec<Warning> {
+    judge_part(region, None, moves)
+}
+
+/// The same with the facets of a modeled part.
+fn judge_part(region: &Region, model: Option<&[Triangle]>, moves: Vec<Move>) -> Vec<Warning> {
     let p = Toolpath { moves, cycles: Vec::new(), notes: Vec::new(), comps: Vec::new(), threads: Vec::new(), probes: Vec::new(), breaks: Vec::new(), plasma: None, skipped: 0, lost: Vec::new() };
     let tool = ToolGeom {
         radius: R,
@@ -97,7 +102,7 @@ fn judge_on(region: &Region, moves: Vec<Move>) -> Vec<Warning> {
     let cx = VerifyContext {
         region,
         stock: Some(region),
-        model: None,
+        model,
         tool: &tool,
         cutter: None,
         mode: Mode::Area,
@@ -323,6 +328,26 @@ fn a_low_rapid_in_open_air_inside_the_box_of_the_stock_is_clean() {
     ];
     for (name, stock, a, b) in solid {
         assert!(held_on(stock, a, b), "{name}: stock");
+    }
+}
+
+#[test]
+fn a_thin_part_of_the_model_that_the_passes_go_round_is_held() {
+    // #9338 review: a pass within reach of a part island does not clear it. The
+    // pin of 0.06 mm stands between the samples of the march.
+    let block = rect(40.0);
+    let mut moves = Vec::new();
+    for x in [-5.0, 0.0, 5.0] {
+        moves.push(at(MoveKind::Plunge, (x, -30.0, 26.0), (x, -30.0, FLOOR)));
+        moves.push(at(MoveKind::Feed, (x, -30.0, FLOOR), (x, 30.0, FLOOR)));
+        moves.push(at(MoveKind::Rapid, (x, 30.0, FLOOR), (x, 30.0, 35.0)));
+    }
+    let link = moves.len();
+    moves.push(at(MoveKind::Rapid, (-5.0, 0.0, FLOOR), (5.0, 0.0, FLOOR)));
+    for (top, held) in [(25.0, true), (FLOOR - 1.0, false)] {
+        let pin = cube(Point3::new(0.57, 1.23, 0.0), Point3::new(0.63, 1.29, top));
+        let w = judge_part(&block, Some(&pin.facets), moves.clone());
+        assert_eq!(w.contains(&Warning::RapidInStock { at: link }), held, "a pin to Z{top}: {w:?}");
     }
 }
 

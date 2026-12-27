@@ -168,7 +168,10 @@ pub(super) fn uncut_in_capsule(
             }
         }
 
-        let min_rho = (d_seg - hd).max(0.0);
+        if half <= min_half {
+            continue; // the smallest square: its centre decided
+        }
+        let min_rho =(d_seg - hd).max(0.0);
         let min_tip = low + cutter.lift_at(min_rho);
         if min_tip >= cx.stock_top_z {
             continue;
@@ -183,10 +186,6 @@ pub(super) fn uncut_in_capsule(
             if covered {
                 continue;
             }
-        }
-
-        if half <= min_half {
-            continue;
         }
 
         let child_half = half * 0.5;

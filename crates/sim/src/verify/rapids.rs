@@ -168,7 +168,7 @@ pub(super) fn rapids_in_stock(
                 });
             let bad = marched
                 || (!above && super::rapids_capsule::uncut_in_capsule(rest, cutter, a, b, low, d, i))
-                || rest.hidden_along(a, b, low, d, i);
+                || (!crate::stop::cut_short() && rest.hidden_along(a, b, low, d, i));
             if rest.law_failed() || crate::stop::cut_short() {
                 return; // #9318: a read that the job's stop ended is no verdict
             }

@@ -276,6 +276,39 @@ fn a_low_hop_through_the_air_beside_a_round_bar_is_clean() {
     }
 }
 
+/// #9338 review, a whole job: a Circular that cuts a notch at the rim of a round
+/// bar. Its ring links below the top of the bar are in the air beside it.
+#[test]
+fn a_notch_at_the_rim_of_a_round_bar_posts() {
+    let world = new_world();
+    let mut h = History::default();
+    let (o, i) = (circle((0.0, 0.0), 40.0, 128), circle((0.0, 0.0), 10.0, 128));
+    let mut f = Vec::new();
+    walls(&o, 0.0, 10.0, true, &mut f);
+    walls(&i, 0.0, 10.0, false, &mut f);
+    cap(&o, Some(&i), 0.0, false, &mut f);
+    cap(&o, Some(&i), 10.0, true, &mut f);
+    h.execute(&world, ImportModel::from_mesh("part", Mesh::from_facets(f)));
+    h.execute(&world, SetStock::new(&world, StockShape::Cylinder { diameter: 100.0, height: 13.0 }, Location::default()).expect("stock"));
+    let tool = Tool { flute_len: 25.0, center_cutting: true, ..tool_from_catalog(CIRC_TOOL) };
+    h.execute(&world, AddTool::new(&world, CIRC_TOOL, tool).expect("tool"));
+    let mut circ = operation::seed_params(OpType::Circular.ordinal());
+    if let OpParams::Circular { center, radius, stepover, clearance_z, retract_z, top_z, bottom_z, stepdown, links, .. } = &mut circ {
+        (*center, *radius, *stepover, *stepdown) = (Point2::new(43.0, 43.0), 14.0, 3.0, 2.0);
+        (*clearance_z, *retract_z) = (Height::fixed(25.0), Some(Height::fixed(12.0)));
+        (*top_z, *bottom_z) = (Height::fixed(10.0), Height::fixed(4.0));
+        (links.level, links.pass) = (Link::Retract, Link::Retract);
+    }
+    h.execute(&world, CreateOperation::new(&world, "C1", CIRC_TOOL, SrcRef::Entity("part".into()), circ).expect("create circular"));
+    h.execute(&world, GenerateOperation::new(&world, "C1").expect("generate circular"));
+    let e = model::find_by_name(&world, "C1").expect("operation");
+    let tp = model::toolpath_of(&world, &e).expect("cached path");
+    let low = |m: &camcraft_app::cl::Move| m.kind == MoveKind::Rapid && m.from.z.max(m.to.z) < 13.0 && (m.from.x - m.to.x).abs() > 1.0;
+    assert!(tp.path.moves.iter().any(low), "the job has a ring link below the top of the bar");
+    assert!(!tp.warnings.iter().any(|w| matches!(w, Warning::RapidInStock { .. })), "{:?}", tp.warnings);
+    assert!(posting::post_setup_unwritten(&world).is_ok(), "it posts: {:?}", tp.warnings);
+}
+
 /// Case 1 on a modeled plate in the same stock. The later re-reads of the rapid
 /// law then run: against the solid of the stock, and against what the Face
 /// ahead left. None of them clears the thin core. A Retract between the faced top

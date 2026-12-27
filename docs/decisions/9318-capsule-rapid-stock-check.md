@@ -50,7 +50,12 @@ cut, a Retract between the faced top and the raw top is held where a thin core i
 left. `main` holds a wide core there too. The remedy is a Retract at the raw top
 or higher.
 
-**Measured.** Random jobs, the law before this change against this one:
+**Limit at a round stock.** The second read uses the outline of the stock's mesh.
+The sliver between a side of that mesh and the true circle (#9289, 0.24 mm at a
+diameter of 100 mm) is read by the march only.
+
+**Measured.** Random jobs, the law before this change against this one (before
+the rule for open air, which only drops squares without stock):
 
 | Jobs | Clean before, held now | Held before, clean now |
 |---|---|---|
