@@ -43,14 +43,14 @@ fn body(lo: Point3, hi: Point3, outward: bool) -> Vec<Triangle> {
     all.iter().map(|t| if outward { *t } else { Triangle::new(t.a, t.c, t.b) }).collect()
 }
 
-/// The part 100 x 20, Z 0..10, in its block 104 x 24, Z 0..12, both `ox`
-/// along X, one face pass over the stock in Setup1, and `steel` as its one
-/// fixture.
-fn job(steel: Vec<Triangle>, ox: f64) -> World {
+/// The part 100 x 20, Z 0..10, in its block 104 x 24, Z 0..`top`, both
+/// `ox` along X, one face pass over the stock in Setup1, and `steel` as its
+/// one fixture.
+fn job(steel: Vec<Triangle>, ox: f64, top: f64) -> World {
     let world = new_world();
     let mut h = History::default();
     h.execute(&world, ImportModel::from_mesh("part", cube(p(ox - 50.0, -10.0, 0.0), p(ox + 50.0, 10.0, 10.0))));
-    let block = StockShape::Box { dx: 104.0, dy: 24.0, dz: 12.0 };
+    let block = StockShape::Box { dx: 104.0, dy: 24.0, dz: top };
     let at = Location { pos: p(ox, 0.0, 0.0), ..Location::default() };
     h.execute(&world, SetStock::new(&world, block, at).expect("stock"));
     let tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("tool");
@@ -91,7 +91,7 @@ fn read(rows: &[(&str, Point3, Point3)]) -> Vec<(String, Vec<String>, Vec<String
     let mut out = Vec::new();
     for &(name, lo, hi) in rows {
         for (ox, outward) in [(0.0, true), (0.0, false), (FAR, true), (FAR, false)] {
-            let world = job(body(p(lo.x + ox, lo.y, lo.z), p(hi.x + ox, hi.y, hi.z), outward), ox);
+            let world = job(body(p(lo.x + ox, lo.y, lo.z), p(hi.x + ox, hi.y, hi.z), outward), ox, TOP);
             out.push((format!("{name}, at x {ox}, outward {outward}"), judge(&world).problems, held(&world)));
         }
     }
@@ -145,4 +145,29 @@ fn the_shim_of_the_allowance_a_micron_in_is_still_refused() {
         assert_eq!(held.len(), 1, "{name}: {held:?}");
         assert!(held[0].contains("the stock '"), "{name}: {held:?}");
     }
+}
+
+/// `t` with each corner kept as an STL file keeps it: as an `f32`.
+fn stl(t: &Triangle) -> Triangle {
+    let f = |q: Point3| p(f64::from(q.x as f32), f64::from(q.y as f32), f64::from(q.z as f32));
+    Triangle::new(f(t.a), f(t.b), f(t.c))
+}
+
+#[test]
+fn an_imported_shim_that_touches_the_block_is_quiet() {
+    // #9324: an STL keeps f32 corners, so a 0.05 mm shim drawn at Z
+    // 32.30..32.35 reads 32.29999924..32.34999847: its lower face is 7.6e-7
+    // mm in the block and it is 7.6e-7 mm thin. A sample at the depth less
+    // 1e-6 mm stands 5.3e-7 mm in the block; less 1e-4 mm, 9.8e-5 mm above.
+    let top = 32.3;
+    let mut loud = Vec::new();
+    for (ox, outward) in [(0.0, true), (0.0, false), (FAR, true), (FAR, false)] {
+        let shim = body(p(ox - 7.0, -8.0, top), p(ox + 9.0, 8.0, top + PENETRATION_MM), outward);
+        let world = job(shim.iter().map(stl).collect(), ox, top);
+        let (said, held) = (judge(&world).problems, held(&world));
+        if !said.is_empty() || !held.is_empty() {
+            loud.push((ox, outward, said, held));
+        }
+    }
+    assert!(loud.is_empty(), "an imported shim that only touches is refused: {loud:?}");
 }
