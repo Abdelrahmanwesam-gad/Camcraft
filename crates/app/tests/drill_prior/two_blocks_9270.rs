@@ -126,3 +126,19 @@ fn a_block_at_a_copy_of_the_slot_is_in_the_stamp_of_the_drill() {
     switch_of(&mut d, "Slot", 3, true);
     assert!(!d.fresh("Drill1"), "a block more stands there");
 }
+
+/// The Face clears the first block. Copy 1 of the slot is off, so its path gets no credit. Its copy 3 shows the second block all the
+/// same, and copy 2 of the drill is 18 mm under the top of that one.
+#[test]
+fn an_operation_whose_copy_1_is_off_shows_its_block_too() {
+    for setup in ["Setup1", "Setup2"] {
+        let on = |slot| Between { faced: true, ..Between::on(setup, slot, &[1, 2]) };
+        let why = on(&[3]).run().1.expect_err(setup);
+        assert!(why.contains("copy 2") && why.contains("stock"), "{setup}: {why}");
+        let (mut d, posted) = on(&[2]).run();
+        posted.unwrap_or_else(|e| panic!("{setup}, one block: {e}"));
+        assert!(d.fresh("Drill1"));
+        switch_of(&mut d, "Slot", 3, true);
+        assert!(!d.fresh("Drill1"), "{setup}: a block more stands there");
+    }
+}
