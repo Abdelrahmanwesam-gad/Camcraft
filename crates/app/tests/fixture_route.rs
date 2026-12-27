@@ -16,18 +16,18 @@ use camcraft_app::commands::{
 };
 use camcraft_app::fixture::FixtureBox;
 use camcraft_app::geometry::{cube, Mesh, Point3, Triangle};
-use camcraft_app::links::Links;
+use camcraft_app::links::{Approach, Links};
 use camcraft_app::machine::{self, AxisLimits, Machine};
-use camcraft_app::machining2d::{Lead, Side};
+use camcraft_app::machining2d::{Lead, Side, TabLift, TAB_LIFT_LEFT};
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::model;
-use camcraft_app::operation::fixture_route::{plan_links, LinkSteel, ROUTE_GAP};
+use camcraft_app::operation::fixture_route::{plan_lifted, plan_links, LinkSteel, ROUTE_GAP};
 use camcraft_app::operation::{Height, OpParams, SrcRef};
 use camcraft_app::posting;
 use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
-use camcraft_app::verify::{bands_vs_fixtures, rapids_vs_fixtures, FixturePart, SteelBand, ToolGeom, Warning};
+use camcraft_app::verify::{bands_vs_fixtures, rapids_vs_fixtures, AvoidItem, AvoidSpec, Cutter, FixturePart, SteelBand, ToolGeom, Warning};
 use camcraft_app::world::new_world;
 use flecs_ecs::prelude::World;
 
@@ -42,6 +42,11 @@ const CLAMP_TOP: f64 = 40.0;
 /// pocket over the part's footprint cuts both, linking between them at
 /// the clearance plane over the gap.
 fn two_pockets() -> (World, History) {
+    two_parts(25.0, 0)
+}
+
+/// [`two_pockets`] with its clearance plane and its tab count.
+fn two_parts(clearance: f64, tab_count: u32) -> (World, History) {
     let world = new_world();
     let mut h = History::default();
     let mut f: Vec<Triangle> = cube(p(-50.0, 30.0, 0.0), p(-30.0, 50.0, 20.0)).facets.to_vec();
@@ -56,7 +61,7 @@ fn two_pockets() -> (World, History) {
     let params = OpParams::Contour {
         floor_stock: 0.0,
         stock_to_leave: 0.0,
-        clearance_z: Height::fixed(25.0),
+        clearance_z: Height::fixed(clearance),
         retract_z: Height::fixed(22.0),
         top_z: Height::fixed(20.0),
         bottom_z: Height::fixed(15.0),
@@ -65,16 +70,16 @@ fn two_pockets() -> (World, History) {
         plunge_feed: 300.0,
         climb: true,
         side: Side::Outside,
-        lead: Lead::None,
+        lead: if tab_count > 0 { Lead::Linear { length: 1.5 } } else { Lead::None },
         tolerance: 0.01,
-        tab_count: 0,
+        tab_count,
         tab_width: 5.0,
         tab_height: 1.0,
         entry: Entry3D::Plunge,
         helix_radius: 1.0,
         blend_turns: false, blend_radius: None,
         tilt: None,
-        links: Links::PLANAR,
+        links: if tab_count > 0 { Links { approach: Approach { plunge_height: 5.0, ..Links::PLANAR.approach }, ..Links::PLANAR } } else { Links::PLANAR },
         chain_overrides: Vec::new(),
         finish: None,
         finish_feed: None,
@@ -159,6 +164,33 @@ fn a_link_over_a_clamp_between_two_parts_rises_and_posts() {
     assert_eq!(cuts(&before), cuts(&after), "the cuts are untouched");
     assert!(after.is_chained(), "the path stays chained");
     assert!(after.notes.iter().any(|n| n.contains("raised over the workholding") && n.contains("Clamp1")), "{:?}", after.notes);
+}
+
+/// #8648: after a tabbed level the rapid between the parts is raised over the
+/// stock, here to Z 25. It clears this clamp by one millimetre, and the link at
+/// the retract plane strikes it. The route over the clamp and its note stay.
+#[test]
+fn a_link_raised_beside_a_tabbed_level_still_goes_over_the_clamp_with_the_gap() {
+    let (world, mut h) = two_parts(60.0, 2);
+    let lifted: Vec<f64> = crossings(&path_of(&world)).iter().map(|m| m.to.z).collect();
+    assert_eq!(lifted, [22.0, 60.0, 25.0], "whole level, way back, tabbed level");
+    let top = 24.0;
+    plant_clamp(&world, &mut h, top);
+    h.execute(&world, GenerateOperation::new(&world, "Contour1").expect("regenerate"));
+    let after = path_of(&world);
+    for m in crossings(&after) {
+        assert!(m.from.z >= top + ROUTE_GAP - 1e-6, "over the clamp: {m:?}");
+    }
+    assert!(after.notes.iter().any(|n| n.contains("2 link(s) raised over the workholding") && n.contains("Clamp1")), "{:?}", after.notes);
+    assert!(after.is_chained());
+    assert!(posting::verification_gate(&world).is_empty(), "{:?}", posting::verification_gate(&world));
+
+    // A clamp under the retract plane is no reason to route: the lift stays.
+    let (world, mut h) = two_parts(60.0, 2);
+    let before = path_of(&world);
+    plant_clamp(&world, &mut h, STOCK_TOP + 1.0);
+    h.execute(&world, GenerateOperation::new(&world, "Contour1").expect("regenerate"));
+    assert_eq!(path_of(&world), before);
 }
 
 #[test]
@@ -336,4 +368,32 @@ fn a_ceiling_under_the_steel_refuses_and_over_it_caps_the_rise() {
     let steel = LinkSteel { boxes: &boxes, stack: &stack, ceiling: Some(32.0) };
     let t = plan_links(stay_down(), &steel, |q| gate(q, steel.boxes)).expect("capped");
     assert!(t.moves.iter().map(|m| m.to.z).fold(f64::MIN, f64::max) == 32.0, "{:?}", t.moves);
+}
+
+/// #8648: a raised rapid is judged again over the steel and the "Do not touch"
+/// items. A beam that only the raised holder meets keeps the rapid low, and the
+/// path says so. Beside a far beam the rapid rises again as it was.
+#[test]
+fn a_raised_rapid_that_meets_a_beam_stays_at_its_own_plane() {
+    let ap = Approach { plunge_height: 5.0, ..Approach::DEFAULT };
+    let lift = TabLift::new((60.0, 10.0), (8.0, 0.0), (2, 11.0), 300.0, &ap).expect("a contour with tabs");
+    let mut raised = stay_down();
+    lift.raise(&mut raised, |_| false);
+    assert!(raised.moves.iter().any(|m| m.from.z == 13.0 && m.to.z == 13.0), "{:?}", raised.moves);
+    // The holder ends 90 mm over the tip: at Z 100 now, at Z 103 when raised.
+    let beam = |x: f64| FixtureBox { min: p(x - 1.0, -40.0, 101.5), max: p(x + 1.0, 40.0, 110.0) };
+    let block = |x: f64| AvoidSpec {
+        items: vec![AvoidItem { label: "beam".into(), tris: cube(beam(x).min, beam(x).max).facets.to_vec(), edges: vec![] }],
+        cutter: Cutter::flat(&geom()),
+        clearance: 0.5,
+    };
+    let stack = stack();
+    for (fixture, item, low) in [(0.0, 900.0, true), (900.0, 0.0, true), (900.0, 900.0, false)] {
+        let boxes = vec![("Beam".to_string(), beam(fixture))];
+        let steel = LinkSteel { boxes: &boxes, stack: &stack, ceiling: None };
+        let t = plan_lifted(stay_down(), Some(lift), Some(&block(item)), &steel, |q| gate(q, steel.boxes)).expect("no refusal");
+        let want = if low { stay_down().moves } else { raised.moves.clone() };
+        assert_eq!(t.moves, want, "fixture at {fixture}, item at {item}");
+        assert_eq!(t.notes.iter().any(|n| n == TAB_LIFT_LEFT), low, "{:?}", t.notes);
+    }
 }

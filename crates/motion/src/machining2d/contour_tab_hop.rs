@@ -100,13 +100,6 @@ pub(super) fn tab_window_dive(b: &mut PathBuilder, p: &ContourParams, e2: Point2
     let hop_z = if above_dive && chord_clear_at_low_hop(b, p, from, e2, low_hop, uncut) { low_hop } else { hop_z };
     b.push(MoveKind::Feed, Point3::new(cur.x, cur.y, hop_z), Some(p.feed));
     b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, hop_z), None);
-    // #8648: from a lifted hop to the plane of the level, or to the top of
-    // the stock that is stated over it: the feed down starts there.
-    super::tab_leads::back_to_level(b, p);
-    if p.entry_top() < b.at().z && p.entry_top() > p.level_hop() && p.links.approach.feed_start == FeedStart::Auto {
-        b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, p.entry_top()), None);
-    }
-    let hop_z = hop_z.min(p.level_hop());
     guard(b, p, e2, lead_top, p.entry_top(), "the dive past a tab");
     let pf = p.plunge_feed;
     super::contour_peck::dive(b, p, e2, lead_top, uncut, hop_z, pf, |b, d| plunge_contour(b, p, e2, d, pf));

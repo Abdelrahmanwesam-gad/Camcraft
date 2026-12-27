@@ -456,9 +456,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // #2004: the stock top in the generator's frame - where stock stands
     // over Top Z the level law keeps a level at Top Z (the old ladder).
     lk.approach.stock_top = stock_top_in_frame(&material.facets, material.top, stock_aabb, frame.as_ref());
-    // #4131: the stock cap stops a clipped rapid only in a tilted frame.
-    // An upright frame, including one at the world origin, keeps the
-    // scalar entry stop. `stock_top` itself stays set for the level law.
+    // #4131: the stock cap stops a clipped rapid only in a tilted frame, not in an upright one.
+    lk.approach.tab_lift_held = frame.is_none(); // #8648: raised below, after the links over the fixtures
     lk.approach.rapid_at_stock_cap = frame.as_ref().is_some_and(|f| !f.is_upright());
     // #1559, #5641, #6555: the stock at the start of this op as the 2D
     // ladders read it - the carried top, the lowered top and the level
@@ -4781,6 +4780,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // a mill-turn (#3083): the post gate judges each of its links against
     // the steel (`fixture_struck::op_hits`) and refuses a struck one, so
     // no link posts unjudged; routing them would change its program.
+    let lift = super::tab_stock::lift_of(&path, &params, &hl, &lk, stock_aabb);
     let mut path = if frame.is_none() && rotary_axis.is_none() && is_mill && !lathe_tool {
         let named: Vec<_> = fixture_names.iter().cloned().zip(fixture_boxes.iter().copied()).collect();
         let stack = verify::steel_stack(&steel_geom, &holder, spindle);
@@ -4789,11 +4789,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         // per-setup inputs (#482's `fixture_struck`), so a routed link
         // posts exactly when the gate would pass it.
         let wh = verify::Workholding { a_turn_short, turning: &workholding.0, fixed: &workholding.1, axis: rotary_axis , chain: None};
-        super::fixture_route::plan_links(path, &steel, |p| {
+        super::fixture_route::plan_lifted(path, lift, avoid_spec.as_ref(), &steel, |p| {
             !crate::fixture_struck::path_hits(p, (&steel_geom, &holder), &wh, spindle, mesh_steel).is_empty()
         })?
     } else {
-        path
+        super::fixture_route::raised(path, lift, avoid_spec.as_ref(), |_| false)
     };
     // Judge the final Trace, Finish3D, Slot or 2D Chamfer after fixture routing, in the same frame as
     // the protected geometry. All following laws see any elevated links.

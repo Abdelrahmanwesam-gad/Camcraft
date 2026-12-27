@@ -65,7 +65,7 @@ pub(super) fn emit_band(
     let eng = Engage { p, center: &band.center, cert: &cert, plan: &band.plan, m: &m, legal: &legal, prior: &band.prior };
     let prog = &band.prog;
     let hop = p.retract_z.min(p.clearance_z);
-    let (mut first_entry, mut whole, mut prev_dropped_out) = (true, CutLeads::default(), false);
+    let (mut first_entry, mut whole) = (true, CutLeads::default());
     let mut lifted = LinkTally::default();
     let mut opened_by = Opened::default(); // #9037: the posted cuts, read where a later band starts a ring
     // The dive links cut on one plane (the bore side's descents): planar
@@ -155,10 +155,7 @@ pub(super) fn emit_band(
                 // (#2734; its `tabs:` note names the move). Before #8369 drops a lead.
                 contour_start::lead_held(p, cut.0[0], &cut.3)?;
             }
-            let ((poly, walk, entry, lead, lead_off), dropped_in, dropped_out) = whole.leads(li, rzi.checked_sub(1).and_then(|i| rz.get(i)).copied(), cut, (k, keeps.len()), (tabbed, super::tab_above::own_first(band, rz, is_tabbed)), lead_notes);
-            let safe_carried = super::tab_leads::carried_safe_z(p);
-            let (lift_over_carried, link_hop_z) = super::tab_leads::carried_link_hop(hop_z, safe_carried, prev_dropped_out, dropped_in);
-            prev_dropped_out = dropped_out;
+            let (poly, walk, entry, lead, lead_off) = whole.leads(li, rzi.checked_sub(1).and_then(|i| rz.get(i)).copied(), cut, (k, keeps.len()), (tabbed, super::tab_above::own_first(band, rz, is_tabbed)), lead_notes);
             // The overlap (M11.3 C): the walk retraces its own first
             // moves - the same segments, so the same chords, never a new
             // crossing - and the lead-out leaves from where that ends.
@@ -203,7 +200,7 @@ pub(super) fn emit_band(
             let own = band_arm(p, first_entry, same_level && rzi == 0);
             let begins = rzi == 0 && k == 0 && !tabbed && !inside;
             let c = RingCut { e2, poly: &poly, lead: &lead, walk: &walk, out: &lead_off, z, above: p.clearance_z, lead_top, arm: own, inside };
-            let start = open_band_start(b, &eng, &c, begins, &mut opened_by, (first_entry, hop_z, link_hop_z), said, lead_notes, &mut last_arc[li])?;
+            let start = open_band_start(b, &eng, &c, begins, &mut opened_by, (first_entry, hop_z), said, lead_notes, &mut last_arc[li])?;
             // #8925: over the ridge of an earlier vertical lead-in, a dive.
             let asked = if first_entry || start.is_some() { own } else { p.links.arm(p.entry) };
             first_entry &= start.is_none();
@@ -238,7 +235,7 @@ pub(super) fn emit_band(
             if try_arc {
                 let z_top = wall_arc_top(p, rz, rzi, hop_z);
                 let first = lead.first().or(walk.first());
-                match wall_arc_to(b, &eng, &mut last_arc[li], e2, z, z_top, rzi.max(usize::from(start.is_some())), link_hop_z, first) {
+                match wall_arc_to(b, &eng, &mut last_arc[li], e2, z, z_top, rzi.max(usize::from(start.is_some())), hop_z, first) {
                     Ok(()) => arced = true,
                     Err(why) => say(lead_notes, format!("entry: no arc fits beside the wall at the lead-in ({:.3}, {:.3}) - {why}; grazing dive there instead", e2.x, e2.y)),
                 }
@@ -257,7 +254,7 @@ pub(super) fn emit_band(
             // A dive that the refused arc's note names stands in once (`try_arc`).
             let asked = (!try_arc).then_some(asked);
             let linked = kept || !arced && ring_to_ring && if keep_arc { ring_dive(b, p, e2, z, hop_z, asked, None); true } else {
-                ring_link(b, p, &legal, &[&band.plan, cut, &link_leads], e2, z, link_hop_z, tabbed, &mut lifted, enter_ring, asked, None)
+                ring_link(b, p, &legal, &[&band.plan, cut, &link_leads], e2, z, hop_z, tabbed, &mut lifted, enter_ring, asked, None)
             };
             if arced || linked {
                 // Engaged: the arc ends standing at (e2, z), or the pass link posted the move.
@@ -269,9 +266,7 @@ pub(super) fn emit_band(
                 // when the descent one level up was the same arm.
                 let arm = ring_in.as_ref().map_or(arm, |r| r.arm);
                 let opened = super::contour_step::column_opened(rzi, arm, p.entry);
-                let traverse = ring_in.as_ref().map(|r| r.plane).or(start.map(|s| s.plane));
-                let carried_lift = (lift_over_carried && !first_entry).then_some(safe_carried);
-                let step = Step { arm, e2, z, prev_z, first: first_entry, opened, inside, tabbed, lead_top, uncut: uncut_floor(p, rz, rzi), rzi, shallow: false, traverse, carried_lift };
+                let step = Step { arm, e2, z, prev_z, first: first_entry, opened, inside, tabbed, lead_top, uncut: uncut_floor(p, rz, rzi), rzi, shallow: false, traverse: ring_in.as_ref().map(|r| r.plane).or(start.map(|s| s.plane)) };
                 if let Some(d) = engage_level(b, &eng, &step, &lead, &walk, said, &mut last_arc[li]) {
                     if dives.0.to_bits() != z.to_bits() {
                         dives = (z, Vec::new());
@@ -280,8 +275,7 @@ pub(super) fn emit_band(
                 }
             } else {
                 let over = (keeps.get(k - 1).map_or(ke.0, |kp| kp.1), ke.0); // #7117: over the tab on the same pass
-                let ride_hop = hop_z.max(safe_carried); // #8648: no lead of a window between tabs opened a way
-                super::contour_tab_ride::tab_ride(b, p, &ring, over, e2, (z, lead_top), (ride_hop, rz), uncut_floor(p, rz, rzi), legal.air_left);
+                super::contour_tab_ride::tab_ride(b, p, &ring, over, e2, (z, lead_top), (hop_z, rz), uncut_floor(p, rz, rzi), legal.air_left);
             }
             first_entry = false;
             whole.cut(li, z, poly[0], e2, &lead); // #8369: the level below may cut it too
@@ -322,7 +316,21 @@ pub(super) fn emit_band(
     Ok(())
 }
 
+/// [`finish_plain`], then the lift of the rapids beside tabbed levels (#8648).
 pub(super) fn finish_contour(
+    b: PathBuilder,
+    lead_notes: Vec<String>,
+    tally: &FilletTally,
+    p: &ContourParams,
+) -> Result<Toolpath, GenError> {
+    let mut path = finish_plain(b, lead_notes, tally, p)?;
+    if let Some(lift) = super::tab_lift::TabLift::of(p) {
+        lift.raise(&mut path, |_| false);
+    }
+    Ok(path)
+}
+
+pub(super) fn finish_plain(
     mut b: PathBuilder,
     lead_notes: Vec<String>,
     tally: &FilletTally,

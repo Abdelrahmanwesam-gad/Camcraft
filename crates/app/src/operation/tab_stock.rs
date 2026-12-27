@@ -20,8 +20,13 @@
 //! sheet it holds; our own rule. No vendor material consulted.
 
 use crate::cl::{MoveKind, Toolpath};
-use crate::machining2d::{ContourParams, TABS_HELD_NOTE};
+use crate::geometry::Point3;
+use crate::links::Links;
+use crate::machining2d::{ContourParams, TABS_HELD_NOTE, TabLift};
 use crate::units::{self, Unit};
+
+use super::OpParams;
+use super::heights::ResolvedHeights;
 
 /// Under this the two bottoms are one plane (the document generation
 /// tolerance at the stock boundary).
@@ -38,6 +43,19 @@ pub(super) fn under(tab_count: u32, tab_height: f64, bottom_z: f64, stock_bottom
     let Some(stock_bottom) = stock_bottom else { return 0.0 };
     let gap = stock_bottom - bottom_z;
     if tab_count > 0 && tab_height > 0.0 && gap.is_finite() && gap > Z_TOL { gap } else { 0.0 }
+}
+
+/// The lift of the rapids beside the tabbed levels of an upright 2D Contour
+/// (#8648), from the heights and the links of its last plan. `None` where the
+/// kernel raised them, or where the path cuts no tab ([`none_cut`]).
+pub(super) fn lift_of(path: &Toolpath, params: &OpParams, hl: &ResolvedHeights, lk: &Links, stock: Option<(Point3, Point3)>) -> Option<TabLift> {
+    let OpParams::Contour { tab_count, tab_height, plunge_feed, .. } = params else { return None };
+    if !lk.approach.tab_lift_held || none_cut(*tab_count, *tab_height).is_some_and(|n| path.notes.contains(&n)) {
+        return None;
+    }
+    let (top, bottom) = (hl.top?, hl.bottom?);
+    let height = tab_height + under(*tab_count, *tab_height, bottom, stock.map(|(lo, _)| lo.z));
+    TabLift::new((hl.clearance, hl.retract?), (top, bottom), (*tab_count, height), *plunge_feed, &lk.approach)
 }
 
 /// The note a contour carries where [`under`] raised its tabs: both

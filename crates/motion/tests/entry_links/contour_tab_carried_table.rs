@@ -2,7 +2,7 @@
 //! link / lead matrix tests covering `Side::Inside`, islands, and a
 //! `dropped_in`-only transition.
 //!
-//! Gate map (#8648): covers camcraft_motion::machining2d (contour, contour_avoid_emit, contour_avoid_piece, contour_avoid_piece_emit, tab_leads).
+//! Gate map (#8648): covers camcraft_motion::machining2d (contour, contour_avoid, tab_lift).
 //! Provenance: clean-room multi-level contour traverse tests extending #8648; no vendor material consulted.
 
 use camcraft_motion::approach::Approach;

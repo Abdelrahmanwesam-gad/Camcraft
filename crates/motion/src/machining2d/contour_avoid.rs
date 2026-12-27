@@ -1,13 +1,13 @@
 //! Public entry points for closed-region 2D Contour with "Do not touch" protection (#3344).
 //! Provenance: clean-room avoid-aware contour orchestration reusing `contour` and `contour_depth`; no vendor material consulted.
 
-use camcraft_sim::verify::{AVOID_LINK_GAP, AVOID_PAD, AVOID_VERIFY_TOL, AvoidSpec};
+use camcraft_sim::verify::{AVOID_VERIFY_TOL, AvoidSpec};
 
-use crate::cl::{Move, MoveKind, PathBuilder, Toolpath};
-use crate::geo2d::{Loop, Point2, Region};
+use crate::cl::{MoveKind, PathBuilder, Toolpath};
+use crate::geo2d::{Loop, Region};
 use crate::geometry::{Point3, Triangle};
 
-use super::contour::{ContourParams, finish_contour, prepare_band};
+use super::contour::{ContourParams, finish_plain, prepare_band};
 use super::contour_avoid_clip::finalize_avoid;
 use super::contour_avoid_emit::{AvoidSink, emit_band_avoid};
 use super::contour_comp;
@@ -16,7 +16,6 @@ use super::contour_entry::say;
 use super::contour_region::{PartRef, contour, contour_on_bodies, contour_on_part, contour_on_picked};
 use super::contour_start;
 use super::face::GenError;
-use super::ring::dist;
 
 /// Shared finalization after one or more bands have been emitted into `b`.
 pub(super) fn finish_avoid_contour(
@@ -35,36 +34,13 @@ pub(super) fn finish_avoid_contour(
         );
     }
     sink.lifted.say(&mut b, "ring-to-ring");
-    let mut path = finish_contour(b, sink.lead_notes, &sink.tally, p)?;
-    if p.tab_count > 0 && path.comps.is_empty() {
-        keep_link_gap(&mut path, p, avoid);
+    let path = finish_plain(b, sink.lead_notes, &sink.tally, p)?;
+    let mut path = finalize_avoid(path, avoid)?;
+    // #8648: after the links over the items and their refusals, never before.
+    if let Some(lift) = super::tab_lift::TabLift::of(p) {
+        lift.raise(&mut path, |legs| avoid.hits_named(&Toolpath::new(legs.to_vec()), AVOID_VERIFY_TOL).map_or(true, |hits| !hits.is_empty()));
     }
-    finalize_avoid(path, avoid)
-}
-
-/// #8648: a traverse that a dropped tab lead lifted never ends under the plane
-/// that it had without the lift. At the plane of the level, a rapid that meets
-/// an item goes over it with a gap (`elevate_rapid_links`). A lifted one can
-/// clear the item with less than that gap: it is raised to the same plane.
-fn keep_link_gap(path: &mut Toolpath, p: &ContourParams, avoid: &AvoidSpec) {
-    let hop = p.level_hop();
-    let mut out = Vec::with_capacity(path.moves.len());
-    for m in &path.moves {
-        let (a, c) = (Point2::new(m.from.x, m.from.y), Point2::new(m.to.x, m.to.y));
-        let lifted = m.kind == MoveKind::Rapid && m.from.z == m.to.z && m.to.z > hop && dist(a, c) > 1e-6;
-        let over = lifted.then(|| avoid.link_obstruction(a, c, AVOID_PAD)).flatten().filter(|&(z, _)| z > hop);
-        let Some(z) = over.map(|(z, _)| z + AVOID_LINK_GAP).filter(|&z| z > m.to.z) else {
-            out.push(*m);
-            continue;
-        };
-        let (up, across) = (Point3::new(a.x, a.y, z), Point3::new(c.x, c.y, z));
-        let legs = [(m.from, up), (up, across), (across, m.to)].map(|(from, to)| Move { from, to, ..*m });
-        match avoid.hits_named(&Toolpath::new(legs.to_vec()), AVOID_VERIFY_TOL) {
-            Ok(hits) if hits.is_empty() => out.extend(legs),
-            _ => out.push(*m),
-        }
-    }
-    path.moves = out;
+    Ok(path)
 }
 
 /// [`contour`] with "Do not touch" protection across flutes, shank, and holder.

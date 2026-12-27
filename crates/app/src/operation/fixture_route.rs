@@ -47,8 +47,8 @@
 use crate::cl::{is_vertical, lattice, Move, MoveKind, Toolpath};
 use crate::fixture::{band_hits_box, FixtureBox};
 use crate::geometry::Point3;
-use crate::machining2d::GenError;
-use crate::verify::SteelBand;
+use crate::machining2d::{GenError, TabLift};
+use crate::verify::{AVOID_VERIFY_TOL, AvoidSpec, SteelBand};
 
 /// How far over the highest steel under a raised traverse the tip
 /// rides: the clearance-plane margin, mm.
@@ -73,6 +73,33 @@ enum Plan {
     Raised(Vec<Move>, f64, usize),
     /// No height clears: the steel's index, its top.
     Unreachable(usize, f64),
+}
+
+/// [`plan_links`], then the lift of the rapids beside tabbed levels (#8648).
+/// The links are planned on the path without the lift: a raised rapid that
+/// clears the steel by less than [`ROUTE_GAP`] would hide the note, the height
+/// and the refusal of a link that strikes it.
+pub fn plan_lifted(
+    path: Toolpath,
+    lift: Option<TabLift>,
+    avoid: Option<&AvoidSpec>,
+    steel: &LinkSteel<'_>,
+    laws: impl Fn(&Toolpath) -> bool,
+) -> Result<Toolpath, GenError> {
+    let path = plan_links(path, steel, &laws)?;
+    Ok(raised(path, lift, avoid, |legs| !steel.boxes.is_empty() && laws(legs)))
+}
+
+/// `path` with its rapids beside tabbed levels raised, each only where the tool
+/// clears the steel (`laws`, as in [`plan_links`]) and the "Do not touch" items.
+pub(super) fn raised(mut path: Toolpath, lift: Option<TabLift>, avoid: Option<&AvoidSpec>, laws: impl Fn(&Toolpath) -> bool) -> Toolpath {
+    if let Some(lift) = lift {
+        lift.raise(&mut path, |legs| {
+            let legs = Toolpath::new(legs.to_vec());
+            laws(&legs) || avoid.is_some_and(|a| a.hits_named(&legs, AVOID_VERIFY_TOL).map_or(true, |hits| !hits.is_empty()))
+        });
+    }
+    path
 }
 
 /// Plan every struck link of `path` over `steel`. `laws` is the gate's

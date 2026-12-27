@@ -1,24 +1,22 @@
-## #8648 - Lift the traverse after a dropped tab lead over the carried stock
+## #8648 - Raise the rapids beside a tabbed level over the stock
 
-**What was decided:** A tabbed level of a 2D Contour can drop its lead-in and its lead-out (#8369). The tool then leaves the wall where no level opened a way. The traverse that follows runs at the **higher** of two planes: the plane that the level link gives, and the plunge height over the top of the stock (or a stated feed start, where that is higher), never over the clearance plane. One rule holds in the two emitters and for each way to the next cut: a dive, a ramp, the wall arc, a ring link, the passes of a later depth band, and an open piece beside a "Do not touch" item. The hop between two tab windows obeys it too, also with no lead at all, because no lead of these windows stands there.
+**What was decided:** A tabbed level of a 2D Contour drops its lead-in and its lead-out (#8369), and a window between two tabs has none. The tool then leaves the wall where no level opened a way. Each rapid across that comes from a tabbed level or goes to one runs at the plunge height over the top of the stock, or at a stated feed start where that is higher, never over the clearance plane. The top of the stock is the highest that can stand there: the stated top of the material, or the top of the setup's stock that the operations before did not prove lower. A rapid that is higher already stays.
 
-- `tab_leads::CutLeads::leads` says which lead it dropped. `carried_safe_z` and `carried_link_hop` make the plane. `Step::carried_lift` only raises the plane of `engage_level`, thus the level links Clearance, Auto and Keep down stay at clearance.
-- The top of the stock is the stated top of the material (`entry_top`), as in the rule of the review.
-- The lift moves the traverse only, and only up. The shape of a wall arc and the pecks stay. After the traverse the tool goes down to the plane that it had without the lift (`back_to_level`), and the dive starts there. The application finds carried stock by that rapid (`top_stock::dives_into`): a higher stop would hide the stock, and the other traverses of the path would stay in it.
-- The keep-out region of a "Do not touch" item is read up to the lifted plane (`drop_hi`). A lifted traverse that clears an item with less than the link gap is raised to the plane that it had without the lift (`keep_link_gap`).
-- A piece beside an item has no lead on a tabbed level. Each link to it and from it is lifted, as between two tab windows. The two flags for the lead-in and the lead-out of a piece did nothing more and are gone.
+- **The path is made first, without the lift.** The emitters do not know the rule. The planes, the tab rides, the links over "Do not touch" items and the refusals are those of the path without it. Then `TabLift::raise` replaces a low rapid across by up, across and down. So a rapid is never lower than without the lift, no refusal ends, and each feed stays and starts where it did.
+- **A raised rapid is judged again.** Where the tool would hit an item or a fixture on the raised plane, the rapid stays at its own plane and the path has a note.
+- **Fixtures.** For an upright job the application asks for the path without the lift (`Approach::tab_lift_held`). It reads the carried stock and plans the links over the fixtures on that path, and raises the rapids last (`fixture_route::plan_lifted`). A link that strikes a clamp at its own plane goes over the clamp with the full gap and its note, also where the raised plane clears the clamp by less.
+- **The rapid down** goes to the height that the rapid had. Where the stock can stand over that height, the rapid stops on the stock and the tool feeds down the rest.
+- The low hop over a tab, along cuts that opened its way (#3685), stays.
 - The saved path of each 2D Contour with tabs reads Stale once (`stamp_8648`). The top of the carried stock is not a parameter: it comes from the setup and the operations before this one. Thus the stamp cannot say which of these paths moved. A contour without tabs and each other kind keep their stamp.
 
 **Why:** Before #8369 the lead-out cut a way out of the wall. Without it, a rapid at the retract plane went up to 5.806 mm deep through carried stock (the input of the issue).
 
-**What `main` does now, and what this adds:** #8810 and #9115 lift the dive, the ring link and the wall arc where the stock stands over the retract plane. This change adds the hop between two tab windows, and it holds the plunge height over the stock after a dropped lead also where the stock is lower than the retract plane.
-
-**Not in this change** (the same on `main`): carried stock that the application does not state as the material's top. No rapid down meets it, for example with a plunge height of 0, or the frame is tilted. A traverse can then stay in that stock, and the verification names it. Also not in it: a clearance plane under the top of the stock.
+**Not in this change** (the same without it): a rapid between two whole levels, the rapid down of an entry into stock that no one stated, and a clearance plane under the top of the stock. The verification names each rapid in the stock.
 
 **Considered and dropped:**
-- Read `stock_top` where the application states no top: the higher rapids then clear some "Do not touch" items that `main` refuses. To end a refusal needs its own change.
-- Raise each traverse at the retract plane when stock is carried: #8810 does it where it is necessary. It would move paths that drop no lead.
-- Set `Step::traverse` after a dropped lead: it replaced the clearance plane of the other level links by a lower one.
+- Take the lift out of a finished path before the links over the fixtures: some links of the emitters have the same shape, thus the path does not say which rapids were raised.
+- Lift in the emitters, with a flag for each dropped lead. Each way to the next cut needed its own case, and the higher plane hid a fixture or an item from the checks that read the path: a route, a note and a refusal were lost.
+- Raise each traverse at the retract plane when stock is carried: #8810 does it where it is necessary. It would move paths that have no tabs.
 - Bump `GENERATOR_OUTPUT_VERSION`: each saved operation of each kind would read Stale.
 
-**Cost to change:** Low. The rule stands in `tab_leads.rs`.
+**Cost to change:** Low. The rule stands in `tab_lift.rs`.

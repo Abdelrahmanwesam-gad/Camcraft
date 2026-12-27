@@ -81,10 +81,8 @@ pub(super) fn emit_band_avoid(
         let rz = lad.ring(li);
         let rzi = rz.iter().position(|q| q.to_bits() == z.to_bits()).unwrap_or(0);
         let first_tabbed = super::tab_above::own_first(band, rz, is_tabbed);
-        let safe_carried = super::tab_leads::carried_safe_z(p);
-        let lift_hi = if sink.prev_dropped_out || tabbed { hop_z.max(safe_carried) } else { hop_z };
         let arc_top = wall_arc_top(p, rz, rzi, hop_z);
-        let drop_hi = (if sink.first_entry || p.links.level == Link::Clearance { p.clearance_z } else { lift_hi })
+        let drop_hi = (if sink.first_entry || p.links.level == Link::Clearance { p.clearance_z } else { hop_z })
             .max(arc_top)
             .max(z);
         let ko_entry = avoid.keepout_region(z, drop_hi, pad).map_err(GenError::Invalid)?;
@@ -210,8 +208,7 @@ pub(super) fn emit_band_avoid(
                 }
             }
             // #7117: the fit measured the tabs without the leads a ride drops; here the hop links the cuts.
-            let ((poly, walk, entry, mut lead, mut lead_off), dropped_in, dropped_out) = whole.leads(li, rzi.checked_sub(1).and_then(|i| rz.get(i)).copied(), window, (k, keeps.len()), (tabbed, first_tabbed), &mut sink.lead_notes);
-            let (lift_over_carried, link_hop_z) = super::tab_leads::carried_link_hop(hop_z, safe_carried, sink.prev_dropped_out, dropped_in);
+            let (poly, walk, entry, mut lead, mut lead_off) = whole.leads(li, rzi.checked_sub(1).and_then(|i| rz.get(i)).copied(), window, (k, keeps.len()), (tabbed, first_tabbed), &mut sink.lead_notes);
             if prog.is_some() && !segs_clear_of(entry, &lead, &ko_cut) {
                 return Err(contour_comp::refused_as(
                     p,
@@ -261,7 +258,7 @@ pub(super) fn emit_band_avoid(
             let own = band_arm(p, sink.first_entry, same_level && rzi == 0);
             let start = RingCut { e2, poly: &poly, lead: &lead, walk: &walk, out: &lead_off, z, above, lead_top, arm: own, inside: use_inside };
             let begins = rzi == 0 && k == 0 && !tabbed && !inside;
-            let banded = open_band_start(b, &eng, &start, begins, &mut sink.opened, (sink.first_entry, hop_z, link_hop_z), &mut sink.said, &mut sink.lead_notes, &mut last_arc[li])?;
+            let banded = open_band_start(b, &eng, &start, begins, &mut sink.opened, (sink.first_entry, hop_z), &mut sink.said, &mut sink.lead_notes, &mut last_arc[li])?;
             // #8925: over the ridge of an earlier vertical lead-in, a dive.
             let asked = if sink.first_entry || banded.is_some() { own } else { p.links.arm(p.entry) };
             let (arm, lead_top, ridged) = sink.said.ridges.enter(p, asked, e2, &lead, (z, lead_top), k, &mut sink.lead_notes);
@@ -289,7 +286,7 @@ pub(super) fn emit_band_avoid(
             let try_arc = (wall_arc_on || keep_arc && !kept) && !tabbed && p.lead != Lead::None;
             if try_arc {
                 let first = lead.first().or(walk.first());
-                match wall_arc_to(b, &eng, &mut last_arc[li], e2, z, arc_top, rzi.max(usize::from(banded.is_some())), link_hop_z, first) {
+                match wall_arc_to(b, &eng, &mut last_arc[li], e2, z, arc_top, rzi.max(usize::from(banded.is_some())), hop_z, first) {
                     Ok(()) => arced = true,
                     // #6254: named, as `contour::emit_band` names it.
                     Err(why) => say(
@@ -302,7 +299,7 @@ pub(super) fn emit_band_avoid(
             let asked = (!try_arc).then_some(asked);
             let linked = kept
                 || !arced && ring_to_ring && if keep_arc { super::contour_ring_link::ring_dive(b, p, e2, z, hop_z, asked, None); true } else {
-                    ring_link(b, p, &legal_cut, &[&band.plan, cut, &link_leads, &prior_at_z.1], e2, z, link_hop_z, tabbed, &mut sink.lifted, enter_ring, asked, None)
+                    ring_link(b, p, &legal_cut, &[&band.plan, cut, &link_leads, &prior_at_z.1], e2, z, hop_z, tabbed, &mut sink.lifted, enter_ring, asked, None)
                 };
             if !arced && !linked {
                 if k == 0 {
@@ -329,7 +326,6 @@ pub(super) fn emit_band_avoid(
                         rzi,
                         shallow: false,
                         traverse: ring_in.as_ref().map(|r| r.plane).or(stepped.map(|s| s.plane)),
-                        carried_lift: (lift_over_carried && !sink.first_entry).then_some(safe_carried),
                     };
                     if let Some(d) = engage_level(b, &eng, &step, &lead, &walk, &mut sink.said, &mut last_arc[li]) {
                         if dives.0.to_bits() != z.to_bits() {
@@ -338,12 +334,10 @@ pub(super) fn emit_band_avoid(
                         dives.1.push(vec![d, e2]);
                     }
                 } else {
-                    // #8648: no lead of a window between tabs opened a way.
-                    tab_window_dive(b, p, e2, hop_z.max(safe_carried), lead_top, uncut_floor(p, rz, rzi));
+                    tab_window_dive(b, p, e2, hop_z, lead_top, uncut_floor(p, rz, rzi));
                 }
             }
             sink.first_entry = false;
-            sink.prev_dropped_out = dropped_out;
             whole.cut(li, z, poly[0], e2, &lead); // #8369: the level below may cut it too
             let lead_at = b.moves_len();
             sink.said.ridges.lead_in(b, &lead, e2, z, lf);

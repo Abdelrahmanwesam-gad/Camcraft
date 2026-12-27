@@ -3,7 +3,7 @@
 //! stock where that is higher, never over clearance. The rule holds for each
 //! way to the next cut and in the two emitters. The shape of the entry stays.
 //!
-//! Gate map (#8648): covers camcraft_motion::machining2d (contour, contour_avoid_emit, contour_avoid_piece_emit, contour_band_start, tab_leads).
+//! Gate map (#8648): covers camcraft_motion::machining2d (contour, contour_avoid, tab_lift).
 //! Provenance: our own plane rule and inputs; no vendor material consulted.
 
 use camcraft_motion::approach::Approach;
@@ -19,9 +19,9 @@ use camcraft_motion::verify::{AVOID_LINK_GAP, AVOID_PAD, AvoidItem, AvoidSpec, C
 
 const CLEAR: f64 = 25.0;
 const RETRACT: f64 = 2.0;
-const PLUNGE: f64 = 5.0;
-const TAB: f64 = 2.0;
-const BOTTOM: f64 = -9.0;
+pub(super) const PLUNGE: f64 = 5.0;
+pub(super) const TAB: f64 = 2.0;
+pub(super) const BOTTOM: f64 = -9.0;
 
 fn squares() -> Region {
     let sq = |x: f64| Loop::new([(0.0, 0.0), (30.0, 0.0), (30.0, 30.0), (0.0, 30.0)].map(|(a, b)| Point2::new(x + a, b)).to_vec()).unwrap();
@@ -30,7 +30,7 @@ fn squares() -> Region {
 
 /// Stock `carried` over Top Z 0. The application states the material's top
 /// only where the stock is higher than the plunge height.
-fn params(level: Link, transition: Option<Entry3D>, stepdown: f64, carried: f64, feed_start: FeedStart) -> ContourParams {
+pub(super) fn params(level: Link, transition: Option<Entry3D>, stepdown: f64, carried: f64, feed_start: FeedStart) -> ContourParams {
     ContourParams {
         tool_diameter: 6.0,
         stock_to_leave: 0.0,
@@ -74,7 +74,7 @@ fn params(level: Link, transition: Option<Entry3D>, stepdown: f64, carried: f64,
 }
 
 /// A "Do not touch" plate that stands across the ring's right side at `x`.
-fn plate(x: f64) -> AvoidSpec {
+pub(super) fn plate(x: f64) -> AvoidSpec {
     let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 25.0, shank_radius: 3.0, shank_len: 30.0, holder_radius: 14.0, holder_len: 20.0 };
     let tri = Triangle::new(Point3::new(x, 10.0, -12.0), Point3::new(x, 20.0, -12.0), Point3::new(x + 7.0, 15.0, 4.0));
     AvoidSpec { items: vec![AvoidItem { label: "plate".into(), tris: vec![tri], edges: vec![] }], cutter: Cutter::flat(&tool), clearance: 1.0 }
@@ -90,7 +90,7 @@ fn paths(p: &ContourParams) -> [(&'static str, Toolpath); 4] {
     [("plain", contour(&reg, p).unwrap()), ("far item", contour_avoid(&reg, p, &plate(300.0)).unwrap()), ("right", trimmed(82.0)), ("left", trimmed(-9.0))]
 }
 
-fn across(m: &Move) -> bool {
+pub(super) fn across(m: &Move) -> bool {
     (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 1e-6
 }
 

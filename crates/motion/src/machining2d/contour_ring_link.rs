@@ -15,8 +15,7 @@ use super::contour::ContourParams;
 use super::contour_link::guard;
 
 /// Lift from the end of a ring to the hop plane (over clearance for
-/// `Link::Clearance`), cross to the lead-in `e2` and dive onto `z`. A `hop_z`
-/// over the plane of the level is the traverse after a dropped tab lead.
+/// `Link::Clearance`), cross to the lead-in `e2` and dive onto `z`.
 ///
 /// #6254: a dive into stock that the level has not cut stands in for the
 /// `asked` entry - named, never silent. `None`: a note already names this
@@ -33,9 +32,7 @@ pub(super) fn ring_dive(
     mat_top: Option<f64>,
 ) {
     let cur = b.at();
-    // #8648: a lifted `hop_z` moves the traverse alone.
-    let (lifted, hop_z) = (hop_z, hop_z.min(p.level_hop()));
-    let traverse_z = p.carried_hop(hop_z).max(lifted);
+    let traverse_z = p.carried_hop(hop_z);
     if cur.z < hop_z {
         b.push(MoveKind::Feed, Point3::new(cur.x, cur.y, hop_z), Some(p.feed));
     }
@@ -52,9 +49,6 @@ pub(super) fn ring_dive(
     let auto_stop = p.links.approach.plunge_height.is_finite() && p.links.approach.plunge_height > 0.0;
     if !(clear && (stated || auto_stop)) {
         b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, traverse_z), None);
-        if lifted > hop_z {
-            super::tab_leads::back_to_level(b, p);
-        }
     }
     let solid = p.over_stock(e2) && crate::plunge_law::into_solid(b, e2, z, p.entry_top(), p.tool_diameter * 0.5);
     // The guard runs first, always: the plunge law refuses a tool that is

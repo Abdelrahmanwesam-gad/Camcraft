@@ -125,16 +125,13 @@ fn wall_arc_push(b: &mut PathBuilder, eng: &Engage, z_top: f64, hop_z: f64, mat_
     let a = &p.links.approach;
     let s = arc.start;
     let cur = b.at();
-    // #8648: a lifted `hop_z` moves the traverse alone, and only up: over the
-    // stock, `lift_plane` of a higher plane can be a lower one.
-    let plain = cur.z.max(lift_plane(p, hop_z.min(p.level_hop())));
-    let lift = plain.max(hop_z);
+    let lift = cur.z.max(lift_plane(p, hop_z));
     b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, lift), None);
     b.push(MoveKind::Rapid, Point3::new(s.x, s.y, lift), None);
     // The rapid stops at the plunge height above the stock, carried
     // (#1559) or not (#8279); the plunge below feeds the rest.
     let over = rapid_top(p) + a.plunge_height;
-    let air = z_top.max(over).min(plain);
+    let air = z_top.max(over).min(lift);
     b.push(MoveKind::Rapid, Point3::new(s.x, s.y, air), None);
     // The axial part of the drop (to the arc's top, under a sweep cap
     // lower still) answers the one plunge law (`plunge_law`).
@@ -199,7 +196,7 @@ pub(super) fn wall_arc_to(
             cur += p.stepdown;
         }
         bots.reverse();
-        let lift = b.at().z.max(lift_plane(p, hop_z.min(p.level_hop())));
+        let lift = b.at().z.max(lift_plane(p, hop_z));
         for (i, &bot) in bots.iter().enumerate() {
             let top = if i == 0 {
                 (bot + (z_top - z).max(p.stepdown)).min(lift.max(lane_top)).max(lane_top)

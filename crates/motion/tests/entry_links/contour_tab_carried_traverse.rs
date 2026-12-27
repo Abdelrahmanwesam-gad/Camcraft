@@ -2,7 +2,7 @@
 //! tabbed window-to-window hops across level links, `Arc` transitions, and the
 //! "Do not touch" (`contour_avoid`) emitter.
 //!
-//! Gate map (#8648): covers camcraft_motion::machining2d (contour, contour_avoid_emit, contour_step, tab_leads).
+//! Gate map (#8648): covers camcraft_motion::machining2d (contour, contour_avoid, tab_lift).
 //! Provenance: clean-room multi-level contour traverse tests extending #8648; no vendor material consulted.
 
 use camcraft_motion::approach::Approach;
