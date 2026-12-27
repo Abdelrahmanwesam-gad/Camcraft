@@ -34,7 +34,10 @@ fn a_nest_is_as_open_as_it_is_cut() {
     let square = |y: f64| outline(&[[-30.0, y], [30.0, y], [30.0, 5.0], [-30.0, 5.0]]);
     close(open_depth(&cut(square(-1.0), 0.0), (-20.0, 20.0)), 5.0);
     close(open_depth(&cut(square(-1.0), 0.5), (-20.0, 20.0)), 5.5);
-    close(open_depth(&cut(square(-1.0), 0.5), (-30.4, 30.4)), 5.0 + 0.09_f64.sqrt());
+    // A round corner is cut in short chords: never deeper than the arc.
+    let corner = open_depth(&cut(square(-1.0), 0.5), (-30.4, 30.4));
+    let arc = 5.0 + 0.09_f64.sqrt();
+    assert!(corner <= arc + 1e-9 && corner > arc - 0.02, "{corner} is not just under {arc}");
     close(open_depth(&cut(square(-1.0), 0.5), (-30.6, 30.6)), 0.0);
     // One that starts behind the face, and one that its clearance opens there.
     close(open_depth(&cut(square(0.8), 0.5), (-20.0, 20.0)), 0.0);
