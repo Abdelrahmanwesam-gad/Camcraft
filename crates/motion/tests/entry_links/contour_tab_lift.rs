@@ -144,3 +144,21 @@ fn a_caller_can_raise_the_path_itself() {
     lift.raise(&mut held, |_| false);
     assert_eq!(held, whole);
 }
+
+/// A beam over the middle of the link, 1.01 mm over the raised holder: over the
+/// clearance, and under the gap of the links over the items. The rapid stays.
+#[test]
+fn a_raised_rapid_keeps_the_gap_of_the_links_over_items() {
+    let mut p = plain();
+    p.links.pass = Link::Retract;
+    // The holder ends 75 mm over the tip.
+    for (over, raised) in [(1.01, false), (1.05, true)] {
+        let lo = PLUNGE + 75.0 + over;
+        let mut spec = plate(0.0);
+        let tris: Vec<Triangle> = cube(Point3::new(64.0, -20.0, lo), Point3::new(66.0, 50.0, lo + 3.0)).facets.to_vec();
+        spec.items = vec![AvoidItem { label: "beam".into(), tris, edges: vec![] }];
+        let t = contour_avoid(&pair(100.0), &p, &spec).unwrap();
+        let under: Vec<f64> = t.moves.iter().filter(|m| rapid_across(m) && m.from.x.min(m.to.x) < 64.0 && m.from.x.max(m.to.x) > 66.0).map(|m| m.to.z).collect();
+        assert!(!under.is_empty() && under.iter().any(|z| (z - PLUNGE).abs() < 1e-6) == raised, "{over} over the holder: {under:?}");
+    }
+}

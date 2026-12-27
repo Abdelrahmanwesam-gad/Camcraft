@@ -387,7 +387,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         excess: material.excess,
         file_tolerance: material.file_tolerance,
     });
-    let (region, path, relief_zones, turn_note, thread_round, mut broke, lk, finish_scope, open_centerline, proved_plunge_holes) = match (|| -> Result<_, GenError> {
+    let (region, path, relief_zones, turn_note, thread_round, mut broke, mut lk, finish_scope, open_centerline, proved_plunge_holes) = match (|| -> Result<_, GenError> {
     let stock_region = &stock_region_gen;
     let m_gen = material_local.as_ref().unwrap_or(&material);
     // #6125: a thread under a counterbore starts at its step floor - the
@@ -4686,7 +4686,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         keep_parts = saved.keep_parts;
         neighbour_parts = saved.neighbour_parts;
         avoid_spec = saved.avoid_spec;
-        verify_prior.clear_yaw();
+        verify_prior.clear_yaw(); lk.approach.tab_lift_held = super::tab_stock::held_turned(lk.approach.tab_lift_held, &path, |p| yw.exit_path(p, machining2d::ARC_FIT_TOL)); // #8648
         if let Some(b) = &mut broke {
             b.tip = yw.exit_point(b.tip);
         }
@@ -4794,7 +4794,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         path
     };
     if let Some(lift) = super::tab_stock::lift_of(&params, &hl, &lk, stock_aabb.filter(|_| frame.is_none())) {
-        path = super::tab_lift_last::last(path, lift, &super::tab_lift_last::Judge { tool: (&steel_geom, &holder), wh, spindle, meshes: mesh_steel, unread: &unread_steel, avoid: avoid_spec.as_ref(), frame: frame.as_ref(), places: stack_carried.shifts() }, z_ceiling);
+        path = super::tab_lift_last::last(path, lift, &super::tab_lift_last::Judge { tool: (&steel_geom, &holder), wh, spindle, meshes: mesh_steel, unread: super::tab_lift_last::unread(&params, machine_rotaries.as_ref(), &fixture_boxes, &unread_steel), avoid: avoid_spec.as_ref(), frame: frame.as_ref(), places: stack_carried.shifts(), swell: crate::smoothing::of(&params).map_or(0.0, |s| s.tol_mm) }, z_ceiling);
     }
     // Judge the final Trace, Finish3D, Slot or 2D Chamfer after fixture routing, in the same frame as
     // the protected geometry. All following laws see any elevated links.

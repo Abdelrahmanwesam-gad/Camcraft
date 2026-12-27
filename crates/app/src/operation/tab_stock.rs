@@ -19,7 +19,7 @@
 //! Provenance: the shop practice that a holding tab is measured in the
 //! sheet it holds; our own rule. No vendor material consulted.
 
-use crate::cl::{MoveKind, Toolpath};
+use crate::cl::{Move, MoveKind, Toolpath};
 use crate::geometry::Point3;
 use crate::links::Links;
 use crate::machining2d::{ContourParams, TABS_HELD_NOTE, TabLift};
@@ -50,6 +50,16 @@ pub(super) fn under(tab_count: u32, tab_height: f64, bottom_z: f64, stock_bottom
 /// keeps its links as they are.
 pub(super) fn held(params: &OpParams) -> Option<(usize, Option<f64>)> {
     matches!(params, OpParams::Contour { tab_count, .. } if *tab_count > 0).then_some((0, None))
+}
+
+/// [`held`] for `path` when `turn` turned it (a turned work offset): an arc in a
+/// vertical plane becomes chords there, thus the closed loops have more cuts.
+pub(super) fn held_turned(held: Option<(usize, Option<f64>)>, path: &Toolpath, turn: impl Fn(&Toolpath) -> Toolpath) -> Option<(usize, Option<f64>)> {
+    let (cuts, top) = held?;
+    let cut = |m: &Move| m.kind != MoveKind::Rapid;
+    let last = path.moves.iter().enumerate().filter(|(_, m)| cut(m)).take(cuts).last();
+    let loops = Toolpath::new(path.moves.iter().take(last.map_or(0, |(i, _)| i + 1)).copied().collect());
+    Some((turn(&loops).moves.iter().filter(|m| cut(m)).count(), top))
 }
 
 /// The lift of the rapids beside the tabbed levels of a 2D Contour (#8648), from
@@ -154,5 +164,20 @@ mod tests {
         for kind in [OpType::Slot, OpType::Pocket, OpType::Face] {
             assert_eq!(held(&seed_params(kind.ordinal())), None, "{kind:?} keeps its links");
         }
+    }
+
+    /// #8648: the count of the cuts follows a turn that makes chords of an arc, up
+    /// to the last cut of a closed loop and no further.
+    #[test]
+    fn the_count_of_the_cuts_follows_a_turned_path() {
+        let at = |x: f64| Point3::new(x, 0.0, 0.0);
+        let go = |kind, a: f64, b: f64| Move::new(kind, at(a), at(b), None);
+        let path = Toolpath::new(vec![go(MoveKind::Rapid, 0.0, 1.0), go(MoveKind::Feed, 1.0, 2.0), go(MoveKind::Feed, 2.0, 3.0), go(MoveKind::Rapid, 3.0, 4.0), go(MoveKind::Feed, 4.0, 5.0)]);
+        // Each cut becomes three.
+        let turn = |t: &Toolpath| Toolpath::new(t.moves.iter().flat_map(|m| std::iter::repeat_n(*m, if m.kind == MoveKind::Rapid { 1 } else { 3 })).collect());
+        for (cuts, turned) in [(0, 0), (1, 3), (2, 6), (3, 9)] {
+            assert_eq!(held_turned(Some((cuts, Some(7.0))), &path, turn), Some((turned, Some(7.0))), "{cuts}");
+        }
+        assert_eq!(held_turned(None, &path, turn), None);
     }
 }

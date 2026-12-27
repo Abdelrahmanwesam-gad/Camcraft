@@ -4,64 +4,103 @@
 //! the heights and the notes of these links are those of the path without the
 //! lift, and no later step moves a raised rapid.
 //!
-//! A raised rapid is judged by the laws that the post and the verification have
-//! for it, at each place where the program cuts the path. Where one of them
-//! hits, or a fixture cannot be read, the rapid stays and a note says so.
+//! A rapid rises only where the tool is clear with at least the margins of each
+//! later check: the verification, the later links over the items and the checks of
+//! the post. Where one of them hits, or the steel cannot be read, the rapid stays
+//! and a note says so.
 //!
 //! Provenance: our own order of the laws of this program; no vendor material consulted.
 
 use camcraft_tools::holder_profile::HolderStack;
 
 use crate::cl::{Move, TiltedFrame, Toolpath};
-use crate::fixture::MeshedFixture;
+use crate::fixture::{FixtureBox, MeshedFixture};
 use crate::geometry::Point3;
+use crate::machine::AxisLimits;
 use crate::machining2d::{ARC_FIT_TOL, TabLift};
 use crate::tools::ToolGeom;
-use crate::verify::{AVOID_PAD, AVOID_VERIFY_TOL, AvoidSpec, Workholding};
+use crate::verify::{AVOID_PAD, AVOID_VERIFY_TOL, AvoidSpec, Cutter, Workholding};
+
+use super::OpParams;
+use super::first_traverse_posed::turns_work;
 
 /// What a raised rapid is judged with.
 pub(super) struct Judge<'a> {
     pub tool: (&'a ToolGeom, &'a HolderStack),
     /// The fixtures and the steel of the machine, as the post reads them.
     pub wh: Workholding<'a>,
+    /// Radius and length of the spindle housing, over the holder.
     pub spindle: Option<(f64, f64)>,
     pub meshes: &'a [MeshedFixture],
-    /// The fixtures that cannot be read.
-    pub unread: &'a [String],
+    /// A fixture, or the way that the machine turns the work, cannot be read here.
+    pub unread: bool,
     /// The protected items, in the frame of the path.
     pub avoid: Option<&'a AvoidSpec>,
     /// The frame of the path; `None`: the world.
     pub frame: Option<&'a TiltedFrame>,
     /// The shift of each place where the program cuts the path, in the world.
     pub places: Vec<[f64; 3]>,
+    /// How far the control may leave the path (#5773). It counts also with the
+    /// option off: a later change of the post options does not make the path again.
+    pub swell: f64,
+}
+
+/// Can the steel round a path of `params` not be read here? A fixture without a
+/// solid, and a posed path on nested rotaries: these turn the steel, and only the
+/// post reads it that way (#1973).
+pub(super) fn unread(params: &OpParams, rotaries: Option<&(String, Vec<AxisLimits>)>, steel: &[FixtureBox], unread: &[String]) -> bool {
+    let nested = rotaries.is_some_and(|(_, axes)| axes.iter().filter(|a| a.turns_part != Some(false)).count() > 1);
+    !unread.is_empty() || nested && !steel.is_empty() && turns_work(params)
+}
+
+/// The protected items as a raised rapid must clear them.
+struct Items {
+    /// The tool, with the gap of the links over the items: no later link moves the rapid.
+    tool: AvoidSpec,
+    /// The spindle housing as a cylinder of its own, and its height over the tip.
+    housing: Option<(AvoidSpec, f64)>,
 }
 
 impl Judge<'_> {
-    /// Does the tool hit something on these rapids? `items`: with the gap of the
-    /// links over the items, so that no later link moves them.
-    fn hits(&self, moves: &[Move], items: Option<&AvoidSpec>) -> bool {
+    fn items(&self) -> Option<Items> {
+        let spec = self.avoid.filter(|spec| !spec.is_empty())?;
+        let tool = AvoidSpec { clearance: spec.clearance + AVOID_PAD + self.swell, ..spec.clone() };
+        let housing = self.spindle.map(|(radius, flute_len)| {
+            let one = ToolGeom { radius, nose_radius: 0.0, flute_len, shank_radius: 0.0, shank_len: 0.0, holder_radius: 0.0, holder_len: 0.0 };
+            (AvoidSpec { cutter: Cutter::flat(&one), ..tool.clone() }, self.tool.1.top)
+        });
+        Some(Items { tool, housing })
+    }
+
+    /// Does the tool hit something on these rapids?
+    fn hits(&self, moves: &[Move], items: Option<&Items>) -> bool {
         let own = Toolpath::new(moves.to_vec());
         let world = self.frame.map_or_else(|| own.clone(), |f| f.world_path(&own, ARC_FIT_TOL));
-        !self.unread.is_empty()
-            || self.places.iter().any(|&place| {
-                let there = moved(&world, |p| Point3::new(p.x + place[0], p.y + place[1], p.z + place[2]));
-                !crate::fixture_struck::path_hits(&there, self.tool, &self.wh, self.spindle, self.meshes).is_empty()
-                    || items.is_some_and(|spec| {
-                        let there = self.frame.map_or_else(|| there.clone(), |f| moved(&there, |p| f.to_local(p)));
-                        spec.hits_named(&there, AVOID_VERIFY_TOL).map_or(true, |hits| !hits.is_empty())
+        let near = |spec: &AvoidSpec, by: Point3, up: f64| spec.hits_named(&moved(&own, by, up), AVOID_VERIFY_TOL).map_or(true, |hits| !hits.is_empty());
+        self.unread
+            // The path itself is read too, also where its own place is off: a later step
+            // reads that place, and would lay a link there.
+            || std::iter::once(&[0.0; 3]).chain(&self.places).any(|&[x, y, z]| {
+                let by = Point3::new(x, y, z);
+                !crate::fixture_struck::swollen_hits(&moved(&world, by, 0.0), self.tool, &self.wh, self.spindle, self.meshes, self.swell).is_empty()
+                    || items.is_some_and(|items| {
+                        // The items stand in the frame of the path, and there the tool is upright.
+                        let by = self.frame.map_or(by, |f| f.dir_to_local(by));
+                        near(&items.tool, by, 0.0) || items.housing.as_ref().is_some_and(|(spec, up)| near(spec, by, *up))
                     })
             })
     }
 }
 
-/// The path with its points moved, each move upright in its own frame.
-fn moved(path: &Toolpath, to: impl Fn(Point3) -> Point3) -> Toolpath {
+/// The path shifted by `by` and then up by `up`.
+fn moved(path: &Toolpath, by: Point3, up: f64) -> Toolpath {
+    let to = |p: Point3| Point3::new(p.x + by.x, p.y + by.y, p.z + by.z + up);
     Toolpath::new(path.moves.iter().map(|m| Move { from: to(m.from), to: to(m.to), ..*m }).collect())
 }
 
 /// `path` with its rapids beside the tabbed levels raised.
 pub(super) fn last(mut path: Toolpath, lift: TabLift, judge: &Judge<'_>, z_ceiling: Option<f64>) -> Toolpath {
-    let items = judge.avoid.filter(|spec| !spec.is_empty()).map(|spec| AvoidSpec { clearance: spec.clearance + AVOID_PAD, ..spec.clone() });
+    let items = judge.items();
     if let Some(spec) = judge.avoid.filter(|_| judge.frame.is_none()) {
         // The links over the items come first. The verification lays them once
         // more on the same rapids, and says then what it could not lay.
@@ -75,4 +114,32 @@ pub(super) fn last(mut path: Toolpath, lift: TabLift, judge: &Judge<'_>, z_ceili
         path.notes.push(format!("tabs: {raised} rapid(s) beside the tabbed levels cross at Z {:.3}, over the stock", lift.plane()));
     }
     path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::operation::{OpType, Tilt, seed_params};
+
+    /// Nested rotaries turn the steel of a posed path only, and with no steel there
+    /// is nothing to read.
+    #[test]
+    fn a_posed_path_on_nested_rotaries_is_not_read() {
+        let flat = seed_params(OpType::Contour.ordinal());
+        let mut posed = flat.clone();
+        if let OpParams::Contour { tilt, .. } = &mut posed {
+            *tilt = Some(Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [0.0; 3] });
+        }
+        let axis = |turns| AxisLimits { rotary: true, turns_part: turns, ..Default::default() };
+        let (two, one) = (("m".to_owned(), vec![axis(Some(true)), axis(None)]), ("m".to_owned(), vec![axis(Some(true)), axis(Some(false))]));
+        let p = Point3::new(0.0, 0.0, 0.0);
+        let steel = [FixtureBox { min: p, max: p }];
+        let none: [String; 0] = [];
+        assert!(unread(&posed, Some(&two), &steel, &none));
+        assert!(!unread(&posed, Some(&one), &steel, &none));
+        assert!(!unread(&posed, Some(&two), &[], &none));
+        assert!(!unread(&flat, Some(&two), &steel, &none));
+        assert!(!unread(&posed, None, &steel, &none));
+        assert!(unread(&flat, None, &[], &["Clamp".to_owned()]));
+    }
 }
