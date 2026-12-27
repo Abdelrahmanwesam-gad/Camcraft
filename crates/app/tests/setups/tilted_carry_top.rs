@@ -7,8 +7,9 @@
 use super::own_block_in_standing_stock::{drill, face, generate, low_tops, post};
 use super::own_block_way::{beside, carried, first, hold, job};
 use super::standing_stock_gaps::next;
-use super::{CreateOperation, CreateSetup, Height, History, SrcRef, add_tool, box_stock, model, new_world};
+use super::{CreateOperation, CreateSetup, Height, History, OpParams, SrcRef, add_tool, box_stock, model, new_world};
 use camcraft_app::commands::{ActivateSetup, AlignPartToSetup, ImportModel, SetSetupStockSource};
+use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Point3, cube};
 use camcraft_app::setup_stock::{StockSource, effective, incoming};
 use camcraft_app::stock::StockShape;
@@ -27,15 +28,24 @@ fn top_of(high: f64, [a, b]: [f64; 2]) -> f64 {
 }
 
 /// The job of the issue: a block of 60 faced to 58, and Setup2 turned.
-fn turned([a, b]: [f64; 2]) -> (World, History) {
+fn turned(angles: [f64; 2]) -> (World, History) {
+    let faced = ("Face1".to_owned(), "EM-1200-2FL", face(Height::fixed(85.0), 58.0));
+    after(vec![faced], angles)
+}
+
+/// Setup1 cuts a block of 60 with `first`, and Setup2 takes that stock turned.
+fn after(first: Vec<(String, &'static str, OpParams)>, [a, b]: [f64; 2]) -> (World, History) {
     let (world, mut h) = (new_world(), History::default());
     add_tool(&world, &mut h, "EM-1200-2FL");
     add_tool(&world, &mut h, "DR-0400");
+    add_tool(&world, &mut h, "BN-1000");
     h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-10.0, -10.0, 0.0), Point3::new(10.0, 10.0, 50.0))));
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
     box_stock(&world, &mut h, 60.0, 60.0, 60.0);
-    h.execute(&world, CreateOperation::new(&world, "Face1", "EM-1200-2FL", SrcRef::Stock, face(Height::fixed(85.0), 58.0)).expect("face"));
-    generate(&world, &mut h, "Face1");
+    for (name, tool, params) in first {
+        h.execute(&world, CreateOperation::new(&world, &name, tool, SrcRef::Stock, params).expect("the first setup"));
+        generate(&world, &mut h, &name);
+    }
     h.execute(&world, CreateSetup::new(&world, None, Some("Setup1")).expect("Setup2"));
     h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [a, b, 0.0]).expect("turn"));
     if effective(&world, "Setup2") != Some(StockSource::FromPrevious) {
@@ -48,7 +58,10 @@ fn turned([a, b]: [f64; 2]) -> (World, History) {
 /// A Face of the model in Setup2 that starts at `clearance` and cuts 0.5 mm
 /// under it, so that the first rapid alone is in question.
 fn faced(angles: [f64; 2], clearance: f64) -> World {
-    let (world, mut h) = turned(angles);
+    then_faced(turned(angles), clearance)
+}
+
+fn then_faced((world, mut h): (World, History), clearance: f64) -> World {
     let src = SrcRef::Entity("part".into());
     h.execute(&world, CreateOperation::new(&world, "Face2", "EM-1200-2FL", src, face(Height::fixed(clearance), clearance - 0.5)).expect("face"));
     generate(&world, &mut h, "Face2");
@@ -141,4 +154,47 @@ fn a_tilted_stock_on_the_way_to_a_block_from_a_model_is_read_to_its_edge() {
     let real = edge_z - (edge_y - m.from.y.max(m.to.y) - radius) * s / c;
     assert!(m.from.y.max(m.to.y) + radius < edge_y, "the path is on that side: {m:?}");
     assert!((real - 1e-3..real + 1.5).contains(&said), "the law reads {said}, and {real} stands under the cutter");
+}
+
+/// One pass of the ball of 10 mm along X at `y`, with its tip at Z56. It starts
+/// and ends in air.
+fn ball_pass(y: f64) -> OpParams {
+    OpParams::Slot {
+        links: camcraft_app::links::Links::PLANAR, a: Point2::new(-40.0, y), b: Point2::new(40.0, y), width: 10.0, stock_to_leave: 0.0,
+        clearance_z: Height::fixed(85.0), retract_z: None, top_z: Height::fixed(60.0), bottom_z: Height::fixed(56.0),
+        stepdown: 4.0, stepover: 2.0, feed: 800.0, plunge_feed: 200.0, climb: true, entry: camcraft_app::machining3d::Entry3D::Plunge,
+        helix_radius: 1.0, blend_turns: false, blend_radius: None, tilt: None, extend_start: 0.0, extend_end: 0.0, floor_radius: 0.0,
+        picks: Default::default(),
+    }
+}
+
+/// Setup1 cuts the whole top with a ball, 7 mm from pass to pass. Between two
+/// passes stands a ridge with flanks of 45 degrees and no level top. The passes
+/// move in steps inside one cell, so that the ridge stands at each place between
+/// two centre lines. A first rapid inside the ridge does not post, and one that
+/// is 1.2 mm over it does.
+#[test]
+fn a_start_inside_a_ridge_of_a_tilted_stock_does_not_post() {
+    const PITCH: f64 = 7.0;
+    let ridge = 61.0 - (25.0 - PITCH * PITCH / 4.0).sqrt();
+    let mut bad = Vec::new();
+    for deg in [1.0, 5.0] {
+        let (s, c) = f64::to_radians(deg).sin_cos();
+        for step in 0..8 {
+            let shift = 0.1 * f64::from(step);
+            let first = || (0..9).map(|i| (format!("Slot{i}"), "BN-1000", ball_pass(PITCH * f64::from(i - 4) + shift))).collect();
+            // The highest ridge after the turn: the last one on the side that goes up.
+            let y = PITCH * 3.5 + shift;
+            let y = if y < 30.0 { y } else { y - PITCH };
+            let real = MIDDLE + y * s + (ridge - MIDDLE) * c;
+            for (over, posts) in [(-0.02, false), (-0.2, false), (1.2, true)] {
+                let world = then_faced(after(first(), [deg, 0.0]), real + over);
+                let got = post(&world);
+                if got.is_ok() != posts {
+                    bad.push(format!("X {deg}, moved by {shift}: a start {over} mm from the ridge at {real}: {:?}", got.map(|_| "posts")));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

@@ -5,8 +5,10 @@
 use super::super::carried::CarriedStock;
 use super::super::carry::Body;
 use super::super::carry_side::CarryTurn;
+use super::super::cut::SimOp;
 use super::super::dexel::Dexel;
 use super::{TiltRead, cells_under, spread};
+use crate::cl::{Move, MoveKind};
 use crate::geometry::Point3;
 
 type M = [[f64; 3]; 3];
@@ -47,6 +49,19 @@ fn stepped(cell: f64) -> Body {
 /// The whole block, read exactly: it keeps its record.
 fn block(cell: f64) -> Body {
     Body::on_floor(Dexel::block(LO[0], LO[1], HI[0], HI[1], HI[2], cell).expect("block"), LO[2])
+}
+
+/// A cutter by its ball, its cone and its corner radius.
+type Tip = (bool, Option<f64>, Option<f64>);
+const FLAT: Tip = (false, None, None);
+
+/// The whole block cut by one tool of 12 mm along `lines`: it keeps its record.
+fn cut(lines: &[[[f64; 3]; 2]], (ball, cone, corner): Tip) -> Body {
+    let mut made = block(0.75);
+    let at = |p: [f64; 3]| Point3::new(p[0], p[1], p[2]);
+    let moves: Vec<Move> = lines.iter().map(|[a, b]| Move::new(MoveKind::Feed, at(*a), at(*b), Some(300.0))).collect();
+    super::super::cut::simulate(&mut made.dex, &[SimOp { moves: &moves, radius: 6.0, ball, cone, corner }]).expect("the cut");
+    made
 }
 
 /// Points on each edge of the box `lo..hi`, just inside it.
@@ -145,7 +160,10 @@ fn the_highest_edge_at_30_degrees_is_held() {
 /// A turn about the tool axis tilts no level face: no height changes.
 #[test]
 fn a_turn_about_the_tool_axis_raises_nothing() {
-    let over = body(CarriedStock::Column(stepped(0.75)).carry_read(&turn(about(2, 30.0)), TiltRead::Covering).expect("carry"));
+    // One level pass along Y, up to the step.
+    let x = STEP.0 + 6.0;
+    let made = cut(&[[[x, -8.0, STEP.1], [x, 26.0, STEP.1]]], FLAT);
+    let over = body(CarriedStock::Column(made).carry_read(&turn(about(2, 30.0)), TiltRead::Covering).expect("carry"));
     let heights: Vec<f64> = (0..over.dex.nx * over.dex.ny).filter(|k| !over.empty_at(*k)).map(|k| over.dex.top_at(k)).collect();
     assert!(heights.iter().all(|z| (z - HI[2]).abs() < 1e-9 || (z - STEP.1).abs() < 1e-9), "{heights:?}");
 }
@@ -198,13 +216,81 @@ fn a_small_turn_of_a_body_that_leans_is_covered_too() {
     }
 }
 
+/// A ridge between two passes of a cone or of a ball has no level face at its
+/// top, so the small bound is too small for it, also in a turn about the tool
+/// axis. The passes move in steps inside one cell, so that the ridge stands at
+/// each place between two centre lines. A body with no record is held too.
+#[test]
+fn a_ridge_between_two_slanted_cuts_is_held() {
+    // The tool, the half of the pitch, and the ridge over the floor.
+    let ball = |half: f64| 6.0 - (36.0 - half * half).sqrt();
+    let tools: [(&str, Tip, f64, f64); 3] = [
+        ("a cone of 90 degrees", (false, Some(1.0), None), 3.0, 3.0),
+        ("a coarse ball", (true, None, None), 4.25, ball(4.25)),
+        ("a fine ball", (true, None, None), 1.5, ball(1.5)),
+    ];
+    let turns = [(0, 1.0), (0, 3.0), (0, 10.0), (1, 3.0), (2, 5.0), (2, 30.0)];
+    let (mut bad, mut short) = (Vec::new(), 0.0_f64);
+    for (tool, tip, half, over) in tools {
+        for step in 0..8 {
+            let y = 9.0 + 0.75 * f64::from(step) / 8.0;
+            let floor = 8.0;
+            let pass = |y: f64| [[-8.0, y, floor], [32.0, y, floor]];
+            let made = cut(&[pass(y - half), pass(y + half)], tip);
+            let mut unrecorded = made.clone();
+            unrecorded.dex.history = None;
+            let ridge: Vec<Point3> = (0..=80).map(|i| Point3::new(2.0 + 0.25 * f64::from(i), y, floor + over - 1e-6)).collect();
+            for (axis, deg) in turns {
+                let t = turn(about(axis, deg));
+                for (made, record) in [(&made, true), (&unrecorded, false)] {
+                    let read = |read| outside(&body(CarriedStock::Column(made.clone()).carry_read(&t, read).expect("carry")), &t, &ridge);
+                    let out = read(TiltRead::Covering);
+                    if out > 1e-6 {
+                        bad.push(format!("{tool} at Y{y}, axis {axis} by {deg}, a record {record}: {out} mm over the read"));
+                    }
+                    short = short.max(read(TiltRead::Exact));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    assert!(short > 0.2, "the exact read falls short by {short}");
+}
+
+/// Which bodies have only level and upright faces.
+#[test]
+fn only_a_record_of_level_cuts_proves_level_faces() {
+    let level = [[2.0, 9.0, 8.0], [20.0, 9.0, 8.0]];
+    let plunge = [[9.0, 9.0, 20.0], [9.0, 9.0, 8.0]];
+    let ramp = [[2.0, 9.0, 14.0], [20.0, 9.0, 13.0]];
+    let mut dropped = cut(&[level], FLAT);
+    dropped.dex.drop_cut_records();
+    let side = body(CarriedStock::Column(cut(&[level], FLAT)).carry_through(&turn(about(0, 90.0).map(|r| r.map(f64::round)))).expect("a side turn"));
+    let rows = [
+        ("the uncut block", block(0.75), true),
+        ("a level pass and a plunge", cut(&[level, plunge], FLAT), true),
+        ("a ramp", cut(&[ramp], FLAT), false),
+        ("a cone", cut(&[level], (false, Some(1.0), None)), false),
+        ("a ball", cut(&[level], (true, None, None)), false),
+        ("a corner radius", cut(&[level], (false, None, Some(1.0))), false),
+        ("no record", stepped(0.75), false),
+        ("a dropped record", dropped, false),
+        ("a pass that lies on its side", side, false),
+    ];
+    for (what, made, want) in rows {
+        assert_eq!(made.level_faced(), want, "{what}");
+    }
+}
+
 /// The bound for a level face is not true for a face that slants already. The
 /// margin of the first turn can hide that, so the rule has its own row.
 #[test]
 fn a_body_that_leans_has_the_bound_for_any_turn() {
     let CarryTurn::Tilted(small) = turn(about(1, 3.0)) else { panic!("a tilted turn") };
-    assert!((cells_under(&small, 0.0) - 1.7071 * 3.0_f64.to_radians().tan()).abs() < 1e-4);
-    assert_eq!(cells_under(&small, 1.0), 1.5_f64.sqrt());
+    assert!((cells_under(&small, true) - 1.7071 * 3.0_f64.to_radians().tan()).abs() < 1e-4);
+    assert_eq!(cells_under(&small, false), 1.5_f64.sqrt());
+    let once = body(CarriedStock::Column(block(0.75)).carry_read(&turn(about(0, 30.0)), TiltRead::Covering).expect("carry"));
+    assert!(!once.level_faced());
 }
 
 /// The proof has the column up to two cells away along each axis.

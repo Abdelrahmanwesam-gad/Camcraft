@@ -14,9 +14,17 @@ issue. A first rapid 0.05 mm inside the stock then posted with no finding.
 
 - Each column takes the highest top and the lowest floor of its five by five
   block, and a margin. The margin is `cell * sqrt(1.5)`, or
-  `cell * (1 + 1/sqrt 2) * tan(tilt)` where that is less and the body did not lean
-  before the turn. The proof is in the module text of `stock_sim/carry_cover.rs`.
-- A turn about the tool axis raises nothing. A quarter turn is not changed at all.
+  `cell * (1 + 1/sqrt 2) * tan(tilt)` where that is less and each face of the body
+  is proven level or upright. The proof is in the module text of
+  `stock_sim/carry_cover.rs`.
+- The proof of level faces is the record of the cuts: only flat end mills, that
+  move level or straight down, in a block or an upright round. A cone, a ball, a
+  corner radius, a ramp, a stock from a mesh and a body with no record take the
+  first margin at each angle. A ridge between two passes of a ball or a cone has no
+  level face at its top. With the small margin, a first rapid up to 0.3 mm inside
+  such a ridge posted at tilts of 1 to 10 degrees (found in the pre-reads of #9428).
+- A turn about the tool axis raises nothing on a body with level faces. A quarter
+  turn is not changed at all.
 - The bodies that a carry keeps from before the turns still clip the result. So a
   part that is turned back is as tight as it was.
 - The covering read is for: the stock of the job (`carried_stock`), the standing
@@ -45,16 +53,23 @@ issue. A first rapid 0.05 mm inside the stock then posted with no finding.
   whose centre line meets no material.
 - The covering read for all. It moves the display and the volumes, and it gives
   the probe a wrong height.
+- The margin for any turn at each tilt, for all bodies. It is simpler, but a faced
+  block that is turned about Z then reads up to 1.22 cells too high.
+- A small margin for a ramp, from its angle. The floor that a flat end mill leaves on
+  a ramp is steeper than the ramp at the side of the tool, so that angle is no bound.
 - A finer grid. It makes the error smaller, and not zero.
 
 **Limits.** A web that is thinner than 1.42 cells can fall between the centre
 lines, as it can before the turn. A start that is clear, but close over a tilted
 stock, can now be held. On a slanted face the read is up to `3.71 * tan(tilt)`
 cells over the stock (2.1 cells at 30 degrees), and up to `2 * tan(tilt) + 1.22`
-cells where the margin for any turn applies. An example: the drill of #5435 at 30
-degrees had its R plane 0.57 mm over the stock, with a cell of 0.25 mm. It is now
-refused by 0.04 mm. Its test now has the R plane 0.3 mm higher. The finding names
-the height.
+cells where the margin for any turn applies. That is the usual case for a part with
+a ramped entry or a ball finish, also when it turns about Z only. The body of a
+second turn has no record, so it takes that margin too. A level land that ends in a
+point sharper than a square corner is such a thin web at its tip. An example: the
+drill of #5435 at 30 degrees had its R plane 0.57 mm over the stock, with a cell of
+0.25 mm. It is now refused by 0.04 mm. Its test now has the R plane 0.3 mm higher.
+The finding names the height.
 
 **Cost to change.** Small: the bound is in one module, and each reader names its
 read at one call.

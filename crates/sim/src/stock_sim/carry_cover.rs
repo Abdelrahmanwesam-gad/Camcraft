@@ -22,6 +22,14 @@
 //!   above. A column in it reads at most `r (1 + sqrt 2) tan a` under `p`. A
 //!   turn about the tool axis thus raises nothing.
 //!
+//! The second bound needs that disc, so it needs a face that is level at `p`.
+//! A ridge between two passes of a cone, a ball or a corner radius has none:
+//! its level section gets narrow to nothing at the top, at each angle and in a
+//! turn about the tool axis too. A ramp leaves a slanted floor. So the second
+//! bound is only for a body whose record proves that each face is level or
+//! upright (`Body::level_faced`). All other bodies take the first one: also a
+//! body with no record of its cuts, and a stock from a mesh.
+//!
 //! In both cases that column is at most two cells from the cell of `p` along
 //! each axis. So each column takes the highest top and the lowest floor of its
 //! five by five block, and the smaller of the two bounds. A web thinner than
@@ -33,6 +41,7 @@
 use super::carried::CarriedStock;
 use super::carry::Body;
 use super::carry_exact::Frame;
+use super::carry_history::{Cut, History};
 use super::carry_side::CarryTurn;
 use super::carry_tilt::TiltTurn;
 use super::dexel::Dexel;
@@ -59,7 +68,7 @@ impl CarriedStock {
     pub fn carry_read(self, turn: &CarryTurn, read: TiltRead) -> Result<CarriedStock, String> {
         match (turn, self) {
             (CarryTurn::Tilted(t), CarriedStock::Column(b)) if read == TiltRead::Covering => {
-                let over = b.carry_tilted(t)?.covering(cells_under(t, b.lean()))?;
+                let over = b.carry_tilted(t)?.covering(cells_under(t, b.level_faced()))?;
                 Ok(CarriedStock::Column(over.remember(b.memory_through(Frame::tilted(t), true))))
             }
             (_, stock) => stock.carry_through(turn),
@@ -67,17 +76,51 @@ impl CarriedStock {
     }
 }
 
-/// The bound of the module law, in cells. A body that leaned before the turn
-/// holds faces that are not level, so only the first bound is true for it.
-fn cells_under(turn: &TiltTurn, lean: f64) -> f64 {
+/// The bound of the module law, in cells. `level`: each face of the body is
+/// level or upright before the turn. Only the first bound is true without it.
+fn cells_under(turn: &TiltTurn, level: bool) -> f64 {
     let any = 1.5_f64.sqrt();
     let cos = turn.r[2][2].abs().min(1.0);
     let small = (1.0 + std::f64::consts::FRAC_1_SQRT_2) * (1.0 - cos * cos).sqrt() / cos;
     // A tilt of 90 degrees divides by zero: the bound for any turn stands.
-    if lean == 0.0 && small < any { small } else { any }
+    if level && small < any { small } else { any }
+}
+
+/// Does `frame` keep the tool axis on the column axis?
+fn upright(frame: Frame) -> bool {
+    (frame.q[2][2].abs() - 1.0).abs() < 1e-9
+}
+
+/// A flat end mill that moves level, or straight down, along the column axis:
+/// its floor is level and its wall is upright.
+fn cuts_level(cut: &Cut) -> bool {
+    let m = &cut.profile.motion;
+    let level = m.from.z == m.to.z && m.arc.is_none_or(|a| a.plane.is_xy());
+    let plunge = m.arc.is_none() && m.from.x == m.to.x && m.from.y == m.to.y;
+    upright(cut.frame) && cut.profile.flat_endmill() && (level || plunge)
+}
+
+/// The module law's proof that each face of the recorded solid is level or
+/// upright. A record that was dropped (#8212) proves nothing.
+fn records_level(h: &History) -> bool {
+    let flat = |grid: &Dexel| {
+        let mut tops = (0..grid.nx * grid.ny).map(|k| grid.top_at(k)).filter(|z| z.is_finite());
+        tops.next().is_none_or(|first| tops.all(|z| z == first))
+    };
+    h.record
+        && h.mesh.is_none()
+        && h.laid.is_none()
+        && (h.cylinder.is_none() || upright(h.frame))
+        && h.cuts.iter().all(cuts_level)
+        && h.clips.iter().all(|c| flat(&c.grid))
 }
 
 impl Body {
+    /// Is each face proven level or upright in this frame (the module law)?
+    fn level_faced(&self) -> bool {
+        self.lean() == 0.0 && self.dex.history.as_deref().is_some_and(records_level)
+    }
+
     /// Each column out to its five by five block, and `cells` cells more.
     fn covering(&self, cells: f64) -> Result<Body, String> {
         let d = &self.dex;
