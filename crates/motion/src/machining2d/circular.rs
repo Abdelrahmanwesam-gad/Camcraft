@@ -49,7 +49,7 @@ use super::{PASS_START_NOTE, PassStart};
 
 #[path = "circular_levels.rs"]
 mod circular_levels;
-use circular_levels::{held_pitch_note, helix_drop, ring_levels, stock_top};
+use circular_levels::{ring_levels, stock_top};
 
 #[path = "circular_flat.rs"]
 pub(super) mod circular_flat;
@@ -255,7 +255,7 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
             links.level = Link::KeepDown;
         }
     }
-    let motion = motion.with_arc_radius(p.tool_diameter).with_links(links, p.helix_radius).with_top(top).with_ring_zig().with_helix_drop(helix_drop(p));
+    let motion = motion.with_arc_radius(p.tool_diameter).with_links(links, p.helix_radius).with_top(top).with_ring_zig();
     // #3109: on a flat disk every ring's helix shares each level's band.
     let helix = (!p.vault || forced) && (p.entry == Entry3D::Helix || p.links.transition == Some(Entry3D::Helix));
     let mut flown = Descents::default();
@@ -263,9 +263,6 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
     let mut b = PathBuilder::approached(Point3::new(0.0, 0.0, p.clearance_z));
     if retract != p.retract_z && links.level != Link::Clearance {
         b.note("Circular: links that need a lift use clearance because the retract plane is inside the stock");
-    }
-    if let Some(note) = held_pitch_note(p) {
-        b.note(&note);
     }
     // Use the same radius expression in either order, including the last
     // positive remainder. A quotient rounded to an integer can contribute

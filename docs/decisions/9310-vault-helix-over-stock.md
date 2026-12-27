@@ -1,60 +1,42 @@
-## #9310 - Circular: a vault helix under stock over Top Z drops one stepdown for each turn
+## #9310 - Circular: a vault helix under stock over Top Z is repaired by the rule of #9269, and gets its own pins
 
-**What was decided.** For a Circular vault with Pass start Outside and stock over
-its Top Z, each turn of a helix drops at most one stepdown. A pitch under that
-stays as it is. A typed pitch or helix angle over it is held, and a note on the
-operation says so. Each other Circular job keeps its helix.
+**What was decided.** No change of the generator. The limit that this branch had
+for each turn of a helix, its salt and its note are dropped. The branch keeps the
+pins: the jobs of the issue and the deepest jobs that were found, in the motion
+crate and in the application.
 
-**Why.** Without a typed pitch, a helix drops one helix diameter for each turn.
-The levels of the stock over Top Z and the levels of the bowl are two ladders
-with different steps. So two helixes on the same circle have different slopes,
-and a steep turn over a flat one cuts its own drop. With a 3 mm stepdown, 3 mm
-of stock over Top Z and helix radius 4, the cut was 4.23 mm deep, and the job
-posted with status Ok.
+**Why.** Two helixes on the same circle had different slopes, because the levels
+of the stock over Top Z and the levels of the bowl are two ladders with different
+steps. A steep turn over a turn that was steeper still cut its own drop: 4.79 mm
+with a 3 mm stepdown. Point 7 of the #9269 decision (a lifted helix over a steeper
+last turn drops one stepdown in each turn) is on `main` now, and it reads these
+helixes too. The text of that decision still names this issue as an open limit.
 
-**What was measured.** 3200 random vault jobs in a solid block, 2000 of them with
-stock over Top Z, on a height map of 0.25 mm. "Deep" is more than one stepdown.
+**What was measured on `main` `d4d134efe0`.** Pass start Outside, stock over Top Z,
+a height map of 0.25 mm that is not part of the generator. "Deep" is more than one
+stepdown.
 
-| Jobs | Deep before | Deep after | Good, now refused | Refused, now good |
+| Jobs | One stepdown | Refused by name | Deep | Deep before #9269 |
 |---|---|---|---|---|
-| Outside, stock over Top Z | 87 (up to 1.76 stepdowns) | 0 (72 good, 15 refused) | 75 | 28 |
-| Inside, stock over Top Z | 0 | not changed | - | - |
-| 240 Outside jobs with round numbers | 84 | 0 (70 good, 14 refused) | 22 | 3 |
+| 1200 random, Helix entry | 794 | 406 | **0** | 108 |
+| 240 round, Helix entry | 215 | 25 | **0** | 156 |
+| 2880 round, each entry and transition, the two kinds of tool | 2728 | 152 | **0** | not read |
 
-**The cost.** Some correct jobs are refused now. A helix with more turns shares
-more depth with the helix of the ring around it, and the crossing check refuses
-that by name ("crosses the descent of an earlier ring"). A refusal is visible,
-and a smaller helix radius or a Plunge entry gives a path. The deep cut was not
-visible.
+Each refusal is "helix entry: the descent at ... crosses the descent of an earlier
+ring at a shared depth".
 
-**The measure.** The table of the issue removed material 0.07 mm inside the tool
-radius. A cell that only the edge of the tool touched then kept its full height,
-and the next ring counted it as one deep bite. The pins remove material with the
-full tool radius, and count a bite only 0.07 mm inside it.
-
-**The jobs of the issue, in the application.**
-
-| Radius | Stepdown | Before | After |
-|---|---|---|---|
-| 11.061 | 0.980 | 1.504 mm, posts | refused by name |
-| 18.409, Clearance and Retract | 1.654 | one stepdown, posts | one stepdown, posts |
-| 12.821 | 2.244 | refused by name | one stepdown, posts |
-
-The fourth job of the issue has no recorded inputs.
+**The jobs of the issue, in the application.** Each one posts, and cuts one
+stepdown: radius 11.061 (1.597 mm at a 0.980 mm stepdown before), radius 18.409
+with Clearance and with Retract (1.760 mm at 1.654 mm before), radius 12.821
+(refused before). The fourth job of the issue has no recorded inputs.
 
 **Dropped.**
 
-- The limit for Pass start Inside too. No job there was deep, and the limit
-  refused 69 correct jobs (57 refused jobs became good).
-- The limit for jobs without stock over Top Z. 30 such Outside jobs are deep, and
-  the limit repairs them (24 good, 6 refused). They are issue #9269, which has
-  its own claim.
-- One common ladder for the stock and the bowl. It moves the levels of each vault
-  under such stock, also with a Plunge entry.
-- To refuse each job with a deep turn. Most of them have a correct path.
+- The limit of one stepdown for each turn, with a read of the finished path. It
+  changes no job that `main` posts in these sweeps. It gives a path to 134 of the
+  583 jobs that `main` refuses. That is a gain of comfort and not a safety repair,
+  and it makes each such path two times. The code is not on `main`.
+- A salt of its own. `stamp_9269` takes each vault, so a saved path with the deep
+  cut reads Stale once already.
 
-**Saved projects.** The scoped salt `stamp_9310` takes each vault with Pass start
-Outside that can fly a helix. The stock over Top Z is not in the parameters, so a
-job without such stock reads Stale once too, and its new path is the same.
-
-**Cost to change later.** Low: `helix_drop` in `circular_levels.rs` is the scope.
+**Cost to change later.** Low: this change has test files only.
