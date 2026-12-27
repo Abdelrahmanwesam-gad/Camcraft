@@ -135,18 +135,20 @@ fn the_step_of_a_fine_bore_puts_the_holder_into_the_wall() {
     }
 }
 
-/// The holder is 0.5 mm clear of the raw block at the first place. Copy 2 is 4.5 mm nearer, and its holder goes 4 mm into the block.
+/// The holder is 0.5 mm clear of the raw block at the first place. Copy 2 is 3 mm nearer: its holder goes 2.5 mm into the
+/// block, and its cutter is 2.5 mm clear of it.
 #[test]
 fn the_holder_of_a_boring_bar_is_read_at_each_copy() {
     let job = |copy: Option<f64>| Job { wells: None, y: 30.5, copy, ..ISSUE };
     for nose in [0.4, 0.0] {
-        for copy in [None, Some(4.5)] {
+        for copy in [None, Some(3.0)] {
             let found = run(nose, &job(copy));
             assert_eq!(found.warns, vec![], "nose {nose}, copy {copy:?}");
             assert!(found.posted.is_ok(), "nose {nose}, copy {copy:?}: {:?}", found.posted);
         }
-        let found = run(nose, &job(Some(-4.5)));
-        assert!(found.rapids(|dx| dx > 50.0).iter().all(|link| found.hits().contains(link)), "nose {nose}: {:?}", found.warns);
+        let found = run(nose, &job(Some(-3.0)));
+        let link = found.rapids(|dx| dx > 50.0);
+        assert!(link.len() == 1 && found.hits().contains(&link[0]), "nose {nose}: {:?}", found.warns);
         assert!(found.posted.expect_err("copy 2 is in the block").contains("shank/holder"), "nose {nose}");
     }
 }
