@@ -30,6 +30,11 @@ corners of an STL, finds no sheet.
 - To cast ways for each facet of each mesh. A mesh with two facets on each edge
   has its answer from the edges, so it pays nothing.
 
+**Time.** A usual mesh pays nothing. The worst case is a closed mesh that is there
+two times, because each facet is asked. In a debug build on a busy host, a ball of
+79 600 facets takes 0.5 s, and the same ball with two sides (159 200 facets) takes
+20 s. The answer is kept for each mesh content.
+
 **Known limits.**
 
 - A sheet with a closed block on each of its outer sides, also below, reads as
