@@ -23,7 +23,7 @@ use super::kernel_region::selection_of_area;
 use super::pocket::PocketParams;
 use super::pocket_strategy::PocketStrategy;
 use super::v2_links::supported_approach;
-use super::v2_shared::{Solid, exit_at, finish_steps, flat, named, refused};
+use super::v2_shared::{Solid, exit_at, finish_steps, flat, helix_start, named, refused};
 use crate::cl::Toolpath;
 use crate::entry::Entry3D;
 use crate::geo2d::{Point2, Region};
@@ -252,6 +252,8 @@ fn one_pocket(p: &PocketParams, walls: &Region) -> Result<Toolpath, GenError> {
         crate::cancel::check_inner()?;
         let heights = geometry(Heights::new(p.top_z - z, air, p.clearance_z - z))?;
         let plane = geometry(WorkPlane::setup_xy(z))?;
+        // #8896: no helix starts above the clearance plane.
+        let choice = geometry(helix_start::under_clearance(&choice, heights))?;
         let recipe = PocketRecipe {
             engine: PlannerEngine::New,
             kind,
