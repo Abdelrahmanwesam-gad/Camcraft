@@ -36,7 +36,12 @@
 //! - **Declared material beyond the carried block is present.** Where the
 //!   declared stock reaches past the uncut carried block in XY, the
 //!   carried grid cannot speak for that material: the rest mask and
-//!   verify's prior are not read, and the raw stock judges.
+//!   verify's prior are not read, and the raw stock judges. Where it
+//!   reaches over the carried block's top only, both grids start at the
+//!   declared top and hold the cuts of this setup alone (#9073,
+//!   `rest::declared_over`). Where the carried stock leaves a part of its own
+//!   bounds empty, the same holds in that part only (#9139,
+//!   `rest::declared_past`).
 //! - **Containment is a mesh reading, not an air proof** (#5438). The
 //!   tests above compare mesh bounds: a true round stands past its mesh,
 //!   and a yawed declared box stands inside its world bounds. So every
@@ -47,6 +52,7 @@
 use crate::geometry::{Point3, Triangle, cube};
 use crate::machining2d::GenError;
 use crate::model;
+use crate::rest::Past;
 use crate::stock::StockShape;
 use flecs_ecs::prelude::World;
 
@@ -58,6 +64,19 @@ pub const CARRIED_OUTSIDE_DECLARED: &str =
 /// The note's head when the overhang exists but no feed move reaches it.
 pub const CARRIED_OUTSIDE_NOTED: &str =
     "the stock carried from an earlier setup stands outside this setup's declared stock, clear of every feed move";
+
+/// The note's head where the declared stock is taller than the carried one
+/// (#9073): why a cut of an earlier setup does not count as air here.
+pub const DECLARED_OVER_NOTED: &str = "this setup's declared stock is taller than the stock carried into it";
+
+/// The note's head where the declared stock has material in an empty part of
+/// the carried one (#9139).
+pub const DECLARED_GAPS_NOTED: &str = "this setup's declared stock has material where the stock carried into it has none";
+
+/// The end of that note, and of the hold of `setup_stock_between`, where the
+/// declared model is not surely closed (#9293).
+pub(crate) const READ_AS_OUTER_BOX: &str =
+    "that model is not a closed mesh, so it was read as a solid block that fills its bounds: repair the model, or declare a box";
 
 /// Containment slack: float noise of a carried corner, never material.
 const TOL: f64 = 1e-6;
@@ -78,6 +97,10 @@ pub(super) struct Judged {
     /// rest mask and verify's prior - does not cover it, so neither is
     /// read; the raw stock judges (more material, never less).
     pub distrust_prior: bool,
+    /// #9073, #9139: the declared stock is taller than the carried block, or
+    /// it has material in an empty part of it, said on the path
+    /// ([`DECLARED_OVER_NOTED`], [`DECLARED_GAPS_NOTED`]).
+    pub over_note: Option<String>,
 }
 
 /// The stock a carried setup is entered with, as far as it is PROVEN
@@ -117,8 +140,29 @@ pub(super) fn judged(world: &World, op_name: &str, setup: Option<&str>, tool_r: 
     let distrust_prior = declared.is_some_and(|(d0, d1)| {
         d0.x < block.0.x - TOL || d0.y < block.0.y - TOL || d1.x > block.1.x + TOL || d1.y > block.1.y + TOL
     });
+    let to = setup.unwrap_or_default();
+    // A block that is wider too has no grid at all: this note is not its reason.
+    let over_note = declared.map(|(_, d1)| d1.z - block.1.z).filter(|over| *over > TOL && !distrust_prior).map(|over| {
+        format!(
+            "{DECLARED_OVER_NOTED} (from setup '{origin}' into setup '{to}': {over:.4} mm taller) - the declared stock was judged as present, and what the setups before '{to}' cut does not count as air; if that material is not there, lower setup '{to}'s stock to the top of the carried stock"
+        )
+    });
+    let past = match over_note {
+        None if !distrust_prior => crate::rest::declared_gaps(world, op_name, setup).map_err(named)?,
+        _ => Past::Nothing,
+    };
+    let gaps = || {
+        format!(
+            "{DECLARED_GAPS_NOTED} (from setup '{origin}' into setup '{to}') - the declared stock was judged as present there; if that material is not there, give setup '{to}' the shape of the carried stock"
+        )
+    };
+    let over_note = match past {
+        Past::Nothing => over_note,
+        Past::Material => Some(gaps()),
+        Past::OuterBox => Some(format!("{}; {READ_AS_OUTER_BOX}", gaps())),
+    };
     let incoming = Incoming { origin: Some(origin.clone()).filter(|o| !o.is_empty()), block };
-    let unchanged = |incoming| Judged { distrust_prior, incoming: Some(incoming), ..Judged::default() };
+    let unchanged = |incoming| Judged { distrust_prior, incoming: Some(incoming), over_note: over_note.clone(), ..Judged::default() };
     let boxed = crate::setup::stock_entity(world, setup)
         .and_then(|e| model::stock_def_of(world, &e))
         .is_some_and(|s| matches!(s, StockShape::Box { .. }));
@@ -158,7 +202,7 @@ pub(super) fn judged(world: &World, op_name: &str, setup: Option<&str>, tool_r: 
         origin,
         to: setup.unwrap_or_default().to_owned(),
     });
-    Ok(Judged { stock: Some((cube(lo, hi).facets.to_vec(), (lo, hi))), incoming: Some(incoming), overhang, distrust_prior })
+    Ok(Judged { stock: Some((cube(lo, hi).facets.to_vec(), (lo, hi))), incoming: Some(incoming), overhang, distrust_prior, over_note })
 }
 
 /// Carried material standing outside the declared stock (#319): the
@@ -302,5 +346,7 @@ pub fn carried_problems(world: &World) -> Vec<String> {
                 .map(|n| format!("operation {name}: {n}"))
                 .collect::<Vec<_>>()
         })
+        // #9140: a block that a setup between declares, and that is not carried on.
+        .chain(crate::setup_stock_between::program_problems(world))
         .collect()
 }
