@@ -23,7 +23,11 @@
    drop, except on the first level of a ring.
 8. Where the lifted helix crosses an earlier ring and the operation would be
    refused, one plan with one turn more is tried. It is flown only if each turn
-   drops at most one stepdown and the crossing law passes it.
+   drops at most one stepdown and the crossing law passes it. A helix that starts
+   over a standing core gets this try with plunge height 0 too.
+9. A helix that point 7 slows down keeps the limit of 1024 turns that each helix
+   has. Past that limit the operation is refused by name. The steep helix does not
+   stand in, because it cuts too deep.
 
 **Why point 7.** A low retract plane, or a stated transition pitch, makes the
 helix of one level steeper than that of the next one. A tool that is not
@@ -51,6 +55,11 @@ cut, so the two causes are repaired together.
   kind is known there, and it would move paths that are correct.
 - To limit the pitch of each helix. A helix on the floor of an equal helix cuts
   one stepdown with any pitch (#8835).
+- To try one turn more on the first level of a ring. A crossing there is refused
+  by name, as before this change.
+- To turn the ring start (`ring_phase`) for a tool that is not centre-cutting with
+  a Plunge or Arc entry. It would win some refused jobs back, but it moves the path
+  of jobs that are correct now. No safety reason asks for it.
 
 **The cost of point 2.** It reads the slope of the last turn, not the stock. In a
 sweep of 1008 jobs with a set Pass start, before points 7 and 8, 235 were refused
@@ -80,5 +89,9 @@ It has its own issue.
 parameters do not say if the tool is centre-cutting, so the entry is not read.
 Such a cache reads Stale once.
 
-**Cost to change later.** Low: two functions in `circular_helix.rs` and their
-calls in `ladder_links.rs`.
+**Where the code is.** `ladder_links.rs` and `circular.rs` went over 400 lines.
+The descent after a lift is now in `ladder_lift.rs`, and the rules of this decision
+are in `vault_helix.rs`. The ring certificate carries the stepdown.
+
+**Cost to change later.** Low: the functions of `vault_helix.rs` and their calls in
+`ladder_lift.rs` and `ladder_links.rs`.

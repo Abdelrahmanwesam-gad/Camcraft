@@ -254,16 +254,6 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
     }
     let mut links = vault_links(p);
     let lifted = links.level != p.links.level;
-    if forced
-        && p.vault
-        && p.entry != Entry3D::Helix
-        && links.transition == Some(Entry3D::Helix)
-        && !(links.helix_pitch > 0.0 && links.helix_pitch <= p.stepdown)
-    {
-        // #9269: no level opened the core of the ring under this helix, so
-        // each of its turns drops at most one stepdown (the rule of #8835).
-        links.helix_pitch = p.stepdown;
-    }
     if p.entry == Entry3D::Ramp {
         // #1807: start just above the remaining material, including stock
         // carried over Top Z; retain a smaller configured entry gap.
@@ -277,7 +267,7 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
             links.level = Link::KeepDown;
         }
     }
-    let mut motion = motion.with_arc_radius(p.tool_diameter).with_links(links, p.helix_radius).with_top(top).with_ring_zig().with_level_step(p.stepdown);
+    let mut motion = motion.with_arc_radius(p.tool_diameter).with_links(links, p.helix_radius).with_top(top).with_ring_zig();
     // #3109, #9237: the helices of the rings share the levels' bands.
     let helix = p.entry == Entry3D::Helix || p.links.transition == Some(Entry3D::Helix);
     let mut flown = Descents::default();
@@ -333,7 +323,7 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
                 let site = if p.vault { "vault ring" } else { "rim helix" };
                 GenError::Invalid(format!("cannot certify the {site} at radius {rho:.6}")).with_ghost_moves(b.moves())
             })?;
-            Some(Cert::RingDisk { center: p.center, radius: rho, tess })
+            Some(Cert::RingDisk { center: p.center, radius: rho, stepdown: p.stepdown, tess })
         } else {
             center_region.as_ref().map(Cert::Region)
         };

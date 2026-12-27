@@ -31,7 +31,7 @@ use super::chord_clear::chord_clears_on_lattice;
 pub(super) enum Cert<'a> {
     Region(&'a Region),
     /// Cutter-center disk of a Circular vault band or the authored rim.
-    RingDisk { center: Point2, radius: f64, tess: &'a Region },
+    RingDisk { center: Point2, radius: f64, stepdown: f64, tess: &'a Region },
     Stadium { a: Point2, b: Point2, h: f64, tess: &'a Region },
     /// Centreline of a slot the tool fills (#7114). A chord is legal
     /// only on `a -> b`. There is no area, so an orbit cannot stand.
@@ -196,8 +196,6 @@ pub(super) struct Motion {
     pub(super) air: Option<super::air_entry::AirRoom>,
     /// #6482: known stock footprint in XY (`None`: every plunge is over stock).
     pub(super) stock_footprint: Option<Region>,
-    /// #9269: the operation's stepdown, which a vault ring's helix reads.
-    pub(super) level_step: Option<f64>,
 }
 
 impl Motion {
@@ -231,14 +229,7 @@ impl Motion {
             ring_links: None,
             air: None,
             stock_footprint: None,
-            level_step: None,
         }
-    }
-
-    /// #9269: state the operation's stepdown (the Circular vault).
-    pub(super) fn with_level_step(mut self, step: f64) -> Self {
-        self.level_step = Some(step);
-        self
     }
 
     /// #2265: enter a solid pass start by the entry arm (the pocket).

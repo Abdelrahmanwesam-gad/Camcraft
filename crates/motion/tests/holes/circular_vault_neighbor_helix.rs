@@ -315,6 +315,54 @@ fn a_crossing_helix_in_place_of_an_arc_is_not_flown_from_the_floor() {
     }
 }
 
+/// A helix over a steeper turn, or over a standing core, that needs more turns of
+/// one stepdown than one helix may take is refused by name. The steep helix does not
+/// stand in for it, and no path of thousands of turns is planned.
+#[test]
+fn a_vault_helix_that_needs_too_many_turns_is_refused_by_name() {
+    let thin = |stepdown: f64, bottom: f64, entry: Entry3D, transition: Entry3D| {
+        let mut p = report(0.0, 0.0, true, false);
+        (p.radius, p.stepover, p.helix_radius) = (12.0, 4.5, 2.0);
+        (p.stepdown, p.bottom_z, p.entry) = (stepdown, bottom, entry);
+        p.links.transition = Some(transition);
+        p
+    };
+    let mut steep = thin(0.004, -0.02, Entry3D::Helix, Entry3D::Helix);
+    steep.links.helix_pitch = 3.0;
+    let mut stand_in = thin(0.001, -0.005, Entry3D::Arc, Entry3D::Plunge);
+    stand_in.links.approach.center_cutting = false;
+    let mut core = thin(0.000_05, -0.000_15, Entry3D::Ramp, Entry3D::Plunge);
+    core.links.approach.center_cutting = false;
+    for (label, p) in [("steep", steep), ("stand-in", stand_in), ("core", core)] {
+        let why = match plan(&p) {
+            Ok(t) => format!("planned with {} moves", t.moves.len()),
+            Err(why) => why,
+        };
+        assert!(why.contains("the helix needs too many turns"), "{label}: {why:.300}");
+    }
+}
+
+/// With plunge height 0 the start over the standing core is the only lift. Such a
+/// helix is read for crossings too, and it gets the try with one turn more.
+#[test]
+fn a_vault_helix_with_plunge_height_0_cuts_one_stepdown() {
+    let mut rows = Vec::new();
+    for start in [PassStart::Outside, PassStart::Inside, PassStart::Auto] {
+        for entry in [Entry3D::Plunge, Entry3D::Arc, Entry3D::Ramp] {
+            for helix in [2.0, 3.0, 4.0, 5.0] {
+                for stepover in [2.0, 3.0] {
+                    let mut p = report(0.0, 0.0, true, false);
+                    (p.pass_start, p.entry, p.helix_radius, p.stepover) = (start, entry, helix, stepover);
+                    p.links.transition = Some(Entry3D::Helix);
+                    p.links.approach.plunge_height = 0.0;
+                    rows.push((format!("{start:?}, {entry:?}, helix {helix}, stepover {stepover}, no plunge height"), p));
+                }
+            }
+        }
+    }
+    all_safe(&rows);
+}
+
 /// The two entries of such a tool about the centers of the report.
 #[test]
 fn a_helix_in_place_of_an_arc_or_a_plunge_cuts_one_stepdown() {
