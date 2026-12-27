@@ -24,7 +24,20 @@
   and flowline jobs of the test suite lift like that and scrape 0.18 mm or less
   of raw stock. They keep their verdict. 0.2 mm is the finest cell of the law's
   lattice, and #4855 lets the edge keep the engagement of its cut on the part in
-  the same way. Each other rapid is read in full.
+  the same way. The 0.2 mm is for the wall of that cut only: a point that the cut
+  just before the rapid came within 0.2 mm of. All other stock is read in full, so
+  a rapid after a feed in air has no allowance at a raw wall. Each other rapid is
+  read in full.
+- The rapid and the cuts of its own path are read with the same model excess: it
+  is the same tool. With the excess on the rapid alone, a rapid back through its
+  own slot was refused from 0.0125 mm of excess.
+- Where an operation ahead leans, the column engine refuses the whole program
+  ahead. This law then reads the upright operations ahead alone
+  (`rest::upright_sure`): a cut that is left out only leaves more stock. Without
+  that, the second of two leaning operations was refused for metal that a Face
+  took away. Only this law reads that grid. The laws of `main` do not change.
+- The cuts before a rapid are asked from the latest one back, and the search stops
+  when the column is covered. A corner of the lattice is read one time.
 - A lift that scrapes more is refused. A Multi-Axis Contour that leans 60 degrees
   over an edge with 5 mm of raw stock over the part does that: 0.4 mm wide and
   6.8 mm high. The job that shows it was refused before for a different move.
@@ -52,8 +65,12 @@ stock, and where the flutes lean into stock beside which the tip stands.
 
 **Not covered.** A scrape of 0.2 mm or less on a lift out of a cut is in the
 stock and gives no finding. What goes past the 0.2 mm is found on the lattice, so
-a strip of it that is thinner than half a cell can pass too. The disc of a leaning feed can hide metal that its flutes left:
-the column over its tip counts as cut. #9056 has the same limit. A sliver of
-stock thinner than half a cell can pass between the points of the lattice.
+a strip of it that is thinner than half a cell can pass too. The disc of a
+leaning feed can hide metal that its flutes left: the column over its tip counts
+as cut. #9056 has the same limit. A sliver of stock thinner than half a cell can
+pass between the points of the lattice. Metal that only a leaning operation ahead
+cut still stands for this law, and after a setup turn so does the metal that an
+upright operation cut beside a leaning one: such a rapid can be refused, on the
+safe side.
 
 **Cost to change.** Small: one module in `sim` and one stamp.

@@ -36,7 +36,8 @@
 //!
 //! A straight rapid out of a cut, under its pose, may scrape the wall of that
 //! cut by [`SCRAPE`]: over its widest line a leaning cutter leaves the wall
-//! standing, and a lift up Z goes through it.
+//! standing, and a lift up Z goes through it. Stock that this cut did not come
+//! so near to is read in full ([`meets`]).
 //!
 //! Limits. A sliver of stock that is thinner than half a cell can pass between
 //! the points of the lattice. A cut of this path is a vertical disc of the
@@ -55,18 +56,19 @@ use super::tilt_band;
 use super::types::{Mode, VerifyContext, Warning};
 use super::upright::is_upright;
 
-use std::cell::OnceCell;
-
 use crate::cl::{normalize_axis, Move, MoveKind, Toolpath};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
 #[path = "rapid_stack_lattice.rs"]
 mod lattice;
-use lattice::{cell_tops, Lattice, Placed, Points};
+use lattice::Placed;
 #[path = "rapid_stack_flutes.rs"]
 mod flutes;
-use flutes::{Carved, Flutes};
+use flutes::Flutes;
+#[path = "rapid_stack_meets.rs"]
+mod meets;
+use meets::{meets, Rapid};
 
 /// The most travel at the stack's far end between two poses, mm:
 /// [`midpose`]'s own interval. A wider one is a walk at its count cap.
@@ -97,7 +99,7 @@ struct Tool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Part {
     Flutes,
-    /// The flutes of a rapid straight out of a cut ([`edge_of`]).
+    /// The flutes of a rapid straight out of a cut ([`leaves_cut`]).
     Scraped,
     Stack,
 }
@@ -119,13 +121,13 @@ fn cylinder(flutes: Option<&Flutes>) -> Option<Band> {
     flutes.map(|f| (0.0, f.r, f.len))
 }
 
-/// How the flutes of rapid `i` are read: less [`SCRAPE`] on a straight rapid
-/// that starts where a cut under the same pose ended (as #4855 lets an edge
-/// keep the engagement of its cut), in full on each other one.
-fn edge_of(path: &Toolpath, i: usize, pose: (Pose, Pose)) -> Part {
+/// Whether rapid `i` is a straight one that starts where a cut under the same
+/// pose ended (as #4855 lets an edge keep the engagement of its cut). The wall
+/// of that cut is read less [`SCRAPE`], and each other stock in full.
+fn leaves_cut(path: &Toolpath, i: usize, pose: (Pose, Pose)) -> bool {
     let cut = i.checked_sub(1).and_then(|j| path.moves.get(j));
     let out = path.moves.get(i).zip(cut).is_some_and(|(m, c)| m.arc.is_none() && c.kind != MoveKind::Rapid && c.to == m.from);
-    if out && midpose::change(pose.0, pose.1).is_none() { Part::Scraped } else { Part::Flutes }
+    out && midpose::change(pose.0, pose.1).is_none()
 }
 
 /// The shank and holder bands, each radius grown by the model excess and less
@@ -280,7 +282,7 @@ pub fn leaning_stack_suspects(path: &Toolpath, cx: &VerifyContext) -> Vec<usize>
     let poses = midpose::poses(path);
     let rapids = path.moves.iter().zip(poses).enumerate().filter(|(_, (m, pose))| reads(m, *pose));
     let low = |m: &Move, pose, part| !matches!(read(m, pose, &tool, part, cx), Reading::Clear);
-    rapids.filter(|&(i, (m, ref pose))| low(m, *pose, edge_of(path, i, *pose)) || low(m, *pose, Part::Stack)).map(|(i, _)| i).collect()
+    rapids.filter(|&(_, (m, ref pose))| low(m, *pose, Part::Flutes) || low(m, *pose, Part::Stack)).map(|(i, _)| i).collect()
 }
 
 /// Name each of the `suspects` ([`leaning_stack_suspects`]) whose flutes, shank
@@ -313,85 +315,19 @@ pub fn leaning_stack_hits(
     let stock = &StandingStock { solid: stock.solid.filter(|s| stock.prior.is_none() && closed_shell(s)), ..*stock };
     for i in open {
         let (Some(m), Some(&pose)) = (path.moves.get(i), poses.get(i)) else { continue };
-        let hit = |part: Part| match read(m, pose, &tool, part, cx) {
+        let rapid = Rapid { path, poses: &poses, at: i };
+        let hit = |part: Part, scrape: bool| match read(m, pose, &tool, part, cx) {
             Reading::Clear => false,
             Reading::Unread => true,
-            Reading::Low(placed) => meets(&rest, path, stock, i, &placed),
+            Reading::Low(placed) => meets(&rest, stock, &rapid, &placed, scrape),
         };
-        if hit(Part::Stack) {
+        let out = leaves_cut(path, i, pose);
+        if hit(Part::Stack, false) {
             warns.push(Warning::ShankHit { at: i, part: false, point: None, short_mm: 0.0 });
-        } else if hit(edge_of(path, i, pose)) {
+        } else if (out && hit(Part::Scraped, false)) || hit(Part::Flutes, out) {
             warns.push(Warning::RapidInStock { at: i });
         }
     }
-}
-
-/// Whether one of the `placed` bands meets stock that stands before move `at`.
-fn meets(rest: &Rest, path: &Toolpath, stock: &StandingStock<'_>, at: usize, placed: &[Placed]) -> bool {
-    let cx = rest.cx();
-    let l = match Lattice::under(placed, stock) {
-        Err(()) => return true,
-        Ok(None) => return false, // beside the grid of the program ahead
-        Ok(Some(l)) => l,
-    };
-    let (mut corners, mut centres) = (Points::new(&l, 0.0, 1), Points::new(&l, 0.5, 0));
-    for p in placed {
-        corners.lay(p);
-        centres.lay(p);
-    }
-    let raw = stock.solid.map(|s| cell_tops(s, &l));
-    let excess = cx.model_excess.max(0.0);
-    let in_stock = |q: Point2| stock.outline.map_or_else(|| rest.in_stock(q), |o| o.contains(q));
-    let tol = cx.z_tol.max(0.0) + cx.gouge_tol.max(0.0);
-    let carved: OnceCell<Option<Carved>> = OnceCell::new();
-    // Whether `top`, the stock ahead of this path, and its cuts leave stock
-    // over the band at a point. A height that is no number is stock.
-    let struck = |q: Point2, (low, high): (f64, f64), over_all: f64, top: f64| {
-        if low == f64::INFINITY {
-            return false; // no band stands on this point
-        }
-        let low = low - excess + cx.z_tol;
-        let over = |z: f64| z.partial_cmp(&low).is_none_or(|o| o.is_gt());
-        if !over(top.min(cx.stock_top_z)) || (stock.prior.is_none() && !in_stock(q)) {
-            return false;
-        }
-        let own = rest.surface_before(q, at);
-        if !over(own) {
-            return false;
-        }
-        let plane = (over_all.min(cx.stock_top_z) / PLANE).ceil() * PLANE;
-        if cx.model.is_some() && rest.part_over(q, plane, at) == Some(true) {
-            return false;
-        }
-        let ahead = carved.get_or_init(|| Carved::before(path, at, cx, l.plan()));
-        !ahead.as_ref().is_some_and(|c| c.holds(q, (low, high.min(top).min(own)), tol))
-    };
-    let top_of = |ix: usize, iy: usize| match (stock.prior, &raw) {
-        (Some(p), _) => p.top_at(l.ix + ix, l.iy + iy),
-        (None, Some(tops)) => tops.get(iy * l.nx + ix).copied().unwrap_or(f64::NAN),
-        (None, None) => cx.stock_top_z,
-    };
-    // The lowest point of each band, exactly.
-    let rim = placed.iter().filter_map(|p| p.lowest().map(|low| (p, low))).any(|(p, low)| {
-        let (ix, iy) = (((low.x - l.x0) / l.cell).floor(), ((low.y - l.y0) / l.cell).floor());
-        if !(ix >= 0.0 && iy >= 0.0 && ix < l.nx as f64 && iy < l.ny as f64) {
-            return false; // beside the grid of the program ahead
-        }
-        struck(Point2::new(low.x, low.y), (low.z, p.high_over(low)), p.top(), top_of(ix as usize, iy as usize))
-    });
-    rim || (0..l.ny).any(|iy| {
-        (0..l.nx).any(|ix| {
-            let top = top_of(ix, iy);
-            if top == f64::NEG_INFINITY {
-                return false; // no stock in this cell
-            }
-            let of = |p: &Points, ix: usize, iy: usize| {
-                let span = p.span.get(iy * p.nx + ix).copied().unwrap_or((f64::NAN, f64::NAN));
-                struck(p.at(ix, iy), span, span.1, top)
-            };
-            of(&centres, ix, iy) || [(0, 0), (1, 0), (0, 1), (1, 1)].iter().any(|&(dx, dy)| of(&corners, ix + dx, iy + dy))
-        })
-    })
 }
 
 #[cfg(test)]

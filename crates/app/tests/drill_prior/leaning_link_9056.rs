@@ -100,6 +100,11 @@ struct Done {
 /// Mill the edges with a holder of `holder_d` from 12 mm over the tip, hopping
 /// at `retract`, with or without a Face down to the part ahead.
 fn run(holder_d: f64, retract: f64, faced: bool) -> Done {
+    run_last(holder_d, retract, faced, &["Edges"])
+}
+
+/// [`run`] with the same contour one time for each of `ops`, and the last one read.
+fn run_last(holder_d: f64, retract: f64, faced: bool, ops: &[&str]) -> Done {
     let world = camcraft_app::world::new_world();
     let mut h = History::default();
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 40.0, dy: 40.0, dz: 30.0 }, Default::default()).expect("stock"));
@@ -116,8 +121,10 @@ fn run(holder_d: f64, retract: f64, faced: bool) -> Done {
     if faced {
         add("Face", "Mill", SrcRef::Entity("part".into()), super::face(PART_TOP));
     }
-    add("Edges", "Ball", two_edges(&world), contour(retract));
-    let tp = model::toolpath_of(&world, &model::find_by_name(&world, "Edges").expect("op")).expect("path");
+    for name in ops {
+        add(name, "Ball", two_edges(&world), contour(retract));
+    }
+    let tp = model::toolpath_of(&world, &model::find_by_name(&world, ops[ops.len() - 1]).expect("op")).expect("path");
     let moves: &[Move] = &tp.path.moves;
     let link = moves.iter().position(|m| m.kind == MoveKind::Rapid && (m.to.x - m.from.x).abs() > 30.0).expect("a link");
     let m = &moves[link];
@@ -165,4 +172,19 @@ fn the_turn_to_the_second_edge_holds_this_job_with_a_clear_link_too() {
     let lift = |at| Warning::RapidInStock { at };
     assert_eq!((done.rapids, done.cuts), (vec![], vec![Warning::SweepHit { at: plunge, part: true }, lift(done.link - 1), lift(plunge + 2)]));
     assert!(done.posted.is_err());
+}
+
+/// #9395: the ball rides at Z29.5 on the link, over a block that a Face took
+/// from Z30 to Z25. A leaning operation ahead hides no cut of that Face.
+#[test]
+fn a_second_leaning_operation_still_reads_the_face_ahead_of_both() {
+    let link = |faced: bool, ops: &[&str]| {
+        let done = run_last(12.0, 31.0, faced, ops);
+        let named = |w: &&Warning| matches!(**w, Warning::RapidInStock { at } if at == done.link || at == done.link + 1);
+        done.cuts.iter().filter(named).count() + done.rapids.len()
+    };
+    assert_eq!(link(false, &["Edges"]), 2, "the raw block");
+    assert_eq!(link(false, &["Edges", "Edges2"]), 2, "the raw block, and no upright cut ahead");
+    assert_eq!(link(true, &["Edges"]), 0, "the Face ahead");
+    assert_eq!(link(true, &["Edges", "Edges2"]), 0, "the Face ahead of the two");
 }

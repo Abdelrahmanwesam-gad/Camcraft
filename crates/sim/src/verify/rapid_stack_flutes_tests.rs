@@ -3,7 +3,7 @@
 use super::super::super::rapid_stack::StandingStock;
 use super::super::{leaning_stack_hits, leaning_stack_suspects};
 use super::*;
-use crate::cl::Move;
+use crate::cl::{Move, Toolpath};
 use crate::geo2d::{Loop, Region};
 use crate::geometry::{cube, Mesh};
 use crate::tools::ToolGeom;
@@ -154,6 +154,71 @@ fn a_lift_out_of_a_cut_may_scrape_its_wall_by_a_fifth_of_a_millimetre() {
     assert!(!run(1.0, &[]), "0.17 mm");
     assert!(run(2.0, &[]), "0.76 mm");
     assert!(run(1.0, &[(10.0, -15.0), (-15.0, 10.0)]), "0.17 mm, and no cut ends there");
+}
+
+/// The scrape is for the wall of the cut that ended there. This one ran in air,
+/// so a rapid after it that ends `deep` in the raw side of the bar is named.
+#[test]
+fn a_wall_that_no_cut_touched_gets_no_scrape() {
+    let run = |kind: MoveKind, deep: f64| {
+        let end = -5.0 - 3.0 * 30f64.to_radians().cos() + deep;
+        let air = go(kind, (0.0, -14.0, 5.0), (20.0, -14.0, 5.0), lean(-30.0));
+        !last(vec![air, go(MoveKind::Rapid, (20.0, -14.0, 5.0), (20.0, end, 5.0), lean(-30.0))], 4.0, None).is_empty()
+    };
+    for deep in [0.02, 0.05, 0.10] {
+        assert_eq!(run(MoveKind::Feed, deep), run(MoveKind::Rapid, deep), "{deep} mm: a feed in air changes nothing");
+    }
+    for kind in [MoveKind::Feed, MoveKind::Rapid] {
+        assert!(!run(kind, -0.05), "beside the bar");
+        // Under half a cell (0.19 mm here) a strip can pass between the points.
+        for deep in [0.19, 0.25, 0.30, 0.35, 0.50] {
+            assert!(run(kind, deep), "{kind:?}: {deep} mm in raw stock");
+        }
+    }
+}
+
+/// The rapid and the cut are read with the same excess, so it refuses no rapid
+/// back through the slot.
+#[test]
+fn the_model_excess_is_on_the_cut_too() {
+    let ((solid, outline), t) = (bar(), tool(10.0));
+    let path = Toolpath::new(vec![
+        go(MoveKind::Feed, (-15.0, 0.0, 16.0), (10.0, 0.0, 16.0), lean(-30.0)),
+        go(MoveKind::Rapid, (10.0, 0.0, 16.0), (-15.0, 0.0, 16.0), lean(-30.0)),
+    ]);
+    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), prior: None };
+    for model_excess in [0.0, 0.0115, 0.0125, 0.015] {
+        let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, model_excess, ..Default::default() };
+        let mut w = Vec::new();
+        leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
+        assert_eq!(w, vec![], "excess {model_excess}");
+    }
+}
+
+/// Run time, by hand: `--ignored --nocapture`. No rapid is named, the slow case.
+#[test]
+#[ignore = "a measurement"]
+fn time_of_many_lifts() {
+    let p = Point2::new;
+    let outline = Region::new(vec![Loop::new(vec![p(0.0, 0.0), p(100.0, 0.0), p(100.0, 100.0), p(0.0, 100.0)]).expect("loop")]).expect("region");
+    let solid = cube(Point3::new(0.0, 0.0, 0.0), Point3::new(100.0, 100.0, 20.0));
+    let t = tool(20.0);
+    for (real, passes) in [(None, 40), (None, 120), (Some(cutter(3.0, 0.0, 20.0)), 40), (Some(cutter(3.0, 0.0, 20.0)), 160)] {
+        let mut moves = Vec::new();
+        for k in 0..passes {
+            let y = 10.0 + 0.5 * f64::from(k);
+            moves.push(go(MoveKind::Feed, (10.0, y, 17.0), (90.0, y, 17.0), lean(-30.0)));
+            moves.push(go(MoveKind::Rapid, (90.0, y, 17.0), (90.0, y, 40.0), lean(-30.0)));
+            moves.push(go(MoveKind::Rapid, (90.0, y, 40.0), (10.0, y + 0.5, 40.0), lean(-30.0)));
+        }
+        let path = Toolpath::new(moves);
+        let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, cutter: real, mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
+        let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), prior: None };
+        let mut w = Vec::new();
+        let start = std::time::Instant::now();
+        leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
+        println!("{} passes {passes}: {:?}, {} named", if real.is_some() { "ball" } else { "flat" }, start.elapsed(), w.len());
+    }
 }
 
 /// At 45 degrees a flat end is 2.12 mm under its tip and a ball 0.88 mm.

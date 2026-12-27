@@ -17,7 +17,8 @@ use super::material::FOOTPRINT_SAMPLES;
 /// rapid. It is read on the sure grid (#6224); where a carried stock has
 /// none, on the grid of this setup's own cuts over the stock that entered
 /// it uncut (#7236). With neither, and in a 3+2 plane's frame (`prior` is
-/// `None`), the raw stock stands, as for the cutter's own rapid law.
+/// `None`), the raw stock stands, as for the cutter's own rapid law. The law
+/// of the leaning rapids then reads the upright operations ahead alone.
 pub(super) fn judge(
     path: &Toolpath,
     cx: &VerifyContext,
@@ -33,7 +34,8 @@ pub(super) fn judge(
     if suspects.is_empty() && leaning.is_empty() {
         return;
     }
-    let dex = prior.and_then(|p| if p.sure().is_some() { p.sure() } else { p.setup_sure() });
+    let mut prior = prior;
+    let dex = prior.as_mut().and_then(|p| if p.sure().is_some() { p.sure() } else { p.setup_sure() });
     let columns = dex.map(Columns::of_grid);
     // The projected outline: a Stock source has none in its context, and
     // its region is the operation's own, not the block's.
@@ -43,5 +45,13 @@ pub(super) fn judge(
     };
     let standing = StandingStock { solid, outline: outline.as_ref(), prior: columns.as_ref() };
     verify::rapid_stack_hits(path, cx, bodies, &suspects, &standing, warns);
+    if standing.prior.is_some() || leaning.is_empty() {
+        verify::leaning_stack_hits(path, cx, bodies, &leaning, &standing, warns);
+        return;
+    }
+    // #9395: a leaning operation ahead leaves no such grid. The upright ones
+    // ahead still cut what they cut. Only the leaning law reads that.
+    let upright = prior.and_then(PriorCell::upright_sure).map(Columns::of_grid);
+    let standing = StandingStock { solid, outline: outline.as_ref(), prior: upright.as_ref() };
     verify::leaning_stack_hits(path, cx, bodies, &leaning, &standing, warns);
 }

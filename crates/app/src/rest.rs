@@ -62,6 +62,7 @@ pub(crate) mod pilots;
 mod sources;
 pub use sources::{rest_source_walks, rest_sources};
 mod setup_sure;
+mod upright_sure;
 mod staged;
 #[path = "stock_state/mod.rs"]
 mod stock_state;
@@ -202,6 +203,8 @@ pub fn prior_state(
 /// until a generator or the verify traverse law reads it.
 pub struct PriorPlan {
     source: stock_state::Source,
+    /// #9395: the upright operations alone, when one ahead leans.
+    upright: Option<Box<stock_state::Plan>>,
     ahead: Vec<Ahead>,
     /// #318: each setup turn and the operations following that turn.
     carried: Vec<(crate::stock_sim::CarryTurn, Vec<Ahead>)>,
@@ -378,9 +381,11 @@ pub fn prior_plan(world: &World, name: &str, setup: Option<&str>, tool_r: f64) -
     }
     let min_r = ahead.iter().map(|a| a.nose.unwrap_or(a.radius)).filter(|r| *r > 0.0).fold(tool_r, f64::min);
     let box_xy = (!crosses).then(|| stock_sim::stock_box_xy(world, setup)).flatten();
+    let mut upright = None;
     let source = if let Some(plan) = (!crosses && !nose_ahead)
-        .then(|| stock_state::stage(world, setup, min_r, &first)).transpose()?.flatten()
+        .then(|| stock_state::stage(world, setup, min_r, &ahead)).transpose()?.flatten()
     {
+        upright = upright_sure::stage(world, setup, min_r, &ahead)?;
         stock_state::Source::Chain(Box::new(plan))
     } else {
         stock_state::load_moves(world, &mut first);
@@ -407,7 +412,7 @@ pub fn prior_plan(world: &World, name: &str, setup: Option<&str>, tool_r: f64) -
     } else {
         None
     };
-    Ok(Some(PriorPlan { source, ahead: first, carried, box_xy, entry_top, carried_grid }))
+    Ok(Some(PriorPlan { source, upright, ahead: first, carried, box_xy, entry_top, carried_grid }))
 }
 
 /// The staleness story re-machining adds to `stale_reason`'s list of
