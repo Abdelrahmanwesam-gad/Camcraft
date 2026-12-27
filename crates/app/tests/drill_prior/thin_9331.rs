@@ -47,7 +47,19 @@ fn from_a_blank(d: &mut Doc) {
 fn drilled(mut d: Doc, tool: &str, op: OpParams, by: f64, off: &[u32]) -> Doc {
     d.add("Op", tool, part(), op);
     put_in_folder(&mut d, &["Op"], (BACK, 2, by), PatternOrder::ByTool, off);
+    make_the_program_ahead_again(&mut d);
     d
+}
+
+/// The folder of "Op" shows a block more, so the operations ahead of it are out of date one time (#9299). They are made again, and "Op"
+/// after them.
+fn make_the_program_ahead_again(d: &mut Doc) {
+    let ahead = camcraft_app::setup::operation_order(&d.world).into_iter().map(|(n, _)| n).take_while(|n| n != "Op");
+    let stale: Vec<String> = ahead.filter(|n| !d.fresh(n)).collect();
+    stale.iter().for_each(|n| d.generate(n));
+    if !stale.is_empty() {
+        d.generate("Op");
+    }
 }
 
 /// Row A: at copy 2 the drill goes down through the rib. No column has its middle in it.
