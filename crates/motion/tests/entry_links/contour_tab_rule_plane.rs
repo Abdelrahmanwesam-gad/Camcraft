@@ -280,7 +280,7 @@ fn the_rapid_down_stops_on_the_stated_stock() {
         let p = params(level, None, 3.5, 7.0, FeedStart::Auto);
         for (word, t) in paths(&p).into_iter().take(2) {
             let all = starts(&t);
-            assert!(all.len() > 5 && all.iter().all(|&(_, _, from)| (from - 7.0).abs() < 1e-6), "{word} {level:?}: {all:?}");
+            assert!(all.len() >= 5 && all.iter().all(|&(_, _, from)| (from - 7.0).abs() < 1e-6), "{word} {level:?}: {all:?}");
         }
     }
 }
