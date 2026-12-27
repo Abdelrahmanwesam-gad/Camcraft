@@ -262,7 +262,7 @@ pub(super) fn tool_table(ui: &mut Ui, state: &mut State, ctx: Option<&str>) {
         super::tool_library_dialog::leave::open_tool(state, &tool);
     }
     if let Some(tool) = remove {
-        state.pending.push_back(CommandKind::DeleteTool(tool));
+        state.queue(CommandKind::DeleteTool(tool));
     }
 }
 

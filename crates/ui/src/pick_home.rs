@@ -68,6 +68,13 @@ pub(crate) fn other_setup(state: &State) -> Option<String> {
     Some(format!("{label} is an operation of {own}, and {} is the active setup. Make {own} active, then pick.", word(active)))
 }
 
+/// The setup to make active, when [`other_setup`] refuses the picks of the open operation.
+pub(crate) fn setup_to_activate(state: &State) -> Option<String> {
+    let _ = other_setup(state)?;
+    let e = camcraft_app::model::find_by_name(&state.world, state.open_operation()?)?;
+    camcraft_app::program_entry::effective_setup(&state.world, &e)
+}
+
 /// [`other_setup`], said on the status line. Each writer of a pick asks it first.
 pub(crate) fn refused_here(state: &mut State) -> bool {
     let why = other_setup(state);

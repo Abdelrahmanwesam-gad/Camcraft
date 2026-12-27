@@ -92,7 +92,7 @@ pub(super) fn act(state: &mut State, item: usize, name: &str, entry: &ProgramEnt
     }
     let verb = match item {
         DELETE => {
-            state.pending.push_back(CommandKind::DeleteByName(name.to_owned()));
+            state.queue(CommandKind::DeleteByName(name.to_owned()));
             return;
         }
         SUPPRESS => EntryVerb::Suppress { name: name.to_owned(), suppressed: !entry.suppressed },

@@ -1786,7 +1786,7 @@ fn click_in_viewport_selects_model() {
     assert!(
         !st.pending
             .iter()
-            .any(|c| matches!(c, CommandKind::Select(_))),
+            .any(|c| matches!(c.act(), CommandKind::Select(_))),
         "the queued command outlived the drain"
     );
     let block = model::find_by_name(&st.world, "Block").expect("seed has Block");
@@ -1813,7 +1813,7 @@ fn click_outside_the_viewport_is_not_a_pick() {
     assert!(
         !st.pending
             .iter()
-            .any(|c| matches!(c, CommandKind::Select(_))),
+            .any(|c| matches!(c.act(), CommandKind::Select(_))),
         "the stray click queued a command"
     );
 }
@@ -1846,7 +1846,7 @@ fn drag_promotes_past_the_travel_threshold() {
     assert!(
         !st.pending
             .iter()
-            .any(|c| matches!(c, CommandKind::Select(_))),
+            .any(|c| matches!(c.act(), CommandKind::Select(_))),
         "the drag queued a Select"
     );
 }
@@ -2030,7 +2030,7 @@ fn face_mode_click_replaces_geometry_of_the_open_op() {
     assert!(
         !st.pending
             .iter()
-            .any(|c| matches!(c, CommandKind::SetOperationGeometry { .. })),
+            .any(|c| matches!(c.act(), CommandKind::SetOperationGeometry { .. })),
         "the queued command outlived the drain"
     );
     let op = model::find_by_name(&st.world, "Contour1").expect("seed has Contour1");

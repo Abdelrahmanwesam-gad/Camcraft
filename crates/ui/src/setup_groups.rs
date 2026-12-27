@@ -73,6 +73,8 @@ pub struct SetupGroups {
     /// What the page says beside a control in an inner fold: the title of the fold and
     /// the line, of the group that is drawn now (`setup_home::says`).
     pub(crate) inner: Vec<(&'static str, String)>,
+    /// The group with the button of the pick that is armed: no other group folds it.
+    pub(crate) armed: Option<HomeGroup>,
     /// The target that was followed last and the setup of its page: the Work zero
     /// of another setup is another thing to open.
     seen: Option<(UiTarget, String)>,
@@ -132,8 +134,11 @@ impl SetupGroups {
         self.now.open.retain(|g| *g != group);
         if open {
             self.now.open.push(group);
-            let extra = self.now.open.len().saturating_sub(OPEN_MAX);
-            self.now.open.drain(..extra);
+            while self.now.open.len() > OPEN_MAX {
+                let keep = [self.armed, Some(group)];
+                let Some(oldest) = self.now.open.iter().position(|g| !keep.contains(&Some(*g))) else { break };
+                self.now.open.remove(oldest);
+            }
         }
     }
 

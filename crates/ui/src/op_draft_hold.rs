@@ -12,7 +12,7 @@ use crate::state::{CommandKind, State};
 /// draft takes its change in (`mirror_operation`).
 pub(crate) fn needs_the_page(action: &CommandKind, page: &str) -> Option<&'static str> {
     use CommandKind as C;
-    Some(match action {
+    Some(match action.act() {
         C::SaveProjectDialog | C::SaveProjectAsDialog | C::SaveProjectFile(_) | C::ResolveUnsaved(crate::unsaved::UnsavedChoice::Save) => "not saved",
         C::PostProgramDialog | C::PostProgramFile(_) | C::PostProgramFolder(_) => "not posted",
         C::ApplyPostDialog { post_path, per_op_dir, .. } if post_path.is_some() || per_op_dir.is_some() => "not posted",
@@ -37,7 +37,7 @@ pub(crate) fn needs_the_page(action: &CommandKind, page: &str) -> Option<&'stati
 /// no use for a number of what it deletes.
 pub(crate) fn leaves_the_caret(action: &CommandKind) -> bool {
     use CommandKind as C;
-    matches!(action, C::ImportFile(_) | C::SetComponentMesh(_) | C::DeleteOperation(_) | C::DeleteByName(_))
+    matches!(action.act(), C::ImportFile(_) | C::SetComponentMesh(_) | C::DeleteOperation(_) | C::DeleteByName(_))
 }
 
 impl State {

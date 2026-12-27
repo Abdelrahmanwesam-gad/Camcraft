@@ -205,7 +205,9 @@ fn setup_rows(state: &State, t: &UiTarget, name: &str, radio: Option<bool>, rows
     // The page of the active setup is also the page for no selection. A row under the
     // setup that is marked is the one mark; the setup has it while it is folded.
     let active = radio != Some(false);
-    let selected = match t {
+    // The rows are folded: this one has the mark of the thing inside, and names it.
+    let inside = (!open).then(|| state.picked_inside(ctx)).flatten();
+    let selected = inside.is_some() || match t {
         UiTarget::SetupNode(n, SetupPage::Tools | SetupPage::Fixtures) => n == name && !open,
         UiTarget::SetupNode(n, _) => n == name && state.page_row_marked(None),
         UiTarget::None => active && state.page_row_marked(None),
@@ -220,7 +222,10 @@ fn setup_rows(state: &State, t: &UiTarget, name: &str, radio: Option<bool>, rows
     let post = super::panes::status_chips::setup_post_words(w, ctx);
     push_row(rows, leaves, label.to_owned(), facts(state, ctx, &ops), tree_rows::Kind::Setup { radio, open }, Some(Icon::Setup), selected, hidden, 0, Leaf::Setup(name.to_owned()));
     if let Some(row) = rows.last_mut() {
-        row.subtitle = format!("{} \u{b7} {post}", setup_mount::machine_label(&mount));
+        row.subtitle = match inside {
+            Some(what) => format!("{what} is marked"),
+            None => format!("{} \u{b7} {post}", setup_mount::machine_label(&mount)),
+        };
         // revD (#5498): a setup without a machine has a warning mark.
         if machine_missing(&mount) {
             row.state = Some(RowState {

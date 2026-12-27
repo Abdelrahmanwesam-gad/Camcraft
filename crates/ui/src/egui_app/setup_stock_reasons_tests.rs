@@ -210,3 +210,16 @@ fn one_reason_is_one_row_and_the_count_stays_one() {
     assert_eq!(said, 1, "the stock row and the sim rows say the refusal once: {:?}", collect(&st));
     assert!(stock_rows(&st).iter().all(|r| r.level == Level::Failed));
 }
+
+/// Another group of the page adds no second row for the reason: only the settings of the
+/// setup have their note beside the row of the simulation.
+#[test]
+fn the_stock_group_adds_no_second_row_for_one_reason() {
+    let mut st = two_setups();
+    on_machine(&mut st, "Setup2", "other.mch");
+    for target in [UiTarget::Stock, UiTarget::Wcs] {
+        crate::actions::target(&mut st, target.clone());
+        let said = collect(&st).iter().filter(|r| r.level != Level::Stale && r.cause.contains(CARRY_MACHINE_CHANGE_REFUSAL)).count();
+        assert_eq!(said, 1, "{target:?}: {:?}", collect(&st));
+    }
+}

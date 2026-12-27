@@ -61,7 +61,7 @@ fn pause(h: &H) -> String {
     camcraft_app::program_entry::sequence(w).into_iter().find(|(_, e)| camcraft_app::program_entry::is_entry(w, e)).map(|(n, _)| n).expect("a pause")
 }
 
-fn row(h: &H, name: &str) -> String {
+pub(super) fn row(h: &H, name: &str) -> String {
     let (rows, leaves) = panes::browser_rows(&h.state().state);
     let ix = leaves.iter().position(|l| matches!(l, Leaf::Entry(n) | Leaf::Op(n) if n == name)).expect("its row");
     format!("Browser: {}", rows[ix].label)

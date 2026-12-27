@@ -79,7 +79,7 @@ pub(crate) fn redo(state: &mut State) {
 }
 
 pub(crate) fn delete_selected(state: &mut State) {
-    state.pending.push_back(CommandKind::DeleteSelected);
+    state.queue_delete_of_picks();
 }
 
 pub(crate) fn copy_operation(state: &mut State, name: &str) {
