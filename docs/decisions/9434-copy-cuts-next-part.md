@@ -35,4 +35,11 @@ radius of the cutter. The message says "or more".
 - To refuse a spacing below part plus cutter: the box of a part is not its wall, and a correct nested job would be refused.
 - To hold at generate: the folder can change after it, and the post reads it each time.
 
+**Two older tests had such a cut and posted.** Their jobs are changed, and what they prove stays:
+
+- `own_block_copies::a_copy_in_the_block_posts`: the slot at X-9 went 1 mm into the casting (top Z14, slot floor Z13). The slot and its
+  copy are now on the two sides of the casting.
+- `low_hop_copies_9212::a_stock_of_unknown_shape_is_read_as_its_box_at_a_copy`: a copy drilled into the model that gives the stock. The
+  model is now marked as raw stock only, and a small finished part is in the document.
+
 **Cost to change.** Small: one file, one call. No file format and no stamp changes.
