@@ -97,7 +97,8 @@ fn write_shown(world: &World, op_name: &str, setup: Option<&str>, (params, other
     if skip_salt() || *others == Ok(Vec::new()) || matches!(params.kind().info().mode, Mode::Radial | Mode::Rotary | Mode::Revolve) {
         return;
     }
-    h.write(b"blocks-of-other-folders-9280");
+    // #9342 changed the text: a verdict from before did not read the shank and the holder on a feed beside such a block.
+    h.write(b"feeds-beside-blocks-of-other-folders-9342");
     others.iter().flatten().flatten().for_each(|v| h.write_u64(v.to_bits()));
     if !copies {
         crate::rest::write_ahead(world, op_name, setup, h);
@@ -380,6 +381,34 @@ mod tests {
             copies
         };
         assert!(wrote("In") && !wrote("Out") && !wrote("no such operation"));
+    }
+
+    /// #9342: beside a block that only another folder shows, a verdict from before did not read a feed. Its text is not written again.
+    #[test]
+    fn a_path_in_no_folder_beside_a_block_of_another_folder_reads_stale_once_more() {
+        use crate::commands::{CreateOperation, CreatePatternFolder};
+        use crate::schema::PatternKind;
+        let w = world(19.0);
+        let mut h = History::default();
+        // A folder after "Out" shows its block with no path of its own.
+        for name in ["Out", "In"] {
+            h.execute(&w, CreateOperation::new(&w, name, "EM8", SrcRef::Stock, face(11.0, None)).expect("operation"));
+        }
+        let shown = |others: &Result<Vec<[f64; 3]>, String>| {
+            let mut d = std::hash::DefaultHasher::new();
+            write_shown(&w, "Out", None, (&face(11.0, None), others), false, &mut d);
+            d.finish()
+        };
+        let none = std::hash::DefaultHasher::new().finish();
+        assert_eq!(shown(&crate::rest::places_of_others(&w, "Out", None)), none, "no folder: kept");
+        let kind = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: 90.0 };
+        h.execute(&w, CreatePatternFolder::new(&w, &kind, Default::default(), &["In".to_owned()]).expect("folder"));
+        let others = crate::rest::places_of_others(&w, "Out", None);
+        let mut before = std::hash::DefaultHasher::new();
+        before.write(b"blocks-of-other-folders-9280");
+        others.iter().flatten().flatten().for_each(|v| before.write_u64(v.to_bits()));
+        crate::rest::write_ahead(&w, "Out", None, &mut before);
+        assert!(shown(&others) != none && shown(&others) != before.finish(), "stale");
     }
 
     /// #9350: a path on a stock that leans to the tool reads Stale one time. An
