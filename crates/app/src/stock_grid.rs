@@ -3,28 +3,26 @@
 use crate::geometry::Triangle;
 use crate::stock_sim::{Dexel, auto_cell};
 
-/// The document's stock, as an axis-aligned grid in world. Box and
-/// cylinder use analytic grids translated to the `Stock` entity's place.
-/// A laid cylinder uses its round vertical sections (#2758); a stock
-/// off the machine axes is refused. Model
-/// stock builds from its own world facets, the same mesh the viewport
-/// draws. `simulate_document` and re-machining (M3.1 D) read the stock
-/// through this law - one builder, two consumers, so a rest mask and
-/// the deviation verdict always describe the same solid.
-pub fn stock_grid(
+/// The stock a setup's program is cut from (#8681).
+///
+/// A setup that takes its stock from the one before it, when that carry is
+/// refused, fails closed with the refusal: it does not fall through to the
+/// old copy. An old copy reads the block it takes over, turned into this
+/// setup. One [`crate::stock_follow::sim_frame`] call, shared by every reader.
+pub(crate) fn resolved_stock(
     world: &flecs_ecs::prelude::World,
     setup: Option<&str>,
-    tool_r: f64,
-) -> Result<Dexel, String> {
+) -> Result<(flecs_ecs::prelude::Entity, crate::stock::StockShape, crate::schema::Location), String> {
     use crate::geometry::transform_point;
-    use crate::stock::StockShape;
     use crate::model;
-
-    // #8681: an old copy is not the stock on the machine. Read the block this
-    // setup takes over, placed in this setup's frame. A copy that still matches
-    // stays on its own entity, so an unchanged document builds the same grid.
-    let (stock_e, at) = if super::route::copy_is_old(world, setup)
-        && let Some((origin, _, turn)) = crate::setup_stock::carried_origin_stock(world, setup)
+    let carried = crate::setup_stock::carried_origin_stock(world, setup);
+    if crate::setup_stock::uses_carried_stock(world, setup) && carried.is_none() {
+        return Err(crate::setup_stock::carry_refusal_for(world, setup).unwrap_or_else(|| {
+            "the setup takes its stock from the one before it, and that carry is refused".into()
+        }));
+    }
+    let (stock_e, placed) = if super::route::copy_is_old(world, setup)
+        && let Some((origin, _, turn)) = carried
         && let Some(e) = crate::setup::stock_entity(world, Some(&origin))
     {
         let at = model::transform_of(world, &e).unwrap_or_default();
@@ -35,27 +33,60 @@ pub fn stock_grid(
         (e, placed)
     } else {
         let stock_name = crate::setup::stock_entity_name(world, setup);
-        let stock_e = model::find_by_name(world, &stock_name)
-            .ok_or_else(|| format!("no stock '{stock_name}' - the program sim judges material, not air"))?;
+        let stock_e = model::find_by_name(world, &stock_name).ok_or_else(|| {
+            format!("no stock '{stock_name}' - the program sim judges material, not air")
+        })?;
         (stock_e, model::transform_of(world, &stock_e).unwrap_or_default())
     };
-    let shape = model::stock_def_of(world, &stock_e)
-        .ok_or("the stock entity lost its shape")?;
-    // #2177: a square-turned stock is its unturned twin; oblique refused.
-    let (shape, loc) = crate::stock_follow::sim_frame(&shape, at)?;
+    let shape = model::stock_def_of(world, &stock_e).ok_or("the stock entity lost its shape")?;
+    let (shape, loc) = crate::stock_follow::sim_frame(&shape, placed)?;
+    Ok((stock_e, shape, loc))
+}
+
+/// Facets of `stock_e` placed by `loc`, the frame [`resolved_stock`] returns.
+pub(crate) fn placed_facets(
+    world: &flecs_ecs::prelude::World,
+    stock_e: &flecs_ecs::prelude::Entity,
+    loc: &crate::schema::Location,
+) -> Vec<Triangle> {
+    use crate::geometry::transform_point;
+    use crate::model;
+    model::facets_of(world, stock_e)
+        .unwrap_or_default()
+        .iter()
+        .map(|t| {
+            Triangle::new(
+                transform_point(t.a, loc.pos, loc.rot),
+                transform_point(t.b, loc.pos, loc.rot),
+                transform_point(t.c, loc.pos, loc.rot),
+            )
+        })
+        .collect()
+}
+
+/// The document's stock, as an axis-aligned grid in world. Box and
+/// cylinder use analytic grids translated to the `Stock` entity's place.
+/// A laid cylinder uses its round vertical sections (#2758); a stock
+/// off the machine axes is refused. Model
+/// stock builds from its facets placed in that same frame.
+/// `simulate_document` and re-machining (M3.1 D) read the stock
+/// through this law - one builder, two consumers, so a rest mask and
+/// the deviation verdict always describe the same solid.
+pub fn stock_grid(
+    world: &flecs_ecs::prelude::World,
+    setup: Option<&str>,
+    tool_r: f64,
+) -> Result<Dexel, String> {
+    use crate::geometry::transform_point;
+    use crate::stock::StockShape;
+
+    // #8681: one resolution for the grid, the bounds and the carried body.
+    let (stock_e, shape, loc) = resolved_stock(world, setup)?;
     let axis = transform_point(crate::geometry::Point3::new(0.0, 0.0, 1.0), crate::geometry::Point3::ZERO, loc.rot);
     let laid = matches!(shape, StockShape::Cylinder { .. }) && axis.z.abs() < 0.5;
     let along_x = axis.x.abs() > 0.5;
     let stock_facets: Vec<Triangle> = match &shape {
-        StockShape::FromModel { .. } => model::facets_of(world, &stock_e)
-            .unwrap_or_default()
-            .iter()
-            .map(|t| Triangle::new(
-                transform_point(t.a, loc.pos, loc.rot),
-                transform_point(t.b, loc.pos, loc.rot),
-                transform_point(t.c, loc.pos, loc.rot),
-            ))
-            .collect(),
+        StockShape::FromModel { .. } => placed_facets(world, &stock_e, &loc),
         _ => Vec::new(),
     };
     let (span_x, span_y) = match &shape {
@@ -127,21 +158,9 @@ pub fn stock_bounds(
     setup: Option<&str>,
 ) -> Option<(crate::geometry::Point3, crate::geometry::Point3)> {
     use crate::geometry::{Point3, transform_point};
-    use crate::model;
     use crate::stock::StockShape;
-    // The same block `stock_grid` builds when the saved copy is old (#8681):
-    // the taken-over stock, in this setup's frame, not the copy.
-    if super::route::copy_is_old(world, setup)
-        && let Some((_, b, _)) = crate::setup_stock::carried_origin_stock(world, setup)
-    {
-        let finite = |q: Point3| q.x.is_finite() && q.y.is_finite() && q.z.is_finite();
-        if finite(b.min) && finite(b.max) && b.min.x <= b.max.x && b.min.y <= b.max.y && b.min.z <= b.max.z {
-            return Some((b.min, b.max));
-        }
-    }
-    let stock_e = model::find_by_name(world, &crate::setup::stock_entity_name(world, setup))?;
-    let shape = model::stock_def_of(world, &stock_e)?;
-    let (shape, loc) = crate::stock_follow::sim_frame(&shape, model::transform_of(world, &stock_e).unwrap_or_default()).ok()?;
+    // The same block `stock_grid` builds (#8681): refused and oblique are none.
+    let (stock_e, shape, loc) = resolved_stock(world, setup).ok()?;
     let p = loc.pos;
     let (lo, hi) = match &shape {
         StockShape::Box { dx, dy, dz } => (Point3::new(p.x - dx * 0.5, p.y - dy * 0.5, p.z), Point3::new(p.x + dx * 0.5, p.y + dy * 0.5, p.z + dz)),
@@ -157,10 +176,9 @@ pub fn stock_bounds(
         }
         StockShape::FromModel { .. } => {
             let mut b = (Point3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY), Point3::new(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
-            for t in model::facets_of(world, &stock_e)?.iter() {
+            for t in placed_facets(world, &stock_e, &loc) {
                 for v in [t.a, t.b, t.c] {
-                    let w = transform_point(v, loc.pos, loc.rot);
-                    b = (Point3::new(b.0.x.min(w.x), b.0.y.min(w.y), b.0.z.min(w.z)), Point3::new(b.1.x.max(w.x), b.1.y.max(w.y), b.1.z.max(w.z)));
+                    b = (Point3::new(b.0.x.min(v.x), b.0.y.min(v.y), b.0.z.min(v.z)), Point3::new(b.1.x.max(v.x), b.1.y.max(v.y), b.1.z.max(v.z)));
                 }
             }
             b
@@ -177,14 +195,9 @@ pub fn stock_box_xy(
     world: &flecs_ecs::prelude::World,
     setup: Option<&str>,
 ) -> Option<(f64, f64, f64, f64)> {
-    use crate::model;
     use crate::stock::StockShape;
-    let stock_name = crate::setup::stock_entity_name(world, setup);
-    let stock_e = model::find_by_name(world, &stock_name)?;
-    let shape = model::stock_def_of(world, &stock_e)?;
-    let (StockShape::Box { dx, dy, .. }, loc) =
-        crate::stock_follow::sim_frame(&shape, model::transform_of(world, &stock_e).unwrap_or_default()).ok()?
-    else {
+    let (_, shape, loc) = resolved_stock(world, setup).ok()?;
+    let StockShape::Box { dx, dy, .. } = shape else {
         return None;
     };
     if !(dx.is_finite() && dy.is_finite() && dx > 0.0 && dy > 0.0 && loc.pos.x.is_finite() && loc.pos.y.is_finite()) {
@@ -192,3 +205,7 @@ pub fn stock_box_xy(
     }
     Some((loc.pos.x - dx * 0.5, loc.pos.x + dx * 0.5, loc.pos.y - dy * 0.5, loc.pos.y + dy * 0.5))
 }
+
+#[cfg(test)]
+#[path = "stock_grid_8681_tests.rs"]
+mod tests;

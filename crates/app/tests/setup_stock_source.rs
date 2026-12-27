@@ -36,6 +36,9 @@ use camcraft_app::world::new_world;
 #[path = "setup_stock_source/stock_proposal.rs"]
 mod stock_proposal;
 
+#[path = "setup_stock_source/old_copy_8681.rs"]
+mod old_copy_8681;
+
 const TOOL: &str = "EM-0400-2FL";
 
 fn face(cut_z: f64) -> OpParams {
