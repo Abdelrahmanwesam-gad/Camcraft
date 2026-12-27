@@ -159,3 +159,41 @@ open.
 function (`posting::nose::cut_way`); the lead check is one function
 (`posting::nose::checked_lead`); main's decision is kept in one module
 (`operation::generate::shadow`), which can go once main's walk is gone.
+
+## #8351 - Generation runs the #9212 alone pass again (BLOCKER repair)
+
+**Decided.** `collect_generating` (`operation/generate/shadow.rs`) routes
+through `operation::collect_job` instead of calling `job::collect_walk`
+directly. Main moved `collect_job` to `operation/member.rs` (#9242) and
+the alone pass hangs on it. The merge of main into this branch had no
+textual conflict in `shadow.rs` (a new file of this branch), so
+generation kept calling `collect_walk`: `job.alone` stayed `None`,
+`run_job` skipped the #9212 alone pass, and the carried-stock refusals
+of a folder member (drill_prior cut_carry) never ran. The post was not
+blocked (worker-3 proved it, coor seq 202464; the pre-read of mkinney,
+comment 8109888854, traced the path). `collect_job` is the drop-in: its
+main job is `collect_one`, which is `collect_walk(..., None)`, the call
+`shadow.rs` made before. The two pins that read the alone pass turn
+green: `f0_pattern_ahead::first::a_pilot_that_is_too_narrow_stays_refused`
+and `..._stock_that_cannot_be_read_stays_refused_with_many_copies` (both
+red at the merge head, in the shield).
+
+- `posting_streams.rs` came back under the 400-line law: the test-only
+  `trace` module moved to `posting_streams_trace.rs` through `#[path]`,
+  the seam the file already uses for its test module. No production
+  logic changed.
+
+**Why.** The function's own doc comment names `collect_job` as its door.
+The bypass disabled a safety refusal; the repair restores main's
+behaviour for every generated operation, and the shadow of a turned op
+still rides on the job the post runs.
+
+**Considered and dropped.**
+- Copying the alone logic into `shadow.rs`: two readers of the #9212
+  door would then exist, the class this repair removes.
+- Extracting the shared `stock_turn_radius` helper to cut the lines of
+  `posting_streams.rs`: it touches the production logic of both readers;
+  the test-module split meets the law with no behaviour change.
+
+**Cost to change.** The generation entry is one call; when main moves
+`collect_job` again, the same line follows.
