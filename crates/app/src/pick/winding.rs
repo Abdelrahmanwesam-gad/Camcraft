@@ -24,8 +24,10 @@ use std::sync::Arc;
 
 use crate::geometry::{Point3, Triangle, shared_edge};
 
+mod closed;
 mod heal;
 mod weld;
+pub use closed::open_at;
 pub use heal::{Healed, healed};
 use weld::{WELD_TOL_MM, Welder, root, union};
 
