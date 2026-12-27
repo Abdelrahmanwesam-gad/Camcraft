@@ -431,8 +431,12 @@ on the council issue; a result is on the PR or the issue that it is about.
   has to search for the agent of a commit.
   - When a record shows that a member opened a PR, wrote a commit of it,
     or reviewed or audited it itself, it was outside its role: it has no
-    vote on that PR. The caller names it in
-    the question and does not count a reply of it.
+    vote on that PR. The caller names it in the question and does not
+    count a reply of it. The agent that finds the record tells the member
+    in one `coor` line with the link. The member hands the work to a
+    worker, corrects its own instructions (its notes, its start text, its
+    loop) so that it does not occur again, and answers with what it
+    changed. If a process file caused it, it opens an issue.
   - On a question without a PR, the member whose own act the question is
     about has no vote.
   - A question about the group as a whole puts no member in conflict. In

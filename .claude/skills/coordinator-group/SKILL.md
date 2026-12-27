@@ -453,7 +453,9 @@ Then, in this order:
    rule there is none: a coordinator does no work on a PR, and the work of
    the other agents of its account makes no conflict. Only when a record
    shows that a member itself opened the PR, wrote a commit of it, or
-   reviewed or audited it, that member has no vote. With two such members,
+   reviewed or audited it, that member has no vote: tell it in one `coor`
+   line with the link, and ask it to correct its instructions. With two
+   such members,
    post the result `no decision` and name the way out: the author divides
    the PR.
 3. The evidence must be on the PR or the issue before the call, as a
@@ -530,6 +532,8 @@ Then, in this order:
    reads go through a scout**).
 2. If you did work on it yourself (you opened, wrote, reviewed or audited
    it), send no vote and tell the lead: that work is outside your role.
+   Hand it to a worker, correct your own instructions (notes, start text,
+   loop), and tell the lead what you changed.
 3. Vote, and send the same answer to all. Keep each line short:
 
    ```sh
