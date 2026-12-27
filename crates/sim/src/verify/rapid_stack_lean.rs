@@ -34,6 +34,10 @@
 //! that is not finite, a lattice of too many points, a rapid too long for the
 //! pose count) proves nothing: the rapid is named.
 //!
+//! A straight rapid out of a cut, under its pose, may scrape the wall of that
+//! cut by [`SCRAPE`]: over its widest line a leaning cutter leaves the wall
+//! standing, and a lift up Z goes through it.
+//!
 //! Limits. A sliver of stock that is thinner than half a cell can pass between
 //! the points of the lattice. A cut of this path is a vertical disc of the
 //! cutter's radius about its tip, also where the feed leaned, as law (c) reads
@@ -70,6 +74,9 @@ const STEP: f64 = 0.5;
 /// The ladder that the overhang planes are rounded up to, mm
 /// ([`super::rapids_posed`]'s).
 const PLANE: f64 = 0.5;
+/// How far the flutes may scrape the wall of the cut that a straight rapid comes
+/// out of, mm: the finest cell of the lattice, which is what this law resolves.
+const SCRAPE: f64 = 0.2;
 /// Off-axis travel that a withdrawal along the axis may carry, mm: rounding.
 const LIFT_TOL: f64 = 1e-6;
 
@@ -81,6 +88,8 @@ type At = (Point3, [f64; 3]);
 /// The tool as this law reads it.
 struct Tool {
     flutes: Option<Flutes>,
+    /// The flutes less [`SCRAPE`], for a rapid out of a cut.
+    scraped: Option<Flutes>,
     stack: Vec<Band>,
 }
 
@@ -88,6 +97,8 @@ struct Tool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Part {
     Flutes,
+    /// The flutes of a rapid straight out of a cut ([`edge_of`]).
+    Scraped,
     Stack,
 }
 
@@ -98,14 +109,23 @@ impl Tool {
         if matches!(cx.mode, Mode::Undercut | Mode::Radial | Mode::Rotary | Mode::Revolve) {
             return None;
         }
-        let grow = cx.model_excess.max(0.0) - cx.gouge_tol.min(0.5 * cx.tool.radius);
-        Some(Self { flutes: Flutes::of(&Cutter::judged(cx.tool, cx.cutter), grow), stack: bands(cx) })
+        let flutes = |less: f64| Flutes::of(&Cutter::judged(cx.tool, cx.cutter), cx.model_excess.max(0.0) - less.min(0.5 * cx.tool.radius));
+        Some(Self { flutes: flutes(cx.gouge_tol), scraped: flutes(cx.gouge_tol + SCRAPE), stack: bands(cx) })
     }
+}
 
-    /// The flutes as a band: their cylinder.
-    fn cylinder(&self) -> Option<Band> {
-        self.flutes.as_ref().map(|f| (0.0, f.r, f.len))
-    }
+/// The flutes as a band: their cylinder.
+fn cylinder(flutes: Option<&Flutes>) -> Option<Band> {
+    flutes.map(|f| (0.0, f.r, f.len))
+}
+
+/// How the flutes of rapid `i` are read: less [`SCRAPE`] on a straight rapid
+/// that starts where a cut under the same pose ended (as #4855 lets an edge
+/// keep the engagement of its cut), in full on each other one.
+fn edge_of(path: &Toolpath, i: usize, pose: (Pose, Pose)) -> Part {
+    let cut = i.checked_sub(1).and_then(|j| path.moves.get(j));
+    let out = path.moves.get(i).zip(cut).is_some_and(|(m, c)| m.arc.is_none() && c.kind != MoveKind::Rapid && c.to == m.from);
+    if out && midpose::change(pose.0, pose.1).is_none() { Part::Scraped } else { Part::Flutes }
 }
 
 /// The shank and holder bands, each radius grown by the model excess and less
@@ -211,11 +231,13 @@ enum Reading<'f> {
 }
 
 fn read<'f>(m: &Move, pose: (Pose, Pose), tool: &'f Tool, part: Part, cx: &VerifyContext) -> Reading<'f> {
-    let (bands, flutes) = match part {
-        Part::Flutes => (tool.cylinder().into_iter().collect(), tool.flutes.as_ref()),
-        Part::Stack => (tool.stack.clone(), None),
+    let flutes = match part {
+        Part::Flutes => tool.flutes.as_ref(),
+        Part::Scraped => tool.scraped.as_ref(),
+        Part::Stack => None,
     };
-    if bands.is_empty() && part == Part::Flutes {
+    let bands = if part == Part::Stack { tool.stack.clone() } else { cylinder(flutes).into_iter().collect() };
+    if bands.is_empty() && part != Part::Stack {
         return Reading::Clear;
     }
     let reach = bands.iter().map(|&(above, _, len)| above + len).fold(0.0, f64::max);
@@ -226,10 +248,10 @@ fn read<'f>(m: &Move, pose: (Pose, Pose), tool: &'f Tool, part: Part, cx: &Verif
     let excess = cx.model_excess.max(0.0);
     if let Some((a, run)) = withdraws(m, pose) {
         // One reading for the whole tool: the flutes are the lowest band.
-        if part == Part::Flutes {
+        if part != Part::Stack {
             return Reading::Clear;
         }
-        let whole: Vec<Band> = tool.cylinder().into_iter().chain(bands).collect();
+        let whole: Vec<Band> = cylinder(tool.flutes.as_ref()).into_iter().chain(bands).collect();
         return match low_bands(&far_ends(&whole, run), None, &[(m.from, a)], excess, top) {
             None => Reading::Unread,
             Some(p) if p.is_empty() => Reading::Clear,
@@ -258,7 +280,7 @@ pub fn leaning_stack_suspects(path: &Toolpath, cx: &VerifyContext) -> Vec<usize>
     let poses = midpose::poses(path);
     let rapids = path.moves.iter().zip(poses).enumerate().filter(|(_, (m, pose))| reads(m, *pose));
     let low = |m: &Move, pose, part| !matches!(read(m, pose, &tool, part, cx), Reading::Clear);
-    rapids.filter(|(_, (m, pose))| low(m, *pose, Part::Flutes) || low(m, *pose, Part::Stack)).map(|(i, _)| i).collect()
+    rapids.filter(|&(i, (m, ref pose))| low(m, *pose, edge_of(path, i, *pose)) || low(m, *pose, Part::Stack)).map(|(i, _)| i).collect()
 }
 
 /// Name each of the `suspects` ([`leaning_stack_suspects`]) whose flutes, shank
@@ -298,7 +320,7 @@ pub fn leaning_stack_hits(
         };
         if hit(Part::Stack) {
             warns.push(Warning::ShankHit { at: i, part: false, point: None, short_mm: 0.0 });
-        } else if hit(Part::Flutes) {
+        } else if hit(edge_of(path, i, pose)) {
             warns.push(Warning::RapidInStock { at: i });
         }
     }

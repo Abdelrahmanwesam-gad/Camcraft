@@ -135,6 +135,27 @@ fn a_rapid_out_of_the_slot_of_a_leaning_feed_is_named() {
     assert_eq!(w, vec![Warning::RapidInStock { at: 0 }], "a later cut is no alibi");
 }
 
+/// The tool lies along Y, `deep` under the top, and lifts straight up at the end
+/// of its slot. The wall there is wider over the middle of the tool: by
+/// `3 - sqrt(9 - deep^2)` at the top, 0.17 mm for 1.0 and 0.76 mm for 2.0.
+#[test]
+fn a_lift_out_of_a_cut_may_scrape_its_wall_by_a_fifth_of_a_millimetre() {
+    let run = |deep: f64, between: &[(f64, f64)]| {
+        let z = 20.0 - deep;
+        let along = |kind, x0: f64, x1: f64| go(kind, (x0, -4.0, z), (x1, -4.0, z), lean(90.0));
+        let mut moves = vec![along(MoveKind::Feed, -15.0, 10.0)];
+        moves.extend(between.iter().map(|&(x0, x1)| along(MoveKind::Rapid, x0, x1)));
+        moves.push(go(MoveKind::Rapid, (10.0, -4.0, z), (10.0, -4.0, 40.0), lean(90.0)));
+        let at = moves.len() - 1;
+        let w = last(moves, 10.0, None);
+        assert!(w.is_empty() || w == [Warning::RapidInStock { at }], "{w:?}");
+        !w.is_empty()
+    };
+    assert!(!run(1.0, &[]), "0.17 mm");
+    assert!(run(2.0, &[]), "0.76 mm");
+    assert!(run(1.0, &[(10.0, -15.0), (-15.0, 10.0)]), "0.17 mm, and no cut ends there");
+}
+
 /// At 45 degrees a flat end is 2.12 mm under its tip and a ball 0.88 mm.
 #[test]
 fn the_real_tip_is_read() {

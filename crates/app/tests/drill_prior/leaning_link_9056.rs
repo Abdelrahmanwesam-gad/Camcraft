@@ -154,10 +154,15 @@ fn a_leaning_link_that_clears_the_stock_is_not_named() {
 /// What the post gate said of this job before #9056: law (c3) reads the whole
 /// turn from edge to edge on the second plunge, whatever the link does, and
 /// refuses it. So the link was held by a finding on a different move.
+///
+/// #9395 names two more rapids: the lift up Z out of each edge. The ball lies
+/// 60 degrees over, cut the block up to Z 23.2 beside its wall, and lifts
+/// through the 0.4 mm of raw block that stands over it to Z 30.
 #[test]
 fn the_turn_to_the_second_edge_holds_this_job_with_a_clear_link_too() {
     let done = run(12.0, 45.0, false);
     let plunge = done.link + 2;
-    assert_eq!((done.rapids, done.cuts), (vec![], vec![Warning::SweepHit { at: plunge, part: true }]));
+    let lift = |at| Warning::RapidInStock { at };
+    assert_eq!((done.rapids, done.cuts), (vec![], vec![Warning::SweepHit { at: plunge, part: true }, lift(done.link - 1), lift(plunge + 2)]));
     assert!(done.posted.is_err());
 }

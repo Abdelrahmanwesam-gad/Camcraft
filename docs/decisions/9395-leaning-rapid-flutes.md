@@ -18,6 +18,16 @@
 - That air is counted for the shank and the holder too: it is the same metal.
 - On a run up the own axis the far end of the flutes is one more far end. Its
   finding is `ShankHit`, as for the other bands of that run.
+- A straight rapid that starts where a cut under the same pose ended may scrape
+  the wall of that cut by 0.2 mm (`SCRAPE`). A tool that lies over leaves the
+  wall standing over its widest line, so a lift up Z goes through it. The swarf
+  and flowline jobs of the test suite lift like that and scrape 0.18 mm or less
+  of raw stock. They keep their verdict. 0.2 mm is the finest cell of the law's
+  lattice, and #4855 lets the edge keep the engagement of its cut on the part in
+  the same way. Each other rapid is read in full.
+- A lift that scrapes more is refused. A Multi-Axis Contour that leans 60 degrees
+  over an edge with 5 mm of raw stock over the part does that: 0.4 mm wide and
+  6.8 mm high. The job that shows it was refused before for a different move.
 - Each multi-axis operation that is not a rotary one is stale one time
   (`stamp_9395`), as in #9056.
 
@@ -37,7 +47,12 @@ stock, and where the flutes lean into stock beside which the tip stands.
   work for each rapid. A list of poses for the one column that is in question
   gives the same answer.
 
-**Not covered.** The disc of a leaning feed can hide metal that its flutes left:
+- No finding on a lift out of a cut: it hides the 0.4 mm lift above, and a deeper
+  one. No allowance: it refuses swarf jobs for a scrape of 0.18 mm.
+
+**Not covered.** A scrape of 0.2 mm or less on a lift out of a cut is in the
+stock and gives no finding. What goes past the 0.2 mm is found on the lattice, so
+a strip of it that is thinner than half a cell can pass too. The disc of a leaning feed can hide metal that its flutes left:
 the column over its tip counts as cut. #9056 has the same limit. A sliver of
 stock thinner than half a cell can pass between the points of the lattice.
 
