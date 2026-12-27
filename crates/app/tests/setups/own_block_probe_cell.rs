@@ -5,9 +5,10 @@
 //! Provenance: our own blocks, our own numbers (the rows of the review of PR #9368).
 
 use super::own_block_copy_off::{copied, probe_target_z};
+use super::own_block_path::post;
 use super::own_block_probed::{carried, hold, job};
 use super::{CreateOperation, Height, History, OpParams, SrcRef, catalog_tool, model};
-use camcraft_app::commands::{ActivateSetup, AddTool, RegenerateProgram, SetSetupProbeWorkOffset, SetSetupWorkOffset};
+use camcraft_app::commands::{ActivateSetup, AddTool, EditOperationParams, RegenerateProgram, SetSetupProbeWorkOffset, SetSetupWorkOffset};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::links::Links;
 use camcraft_app::machining3d::Entry3D;
@@ -60,6 +61,19 @@ fn the_wall_of_a_large_cutter_beside_the_touch_is_not_its_height() {
         let z = probe_target_z(&world);
         assert!((z - FLOOR).abs() < 1e-4, "folder, own stock {own_stock}: Z{z}");
     }
+}
+
+/// With no folder ahead a carried probe has the reader of before #9266, so an old
+/// cache with the same stamp has the same height. The two readers differ for a cut
+/// that is suppressed: the old one still counts it, and the post holds the job.
+#[test]
+fn a_carried_probe_with_no_folder_keeps_its_reader() {
+    let world = probed_after(1.5, false);
+    let mut h = History::default();
+    h.execute(&world, EditOperationParams::with_suppressed(&world, "Wide", true).expect("suppress"));
+    let z = probe_target_z(&world);
+    assert!((z - FLOOR).abs() < 1e-4, "Z{z}");
+    assert!(post(&world).is_err(), "the cut is not in the program");
 }
 
 /// The other side: where the touch is on the wall, the block stands to its top.

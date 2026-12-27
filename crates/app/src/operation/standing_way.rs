@@ -222,10 +222,11 @@ fn uncut_where_unread(world: &World, before: &[(String, Entity)], setup: Option<
 /// Stock that stands and cannot be read.
 pub(super) fn stocks(world: &World, first: &str, before: &[(String, Entity)], setup: Option<&str>) -> Result<Vec<Dexel>, String> {
     let mut out = Vec::new();
-    for start in entered_uncut(world, before, setup) {
+    let sim = crate::rest::standing_stock(world, first, setup, f64::INFINITY);
+    for start in entered_uncut(world, before, setup, sim.is_err()) {
         out.extend(walk(world, before, setup, start)?);
     }
-    out.extend(match crate::rest::standing_stock(world, first, setup, f64::INFINITY) {
+    out.extend(match sim {
         Ok(grid) => grid,
         // The sim refuses the clip (a block from a model) or a cut before it.
         // What it cannot cut stands: more stock, never less.
@@ -236,8 +237,10 @@ pub(super) fn stocks(world: &World, first: &str, before: &[(String, Entity)], se
 
 /// The places of the setups that the program enters, on the block that `setup`
 /// is in, before the first setup with a cut that the simulation counts. The
-/// simulation starts at that cut, so it does not have their blocks.
-fn entered_uncut(world: &World, before: &[(String, Entity)], setup: Option<&str>) -> Vec<usize> {
+/// simulation starts at that cut, so it does not have their blocks. With
+/// `refused` there is no simulation: no cut is its start, and each block that the
+/// program enters is read (#9266, a pattern folder over a cap).
+fn entered_uncut(world: &World, before: &[(String, Entity)], setup: Option<&str>, refused: bool) -> Vec<usize> {
     let names = crate::setup::names(world);
     let index = |name: Option<String>| names.iter().position(|n| Some(n) == name.as_ref());
     let Some(last) = index(setup.map(str::to_owned)) else { return Vec::new() };
@@ -265,7 +268,8 @@ fn entered_uncut(world: &World, before: &[(String, Entity)], setup: Option<&str>
             crate::pattern_folder::member_problem(world, &op.0, &op.1).is_some()
                 || crate::pattern_folder::enabled_offsets(&def).is_empty()
         });
-        !folder_skips
+        !refused
+            && !folder_skips
             && plan_ops(world, std::slice::from_ref(op)).is_ok_and(|planned| planned.iter().any(|p| !p.moves.is_empty()))
     };
     let first_cut = entered.iter().find(|(_, op)| cuts(op)).map_or(last, |(at, _)| *at);
