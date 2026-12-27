@@ -5,9 +5,13 @@
 //! reads the part's own facets as the metal above Top of Part, and a
 //! straight feed plunge into that metal is refused by name instead of
 //! posting silently. A cache made before with such a tool and setup
-//! reads Stale once. A centre-cutting tool, a setup that declares stock
-//! (its own, or the carried origin's), and every other kind keep their
-//! stamp.
+//! reads Stale once. A posed tilted operation whose reading can hold
+//! back also salts the digest of the operations-ahead chain (absent
+//! while nothing ahead cuts): the held-back reading reads the part's
+//! own facets with no grid to acquit against, so deleting the
+//! operation ahead must leave the cache Stale. A centre-cutting tool,
+//! a setup that declares stock (its own, or the carried origin's), and
+//! every other kind keep their stamp.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the
 //! #7469 pattern); no vendor material.
 
@@ -60,8 +64,10 @@ const fn skip_salt() -> bool {
     false
 }
 
-/// Write the #9441 salt into `h` where the law moved.
-pub(in crate::operation) fn write(world: &World, tool_name: &str, setup: Option<&str>, params: &OpParams, h: &mut std::hash::DefaultHasher) {
+/// Write the #9441 salt into `h` where the law moved, and - for a posed
+/// operation the reading can hold back - the digest of the
+/// operations-ahead chain that the held-back reading now depends on.
+pub(in crate::operation) fn write(world: &World, op_name: &str, tool_name: &str, setup: Option<&str>, params: &OpParams, h: &mut std::hash::DefaultHasher) {
     if skip_salt() || !applies(params) || declared_stock(world, setup) {
         return;
     }
@@ -70,6 +76,25 @@ pub(in crate::operation) fn write(world: &World, tool_name: &str, setup: Option<
         .is_some_and(|t| !t.center_cutting);
     if not_centre_cutting {
         h.write(b"no-stock-part-facets-9441");
+        // #9441 review (PR #9475): a posed operation that reads no prior
+        // (`reads_prior` false - a tilted area kind other than Pocket3D
+        // or Drill) digests no ahead term of its own: the R term falls
+        // to the carried digest, and that is None in a chain that
+        // crosses no setup. The reading now holds back on a program
+        // ahead (`doubted`), so the verdict depends on that program -
+        // but deleting or suppressing it would leave the stamp, and
+        // the cached path that feeds into metal standing again, under
+        // `Ok`. Write the chain's digest here, the term an unposed
+        // operation's stamp already carries: the operation reads Stale
+        // and the post refuses until it is generated again. The term is
+        // absent while no operation ahead cuts (`prior_digest` gives
+        // None - the inert-data law).
+        if !super::drill_prior::reads_prior(params)
+            && let Some(digest) = crate::rest::ahead::stepdown_digest(world, op_name, setup, params)
+        {
+            h.write(b"9441-ahead");
+            h.write_u64(digest);
+        }
     }
 }
 
@@ -223,6 +248,6 @@ mod tests {
     #[test]
     fn the_stamp_writes_the_salt() {
         let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/operation/stamp.rs")).expect("stamp.rs");
-        assert!(src.contains("stamp_9441::write(world, tool_name, setup, params, &mut h)"), "stamp.rs must call the #9441 salt");
+        assert!(src.contains("stamp_9441::write(world, op_name, tool_name, setup, params, &mut h)"), "stamp.rs must call the #9441 salt");
     }
 }
