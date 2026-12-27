@@ -243,7 +243,7 @@ mod laws;
 mod live_traverse;
 mod mesh_posed;
 mod mesh_steel;
-mod midpose;
+pub(crate) mod midpose;
 // #5770: program-order rapid-vs-stock check over a Dexel grid.
 mod nc_rapids;
 // #672: the plasma through-cut laws (cut order, kerf crossing, tip-up).
@@ -257,6 +257,8 @@ mod posed_dip;
 mod posed_erode;
 mod posed_gouge;
 mod prior;
+// #7469: law (d4)'s acquittal of a non-centre-cutting feed plunge.
+mod prior_center_cut;
 mod prior_bound;
 // #7112: a mark's depth re-read on the surface the program ahead left.
 mod prior_mark;
@@ -268,8 +270,13 @@ mod probe;
 #[cfg(test)]
 mod probe_meridian_tests;
 mod rapids;
+// #9001: the shank and the holder on a lateral rapid.
+mod rapid_stack;
 mod rapids_posed;
 mod rapids_radial;
+// #9289: the true circle of a round stock.
+mod round_stock;
+pub use round_stock::RoundStock;
 mod reach;
 // #4696: the points law (c) reads along a straight move.
 mod reach_points;
@@ -364,7 +371,7 @@ pub use corner_relief::CornerReliefZone;
 
 pub use avoid::{AVOID_PAD, AVOID_VERIFY_TOL, AvoidItem, AvoidSpec, avoid_hits, avoid_hits_named};
 pub use excess::{band_growth, excess_floor, excess_floor_for, strict_floor, PROMISED_CHORD, WIDE_CHORD_LIMIT};
-pub use first_traverse::{box_top, first_traverse_low, first_traverse_low_swept, swept_top, SweptSteel};
+pub use first_traverse::{box_top, first_traverse_low, first_traverse_low_swept, is_on_top, swept_top, SweptSteel, POSTED_ROUNDING, STEP_OVER_TOP};
 pub use first_traverse_posed::{first_traverse_low_posed, posed_top, PosedTurn, PosedWork};
 pub use live_traverse::{live_first_traverse, LiveHit, LiveSolids, LiveStart, LiveUnjudged};
 pub use nc_rapids::{PlungeChain, PlungeFault, PlungeTool, RapidStockOut, StockRapidSection, simulate_and_check_rapids, simulate_stock_and_spindle};
@@ -383,10 +390,12 @@ pub use flute_reach::{flute_note, flute_reach};
 pub use thread_bore::{CHORD_CREDIT, ThreadBore};
 pub use air::cuts_no_material;
 pub use prior::{acquit_by_prior, acquit_plunge_by_prior, prior_ball_surface, prior_material_top, prior_surface};
+pub use prior_center_cut::{acquit_center_cut_by_prior, MissedZone};
 pub use prior_mark::acquit_marks_by_prior;
 pub use ramp_limit::acquit_ramp_by_prior;
 pub use undercut::acquit_undercut_by_prior;
 pub use prior_traverse::{acquit_traverses_by_prior, prior_band_ceiling, prior_capsule_top, wide_bands, Traverse, WideBand};
+pub use rapid_stack::{closed_solids, rapid_hits, rapid_stack_hits, rapid_stack_suspects, rapid_stack_unproved, rapid_suspects, rapid_unproved, Reads, StandingStock};
 pub use prior_leave::{convict_rapids_through_leave, is_vertical_rapid, part_top_in_disc, LeaveLaw, FEED_NEAR, LEAVE_TOL, VERTICAL_TOL};
 pub use traverse_solids::acquit_traverses_by_solids;
 pub use stock_top::acquit_by_stock_top;

@@ -18,6 +18,7 @@
 pub mod diag;
 pub mod status_reasons;
 pub mod status_text;
+pub mod origin_notice;
 pub mod display_mode;
 pub mod display_quality;
 pub mod draw_list;
@@ -115,6 +116,7 @@ mod radial_view_fixture;
 pub mod locate_pick;
 pub mod model_align_pick;
 pub(crate) mod pick_collectors;
+pub(crate) mod pick_home;
 pub mod move_drag;
 pub(crate) mod transform_target;
 pub mod turn_drag;
@@ -187,6 +189,12 @@ pub mod wcs_circle_pick;
 pub(crate) mod wcs_anchor_z;
 #[cfg(test)]
 mod wcs_anchor_z_tests;
+#[cfg(test)]
+mod wcs_anchor_carried_tests;
+#[cfg(test)]
+mod wcs_origin_proposal_tests;
+#[cfg(test)]
+mod wcs_origin_watch_tests;
 
 #[cfg(test)]
 mod file_pick_tests;

@@ -21,7 +21,7 @@ use camcraft_app::commands::{
     ClearToolpath, DeleteFixture, DeleteOperation, DeleteTool,
     EditOperationLinks, EditOperationParams, History,
     MoveModel, PasteOperation, MarkOperationReviewed, RenameOperation, ReorderOperation, RepairModel,
-    SetFixtureFixed, SetOperationSetup, SetToolNumber, SetUnits, SetWcsOrigin,
+    SetFixtureFixed, SetOperationSetup, SetToolNumber, SetUnits,
     SetWorkMaterial, TagFixture, UntagFixture, from_euler_degrees, theme_of,
 };
 use camcraft_app::cut_recipe::CutRecipe;
@@ -98,6 +98,7 @@ mod tool_rename;
 pub use tool_rename::RenameDraft;
 #[path = "state_tool_drafts.rs"]
 mod tool_drafts;
+#[path = "state_tool_use.rs"] mod tool_use; pub use tool_use::ToolUse;
 #[path = "state_tool_add.rs"] mod tool_add;
 pub use tool_library_dialog::{
     EditorFace, HoldersView, LibraryPage, PreviewMode, ToolCategory, ToolLeave, ToolLibraryView, ToolSection, ToolSource,
@@ -477,9 +478,12 @@ pub enum CommandKind {
         pitch_deg: f64,
         yaw_deg: f64,
     },
+    /// #8281: the WCS on stock box point `cell` (0/1/2 per axis); it then follows the stock.
+    SetWcsStockCell { cell: [usize; 3], roll_deg: f64, pitch_deg: f64, yaw_deg: f64 },
     /// #739: the active setup's WCS on the centre of a picked circular
     /// edge (`SetWcsAtCircleCentre`), at the pane's angles.
     SetWcsCircle { pick: GeoSel, roll_deg: f64, pitch_deg: f64, yaw_deg: f64 },
+    PickedZero { on: crate::wcs_circle_pick::ZeroOf, place: Box<CommandKind> }, // a click of the Origin page
     /// #1720: the active setup's WCS axis flips (X, Y, Z) as one undoable
     /// `SetWcsFlip`; the origin and rotation do not change.
     SetWcsFlip { flip: [bool; 3] },
@@ -488,16 +492,13 @@ pub enum CommandKind {
     /// #6537: the tool library's Catalog Add: `AddTool`, with its speed held to the machine's spindle limit.
     AddCatalogTool { name: String, tool: Tool },
     AddMyTool(String), // flow slice 35: import this tool of the user's own library
+    AddLibraryCopy(Box<camcraft_app::tool_library::LibraryTool>), // an own tool under a free name, whole
+    /// Flow slice 38: put `tool` on an operation, after `add` when the document lacks it.
+    UseTool { at: u64, to: ToolUse, tool: String, add: Option<Box<CommandKind>> },
     /// Tool library: replace a tool entity's numbers (operations read Stale from their stamp).
-    ChangeTool {
-        name: String,
-        tool: Tool,
-    },
+    ChangeTool { name: String, tool: Tool },
     /// #221: set (`Some`) or clear (`None`) a tool's controller number.
-    SetToolNumber {
-        name: String,
-        number: Option<u32>,
-    },
+    SetToolNumber { name: String, number: Option<u32> },
     DeleteTool(String),
     /// #4340: copy a stored tool with its holder and component stack
     /// (`DuplicateTool`) and open the copy in the tool library's editor.
@@ -1308,6 +1309,9 @@ pub struct State {
     /// has no close). The status says it too, but the next click or
     /// command writes over the status; this keeps the reason.
     pub post_refusal: Option<crate::egui_app::post_refusal::PostRefusal>,
+    /// #8281: the last anchored origin a command carried, as a toast that
+    /// stays until closed (the status line's note is replaced at the next write).
+    pub origin_notice: crate::origin_notice::OriginNotice,
     /// #157, #2262: the Debug info panel is in the dock (docked or
     /// floating). Mirrored from the dock each frame by `Workspace::settle`;
     /// view state - never a command.
@@ -1582,9 +1586,9 @@ pub struct State {
     /// chains. Ephemeral view state like the drafts above - the mode is
     /// set from the Operations page radio row, never saved or undone.
     pub geo_pick: GeoPick,
-    /// The Boundary group's pick target (M11.5); `None` routes picks to
-    /// the selection as always.
+    /// The Boundary group's pick target (M11.5); `None`: a pick is the selection's.
     pub boundary_pick: Option<BoundaryPick>,
+    pub(crate) pick_home: Option<crate::pick_home::Home>, // what the armed pick is for
     /// The Setups page's lay-on-a-plane draft (#330); `Some` routes
     /// Face picks into it ahead of the boundary and the selection.
     pub plane_pick: Option<crate::plane_pick::PlanePick>,
@@ -1597,10 +1601,8 @@ pub struct State {
     /// The locate-in-fixture mate draft (#561); `Some` routes Face and
     /// Vertex picks into it ahead of everything else.
     pub locate_pick: Option<crate::locate_pick::LocateDraft>,
-    /// Was the locate form drawn this frame? Reset before the dock, set
-    /// by the form; a draft whose form is off screen is dropped after
-    /// the dock (`locate_pick::sweep`) - a kept draft must never capture
-    /// picks with no form to show them (review of #566).
+    /// Was the locate form drawn this frame? A draft whose form is off screen is
+    /// dropped after the dock (`locate_pick::sweep`, review of #566).
     pub locate_form_drawn: bool,
     /// The Setups page's axes-in-the-plane draft (#557); while it is
     /// collecting, Edge/Vertex picks land in it ahead of everything else.
@@ -1944,6 +1946,15 @@ impl State {
     }
 
     pub(crate) fn run(&mut self, action: CommandKind) {
+        // #8281: every command names the anchored origins it moved, also
+        // when the open page refuses its edits and the command does not run.
+        let watch = camcraft_app::wcs_origin_watch::OriginWatch::take(&self.world);
+        self.run_queued(action);
+        self.tell_moved_origins(&watch);
+    }
+
+    /// [`State::run`] for the queue, whose drain watches the whole batch.
+    pub(crate) fn run_queued(&mut self, action: CommandKind) {
         // The one door of every command: what reads the document, or leaves
         // it, gets the edits of the open operation page first (`op_draft`).
         if let Some(what) = crate::op_draft::needs_the_page(&action, &self.op_ui.name)
@@ -2164,6 +2175,8 @@ impl State {
             CommandKind::SetWcs { pos, roll_deg, pitch_deg, yaw_deg } => {
                 self.dispatch_set_wcs(pos, [roll_deg, pitch_deg, yaw_deg]);
             }
+            CommandKind::SetWcsStockCell { cell, roll_deg, pitch_deg, yaw_deg } => self.dispatch_set_wcs_stock_cell(cell, [roll_deg, pitch_deg, yaw_deg]),
+            CommandKind::PickedZero { on, place } => self.place_picked_zero(&on, *place),
             CommandKind::SetWcsCircle { pick, roll_deg, pitch_deg, yaw_deg } => {
                 self.dispatch_set_wcs_circle(&pick, [roll_deg, pitch_deg, yaw_deg]);
             }
@@ -2175,6 +2188,8 @@ impl State {
             }
             CommandKind::AddCatalogTool { name, tool } => self.add_catalog_tool(&name, tool),
             CommandKind::AddMyTool(name) => self.add_my_tool(&name),
+            CommandKind::AddLibraryCopy(copy) => self.add_library_copy(*copy),
+            CommandKind::UseTool { at, to, tool, add } => self.run_use_tool(at, &to, &tool, add.map(|a| *a)),
             CommandKind::SetToolNumber { name, number } => {
                 match SetToolNumber::new(&self.world, &name, number) {
                     Ok(command) => {
@@ -2539,29 +2554,7 @@ impl State {
                     }
                 }
             }
-            CommandKind::PlaceSetupOrigin { setup, at } => {
-                match camcraft_app::commands::place_setup_origin(&self.world, &setup, &at) {
-                    Ok(location) => match SetWcsOrigin::moved_for_setup(&self.world, &setup, location) {
-                        Ok(command) => {
-                            let label = camcraft_app::setup::wcs_label(&self.world, Some(&setup));
-                            self.history.execute(&self.world, command);
-                            self.doc_version += 1;
-                            *self.status = format!(
-                                "{setup} {label} origin placed: {:.3} {:.3} {:.3} (rotation kept)",
-                                location.pos.x,
-                                location.pos.y,
-                                location.pos.z
-                            );
-                        }
-                        Err(err) => {
-                            self.refuse(ErrorScope::Setup, format!("origin not placed: {err}"));
-                        }
-                    },
-                    Err(err) => {
-                        self.refuse(ErrorScope::Setup, format!("origin not placed: {err}"));
-                    }
-                }
-            }
+            CommandKind::PlaceSetupOrigin { setup, at } => self.dispatch_place_setup_origin(&setup, &at),
             CommandKind::SetOperationSetup { name, setup } => {
                 match SetOperationSetup::new(&self.world, &name, setup.as_deref()) {
                     Ok(command) => {
