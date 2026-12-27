@@ -113,7 +113,7 @@ fn the_nest_of_a_turned_jaw_gives_no_room() {
     for size in [FIXED, CENTRED] {
         for (turn, held) in [(0.0, false), (1.0, true), (-1.0, true)] {
             let mut j = job_of(size, 100.0, Setup { turn, ..nest(31.0, 5.0, 0.0) });
-            let pair = j.pair(44.0, 0.0);
+            let pair = j.pair(42.0, 0.0);
             assert_eq!(names(&j, &pair, "in the soft jaw"), held, "{size}, turned {turn}: {:?}", j.found());
         }
     }
