@@ -1,7 +1,7 @@
 //! The path of each copy of a pattern folder against the finished parts that
 //! stand at the other copies (#9434).
 //!
-//! Provenance: our own law (`docs/decisions/9434-copy-cuts-the-next-part.md`)
+//! Provenance: our own law (`docs/decisions/9434-copy-cuts-next-part.md`)
 //! over the swept solid test of `verify::solid`; the spacing of parts in one
 //! block as general machining practice. No vendor material consulted.
 //!
@@ -21,8 +21,8 @@
 //!   pockets); the moved plate is then solid where the other pocket is. So the
 //!   model is read at a different copy only if the two places are apart.
 //! - **What is a gouge.** In a part that stands apart: any cut. In the plate
-//!   that the copy itself works on: a cut deeper than the same move makes in
-//!   the model at its own place. That covers a chamfer, a mark, a thread and
+//!   that the copy itself works on: a cut deeper, by more than the tolerance,
+//!   than the same move makes in the model at its own place. That covers a chamfer, a mark, a thread and
 //!   the flats of a drawn hole with no list of kinds.
 
 use flecs_ecs::prelude::World;
@@ -42,8 +42,10 @@ use crate::verify::{self, Cutter, Warning};
 const STEP: f64 = 0.25;
 /// Two boxes are apart when they share no more than this, mm.
 const APART: f64 = 1e-6;
-/// The step between two depths that are told apart.
+/// The step between two depths that a message tells apart. No verdict uses it.
 const RATIO: f64 = 1.25;
+/// How near the depth of a move at its own place is read, mm.
+const NEAR: f64 = 1e-3;
 /// The most moves of joined copies in one reading.
 const JOINED: usize = 200_000;
 /// The most refusals of one operation: a folder that is too close hits at
@@ -160,6 +162,9 @@ struct Unread;
 /// A move of the path and the deepest level at which it is still in the part.
 type Deep = (usize, usize);
 
+/// A copy and how far it stands from copy 1.
+type Shift = (u32, [f64; 3]);
+
 /// The solid law over one path, at a ladder of depths.
 struct Judge<'a> {
     path: &'a Toolpath,
@@ -168,6 +173,8 @@ struct Judge<'a> {
     /// last move of one is not the start of the next.
     posed: bool,
     levels: Vec<f64>,
+    /// No cutter is left at this allowance, mm.
+    most: f64,
 }
 
 impl Judge<'_> {
@@ -175,13 +182,40 @@ impl Judge<'_> {
         copies(self.path, &[by], 0.0).ok().filter(|p| p.moves.len() == self.path.moves.len()).ok_or(Unread)
     }
 
-    fn hits(&self, path: &Toolpath, facets: &[Triangle], allow: f64) -> Result<Vec<usize>, Unread> {
-        let law = verify::SolidLaw { step: STEP, allow, hole_walls: false };
+    fn hits(&self, path: &Toolpath, facets: &[Triangle], allow: &[f64]) -> Result<Vec<usize>, Unread> {
+        let law = verify::SolidLaw { step: STEP, allow: GOUGE_TOL, hole_walls: false };
         let at = |w| match w {
             Warning::Gouge { at } | Warning::RapidInPart { at } | Warning::ShankHit { at, .. } => Ok(at),
             _ => Err(Unread),
         };
-        verify::solid_hits(path, facets, self.cutter, &law).into_iter().map(at).collect()
+        verify::solid_hits_each(path, facets, self.cutter, &law, allow).into_iter().map(at).collect()
+    }
+
+    /// The tolerance, for each move of the path.
+    fn plain(&self) -> Vec<f64> {
+        vec![self.levels[0]; self.path.moves.len()]
+    }
+
+    /// What each move may go into the model at a copy: the tolerance, and for
+    /// a move that enters `own` at its own place the depth there as well.
+    fn own_depths(&self, own: &[Triangle]) -> Result<Vec<f64>, Unread> {
+        let floor = self.levels[0];
+        let mut hi = self.plain();
+        let entered = self.hits(self.path, own, &hi)?;
+        let mut lo = hi.clone();
+        entered.iter().for_each(|m| hi[*m] = self.most);
+        let mut gap = if entered.is_empty() { 0.0 } else { self.most - floor };
+        while gap > NEAR {
+            let mid: Vec<f64> = lo.iter().zip(&hi).map(|(l, h)| 0.5 * (l + h)).collect();
+            let deeper = self.hits(self.path, own, &mid)?;
+            for m in &entered {
+                let side = if deeper.binary_search(m).is_ok() { &mut lo } else { &mut hi };
+                side[*m] = mid[*m];
+            }
+            gap *= 0.5;
+        }
+        entered.iter().for_each(|m| hi[*m] += floor);
+        Ok(hi)
     }
 
     /// The moves of the path, moved by `by`, that enter `facets`.
@@ -189,7 +223,7 @@ impl Judge<'_> {
         let path = self.moved(by)?;
         let mut out: Vec<Deep> = Vec::new();
         for (level, allow) in self.levels.iter().enumerate() {
-            let hits = self.hits(&path, facets, *allow)?;
+            let hits = self.hits(&path, facets, &vec![*allow; path.moves.len()])?;
             if hits.is_empty() {
                 break;
             }
@@ -202,9 +236,9 @@ impl Judge<'_> {
         Ok(out)
     }
 
-    /// Which of `shifts` enter `facets` at all: the copies are read as one
-    /// path, so the mesh of a large plate is indexed one time and not for each.
-    fn enter(&self, facets: &[Triangle], shifts: &[(u32, [f64; 3])]) -> Result<Vec<(u32, [f64; 3])>, Unread> {
+    /// Which of `shifts` enter `facets` by more than `allow`, one number for
+    /// each move of the path: the copies are read as one path, so the mesh of a large plate is indexed one time and not for each.
+    fn enter(&self, facets: &[Triangle], shifts: &[Shift], allow: &[f64]) -> Result<Vec<Shift>, Unread> {
         let each = self.path.moves.len().max(1);
         let group = if self.posed { 1 } else { (JOINED / each).max(1) };
         let mut out = Vec::new();
@@ -213,7 +247,7 @@ impl Judge<'_> {
             for (_, by) in some {
                 joined.moves.extend(self.moved(*by)?.moves);
             }
-            let mut found: Vec<usize> = self.hits(&joined, facets, self.levels[0])?.into_iter().map(|m| m / each).collect();
+            let mut found: Vec<usize> = self.hits(&joined, facets, &allow.repeat(some.len()))?.into_iter().map(|m| m / each).collect();
             found.dedup();
             out.extend(found.into_iter().filter_map(|k| some.get(k).copied()));
         }
@@ -265,33 +299,50 @@ pub(crate) fn copy_part_problems(
     let floor = verify::excess_floor_for(GOUGE_TOL, job.material.excess, job.material.file_tolerance).unwrap_or(GOUGE_TOL);
     let ladder = std::iter::successors(Some(floor * RATIO), |v| Some(v * RATIO)).take_while(|v| *v < wide.max(1.0));
     let levels = std::iter::once(floor).chain(ladder).collect();
-    let judge = Judge { path: local.as_ref().unwrap_or(path), cutter: &cutter, posed: turned && frame.is_none(), levels };
+    let judge = Judge { path: local.as_ref().unwrap_or(path), cutter: &cutter, posed: turned && frame.is_none(), levels, most: wide.max(1.0) };
 
     let mut out = Vec::new();
     let at = |copy: u32| format!("{label} copy {copy} ({folder})");
     let unread = |who: &str, what: &str| format!("{who}: its path cannot be checked against {what} - the tool or the model gives no solid to check");
-    let refuse = |who: &str, what: &str, hits: &[Deep]| {
+    let refuse = |who: &str, what: &str, hits: &[Deep], own: Option<&[f64]>| {
         let (m, level) = hits.iter().copied().reduce(|a, b| if b.1 > a.1 { b } else { a })?;
         let deep = judge.levels.get(level).copied().unwrap_or(floor);
         // The moves of a tilted path are its chords here: no number is said.
         let place = if frame.is_some() { String::new() } else { format!(" (move {m})") };
-        Some(format!("{who}: the tool goes {deep:.2} mm or more into {what}{place} - use a larger spacing or a smaller tool, or switch one of the copies off"))
+        let than = own.and_then(|o| o.get(m)).filter(|o| **o > floor).map(|o| format!(", and copy 1 goes {:.2} mm in at its own place", o - floor));
+        let than = than.unwrap_or_default();
+        Some(format!("{who}: the tool goes {deep:.2} mm or more into {what}{place}{than} - use a larger spacing or a smaller tool, or switch one of the copies off"))
     };
 
     // The parts where they are drawn.
     let copy_one_on = !def.disabled_instances.contains(&1);
     let plate_read = matches!(op.params, OpParams::Finish3D { .. }); // its envelope reads the drawn plate (#7262)
-    let mut at_home: Option<Result<Vec<Deep>, Unread>> = None;
+    let mut at_home: Option<Result<Vec<f64>, Unread>> = None;
     for part in &parts {
         let what = if part.own { format!("the part '{}' at copy 1", part.name) } else { format!("the part '{}'", part.name) };
         let on_plate = |by: [f64; 3]| parts.iter().any(|p| p.own && p.bounds.moved(by).shares(part.bounds, 2, APART));
-        let shifts: Vec<(u32, [f64; 3])> = enabled_offsets(def)
+        let shifts: Vec<Shift> = enabled_offsets(def)
             .into_iter()
             .filter(|(_, by)| *by != [0.0; 3] && reach.moved(*by).shares(part.bounds, 3, 0.0))
             .filter(|(_, by)| if on_plate(*by) { !plate_read } else { copy_one_on || !part.own })
             .collect();
-        let near: Vec<(u32, [f64; 3])> = shifts.iter().map(|(n, by)| (*n, turn(*by))).collect();
-        let Ok(found) = judge.enter(&part.facets, &near) else {
+        let near: Vec<Shift> = shifts.iter().map(|(n, by)| (*n, turn(*by))).collect();
+        let plated = |copy: u32| shifts.iter().any(|(n, by)| *n == copy && on_plate(*by));
+        let plain = judge.plain();
+        // In the plate, only what goes deeper than the same move at its own place.
+        let found = judge.enter(&part.facets, &near, &plain).and_then(|found| {
+            let (plate, mut out): (Vec<Shift>, Vec<Shift>) = found.into_iter().partition(|(n, _)| plated(*n));
+            if !plate.is_empty() {
+                let own = at_home.get_or_insert_with(|| {
+                    let own: Vec<Triangle> = parts.iter().filter(|p| p.own).flat_map(|p| p.facets.iter().copied()).collect();
+                    judge.own_depths(&own)
+                });
+                out.extend(judge.enter(&part.facets, &plate, own.as_ref().map_err(|_| Unread)?)?);
+                out.sort_by_key(|(n, _)| *n);
+            }
+            Ok(out)
+        });
+        let Ok(found) = found else {
             out.push(unread(&format!("{label} ({folder})"), &what));
             continue;
         };
@@ -299,22 +350,16 @@ pub(crate) fn copy_part_problems(
             if out.len() >= MOST {
                 return out;
             }
-            let Ok(mut hits) = judge.depths(&part.facets, by) else {
-                out.push(unread(&at(copy), &what));
-                continue;
-            };
-            if shifts.iter().any(|(n, by)| *n == copy && on_plate(*by)) {
-                let home = at_home.get_or_insert_with(|| {
-                    let own: Vec<Triangle> = parts.iter().filter(|p| p.own).flat_map(|p| p.facets.iter().copied()).collect();
-                    judge.depths(&own, [0.0; 3])
-                });
-                let Ok(home) = home else {
-                    out.push(unread(&at(copy), &what));
-                    continue;
-                };
-                hits.retain(|(m, level)| home.binary_search_by_key(m, |h| h.0).map_or(true, |i| *level > home[i].1 + 1));
+            let own = at_home.as_ref().and_then(|o| o.as_ref().ok()).filter(|_| plated(copy)).map(Vec::as_slice);
+            // Again for this copy alone: a joined path has the cycles of the first copy only.
+            let read = judge.moved(by).and_then(|p| judge.hits(&p, &part.facets, own.unwrap_or(&plain)));
+            match read.and_then(|bad| Ok((bad, judge.depths(&part.facets, by)?))) {
+                Ok((bad, mut hits)) => {
+                    hits.retain(|(m, _)| bad.binary_search(m).is_ok());
+                    out.extend(refuse(&at(copy), &what, &hits, own));
+                }
+                Err(Unread) => out.push(unread(&at(copy), &what)),
             }
-            out.extend(refuse(&at(copy), &what, &hits));
         }
     }
 
@@ -327,7 +372,7 @@ pub(crate) fn copy_part_problems(
             }
             let what = format!("the part '{}' at copy {}", part.name, pair.hit);
             match judge.depths(&part.facets, turn(pair.by.map(|v| -v))) {
-                Ok(hits) => out.extend(refuse(&at(pair.cuts), &what, &hits)),
+                Ok(hits) => out.extend(refuse(&at(pair.cuts), &what, &hits, None)),
                 Err(Unread) => out.push(unread(&at(pair.cuts), &what)),
             }
         }

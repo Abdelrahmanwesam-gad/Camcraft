@@ -135,17 +135,38 @@ fn a_row_of_rooms_in_one_plate_posts_where_the_model_has_each_room() {
     held(&w, 2, 1, 2.0);
 }
 
-/// A chamfer goes into the model by design, at each boss of the plate.
-#[test]
-fn a_chamfer_on_each_boss_of_one_plate_posts() {
-    let plate = height_field(&[-40.0, -10.0, 10.0, 30.0, 50.0, 80.0], &[-20.0, -10.0, 10.0, 20.0], |i, j| {
-        if j == 1 && (i == 1 || i == 3) { 10.0 } else { 6.0 }
-    });
+/// A chamfer of 1 mm round each boss of one plate: `count` bosses at a pitch of 40, and a folder with a spacing of its own.
+fn bosses(count: u32, spacing: f64) -> World {
+    let n = f64::from(count);
+    let walls = (0..count).map(f64::from).flat_map(|k| [40.0 * k - 10.0, 40.0 * k + 10.0]);
+    let xs: Vec<f64> = std::iter::once(-20.0).chain(walls).chain([40.0 * n - 20.0]).collect();
+    let plate = height_field(&xs, &[-20.0, -10.0, 10.0, 20.0], |i, j| if i % 2 == 1 && j == 1 { 10.0 } else { 6.0 });
     let mut p = seed_params(OpType::Chamfer2D.ordinal());
     if let OpParams::Chamfer2D { width, angle_deg, top_z, clearance_z, retract_z, side, .. } = &mut p {
         (*width, *angle_deg, *side) = (1.0, 45.0, Side::Outside);
         (*top_z, *clearance_z, *retract_z) = (Height::fixed(10.0), Height::fixed(35.0), Some(Height::fixed(12.0)));
     }
-    let (w, _) = in_folder(Block { long: 120.0, at: 20.0, top: 10.0 }, plate, &op("CM-0600-90", p), &row(2, 40.0), PatternOrder::ByTool);
-    post(&w).expect("copy 2 goes as deep into its boss as copy 1 into its own");
+    let block = Block { long: 40.0 * n + 40.0, at: 20.0 * (n - 1.0), top: 10.0 };
+    in_folder(block, plate, &op("CM-0600-90", p), &row(count, spacing), PatternOrder::ByTool).0
+}
+
+/// A chamfer goes into the model by design, at each boss of the plate. The copy may go as deep as copy 1, and no deeper: a spacing
+/// that is 0.2 mm wrong makes the chamfer 1.2 mm on one side of the second boss.
+#[test]
+fn a_chamfer_on_each_boss_of_one_plate_posts_only_where_it_is_as_deep_as_at_copy_1() {
+    post(&bosses(2, 40.0)).expect("copy 2 goes as deep into its boss as copy 1 into its own");
+    for spacing in [39.8, 40.05, 40.2, 40.6] {
+        let why = post(&bosses(2, spacing)).expect_err("one side of the second boss is cut too deep");
+        assert!(why.contains(&format!("{OP} copy 2 (Pattern1): the tool goes")), "{spacing}: {why}");
+        assert!(why.contains("and copy 1 goes ") && why.contains(" mm in at its own place"), "{spacing}: {why}");
+    }
+}
+
+/// Each of 40 copies goes into the plate by design: one reading of the joined path, and not one for each copy and depth.
+#[test]
+fn a_row_of_40_chamfered_bosses_posts() {
+    let w = bosses(40, 40.0);
+    let start = std::time::Instant::now();
+    post(&w).expect("each boss is in the model");
+    println!("one post of 40 copies: {:?}", start.elapsed());
 }

@@ -321,6 +321,7 @@ pub(crate) mod seat;
 mod shaped_rest;
 mod section;
 mod solid;
+mod solid_each;
 mod solid_index;
 mod stack_span;
 mod stock_top;
@@ -421,6 +422,7 @@ pub use chain_steel::{chain_work_hits, WorkHit, STEP_MM};
 pub use hole_wall::{HoleAxis, WALL_SAG, hole_is_round};
 pub use seat::{seat_skin, undersides, MARK_FLOOR};
 pub use solid::{SolidLaw, solid_hits, solid_hits_relieved, solid_hits_threaded, solid_hits_walled, stack_hits};
+pub use solid_each::solid_hits_each;
 pub use mesh_steel::{mesh_refined, steel_stack, MeshSteel, SteelBand};
 #[doc(hidden)]
 pub use contact::posed_contact;

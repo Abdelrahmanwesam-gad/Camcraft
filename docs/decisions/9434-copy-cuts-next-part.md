@@ -12,7 +12,9 @@ There are two readings:
 
 **What is a gouge.** In a part that stands apart, each cut deeper than the tolerance is a gouge. In the plate that the copy itself works
 on, a move is a gouge only where it goes deeper than the same move goes in the model at its own place. A chamfer, a mark and a thread go
-into the drawn model by design, so no list of kinds is necessary.
+into the drawn model by design, so no list of kinds is necessary. The depth of each move at its own place is measured to 0.001 mm
+(`solid_hits_each`, one allowance for each move). The copy may go that deep plus the tolerance of the law, and no more. A folder spacing
+that is 0.2 mm wrong is thus held at a chamfer.
 
 **Why.** The path is planned one time and the program simulation cuts copy 1 only. No check read a feed of copy 2.
 
@@ -27,11 +29,14 @@ radius of the cutter. The message says "or more".
   found, unless the mirror pair cuts at copy 1. The not-judged line says this.
 - A model that shows only the first pocket of a row is refused: the drawn part is solid where copy 2 cuts. The way out is a model with
   each pocket.
+- The depth of a move is one number: the least way out, along the radius or along the axis. In one plate, a copy that enters a different
+  face than copy 1, but no deeper than copy 1 goes with the same move, is not found.
 - One operation gives no more than 12 messages.
 
 **Dropped.**
 
 - To read all pairs of copies in one plate too: it refuses each correct row of pockets.
+- To compare the depths as steps of a ladder of 1.25: a copy up to 1.25 times as deep as copy 1 posted.
 - To refuse a spacing below part plus cutter: the box of a part is not its wall, and a correct nested job would be refused.
 - To hold at generate: the folder can change after it, and the post reads it each time.
 

@@ -176,7 +176,7 @@ fn up_own_axis(m: &crate::cl::Move, axis: Option<[f64; 3]>) -> Option<f64> {
     (h.is_finite() && h >= 0.0 && off <= LIFT_TOL).then_some(h)
 }
 
-struct Exemptions<'a> {
+pub(super) struct Exemptions<'a> {
     walls: &'a [HoleAxis],
     bores: &'a [ThreadBore],
     reliefs: &'a [CornerReliefZone],
@@ -185,17 +185,19 @@ struct Exemptions<'a> {
     /// The edge's penetration budget on a [`envelope_rapid_hits`] rapid
     /// out of a cut: the finish tolerance (0 for none).
     edge_out_of_cut: f64,
+    /// The allowance of each move ([`super::solid_each`]); empty: the law's.
+    pub(super) each: &'a [f64],
 }
 
 impl<'a> Exemptions<'a> {
-    fn none() -> Self {
-        Self { walls: &[], bores: &[], reliefs: &[], stack_only: false, rapids_only: false, edge_out_of_cut: 0.0 }
+    pub(super) fn none() -> Self {
+        Self { walls: &[], bores: &[], reliefs: &[], stack_only: false, rapids_only: false, edge_out_of_cut: 0.0, each: &[] }
     }
 }
 
 /// The one walk both readings share; `stack_only` leaves a cutting
 /// move's edge to its caller's own law.
-fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw, ex: Exemptions<'_>) -> Vec<Warning> {
+pub(super) fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw, ex: Exemptions<'_>) -> Vec<Warning> {
     let walls = if law.hole_walls { ex.walls } else { &[] };
     let bores = ex.bores;
     let reliefs = ex.reliefs;
@@ -241,6 +243,7 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
     let stopped = super::fine_bore::stopped_rapids(path, cutter.radius, cutter.shank_radius);
     let mut out = Vec::new();
     for (i, m) in path.moves.iter().enumerate() {
+        let allow = ex.each.get(i).map_or(allow, |a| a.max(0.0));
         if ex.rapids_only && m.kind != MoveKind::Rapid {
             continue;
         }
