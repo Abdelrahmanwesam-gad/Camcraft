@@ -11,7 +11,8 @@
 
 use super::OpParams;
 use super::cut_feeds::feeds;
-use super::numbers::{Cut, Limit, usable};
+use super::landing::Limit;
+use super::numbers::{Cut, usable};
 use super::origins::{Intent, Number, Origin};
 use crate::commands::tool::clamp::whole_down;
 use crate::posting;
@@ -44,11 +45,11 @@ pub(crate) fn typed_feeds(op: &Operation, cut: &Cut<'_>) -> Vec<(&'static str, f
 
 /// `value`, typed as a feed at the speed `rpm` with the tool of `cut`.
 fn feed_at(value: f64, rpm: f64, cut: &Cut<'_>) -> Intent {
-    Intent { typed: value, per: value / rpm, teeth: cut.tool.flutes.unwrap_or(0), top: value, fell: None }
+    Intent { typed: value, per: value / rpm, teeth: cut.tool.flutes.unwrap_or(0), top: value, away: false }
 }
 
 fn speed_on(rpm: f64, cut: &Cut<'_>) -> Option<Intent> {
-    Some(Intent { typed: rpm, per: usable(rpm)? * usable(cut.tool.diameter)?, teeth: 0, top: rpm, fell: None })
+    Some(Intent { typed: rpm, per: usable(rpm)? * usable(cut.tool.diameter)?, teeth: 0, top: rpm, away: false })
 }
 
 /// The rpm that the intent `i` wants on the tool of `cut`, and the one that it gets.
@@ -124,7 +125,8 @@ pub(crate) fn settle(op: &mut Operation, cut: &Cut<'_>) {
     }
 }
 
-const FEEDS: [&str; 6] = ["feed", "plunge feed", "finish feed", "boundary feed", "ramp entry feed", "entry plunge feed"];
+/// Each feed that goes with the speed, by the name of its row.
+pub(super) const FEEDS: [&str; 6] = ["feed", "plunge feed", "finish feed", "boundary feed", "ramp entry feed", "entry plunge feed"];
 
 /// The numbers of `op` have landed in the document: no later change raises them.
 pub(crate) fn landed(op: &mut Operation) {

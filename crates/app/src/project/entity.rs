@@ -445,8 +445,8 @@ pub struct OperationDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spindle_rpm: Option<f64>,
     /// Which numbers were typed; absent: not remembered (no output moves: no version bump).
-    #[serde(default, skip_serializing_if = "crate::operation::origins::NumberOrigins::is_empty")]
-    pub origins: crate::operation::origins::NumberOrigins,
+    #[serde(default, skip_serializing_if = "crate::operation::origins_file::OriginsDto::is_empty")]
+    pub origins: crate::operation::origins_file::OriginsDto,
     /// Why the last generation failed (#4480); absent - no record, so no
     /// version bump (the `area` precedent).
     #[serde(default, skip_serializing_if = "Option::is_none")]

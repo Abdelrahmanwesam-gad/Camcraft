@@ -15,6 +15,8 @@ pub(super) use flecs_ecs::prelude::World;
 pub(super) mod numeric;
 #[path = "fields_origin.rs"]
 pub(super) mod origin;
+#[path = "fields_typed_rows.rs"]
+pub(super) mod typed_rows;
 #[path = "fields_owner.rs"]
 pub(super) mod owner;
 #[path = "fields_refused.rs"]

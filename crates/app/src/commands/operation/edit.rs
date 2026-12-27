@@ -50,7 +50,7 @@ impl EditOperationParams {
         world: &World, name: &str, params: OpParams,
         named_entry: bool,
     ) -> Result<Self, CommandError> {
-        Self::edit(world, name, params, None, None, named_entry)
+        Self::edit(world, name, params, None, None, named_entry, &[])
     }
 
     /// Edit both parameters and the per-operation spindle speed override in one undo step (#5172).
@@ -59,7 +59,7 @@ impl EditOperationParams {
         spindle_rpm: Option<f64>,
         named_entry: bool,
     ) -> Result<Self, CommandError> {
-        Self::edit(world, name, params, None, Some(spindle_rpm), named_entry)
+        Self::edit(world, name, params, None, Some(spindle_rpm), named_entry, &[])
     }
 
     /// The same edit carrying the area controls too (M11.5): one undo
@@ -70,7 +70,7 @@ impl EditOperationParams {
         params: OpParams,
         area: operation::AreaControls,
     ) -> Result<Self, CommandError> {
-        Self::edit(world, name, params, Some(area), None, false)
+        Self::edit(world, name, params, Some(area), None, false, &[])
     }
 
     /// Change only the per-operation spindle speed override (#5172): one
@@ -85,7 +85,7 @@ impl EditOperationParams {
         if let Some(rpm) = spindle_rpm {
             validate_spindle_rpm(world, &prev.tool, &prev.params, rpm)?;
         }
-        let next = numbers::after_edit(world, &prev, Operation { spindle_rpm, ..prev.clone() });
+        let next = numbers::after_edit(world, &prev, Operation { spindle_rpm, ..prev.clone() }, &[numbers::SPEED.to_owned()]);
         Ok(EditOperationParams { name: name.to_string(), review: Default::default(), prev, next })
     }
 
@@ -139,13 +139,15 @@ impl EditOperationParams {
             .ok_or_else(|| CommandError::Invalid(format!("'{name}' is not an operation")))
     }
 
+    /// `stated`: the numbers that the user gave (`numbers::after_edit`).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn edit(
         world: &World,
         name: &str,
         params: OpParams,
         area: Option<operation::AreaControls>,
         spindle_rpm: Option<Option<f64>>,
-        named_entry: bool,
+        named_entry: bool, stated: &[String],
     ) -> Result<Self, CommandError> {
         let Some(entity) = model::find_by_name(world, name) else {
             return Err(CommandError::NotFound(name.to_string()));
@@ -278,9 +280,8 @@ impl EditOperationParams {
                 prev.spindle_rpm
             }
         };
-        // What an edit changes was typed (`by_tool`: or is the tool's).
         let origins = prev.origins.clone().edited(&prev.params, &params);
-        let next = numbers::after_edit(world, &prev, Operation { params, stamp: None, area, spindle_rpm, origins, ..prev.clone() });
+        let next = numbers::after_edit(world, &prev, Operation { params, stamp: None, area, spindle_rpm, origins, ..prev.clone() }, stated);
         let review = crate::commands::turn_places::Review::edit(world, name, &prev, &next);
         Ok(EditOperationParams { name: name.to_string(), prev, next, review })
     }
@@ -387,7 +388,7 @@ impl ChangeOperationKind {
         };
         super::spindle_gate::kept_override_gate(world, &prev, &params)?;
         let origins = prev.origins.clone().retyped(&prev.params, &params);
-        let next = numbers::after_edit(world, &prev, Operation { params, stamp: None, area, origins, ..prev.clone() });
+        let next = numbers::after_edit(world, &prev, Operation { params, stamp: None, area, origins, ..prev.clone() }, &[]);
         Ok(ChangeOperationKind { name: name.to_string(), prev, next })
     }
 }

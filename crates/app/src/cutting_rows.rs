@@ -134,6 +134,28 @@ pub fn with_row_speed(tool: &Tool, material: Option<WorkMaterial>, rpm: f64, fee
     next
 }
 
+/// `next`, where the user gave a speed and no feed: a tool states a feed per tooth, so the
+/// feed that stands beside a new speed goes with it. `rows`: also in the rows of the table.
+/// For the doors where a speed alone can be given; an editor that shows the feed too states
+/// both.
+#[must_use]
+pub fn speed_alone(prev: &Tool, mut next: Tool, rows: bool) -> Tool {
+    if next.turning.is_some() {
+        return next;
+    }
+    let follow = |was: (f64, f64), now: (f64, f64)| {
+        let usable = [was.0, was.1, now.0].iter().all(|v| v.is_finite() && *v > 0.0);
+        if usable && was.0 != now.0 && was.1 == now.1 { crate::commands::tool::clamp::held_feed(was, now.0) } else { now.1 }
+    };
+    next.feed = follow((prev.rpm, prev.feed), (next.rpm, next.feed));
+    for row in next.cutting.iter_mut().filter(|r| rows && !r.is_recipe()) {
+        if let Some(was) = prev.cutting.iter().find(|r| r.material == row.material && !r.is_recipe()) {
+            row.feed = follow((was.rpm, was.feed), (row.rpm, row.feed));
+        }
+    }
+    next
+}
+
 /// #8143: where the speed of `tool` for `material` comes from, in words.
 #[must_use]
 pub fn speed_source(tool: &Tool, material: Option<WorkMaterial>) -> String {

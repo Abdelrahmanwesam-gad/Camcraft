@@ -328,9 +328,11 @@ fn a_typed_feed_keeps_its_feed_per_tooth_at_the_speed_of_the_new_material() {
 /// is typed, so it stays, and a word or a name that nobody knows is not read.
 #[test]
 fn a_name_under_both_words_of_the_file_is_typed() {
-    use camcraft_app::operation::origins::{Number, NumberOrigins, Origin};
+    use camcraft_app::operation::origins::{Number, Origin};
+    use camcraft_app::operation::origins_file::OriginsDto;
     let text = r#"{"tool": ["feed", "plunge_feed"], "typed": ["feed", "colour"], "guess": ["stepdown"]}"#;
-    let o: NumberOrigins = serde_json::from_str(text).expect("reads");
+    let o: OriginsDto = serde_json::from_str(text).expect("reads");
+    let o = o.agreed(&seed_params(KindInfo::ALL.iter().position(|k| k.label == "2D Pocket").expect("kind")), None);
     assert_eq!((o.of(Number::Feed), o.of(Number::Plunge), o.of(Number::Stepdown)), (Origin::Typed, Origin::Given, Origin::Unknown));
 }
 

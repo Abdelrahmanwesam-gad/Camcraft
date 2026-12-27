@@ -25,6 +25,10 @@ use crate::schema::Operation;
 use crate::tools::Tool;
 use crate::units::{self, Unit};
 
+#[path = "tool_change/tries.rs"]
+mod tries;
+pub use tries::Tries;
+
 /// The numbers of the operation with its new tool.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Changed {
@@ -142,8 +146,7 @@ pub(crate) fn material_words(op: &Operation, changed: &numbers::Changed, to: &Cu
     let mut said = words_on_feeds(op, changed, to, u, |per, f| format!("S{rpm:.0} kept: {per} of {table}, F{}", units::feed(f, u)));
     let typed = changed.speed.is_some() || changed.feeds.iter().any(|m| matches!(m.what, "feed" | "plunge feed"));
     let after = Operation { params: changed.params.clone(), spindle_rpm: changed.spindle_rpm, ..op.clone() };
-    if let Some(x) = crate::chip_pair::factor_in(to.material, &after, to.tool, rpm).filter(|_| typed) {
-        let over = format!("chip load x{x:.2} of the {table} table");
+    if let Some(over) = crate::chip_pair::phrase_in(to.material, &after, to.tool, rpm).filter(|_| typed) {
         match said.first_mut() {
             Some(first) => *first = format!("{first}, {over}"),
             None => said.extend(of(&feeds(&changed.params), main_feed(&op.params)).map(|f| format!("F{} kept at S{rpm:.0}: {over}", units::feed(f, u)))),
@@ -179,25 +182,32 @@ pub(crate) fn unmarked_words(op: &Operation, changed: &numbers::Changed, to: &Cu
 /// named `name`.
 #[must_use]
 pub fn on_tool_change(world: &World, op: &Operation, old: Option<&Tool>, name: &str, new: &Tool) -> Changed {
+    let from = old.map(|t| Cut::of(world, op.setup.as_deref(), &op.tool, t));
+    changed(world, op, from.as_ref(), old, name, new)
+}
+
+/// `from`: what the numbers stood for; `old`: the tool that the stepover was typed on.
+fn changed(world: &World, op: &Operation, from: Option<&Cut<'_>>, old: Option<&Tool>, name: &str, new: &Tool) -> Changed {
     let u = units::of(world);
-    let setup = op.setup.as_deref();
-    let from = old.map(|t| Cut::of(world, setup, &op.tool, t));
-    let to = Cut::of(world, setup, name, new);
-    let changed = numbers::land(op, from.as_ref(), &to);
+    let to = Cut::of(world, op.setup.as_deref(), name, new);
+    // The steps first: how wide the tool cuts says how much feed per tooth it can take.
+    let mut out = Changed { params: op.params.clone(), spindle_rpm: op.spindle_rpm, origins: op.origins.clone(), kept: None };
+    let steps = fit_steps(&mut out, old, name, new, &numbers::own(&op.params, None, &to), u);
+    let fitted = Operation { params: out.params, origins: out.origins, ..op.clone() };
+    let changed = numbers::land(&fitted, from, &to);
     let mut said: Vec<String> = changed.speed.as_ref().and_then(|m| speed_words(m, op.spindle_rpm, u)).into_iter().collect();
     said.extend(words_on_feeds(op, &changed, &to, u, |per, f| format!("{per} of {name}: F{}", units::feed(f, u))));
-    let own = numbers::own(&op.params, changed.spindle_rpm, &to);
+    said.extend(steps);
     let mut out = Changed { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, kept: None };
-    said.extend(fit_steps(&mut out, old, name, new, &own, u));
     out.kept = (!said.is_empty()).then(|| said.join(" \u{b7} "));
     out
 }
 
-/// `op` with the typed speed `rpm`, or with the speed of its tool again: the
-/// feeds that nobody typed follow it.
+/// `op` with the typed speed `rpm`, also where it is the one that stands, or with the
+/// speed of its tool again: the feeds that nobody typed follow it.
 #[must_use]
 pub fn on_typed_speed(world: &World, op: &Operation, rpm: Option<f64>) -> Operation {
-    numbers::after_edit(world, op, Operation { spindle_rpm: rpm, ..op.clone() })
+    numbers::after_edit(world, op, Operation { spindle_rpm: rpm, ..op.clone() }, &[numbers::SPEED.to_owned()])
 }
 
 /// `op`, a draft of the page, with what each number that was typed there means.
@@ -206,11 +216,25 @@ pub fn as_typed(world: &World, op: Operation) -> Operation {
     numbers::settled(world, op)
 }
 
+/// What the numbers of a draft are made for: its tool and its material.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Basis(numbers::Inputs);
+
+#[must_use]
+pub fn basis(world: &World, op: &Operation) -> Option<Basis> {
+    let tool = tool_named(world, &op.tool)?;
+    Some(Basis(numbers::Inputs::of(&Cut::of(world, op.setup.as_deref(), &op.tool, &tool))))
+}
+
+fn tool_named(world: &World, name: &str) -> Option<Tool> {
+    crate::model::find_by_name(world, name).and_then(|e| crate::model::tool_of(world, &e))
+}
+
 /// `op`, a draft of the page, with the numbers that its tool, its material and its
 /// machine give now.
 #[must_use]
 pub fn as_it_is_now(world: &World, op: &Operation) -> Operation {
-    let Some(tool) = crate::model::find_by_name(world, &op.tool).and_then(|e| crate::model::tool_of(world, &e)) else { return op.clone() };
+    let Some(tool) = tool_named(world, &op.tool) else { return op.clone() };
     let cut = Cut::of(world, op.setup.as_deref(), &op.tool, &tool);
     let changed = numbers::land(op, Some(&cut), &cut);
     Operation { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, ..op.clone() }

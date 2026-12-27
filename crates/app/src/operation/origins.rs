@@ -6,7 +6,8 @@
 //! material and the machine (`operation::numbers`, the one function). A number
 //! without a mark, of a project of before, counts as typed.
 //!
-//! Beside each typed speed and feed stands what it means ([`Intent`], `intents`).
+//! Beside each typed speed and feed stands what it means ([`Intent`], `intents`). The
+//! project file has both (`origins_file`).
 //!
 //! Provenance: our own law over our own seeds.
 
@@ -17,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::OpParams;
 use super::cut_feeds::feeds;
+use super::intents::FEEDS;
 use super::tool_seed;
 use crate::machining2d::Lead;
 use crate::tools::Tool;
@@ -34,7 +36,7 @@ pub enum Number {
 }
 
 /// Each number with its name in the project file (its parameter's name).
-const NUMBERS: [(Number, &str); 7] = [
+pub(super) const NUMBERS: [(Number, &str); 7] = [
     (Number::Feed, "feed"),
     (Number::Plunge, "plunge_feed"),
     (Number::Stepover, "stepover"),
@@ -73,10 +75,9 @@ pub(crate) struct Intent {
     pub teeth: u32,
     /// No change by itself gives a higher number.
     pub top: f64,
-    /// The feed per revolution of the tool and its teeth, where the chip table does not allow the
-    /// typed one: it counts from the moment that the change lands.
-    #[serde(skip)]
-    pub fell: Option<(f64, u32)>,
+    /// A feed that was typed on another tool: the chip table of each later one holds it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub away: bool,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
@@ -85,52 +86,16 @@ fn is_zero(v: &u32) -> bool {
 }
 
 impl Intent {
-    fn usable(&self) -> bool {
+    pub(super) fn usable(&self) -> bool {
         [self.typed, self.per, self.top].iter().all(|v| v.is_finite() && *v > 0.0)
     }
 }
 
 /// The origin of each number of one operation, and what was typed.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(from = "InFile", into = "InFile")]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct NumberOrigins {
     marks: [Origin; NUMBERS.len()],
-    intent: BTreeMap<String, Intent>,
-}
-
-/// In the file: the names under the word, `{"tool": ["feed"], "typed": ["stepdown"]}`,
-/// and under `intent` what each typed speed and feed means.
-#[derive(Default, Serialize, Deserialize)]
-struct InFile {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    tool: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    typed: Vec<String>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    intent: BTreeMap<String, Intent>,
-}
-
-impl From<NumberOrigins> for InFile {
-    fn from(o: NumberOrigins) -> Self {
-        let names = |origin| NUMBERS.iter().filter(|(n, _)| o.of(*n) == origin).map(|(_, name)| (*name).to_owned()).collect();
-        Self { tool: names(Origin::Given), typed: names(Origin::Typed), intent: o.intent }
-    }
-}
-
-/// A name that this build does not know is not remembered. A name under both
-/// words is typed: it stays.
-impl From<InFile> for NumberOrigins {
-    fn from(file: InFile) -> Self {
-        let mut out = Self { intent: file.intent, ..Self::default() };
-        for (names, origin) in [(&file.tool, Origin::Given), (&file.typed, Origin::Typed)] {
-            for (n, name) in NUMBERS {
-                if names.iter().any(|x| x == name) {
-                    out.set(n, origin);
-                }
-            }
-        }
-        out
-    }
+    pub(super) intent: BTreeMap<String, Intent>,
 }
 
 impl NumberOrigins {
@@ -167,7 +132,6 @@ impl NumberOrigins {
     pub(crate) fn land(&mut self, what: &str, now: f64) {
         if let Some(i) = self.intent.get_mut(what) {
             i.top = i.top.min(now);
-            (i.per, i.teeth) = i.fell.take().unwrap_or((i.per, i.teeth));
         }
     }
 
@@ -219,24 +183,69 @@ impl NumberOrigins {
         out
     }
 
-    /// The numbers that a params patch names were stated, also with the value
-    /// that they had.
-    pub(crate) fn name(&mut self, patch: &serde_json::Value) -> Vec<Number> {
-        let named: Vec<Number> = NUMBERS.iter().filter(|(_, name)| patch.get(name).is_some_and(|v| !v.is_null())).map(|(n, _)| *n).collect();
-        for n in &named {
+    /// The user gave the number `what` (its name in the file): what it meant is over.
+    pub fn state(&mut self, what: &str) {
+        if let Some((n, _)) = NUMBERS.iter().find(|(_, name)| *name == what) {
             self.set(*n, Origin::Typed);
-            self.intent.remove(n.name());
         }
-        // The other feeds have no mark. Those of the links are named inside a group.
-        let link = |field: &str| patch.pointer(&format!("/links/approach/{field}")).is_some_and(|v| !v.is_null());
-        for (what, is) in [("ramp_entry_feed", link("ramp_feed")), ("entry_plunge_feed", link("plunge_feed"))] {
-            if is {
-                self.intent.remove(what);
-            }
-        }
-        self.intent.retain(|what, _| patch.get(what).is_none_or(serde_json::Value::is_null));
-        named
+        self.intent.remove(what);
     }
+
+    /// The mark and the meaning of the number `what` are those of `from`.
+    pub(crate) fn take(&mut self, what: &str, from: &Self) {
+        if let Some((n, _)) = NUMBERS.iter().find(|(_, name)| *name == what) {
+            self.set(*n, from.of(*n));
+        }
+        self.intent.remove(what);
+        if let Some(i) = from.intent.get(what) {
+            self.intent.insert(what.to_owned(), i.clone());
+        }
+    }
+}
+
+/// The numbers that a params patch names, by their names in the file: they were given,
+/// also with the value of before.
+pub(crate) fn named(patch: &serde_json::Value) -> Vec<String> {
+    let is = |v: Option<&serde_json::Value>| v.is_some_and(|v| !v.is_null());
+    let own = NUMBERS.iter().map(|(_, name)| *name).chain(["finish_feed", "boundary_feed"]).filter(|name| is(patch.get(name)));
+    // Those of the links are named inside a group.
+    let links = [("ramp_entry_feed", "ramp_feed"), ("entry_plunge_feed", "plunge_feed")];
+    own.chain(links.into_iter().filter(|(_, field)| is(patch.pointer(&format!("/links/approach/{field}")))).map(|(what, _)| what)).map(str::to_owned).collect()
+}
+
+/// The name of each number and feed in the file.
+pub(crate) fn names() -> impl Iterator<Item = String> {
+    let marked = NUMBERS.iter().map(|(_, name)| *name);
+    marked.chain(FEEDS.iter().copied().filter(|what| !matches!(*what, "feed" | "plunge feed"))).map(super::numbers::key)
+}
+
+/// The names of the numbers and feeds that differ between `a` and `b`.
+#[must_use]
+pub fn differing(a: &OpParams, b: &OpParams) -> Vec<String> {
+    let (x, y) = (read(a), read(b));
+    let mut out: Vec<String> = y.numbers().filter(|n| !same(x.of(*n), y.of(*n))).map(|n| n.name().to_owned()).collect();
+    let was = feeds(a);
+    for (what, v) in feeds(b) {
+        let what_key = super::numbers::key(what);
+        if !out.contains(&what_key) && !was.iter().any(|(w, old)| *w == what && close(*old, v)) {
+            out.push(what_key);
+        }
+    }
+    out
+}
+
+/// Put the numbers `keys` (names in the file) of `from` in `p`; `None`: each one.
+pub fn copy(p: &mut OpParams, from: &OpParams, keys: Option<&[String]>) {
+    let wanted = |name: &str| keys.is_none_or(|k| k.iter().any(|k| k == name));
+    for (n, _) in NUMBERS.iter().filter(|(_, name)| wanted(name)) {
+        put(p, *n, from);
+    }
+    let its = feeds(from);
+    super::cut_feeds::each_feed(p, |what, f| {
+        if let Some((_, v)) = its.iter().find(|(w, _)| *w == what && wanted(&super::numbers::key(what))) {
+            *f = *v;
+        }
+    });
 }
 
 /// One number as it stands; a lead with its shape.

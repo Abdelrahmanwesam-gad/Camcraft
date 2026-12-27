@@ -144,6 +144,17 @@ pub fn posted(p: &OpParams) -> Vec<PostedFeed> {
     }
 }
 
+/// The feeds of a kind that no table speaks for, for the maximum chip load of its tool: a
+/// thread mill states them at its cutting edge.
+#[must_use]
+pub fn untabled(p: &OpParams) -> Vec<PostedFeed> {
+    match p {
+        OpParams::Thread { feed, plunge_feed, .. } => pair(*feed, *plunge_feed),
+        OpParams::SlotUndercut(u) => pair(u.feed, u.plunge_feed),
+        _ => Vec::new(),
+    }
+}
+
 /// [`posted`] of a generated operation: a feed that only some paths post
 /// counts where a move of `path` runs at it. No path yet: every feed counts.
 #[must_use]

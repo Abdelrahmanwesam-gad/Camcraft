@@ -99,6 +99,9 @@ pub(super) fn edit_tool(env: &mut Env, a: &Map<String, Value>) -> Result<Value, 
     if let Some(path) = super::nested_keys::in_lists(&checked, &back, &reads) {
         return Err(format!("bad tool patch: unknown field {path} - a tool definition has no field \"{path}\""));
     }
+    // A speed without a feed keeps the feed per tooth; both together stand as stated.
+    let gives = |key: &str| patch.get(key).is_some_and(|v| !v.is_null());
+    let next = if gives("rpm") && !gives("feed") { crate::cutting_rows::speed_alone(&prev, next, false) } else { next };
     let cmd = ChangeTool::new(env.session.world(), name, next).map_err(|e| e.to_string())?;
     let note = cmd.hold_note(); // #6878: the hold's line, as the reply's note
     if !cmd.unchanged() {

@@ -219,6 +219,7 @@ fn add_owned<T: Numeric>(ui: &mut Ui, value: &mut T, range: RangeInclusive<T>, f
             super::refused::ended(ui, id, invalid);
             if !invalid && was_typed {
                 ui.data_mut(|d| d.insert_temp(text_commit_key(), true));
+                super::typed_rows::note(ui);
             }
         } else if commit {
             // A drag or an AccessKit value also supplies a new number.

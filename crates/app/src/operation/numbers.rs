@@ -6,13 +6,14 @@
 //! - [`own`]: the numbers that nobody typed. The feed of the tool for the
 //!   material, a quarter of it down; under a typed speed the feed per tooth of
 //!   the tool at that speed. Never a stored number, and never compared with one.
-//! - [`land`]: the same, and the typed numbers from what they mean (`intents`): a
+//! - [`land`] (`landing`): the same, and the typed numbers from what they mean (`intents`): a
 //!   typed speed keeps its surface speed, a typed feed its feed per tooth, and none
 //!   goes above the number that the last landed change left.
 //! - Another machine alone changes nothing: the post names what is over (#1241), and
-//!   Generate takes the numbers that nobody typed for it ([`to_generate`]).
+//!   Generate takes the numbers that stand.
 //! - A feed that is made from another one is rounded down (`whole_down`).
-//! - Each feed is held to the machine: across to X and Y, down to Z.
+//! - Each feed is held to the machine: across to X and Y, down to Z. One that nobody
+//!   typed is held to the maximum chip load of the tool too (`chip_limit`).
 //! - A Drill and a Thread never get more than their tool states: the post
 //!   refuses more (`feed_rating`).
 //!
@@ -20,17 +21,18 @@
 
 use flecs_ecs::prelude::World;
 
-use super::OpParams;
-use super::cut_feeds::{each_feed, feeds, main_feed};
+use super::{OpParams, chip_limit};
+use super::cut_feeds::feeds;
 use super::feed_hold::FeedHold;
 pub(crate) use super::intents::{SPEED, fill, is_given, key, landed, settle};
-use super::intents::{feed_now, speed_now, typed_feeds};
-use super::origins::{self, Number, NumberOrigins, Origin, Value};
+pub(crate) use super::landing::{Changed, Limit, Moved, MovedSpeed, land};
+use super::landing;
+use super::origins::{self, Number, Origin, Value};
 use crate::machining2d::Lead;
 use crate::schema::Operation;
 use crate::tools::{Tool, WorkMaterial};
 use crate::commands::tool::clamp::whole_down;
-use crate::{chip_pair, cutting, cutting_rows, posting};
+use crate::{cutting, cutting_rows};
 
 /// What the numbers of an operation are made for.
 #[derive(Clone, Copy)]
@@ -98,6 +100,7 @@ fn take(p: &mut OpParams, cut: &Cut<'_>) {
 /// The numbers of a new operation.
 pub(super) fn seed(p: &mut OpParams, cut: &Cut<'_>) {
     take(p, cut);
+    chip_limit::hold(p, cut.tool, cut.speed(None));
     cut.hold.axes(p);
 }
 
@@ -127,6 +130,7 @@ pub(crate) fn own(params: &OpParams, speed: Option<f64>, cut: &Cut<'_>) -> OpPar
             }
         }
     }
+    chip_limit::hold(&mut q, cut.tool, cut.speed(speed));
     cut.hold.axes(&mut q);
     if matches!(params, OpParams::Face { stepdown: None, .. }) {
         origins::put(&mut q, Number::Stepdown, params);
@@ -153,39 +157,39 @@ pub(crate) fn given(op: &Operation, cut: &Cut<'_>) -> OpParams {
     p
 }
 
-/// After an edit from `before` to `next` that the user made: what he typed stands as it
-/// is, and under another speed each other feed goes with it.
+/// After an edit from `before` to `next` that the user made. `stated`: the numbers that he
+/// gave, by their names in the file, also where the value is the one of before; what the
+/// edit changed was given too. Those stand as they are. Under another speed each other
+/// feed goes with it.
 #[must_use]
-pub(crate) fn after_edit(world: &World, before: &Operation, mut next: Operation) -> Operation {
+pub(crate) fn after_edit(world: &World, before: &Operation, mut next: Operation, stated: &[String]) -> Operation {
+    // Before any number is made: the mark comes from the typing.
+    for what in stated {
+        next.origins.state(what);
+    }
     let Some(tool) = tool_of(world, &next.tool) else { return next };
     let cut = Cut::of(world, next.setup.as_deref(), "", &tool);
     let stood = feeds(&before.params);
-    let fresh: Vec<&str> = feeds(&next.params).into_iter().filter(|(what, v)| !stood.iter().any(|(w, was)| w == what && origins::close(*was, *v))).map(|(what, _)| what).collect();
-    let retimed = before.spindle_rpm != next.spindle_rpm;
-    if retimed || !fresh.is_empty() {
-        let mut was = before.clone();
-        fill(&mut was, &cut);
-        for (what, _) in &stood {
-            let old = next.origins.intent(&key(what)).is_none() && !fresh.contains(what) && !is_given(&next, what);
-            if let Some(i) = was.origins.intent(&key(what)).filter(|_| old) {
-                next.origins.intend(&key(what), i.clone());
-            }
+    let is_stated = |what: &str| stated.iter().any(|s| *s == key(what));
+    let fresh: Vec<&str> = feeds(&next.params).into_iter().filter(|(what, v)| is_stated(what) || !stood.iter().any(|(w, was)| w == what && origins::close(*was, *v))).map(|(what, _)| what).collect();
+    let mut was = before.clone();
+    fill(&mut was, &cut);
+    for (what, _) in &stood {
+        let old = next.origins.intent(&key(what)).is_none() && !fresh.contains(what) && !is_given(&next, what);
+        if let Some(i) = was.origins.intent(&key(what)).filter(|_| old) {
+            next.origins.intend(&key(what), i.clone());
         }
     }
-    if retimed || before.params.kind() != next.params.kind() {
+    if before.spindle_rpm != next.spindle_rpm || before.params.kind() != next.params.kind() {
         let mut params = given(&next, &cut);
         if let Some(rpm) = cut.speed(next.spindle_rpm) {
-            each_feed(&mut params, |what, f| {
-                if let Some(i) = next.origins.intent(&key(what)).filter(|_| !fresh.contains(&what) && !is_given(&next, what)) {
-                    *f = feed_now(i, what, &next.params, rpm, &cut).now;
-                }
-            });
+            landing::put_typed(&next, &mut params, next.spindle_rpm, rpm, &cut, &|what| !fresh.contains(&what));
         }
         if params != next.params {
             (next.params, next.stamp) = (params, None);
         }
     }
-    if retimed {
+    if before.spindle_rpm != next.spindle_rpm {
         next.origins.drop_intent(SPEED);
     }
     settle(&mut next, &cut);
@@ -206,17 +210,9 @@ pub(crate) fn settled(world: &World, mut op: Operation) -> Operation {
     op
 }
 
-/// `op` as Generate takes it: the numbers that nobody typed are those of the machine
-/// of now.
-#[must_use]
-pub(crate) fn to_generate(world: &World, op: &Operation) -> Operation {
-    let Some(tool) = tool_of(world, &op.tool).filter(|_| !op.origins.is_empty()) else { return op.clone() };
-    Operation { params: given(op, &Cut::of(world, op.setup.as_deref(), &op.tool, &tool)), ..op.clone() }
-}
-
 /// What the numbers of an operation are made for but the machine, for "did it
 /// change?".
-#[derive(PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Inputs {
     material: (Option<WorkMaterial>, Option<WorkMaterial>),
     /// The tool with everything that gives no number left out.
@@ -229,116 +225,6 @@ impl Inputs {
         Self {
             material: (cut.material, cut.document),
             tool: plain,
-        }
-    }
-}
-
-/// Why a typed feed is not the one of its feed per tooth.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Limit {
-    /// The number that was typed, or that the last landed change left.
-    Typed,
-    /// What the tool of a Drill or a Thread states.
-    Rating,
-    Machine,
-    /// The chip table of the new tool: its own feed per tooth is taken.
-    Chip,
-}
-
-/// One typed feed after a change.
-#[derive(Clone, Debug)]
-pub(crate) struct Moved {
-    pub what: &'static str,
-    pub typed: f64,
-    /// The feed per revolution that was typed.
-    pub per: f64,
-    /// The feed that keeps the feed per tooth.
-    pub wanted: f64,
-    pub now: f64,
-    pub limit: Option<Limit>,
-    pub edges: (f64, f64),
-}
-
-/// A typed speed after a change; `per`: rpm x diameter.
-#[derive(Clone, Debug)]
-pub(crate) struct MovedSpeed {
-    pub per: f64,
-    pub wanted: f64,
-    pub now: f64,
-}
-
-/// An operation after a change of what its numbers are made for.
-pub(crate) struct Changed {
-    pub params: OpParams,
-    pub spindle_rpm: Option<f64>,
-    pub origins: NumberOrigins,
-    pub speed: Option<MovedSpeed>,
-    pub feeds: Vec<Moved>,
-}
-
-/// `op` for `to`. `from`: what stood until now, for a number of a project of before.
-#[must_use]
-pub(crate) fn land(op: &Operation, from: Option<&Cut<'_>>, to: &Cut<'_>) -> Changed {
-    let mut op = op.clone();
-    if let Some(from) = from {
-        fill(&mut op, from);
-    }
-    let mut out = Changed { params: op.params.clone(), spindle_rpm: op.spindle_rpm, origins: op.origins.clone(), speed: None, feeds: Vec::new() };
-    if !posting::spins_spindle(to.tool.kind) {
-        out.spindle_rpm = None;
-    }
-    // A tapping cycle feeds at pitch x speed, and turning feeds for each revolution.
-    let synced = posting::feed_depends_on_spindle(&op.params, Some(to.tool.kind));
-    let speed = op.origins.intent(SPEED).filter(|_| out.spindle_rpm.is_some() && !synced && !feeds(&op.params).is_empty());
-    if let Some((per, (wanted, now))) = speed.and_then(|i| Some((i.per, speed_now(i, to)?))) {
-        out.spindle_rpm = Some(now);
-        out.speed = Some(MovedSpeed { per, wanted, now });
-    }
-    out.params = given(&Operation { spindle_rpm: out.spindle_rpm, ..op.clone() }, to);
-    let Some(rpm) = to.speed(out.spindle_rpm) else { return out };
-    for (what, _) in typed_feeds(&op, to) {
-        if let Some(i) = op.origins.intent(&key(what)) {
-            let f = feed_now(i, what, &op.params, rpm, to);
-            out.origins.intend(&key(what), origins::Intent { fell: None, ..i.clone() });
-            out.feeds.push(Moved { what, typed: i.typed, per: i.per, wanted: f.wanted, now: f.now, limit: f.limit, edges: f.edges });
-        }
-    }
-    if from.is_some_and(|from| from.name != to.name) {
-        hold_to_the_table(&op, to, rpm, &mut out);
-    }
-    let moved = std::mem::take(&mut out.feeds);
-    each_feed(&mut out.params, |what, f| {
-        if let Some(m) = moved.iter().find(|m| m.what == what) {
-            *f = m.now;
-        }
-    });
-    out.feeds = moved;
-    out
-}
-
-/// The chip table of another tool. Each typed feed is judged by itself (the others at a
-/// crawl): one that is over the table gives way to the own feed of the tool, never to a
-/// higher one. With the main feed the others that belong to it give way too.
-fn hold_to_the_table(op: &Operation, to: &Cut<'_>, speed: f64, out: &mut Changed) {
-    let main = main_feed(&op.params);
-    let own_feeds = feeds(&own(&op.params, out.spindle_rpm, to));
-    let over = |m: &Moved| {
-        let mut params = out.params.clone();
-        each_feed(&mut params, |what, f| *f = if what == m.what { m.now } else { f.min(1.0) });
-        let trial = Operation { tool: to.name.to_owned(), params, spindle_rpm: out.spindle_rpm, ..op.clone() };
-        chip_pair::factor_in(to.material, &trial, to.tool, speed).is_some()
-    };
-    let main_over = out.feeds.iter().any(|m| m.what == main && over(m));
-    let gives: Vec<bool> = out.feeds.iter().map(|m| main_over || over(m)).collect();
-    let its = |what: &str| own_feeds.iter().find(|(w, _)| *w == what);
-    for (m, _) in out.feeds.iter_mut().zip(gives).filter(|(_, gives)| *gives) {
-        // A feed that no tool states takes that of the main feed.
-        let stated = if matches!(m.what, "feed" | "plunge feed") { its(m.what) } else { its(main) };
-        if let Some((_, top)) = stated.filter(|(_, top)| m.now > *top) {
-            (m.now, m.limit) = (*top, Some(Limit::Chip));
-            if let Some(i) = out.origins.intent(&key(m.what)).cloned() {
-                out.origins.intend(&key(m.what), origins::Intent { fell: Some((m.now / speed, to.tool.flutes.unwrap_or(0))), ..i });
-            }
         }
     }
 }

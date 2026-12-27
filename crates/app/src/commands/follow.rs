@@ -7,7 +7,7 @@
 //! itself. A number of a project of before counts as typed.
 //!
 //! Another machine changes no number and stales no path (#1241): the post names what
-//! is over its limits, and Generate takes the numbers that nobody typed for it.
+//! is over its limits, and Generate takes the numbers that stand.
 //!
 //! Where a number moves, the stamp drops: the operation reads out of date, as
 //! after an edit. It is one undo step with the command.
@@ -103,9 +103,11 @@ fn followed(was: &Stand, now: &Stand) -> Option<Operation> {
     let beside = was.op.tool == now.op.tool && was.op.setup == now.op.setup;
     if beside && now.beside.runs(&now.op) && Inputs::of(&from) != Inputs::of(&to) {
         let changed = numbers::land(&now.op, Some(&from), &to);
-        if changed.params != now.op.params || changed.spindle_rpm != now.op.spindle_rpm {
-            next = Operation { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, stamp: None, ..next };
-        }
+        // What a number of a project of before means is worked out one time, here, and it
+        // stays, also where no number moves now.
+        let moves = changed.params != now.op.params || changed.spindle_rpm != now.op.spindle_rpm;
+        let stamp = next.stamp.filter(|_| !moves);
+        next = Operation { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, stamp, ..next };
     }
     if next != was.op {
         numbers::landed(&mut next);

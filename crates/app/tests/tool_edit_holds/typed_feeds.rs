@@ -176,10 +176,11 @@ fn a_suggestion_on_one_operation_lowers_the_typed_feed_of_the_other() {
     assert_eq!((d.tool("T").cutting[0].rpm, d.feeds().0), (slower, 20.0));
 }
 
-/// A feed that the chip table takes from another tool means that tool's own feed from
-/// then on, for its own teeth: also at the next change of the speed.
+/// A feed that the chip table of another tool holds keeps what was typed beside it: at
+/// another speed it is worked out from that, for the teeth of the tool, up to the number
+/// that the change left.
 #[test]
-fn a_feed_that_gave_way_counts_with_the_teeth_of_its_new_tool() {
+fn a_feed_that_gave_way_counts_from_what_was_typed() {
     let grade = |t: Tool| Tool { tool_material: Some(ToolMaterial::Carbide), ..t };
     let small = grade(with(mill(3.0, 1, 12000.0, 600.0), &[CuttingRow::plain(Some(STEEL), 12000.0, 120.0)]));
     let mut d = Doc::new(&[("D16", grade(mill(16.0, 4, 2400.0, 800.0))), ("D3", small)], Some(STEEL), None);
@@ -192,7 +193,9 @@ fn a_feed_that_gave_way_counts_with_the_teeth_of_its_new_tool() {
     d.take("D3");
     assert_eq!(d.feeds().0, 120.0, "its own 0.010 mm for its one tooth");
     d.edit("D3", |t| t.cutting[0].rpm = 6000.0);
-    assert_eq!(d.feeds().0, 60.0, "half the speed, half the feed");
+    assert_eq!(d.feeds().0, 120.0, "0.020 mm is inside the table");
+    d.edit("D3", |t| t.cutting[0].rpm = 1500.0);
+    assert_eq!(d.feeds().0, 15.0, "0.080 mm is not");
 }
 
 /// A suggestion states its speed also where that number stands already: another tool

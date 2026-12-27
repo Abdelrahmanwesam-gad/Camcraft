@@ -228,8 +228,14 @@ pub struct OpUi {
     pub spindle_rpm: Option<f64>,
     /// What the last tool change on the page kept (owner, 23 Dec).
     pub kept: Option<crate::op_draft::Kept>,
-    /// The numbers as that tool change left them, and which were typed.
-    pub followed: Option<Box<(OpParams, camcraft_app::operation::origins::NumberOrigins)>>,
+    /// The numbers as the last calculation on the page left them.
+    pub followed: Option<Box<crate::op_draft::Followed>>,
+    /// The numbers that were typed since, by name, also with the value of before.
+    pub typed: Vec<String>,
+    /// Those that were typed before it, since the page was read.
+    pub mine: Vec<String>,
+    /// The first tool, while others are tried.
+    pub tries: Option<Box<camcraft_app::tool_change::Tries>>,
     /// The operation as the draft last read it: what differs from it is an
     /// edit of the user (`op_draft`).
     pub base: Option<Box<crate::op_draft::Fields>>,
@@ -254,6 +260,9 @@ impl Default for OpUi {
             spindle_rpm: None,
             kept: None,
             followed: None,
+            typed: Vec::new(),
+            mine: Vec::new(),
+            tries: None,
             base: None,
             entity: None,
             start_exit_pick: None,
@@ -296,6 +305,9 @@ impl OpUi {
             spindle_rpm: op.spindle_rpm,
             kept: None,
             followed: None,
+            typed: Vec::new(),
+            mine: Vec::new(),
+            tries: None,
             base: Some(Box::new(crate::op_draft::Fields::of(op))),
             entity: None,
             start_exit_pick: None,

@@ -83,8 +83,11 @@ impl Doc {
     }
 
     fn change(&self, name: &str, edit: impl FnOnce(&mut Tool)) -> Result<ChangeTool, String> {
-        let mut t = self.tool(name);
+        // The door of a speed alone: the row of the operation page, a patch with an rpm.
+        let was = self.tool(name);
+        let mut t = was.clone();
         edit(&mut t);
+        let t = camcraft_app::cutting_rows::speed_alone(&was, t, true);
         ChangeTool::new(&self.w, name, t).map_err(|e| e.to_string())
     }
 
@@ -353,4 +356,22 @@ fn the_speed_of_a_tool_alone_takes_its_feed_along() {
     // A feed typed beside the speed is the word of the user.
     d.edit("T", |t| (t.rpm, t.feed) = (6000.0, 1000.0));
     assert_eq!((d.tool("T").rpm, d.tool("T").feed), (6000.0, 1000.0));
+}
+
+/// An editor that shows both states both: "Hold feed" of the tool library.
+#[test]
+fn a_speed_and_a_feed_that_are_stated_together_land_as_they_are() {
+    let mut d = Doc::new(&[("T", mill(10.0, 4, 4000.0, 800.0))], None, None);
+    d.add("2D Pocket", "T");
+    let t = Tool { rpm: 8000.0, ..d.tool("T") };
+    d.h.execute(&d.w, ChangeTool::new(&d.w, "T", t).expect("hold feed"));
+    assert_eq!(((d.tool("T").rpm, d.tool("T").feed), d.feeds().0), ((8000.0, 800.0), 800.0));
+    // A speed that the machine does not run is held, and the feed stays; it is never more
+    // for each tooth than the tool had.
+    for (before, held) in [((8000.0, 800.0), 800.0), ((28000.0, 1800.0), 642.0)] {
+        let mut d = Doc::new(&[("T", mill(10.0, 4, before.0, before.1))], None, Some(10000.0));
+        let t = Tool { rpm: 30000.0, ..d.tool("T") };
+        d.h.execute(&d.w, ChangeTool::new(&d.w, "T", t).expect("hold feed"));
+        assert_eq!((d.tool("T").rpm, d.tool("T").feed), (10000.0, held), "{before:?}");
+    }
 }

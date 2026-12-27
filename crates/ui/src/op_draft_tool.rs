@@ -12,8 +12,11 @@ use camcraft_app::operation::origins::NumberOrigins;
 use camcraft_app::schema::Operation;
 use camcraft_app::tools::{Tool, WorkMaterial};
 
+use camcraft_app::tool_change::{Tries, as_it_is_now, as_typed, basis, on_typed_speed};
+
+use super::typed::{Followed, typed_now};
 use super::{Fields, op_of};
-use crate::state::{OpUi, State};
+use crate::state::State;
 
 /// The words of a tool change, and the numbers they speak of: they stand on
 /// the page until one of those numbers is another one.
@@ -49,16 +52,6 @@ fn main_feed(p: &OpParams) -> Option<f64> {
     hole_feed(p).or_else(|| feed_of(p))
 }
 
-/// Which numbers of `draft` were typed: what the document `op` remembers and
-/// the user's edits since, or since the last tool change on the page.
-pub(super) fn origins_of(draft: &OpUi, op: &Operation) -> NumberOrigins {
-    match (draft.followed.as_deref(), draft.base.as_deref()) {
-        (Some((given, origins)), _) => origins.clone().edited(given, &draft.params),
-        (None, Some(base)) => op.origins.clone().edited(&base.params, &draft.params),
-        (None, None) => op.origins.clone(),
-    }
-}
-
 impl State {
     /// What the machine held of the feeds that the tool gives to `op`, the
     /// operation `name` as the page shows it, and a feed per tooth over the one
@@ -81,58 +74,85 @@ impl State {
         model::find_by_name(&self.world, name).and_then(|e| model::tool_of(&self.world, &e))
     }
 
+    /// The open draft as an operation in which each typed number has what it means. What was
+    /// typed is told to the tries, and the draft has nothing typed left.
+    fn draft_with_meanings(&mut self) -> Operation {
+        let typed = typed_now(&self.op_ui);
+        let draft = match op_of(self, &self.op_ui.name) {
+            Some(op) => self.drafted_operation(&self.op_ui.name, camcraft_app::commands::remember(&self.world, &op)),
+            None => {
+                let origins = NumberOrigins::default();
+                let Fields { tool, src, params, area, coolant, spindle_rpm } = Fields::of_draft(&self.op_ui);
+                Operation { tool, src, params, stamp: None, setup: camcraft_app::setup::active(&self.world), area, coolant, after: Default::default(), suppressed: false, spindle_rpm, origins }
+            }
+        };
+        for what in &typed {
+            if !self.op_ui.mine.contains(what) {
+                self.op_ui.mine.push(what.clone());
+            }
+        }
+        if let Some(tries) = &mut self.op_ui.tries {
+            tries.typed(typed, &draft.tool);
+        }
+        self.op_ui.typed.clear();
+        as_typed(&self.world, draft)
+    }
+
     /// Put `tool` in the draft, with the numbers that it brings and those that
     /// the operation keeps.
     pub(crate) fn put_tool_in_draft(&mut self, tool: &str) {
-        // Back on the tool of before the first try nothing is another tool.
-        let first = self.op_ui.base.as_deref().is_some_and(|base| base.tool == tool);
-        let old = self.tool_named(&self.op_ui.tool).filter(|_| !first);
-        let Some(new) = self.tool_named(tool) else {
+        if self.op_ui.tool == tool {
+            return;
+        }
+        let draft = self.draft_with_meanings();
+        let mut tries = self.op_ui.tries.take().unwrap_or_else(|| Box::new(Tries::new(&self.world, draft.clone())));
+        let Some(changed) = tries.on(&self.world, &draft, tool) else {
             self.op_ui.tool = tool.to_owned();
             return;
         };
-        let (setup, origins) = match op_of(self, &self.op_ui.name) {
-            Some(op) => (op.setup.clone(), origins_of(&self.op_ui, &camcraft_app::commands::remember(&self.world, &op))),
-            None => (camcraft_app::setup::active(&self.world), NumberOrigins::default()),
-        };
-        let Fields { tool: was, src, params, area, coolant, spindle_rpm } = Fields::of_draft(&self.op_ui);
-        let draft = Operation { tool: was, src, params, stamp: None, setup, area, coolant, after: Default::default(), suppressed: false, spindle_rpm, origins };
-        let draft = camcraft_app::tool_change::as_typed(&self.world, draft);
-        let changed = camcraft_app::tool_change::on_tool_change(&self.world, &draft, old.as_ref(), tool, &new);
+        self.op_ui.tries = Some(tries);
         self.op_ui.tool = tool.to_owned();
-        self.op_ui.params = changed.params;
-        self.op_ui.spindle_rpm = changed.spindle_rpm;
-        self.op_ui.followed = Some(Box::new((self.op_ui.params.clone(), changed.origins)));
-        self.op_ui.kept = changed.kept.map(|words| Kept { words, tool: tool.to_owned(), spindle_rpm: changed.spindle_rpm, feed: main_feed(&self.op_ui.params) });
+        let kept = changed.kept;
+        self.take_followed(Operation { tool: tool.to_owned(), params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, ..draft });
+        self.op_ui.kept = kept.map(|words| Kept { words, tool: tool.to_owned(), spindle_rpm: self.op_ui.spindle_rpm, feed: main_feed(&self.op_ui.params) });
     }
 
     /// The speed typed on the page, or cleared: the feeds of the draft that
     /// nobody typed follow it, as they will in the document.
     pub(crate) fn put_speed_in_draft(&mut self, rpm: Option<f64>) {
-        let Some(op) = op_of(self, &self.op_ui.name) else {
+        if op_of(self, &self.op_ui.name).is_none() {
             self.op_ui.spindle_rpm = rpm;
             return;
-        };
-        let draft = self.drafted_operation(&self.op_ui.name, op);
-        let draft = camcraft_app::tool_change::as_typed(&self.world, draft);
-        self.take_followed(camcraft_app::tool_change::on_typed_speed(&self.world, &draft, rpm));
+        }
+        let draft = self.draft_with_meanings();
+        let next = on_typed_speed(&self.world, &draft, rpm);
+        if let Some(tries) = &mut self.op_ui.tries {
+            tries.typed(["speed".to_owned()], &draft.tool);
+        }
+        // The speed that stands, typed again, is the word of the user too.
+        let again = next.spindle_rpm == draft.spindle_rpm && next != draft;
+        self.take_followed(next);
+        if again && !self.op_ui.mine.iter().any(|what| what == "speed") {
+            self.op_ui.mine.push("speed".to_owned());
+        }
     }
 
-    /// The document changed under a draft whose numbers follow: they follow the
-    /// document as it is now.
+    /// Has the draft another tool or another material than its numbers were worked out for?
+    pub(super) fn basis_moved(&self) -> bool {
+        let Some(op) = op_of(self, &self.op_ui.name) else { return false };
+        self.op_ui.followed.as_ref().is_some_and(|f| f.basis != basis(&self.world, &self.drafted_operation(&self.op_ui.name, op)))
+    }
+
+    /// The numbers of the draft for the tool and the material of now.
     pub(super) fn follow_in_draft(&mut self) {
-        if self.op_ui.followed.is_some()
-            && let Some(op) = op_of(self, &self.op_ui.name)
-        {
-            let draft = camcraft_app::tool_change::as_typed(&self.world, self.drafted_operation(&self.op_ui.name, op));
-            self.take_followed(camcraft_app::tool_change::as_it_is_now(&self.world, &draft));
-        }
+        let draft = self.draft_with_meanings();
+        self.take_followed(as_it_is_now(&self.world, &draft));
     }
 
     fn take_followed(&mut self, next: Operation) {
         self.op_ui.spindle_rpm = next.spindle_rpm;
+        self.op_ui.followed = Some(Box::new(Followed { given: next.params.clone(), basis: basis(&self.world, &next), origins: next.origins }));
         self.op_ui.params = next.params;
-        self.op_ui.followed = Some(Box::new((self.op_ui.params.clone(), next.origins)));
     }
 
     /// The words of a change of material, for the pages of its operations.

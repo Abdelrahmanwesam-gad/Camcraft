@@ -4,7 +4,7 @@
 
 use flecs_ecs::prelude::World;
 
-use super::EditOperationParams;
+use super::{CreateOperation, EditOperationParams};
 use crate::commands::CommandError;
 use crate::model;
 use crate::operation::numbers::{self, Changed, Cut};
@@ -80,6 +80,19 @@ pub fn remember(world: &World, op: &Operation) -> Operation {
     let mut op = op.clone();
     numbers::fill(&mut op, &cut);
     op
+}
+
+impl CreateOperation {
+    /// The user gave the numbers `what` (their names in the file) of the new operation, also
+    /// where its tool has the same.
+    #[must_use]
+    pub(crate) fn stating(mut self, world: &World, what: &[String]) -> Self {
+        for what in what {
+            self.operation.origins.state(what);
+        }
+        self.operation = numbers::settled(world, self.operation);
+        self
+    }
 }
 
 impl EditOperationParams {

@@ -64,8 +64,11 @@ pub(super) struct Cx<'a> {
 
 /// The rows of section `tab`, then its "Advanced" fold (ops proposal 3.1).
 pub(super) fn params_fields(ui: &mut Ui, state: &mut State, tab: usize) {
+    typed_rows::take(ui); // of another page
     fields_at(ui, state, tab);
     super::op_page::advanced::fold(ui, state, tab, fields_at);
+    let rows = typed_rows::take(ui);
+    state.typed_rows(&rows);
 }
 
 fn fields_at(ui: &mut Ui, state: &mut State, tab: usize) {

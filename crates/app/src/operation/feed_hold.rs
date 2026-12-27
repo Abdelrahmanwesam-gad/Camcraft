@@ -134,7 +134,12 @@ pub fn words(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
         }
         let of = |p: &OpParams| origins::number(p, n);
         let (Some(now), Some(free), Some(slower), Some(held)) = (of(&op.params), of(&free), of(&slower), of(&held)) else { continue };
-        if differ(now, held) || op.origins.of(n) != Origin::Given {
+        if op.origins.of(n) != Origin::Given {
+            continue;
+        }
+        // Another machine moves no number by itself, and Generate takes the one that stands.
+        if differ(now, held) {
+            said.push(format!("{name} {} {unit} is from another machine: {} here", f(now), f(held)));
             continue;
         }
         if differ(free, slower) {

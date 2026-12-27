@@ -232,7 +232,7 @@ fn an_edited_tool_and_another_machine_reach_their_operations() {
     let mut d = Doc::new(&[("T", mill(10.0, 4, 5800.0, 3000.0)), ("SAME", mill(10.0, 4, 5800.0, 1000.0))]);
     d.add("Face", "Op", "T");
     d.h.execute(&d.w, GenerateOperation::new(&d.w, "Op").expect("generate"));
-    let made = d.op();
+    let (made, made_feeds) = (d.op(), d.feeds());
     assert!(made.stamp.is_some());
     d.edit("T", |t| t.feed = 1000.0);
     assert_eq!((d.feeds(), d.op().stamp), ((1000.0, 250.0), None), "follows, and out of date");
@@ -247,7 +247,7 @@ fn an_edited_tool_and_another_machine_reach_their_operations() {
     d.machine(None, 1000.0, 200.0);
     assert_eq!(d.op(), made, "another machine stales no path");
     d.h.execute(&d.w, GenerateOperation::new(&d.w, "Op").expect("generate"));
-    assert_eq!(d.feeds(), (1000.0, 200.0), "Generate holds it to the machine");
+    assert_eq!(d.feeds(), made_feeds, "Generate takes the numbers that stand");
     d.h.undo(&d.w);
     d.h.undo(&d.w);
     assert_eq!(d.op(), made);

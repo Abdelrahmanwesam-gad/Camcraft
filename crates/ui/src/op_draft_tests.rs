@@ -327,6 +327,8 @@ fn a_command_waits_for_the_field_that_is_typed_in() {
 mod doors;
 #[path = "op_draft_reads_tests.rs"]
 mod reads;
+#[path = "op_draft_typed_tests.rs"]
+mod typed_again;
 
 #[test]
 fn review_s12_undo_delete_restores_pending_values() {
