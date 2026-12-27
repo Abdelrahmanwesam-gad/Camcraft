@@ -73,7 +73,8 @@ fn cut_beside_rings(rings: &[f64], set: impl FnOnce(&mut OpParams)) -> (ClPath, 
 
 /// Stock to leave 2.5, a linear lead of 8 mm in and an arc lead of 4 mm
 /// out, entry Plunge, transition Arc, in a band of 16 mm. With the read
-/// along the plan the arc onto Z28.5 cuts 7.665 mm.
+/// along the plan the arc onto Z28.5 cut 7.665 mm before the stepped leads
+/// of #9037. The setting keeps the box read.
 #[test]
 fn an_arc_transition_that_lifts_cuts_no_deeper_than_the_stepdown() {
     for level in [Link::Retract, Link::Clearance] {
