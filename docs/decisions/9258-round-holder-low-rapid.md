@@ -25,4 +25,8 @@ in metal, and the job posted with no finding.
 **Cost.** At a corner of the mesh the wider solid stands up to 0.24 mm past the circle at 100 mm (0.73 mm at 300 mm). A hop that
 is clear by less than that there can be held. This is the safe direction, and the carried stock has it already.
 
+**With #9350.** The shadow of each facet reads the wider solid too, so a round that lies is read to its true front. The test of
+#9350 for a lying round of 300 mm had a hop 0.3 mm clear of a corner of the mesh. It is held now, by the cost above. The test
+states that hold at 0.6 mm and the clear hop at 0.8 mm.
+
 **To change later.** The solid is made in one place. More sides make the hold at a corner smaller.

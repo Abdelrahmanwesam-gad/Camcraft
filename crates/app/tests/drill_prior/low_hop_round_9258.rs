@@ -84,7 +84,7 @@ fn an_operation_ahead_hides_no_strike_in_the_round() {
 fn a_holder_over_the_flat_top_of_the_round_posts() {
     for (z, clear) in [(18.1, true), (17.9, false)] {
         let mut d = own(cylinder(100.0));
-        let (warns, _, posted) = hop_at(&mut d, beside(50.0, SIDE, 5.0), z);
+        let (warns, _, posted) = hop_from(&mut d, beside(50.0, SIDE, 5.0), z, 55.0);
         assert_eq!(warns.is_empty(), clear, "Z{z}: {warns:?}");
         assert_eq!(posted.is_ok(), clear, "Z{z}: {posted:?}");
     }
@@ -122,6 +122,27 @@ fn a_copy_in_the_true_round_holds_the_post() {
 fn two_rounds_that_only_the_wider_solids_join_are_two_blocks() {
     assert!(copy_held(&folder(own(cylinder(100.0)), front(-2.0), (0.0, 100.2), None)));
     assert!(!copy_held(&folder(own(cylinder(100.0)), front(-2.0), (0.0, 200.0), None)), "far from each other");
+}
+
+/// A round that lies along X, with the middle of a side of its mesh at the front. The shadow of #9350 reads the wider solid, so
+/// its widest line is the one of the true round. The holder starts 2 mm under that line.
+#[test]
+fn a_round_that_lies_is_read_to_its_true_front() {
+    let (s, c) = ((CORNER - SIDE).to_radians() * 0.5).sin_cos();
+    let lying = |r: f64| {
+        let rot = [c + s, c - s, c + s, c - s].map(|v| v * 0.5);
+        let mut d = Doc::carrying(None, StockShape::Cylinder { diameter: 2.0 * r, height: 100.0 }, Location { pos: Point3::new(-50.0, 0.0, 26.0), rot });
+        d.activate("Setup1");
+        d
+    };
+    let along = |r: f64, deep: f64| [(-61.0, r + 10.0 - deep), (61.0, r + 10.0 - deep)];
+    for r in [50.0, 150.0] {
+        for deep in [0.05, 0.1, 0.2] {
+            is_refused(&format!("radius {r}, {deep}"), hop_from(&mut lying(r), along(r, deep), 12.0, 200.0));
+        }
+        let (warns, _, posted) = hop_from(&mut lying(r), along(r, -0.3), 12.0, 200.0);
+        assert!(warns.is_empty() && posted.is_ok(), "radius {r}, clear: {warns:?} {posted:?}");
+    }
 }
 
 /// A 3+2 plane that sees the round from its side, with the middle of a side of the mesh on top. The disc is past the end of
