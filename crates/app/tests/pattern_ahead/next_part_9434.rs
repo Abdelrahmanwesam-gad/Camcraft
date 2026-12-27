@@ -6,6 +6,7 @@
 
 use camcraft_app::commands::SetPatternInstanceEnabled;
 use camcraft_app::machining2d::{ContourFinish, Lead, Side};
+use camcraft_app::operation::{FeatureSel, GeoSel};
 use camcraft_app::schema::PatternOrder;
 
 use super::pocket_support::height_field;
@@ -135,42 +136,76 @@ fn a_row_of_rooms_in_one_plate_posts_where_the_model_has_each_room() {
     held(&w, 2, 1, 2.0);
 }
 
-/// A chamfer of 1 mm round the outside of the edge at Z10.
-fn chamfer() -> Op {
+/// A chamfer round the outside of the edge at Z10.
+fn chamfer(wide: f64) -> Op {
     let mut p = seed_params(OpType::Chamfer2D.ordinal());
     if let OpParams::Chamfer2D { width, angle_deg, top_z, clearance_z, retract_z, side, .. } = &mut p {
-        (*width, *angle_deg, *side) = (1.0, 45.0, Side::Outside);
+        (*width, *angle_deg, *side) = (wide, 45.0, Side::Outside);
         (*top_z, *clearance_z, *retract_z) = (Height::fixed(10.0), Height::fixed(35.0), Some(Height::fixed(12.0)));
     }
     op("CM-0600-90", p)
 }
 
-/// A chamfer of 1 mm round each boss of one plate: `count` bosses at a pitch of 40, and a folder with a spacing of its own.
-fn bosses(count: u32, spacing: f64) -> World {
-    let n = f64::from(count);
-    let walls = (0..count).map(f64::from).flat_map(|k| [40.0 * k - 10.0, 40.0 * k + 10.0]);
-    let xs: Vec<f64> = std::iter::once(-20.0).chain(walls).chain([40.0 * n - 20.0]).collect();
-    let plate = height_field(&xs, &[-20.0, -10.0, 10.0, 20.0], |i, j| if i % 2 == 1 && j == 1 { 10.0 } else { 6.0 });
-    let block = Block { long: 40.0 * n + 40.0, at: 20.0 * (n - 1.0), top: 10.0 };
-    in_folder(block, plate, &chamfer(), &row(count, spacing), PatternOrder::ByTool).0
+/// The top face of the boss about X0.
+fn first_boss(w: &World) -> SrcRef {
+    let part = model::find_by_name(w, "part").expect("part");
+    let f = model::features_of(w, &part).expect("features");
+    let on = |v: u32| f.verts[v as usize];
+    let mut tops = f.faces.iter().filter(|a| a.loops.iter().flat_map(|l| &l.verts).all(|v| (on(*v)[2] - 10.0).abs() < 1e-9 && on(*v)[0].abs() < 10.01));
+    let id = tops.next().expect("the top of the first boss").id;
+    SrcRef::Selection(vec![GeoSel { entity: "part".into(), feature: FeatureSel::Face(id) }])
 }
 
-/// A chamfer goes into the model by design, at each boss of the plate. The copy may go as deep as copy 1, and no deeper: a spacing
-/// that is 0.2 mm wrong makes the chamfer 1.2 mm on one side of the second boss.
+/// A chamfer round the first boss of one plate: `count` bosses of 20 x 20 at `pitch`, and a folder with a spacing of its own.
+fn bosses(count: u32, pitch: f64, wide: f64, spacing: f64) -> World {
+    let end = pitch * f64::from(count - 1);
+    let walls = (0..count).map(f64::from).flat_map(|k| [pitch * k - 10.0, pitch * k + 10.0]);
+    let xs: Vec<f64> = std::iter::once(-20.0).chain(walls).chain([end + 20.0]).collect();
+    let plate = height_field(&xs, &[-20.0, -10.0, 10.0, 20.0], |i, j| if i % 2 == 1 && j == 1 { 10.0 } else { 6.0 });
+    let (w, mut h) = world(Block { long: end + 80.0, at: 0.5 * end, top: 10.0 }, plate);
+    let o = Op { src: first_boss(&w), ..chamfer(wide) };
+    add(&w, &mut h, OP, &o).expect("the path");
+    post(&w).expect("the job without a folder posts");
+    folder(&w, &mut h, &row(count, spacing), &[OP]);
+    generate(&w, &mut h, OP).expect("the path in the folder");
+    w
+}
+
+/// A chamfer goes into the model by design, at each boss. A copy beside its boss is held, also where it goes no deeper than copy 1.
 #[test]
-fn a_chamfer_on_each_boss_of_one_plate_posts_only_where_it_is_as_deep_as_at_copy_1() {
-    post(&bosses(2, 40.0)).expect("copy 2 goes as deep into its boss as copy 1 into its own");
-    for spacing in [39.8, 40.05, 40.2, 40.6] {
-        let why = post(&bosses(2, spacing)).expect_err("one side of the second boss is cut too deep");
-        assert!(why.contains(&format!("{OP} copy 2 (Pattern1): the tool goes")), "{spacing}: {why}");
-        assert!(why.contains("and copy 1 goes ") && why.contains(" mm in at its own place"), "{spacing}: {why}");
+fn a_chamfer_beside_the_boss_of_its_copy_is_held() {
+    for wide in [0.5, 1.0, 2.0] {
+        for spacing in [35.0, 39.4, 39.8, 40.02, 40.05, 40.2, 40.6, 41.2, 42.0, 45.0, 50.0, 55.0] {
+            let why = post(&bosses(2, 40.0, wide, spacing)).err().unwrap_or_else(|| panic!("width {wide}, spacing {spacing}: posted"));
+            assert!(why.contains(&format!("{OP} copy 2 (Pattern1): the tool cuts metal of the part 'part'")), "{wide}, {spacing}: {why}");
+            assert!(why.contains("that is not there at copy 1"), "{wide}, {spacing}: {why}");
+        }
     }
 }
 
-/// Each of 40 copies goes into the plate by design: one reading of the joined path, and not one for each copy and depth.
+#[test]
+fn a_chamfer_on_each_boss_posts_at_the_pitch_of_the_model() {
+    for wide in [0.5, 1.0, 2.0] {
+        for pitch in [33.3, 37.7, 40.0, 41.1, 47.123, 53.9] {
+            post(&bosses(3, pitch, wide, pitch)).unwrap_or_else(|e| panic!("width {wide}, pitch {pitch}: {e}"));
+        }
+    }
+}
+
+/// The edges of all bosses in one path: a copy then also runs over the bosses after its own.
+#[test]
+fn a_path_round_all_bosses_posts_at_the_pitch_and_is_held_beside_it() {
+    let plate = || height_field(&[-20.0, -10.0, 10.0, 30.0, 50.0, 60.0], &[-20.0, -10.0, 10.0, 20.0], |i, j| if i % 2 == 1 && j == 1 { 10.0 } else { 6.0 });
+    let block = Block { long: 160.0, at: 40.0, top: 10.0 };
+    let make = |spacing| in_folder(block, plate(), &chamfer(1.0), &row(2, spacing), PatternOrder::ByTool).0;
+    post(&make(40.0)).expect("the pitch of the model");
+    post(&make(40.2)).expect_err("0.2 mm beside it");
+}
+
+/// Each of 40 copies goes into the plate by design.
 #[test]
 fn a_row_of_40_chamfered_bosses_posts() {
-    let w = bosses(40, 40.0);
+    let w = bosses(40, 40.0, 1.0, 40.0);
     let start = std::time::Instant::now();
     post(&w).expect("each boss is in the model");
     println!("one post of 40 copies: {:?}", start.elapsed());
@@ -183,14 +218,14 @@ fn a_different_part_where_the_copy_lands_is_not_cut_and_an_equal_one_is_chamfere
     let two = |y: f64| {
         let (w, mut h) = world(Block { long: 120.0, at: 20.0, top: 10.0 }, body(0.0, 10.0));
         h.execute(&w, ImportModel::from_mesh("other", body(40.0, y)));
-        add(&w, &mut h, OP, &chamfer()).expect("the path");
+        add(&w, &mut h, OP, &chamfer(1.0)).expect("the path");
         post(&w).expect("the job without a folder posts");
         folder(&w, &mut h, &row(2, 40.0), &[OP]);
         generate(&w, &mut h, OP).expect("the path in the folder");
         w
     };
     post(&two(10.0)).expect("the second part is the part of copy 2");
-    // One mm narrower: no edge is cut deeper than at copy 1, but it is a different part.
+    // One mm narrower: less metal than at copy 1, but it is a different part.
     let why = post(&two(9.0)).expect_err("held");
     assert!(why.contains(&format!("{OP} copy 2 (Pattern1): the tool goes")) && why.contains("into the part 'other'"), "{why}");
 }
