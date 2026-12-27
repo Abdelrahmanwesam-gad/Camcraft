@@ -1,10 +1,11 @@
-//! The scoped salt of #8648: a tabbed 2D Contour now lifts traverses after a
-//! dropped tabbed-level lead or a tabbed window-to-window hop above carried
-//! stock (`material_top + plunge_height`, capped at `clearance_z`) while
-//! keeping `Clearance`, `Auto` and `KeepDown` level links at clearance. A cache
-//! made before can hold a rapid through carried stock (or a lowered traverse)
-//! under `OpStatus::Ok`, so it reads `Stale` once and refuses to post until
-//! regenerated; a 2D Contour without tabs and every other kind keep their stamp.
+//! The scoped salt of #8648: after a tabbed level of a 2D Contour dropped a
+//! lead, and between two tab windows, the traverse now keeps the plunge height
+//! over the top of the stock (never over clearance). A cache made before can
+//! hold a rapid through carried stock under `OpStatus::Ok`, so it reads Stale
+//! once and refuses to post until it is generated again. The scope is each 2D
+//! Contour with tabs: the carried stock is not a parameter, thus the stamp
+//! cannot say which of these paths moved. A 2D Contour without tabs and every
+//! other kind keep their path and their stamp.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the
 //! #8369 / #8267 pattern); no vendor material.
 
