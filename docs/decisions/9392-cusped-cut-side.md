@@ -20,7 +20,21 @@ a cusp, a ridge or a slope can stand between two lines, so the box still ended u
   the metal between two reads (half of their distance times the steepest flank) is for
   metal with a flank on its two sides. A tooth with one upright wall has a flank that
   rises over the full distance. Without these reads the side was up to 0.4 mm in such a
-  tooth. A wall that more than one level cut is read one time.
+  tooth. A wall that more than one level cut is read one time. No read is on a wall: the
+  bound is not right beside it. The inner side of an arc (a contour round a boss) and the
+  two ends of an arc or a slanted move count as walls too.
+- Three reads that agree make a level face only where no cut that can leave a flank comes
+  near. Two valleys of a cone can have the same height at the three places, with a ridge
+  between them up to 0.44 mm higher. A flat tool on one level leaves no flank, and a
+  straight level move leaves one only at its two ends.
+- A tool with a corner radius can leave a flank, but it also cuts level faces. Where the
+  level parts of its passes cover the blank over the full length of the rays, nothing
+  stands past them. So such a face keeps its exact place. Without this rule it was read
+  very closely: 31 seconds in place of 0.3 for a body of 24 mm in a debug build.
+- Metal can stand further out behind a pocket or a slot. A read that started inside found
+  the air of the pocket and stopped, so a wall 1.15 mm thick was missed. Where a cut is
+  not open to the side, a read looks from the blank inward, in steps of half a cell and
+  between each two walls of the cuts.
 - A level face keeps its exact place, so a rapid 0.05 mm clear of it still posts.
 - A side can move out by more than half a cell. A steep ridge between two lines can
   stand there. No side moves past the uncut stock.
@@ -58,8 +72,11 @@ a cusp, a ridge or a slope can stand between two lines, so the box still ended u
   the body can keep a column past the tops (0.2 mm in one row of the tests), and no side
   moves in from its columns (#9365). That is a safe refusal, and it was there before.
 - A flank steeper than 4 mm on 1 mm (76 degrees). A rib with upright walls is held
-  where its walls are the outer edges of cuts along an axis. A rib thinner than a third
-  of a cell is not held where a turn by another angle leans the walls.
+  where its walls are edges of cuts along an axis. A rib or a tooth thinner than a third
+  of a cell is not held where a turn by another angle leans the walls, or where slanted
+  or round cuts cross and leave it between them.
+- A side that a tool with a corner radius cuts level in slanted or round passes only. It
+  is held, but it is read closely: slow, and up to 0.02 mm too far out on a long side.
 - A piece of metal shorter than a film (0.02 mm) along the ray, as in each other read of
   a body. Where the rays cross a sharp ridge, the side is short by 0.01 mm times the
   slope at the most.

@@ -6,7 +6,8 @@
 //! Gate map (#9392): covers camcraft_sim::stock_sim (side_reach).
 //! Lane shape: all tests here run in seconds.
 
-use camcraft_sim::cl::{Move, MoveKind};
+use camcraft_sim::cl::{ArcMove, ArcPlane, Move, MoveKind};
+use camcraft_sim::geo2d::Point2;
 use camcraft_sim::geometry::Point3;
 use camcraft_sim::stock_sim::{Body, CarriedStock, CarryTurn, Dexel, SimOp};
 
@@ -40,6 +41,20 @@ fn cut_along(cutter: Cutter, lines: &[(Point3, Point3)], turn: [[f64; 3]; 3]) ->
 
 /// The same with a cutter for each cut.
 fn cut_each(cuts: &[(Cutter, Point3, Point3)], turn: [[f64; 3]; 3]) -> Body {
+    cut_with(cuts, &[], turn)
+}
+
+/// The same, and then `moves` with the flat cutter.
+fn cut_with(cuts: &[(Cutter, Point3, Point3)], moves: &[Move], turn: [[f64; 3]; 3]) -> Body {
+    cut_then(cuts, moves, None, turn)
+}
+
+/// The same with a corner radius of 1 mm on that cutter.
+fn cut_with_bull(cuts: &[(Cutter, Point3, Point3)], moves: &[Move], turn: [[f64; 3]; 3]) -> Body {
+    cut_then(cuts, moves, Some(1.0), turn)
+}
+
+fn cut_then(cuts: &[(Cutter, Point3, Point3)], moves: &[Move], corner: Option<f64>, turn: [[f64; 3]; 3]) -> Body {
     let block = Dexel::block(-HALF, -6.0, HALF, 6.0, TOP, CELL).expect("block");
     let mut stock = CarriedStock::Column(Body::on_floor(block, 0.0));
     for (cutter, from, to) in cuts {
@@ -48,6 +63,7 @@ fn cut_each(cuts: &[(Cutter, Point3, Point3)], turn: [[f64; 3]; 3]) -> Body {
         let op = SimOp { moves: &moves, radius: 6.0, ball: matches!(cutter, Cutter::Ball), cone, corner: None };
         stock.simulate(&[op]).expect("groove");
     }
+    stock.simulate(&[SimOp { moves, radius: 6.0, ball: false, cone: None, corner }]).expect("moves");
     let turn = CarryTurn::from_matrix(turn, [0.0; 3]).expect("on its edge");
     stock.carry_through(&turn).expect("turned").into_body().expect("body")
 }
@@ -179,6 +195,67 @@ fn a_tooth_beside_one_upright_wall_is_held() {
     }
 }
 
+/// Two valleys with the same height at three reads beside each other, and a ridge
+/// between the first two (#9408, third pre-read): three equal reads are no level face
+/// where a cutter with a flank was.
+#[test]
+fn a_ridge_between_reads_that_agree_is_held() {
+    let reads = [0.0, 0.31, 0.64].map(|p| 2e-6 + p * CELL);
+    let (left, right) = (reads[0] - 0.165 * CELL, 0.5 * (reads[1] + reads[2]));
+    let groove = |cutter: Cutter, x: f64, z: f64| (cutter, Point3::new(x, -20.0, z), Point3::new(x, 20.0, z));
+    for slope in [1.0, 2.0, 3.0, 3.9] {
+        let bottom = 6.05 - 0.165 * CELL * slope;
+        let real = bottom + 0.5 * (right - left) * slope;
+        let mut cuts = vec![groove(Cutter::Cone(slope), left, bottom), groove(Cutter::Cone(slope), right, bottom)];
+        for far in [6.003, 11.0, 16.0] {
+            cuts.extend([groove(Cutter::Flat, reads[0] - far, 6.0), groove(Cutter::Flat, reads[2] + far, 6.0)]);
+        }
+        for (turn, sign) in [(X_M90, 1.0), (X_P90, -1.0)] {
+            let (lo, hi) = cut_each(&cuts, turn).side_reach().expect("a body with its record");
+            let side = if sign > 0.0 { hi.y } else { -lo.y };
+            assert!(side >= real - 1e-6 && side <= real + 0.006, "slope {slope}: side {side}, metal to {real}");
+        }
+    }
+}
+
+/// A thin wall outside a through pocket: a read that starts in the pocket finds air
+/// there, and the wall stands further out (#9408, third pre-read).
+#[test]
+fn a_wall_behind_a_pocket_is_held() {
+    let groove = |x: f64| (Cutter::Flat, Point3::new(x, -20.0, -1.0), Point3::new(x, 20.0, -1.0));
+    for (inside, outside) in [(10.4, 11.55), (10.4, 11.6), (10.9, 11.3), (11.27, 11.36), (9.3, 9.36)] {
+        for turn in [X_M90, X_P90] {
+            let (lo, hi) = cut_each(&[groove(outside + 6.0), groove(inside - 6.0)], turn).side_reach().expect("a body with its record");
+            assert!((hi.x - outside).abs() < 1e-5, "wall {inside} to {outside}: side {}", hi.x);
+            assert!((lo.x + HALF).abs() < 1e-5, "the other side moved: {}", lo.x);
+            let (lo, _) = cut_each(&[groove(-outside - 6.0), groove(6.0 - inside)], turn).side_reach().expect("a body with its record");
+            assert!((lo.x + outside).abs() < 1e-5, "wall -{outside} to -{inside}: side {}", lo.x);
+        }
+    }
+}
+
+/// The upright wall is the inner side of an arc, as a contour round a boss leaves it
+/// (#9408, third pre-read).
+#[test]
+fn a_tooth_beside_the_inner_wall_of_an_arc_is_held() {
+    let (tip, slope, rad) = (6.03, 3.9, 106.0);
+    for wall in (0..8).map(|i| 0.013 + CELL * f64::from(i) / 8.0).chain([0.463]) {
+        let groove = |cutter: Cutter, x: f64, z: f64| (cutter, Point3::new(x, -20.0, z), Point3::new(x, 20.0, z));
+        let mut cuts = vec![groove(Cutter::Cone(slope), wall - 1.5, tip - 1.5 * slope)];
+        cuts.extend([11.0, 16.0].map(|far| groove(Cutter::Flat, wall + far, 1.0)));
+        cuts.extend([8.0, 13.0, 18.0].map(|far| groove(Cutter::Flat, wall - far, tip - 0.5)));
+        let center = Point2::new(wall - 100.0, 0.0);
+        let end = |a: f64| Point3::new(center.x + rad * a.cos(), rad * a.sin(), 1.0);
+        let arc = Some(ArcMove { center, ccw: true, plane: ArcPlane::Xy });
+        let arc = Move { arc, ..Move::new(MoveKind::Feed, end(-0.15), end(0.15), Some(600.0)) };
+        for (turn, sign) in [(X_M90, 1.0), (X_P90, -1.0)] {
+            let (lo, hi) = cut_with(&cuts, &[arc], turn).side_reach().expect("a body with its record");
+            let side = if sign > 0.0 { hi.y } else { -lo.y };
+            assert!(side >= tip - 1e-6 && side <= tip + 0.006, "wall {wall}: side {side}, metal to {tip}");
+        }
+    }
+}
+
 /// Grooves along X: each ray crosses the ridges. Their tips thinner than a film
 /// ([`Body::FILM`]) are no metal, here as in each other read of a body.
 #[test]
@@ -201,6 +278,43 @@ fn a_level_face_is_exact() {
     for i in 0..8 {
         holds(Cutter::Flat, &row(4.0, 0.3), 4.0 + 0.1 * f64::from(i), 2e-6);
     }
+}
+
+/// Straight level passes of a cutter with a corner radius of 1 mm.
+fn bull_passes(at: &[f64], z: f64, along: (f64, f64)) -> Vec<Move> {
+    at.iter().map(|x| Move::new(MoveKind::Feed, Point3::new(*x, along.0, z), Point3::new(*x, along.1, z), Some(600.0))).collect()
+}
+
+/// A cutter with a corner radius can leave a flank. Where the level parts of its passes
+/// cover the block, the face is level, and it keeps its exact place too: in one pass
+/// each, and in two that meet.
+#[test]
+fn a_level_face_of_a_corner_radius_is_exact() {
+    for i in 0..4 {
+        let z = 5.0 + 0.23 * f64::from(i);
+        for parts in [vec![(-20.0, 20.0)], vec![(-20.0, 1.0), (1.0, 20.0)]] {
+            let moves: Vec<_> = parts.iter().flat_map(|p| bull_passes(&row(4.0, 0.3), z, *p)).collect();
+            let (_, hi) = cut_with_bull(&[], &moves, X_M90).side_reach().expect("a body with its record");
+            assert!(hi.y >= z - 1e-9 && hi.y <= z + 2e-6, "level at {z}: side {}", hi.y);
+        }
+    }
+}
+
+/// The level passes end before the block does: past their end the ridge of
+/// `a_ridge_between_reads_that_agree_is_held` stands.
+#[test]
+fn a_ridge_beyond_the_end_of_level_passes_is_held() {
+    let reads = [0.0, 0.31, 0.64].map(|p| 2e-6 + p * CELL);
+    let (left, right) = (reads[0] - 0.165 * CELL, 0.5 * (reads[1] + reads[2]));
+    let groove = |cutter: Cutter, x: f64, z: f64| (cutter, Point3::new(x, -20.0, z), Point3::new(x, 20.0, z));
+    let bottom = 6.05 - 0.165 * CELL * 3.0;
+    let real = bottom + 0.5 * (right - left) * 3.0;
+    let mut cuts = vec![groove(Cutter::Cone(3.0), left, bottom), groove(Cutter::Cone(3.0), right, bottom)];
+    for far in [6.003, 11.0, 16.0] {
+        cuts.extend([groove(Cutter::Flat, reads[0] - far, 6.0), groove(Cutter::Flat, reads[2] + far, 6.0)]);
+    }
+    let (_, hi) = cut_with_bull(&cuts, &bull_passes(&row(4.0, 0.3), 6.0, (-20.0, -3.0)), X_M90).side_reach().expect("a body with its record");
+    assert!(hi.y >= real - 1e-6 && hi.y <= real + 0.006, "side {}, metal to {real}", hi.y);
 }
 
 /// Without the record of its cuts, a body gives no answer.

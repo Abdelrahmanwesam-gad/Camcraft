@@ -22,6 +22,11 @@ impl Profile {
         !self.ball && self.cone.is_none() && self.corner.is_none()
     }
 
+    /// The radius of the level part of the tip: none for a ball or a cone.
+    pub(super) fn core(&self) -> f64 {
+        if self.ball || self.cone.is_some() { 0.0 } else { self.radius - self.corner.unwrap_or(0.0) }
+    }
+
     pub(super) fn straight_flat(&self) -> bool {
         self.motion.arc.is_none() && self.flat_endmill()
     }
