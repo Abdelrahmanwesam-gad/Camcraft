@@ -23,7 +23,7 @@ fn point() -> Cutter {
 
 /// A box of 20 x 20 with its middle at `x`, from `z0` to `z1`.
 fn body(x: f64, z0: f64, z1: f64) -> Vec<Triangle> {
-    cube(Point3::new(x - 10.0, -10.0, z0), Point3::new(x + 10.0, 10.0, z1)).facets
+    cube(Point3::new(x - 10.0, -10.0, z0), Point3::new(x + 10.0, 10.0, z1)).facets.to_vec()
 }
 
 fn feed(a: (f64, f64, f64), b: (f64, f64, f64)) -> Toolpath {
