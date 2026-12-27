@@ -17,7 +17,7 @@
 //! Provenance: our own law; Vc = pi D n and F = fz z n of any machining handbook.
 
 use super::OpParams;
-use super::cut_feeds::{each_feed, feeds, main_feed};
+use super::cut_feeds::{each_feed, feeds, hold_to_share, main_feed};
 use super::numbers::{Cut, SPEED, own, usable};
 use super::origins::{self, Number, NumberOrigins, Origin};
 use crate::commands::tool::clamp::whole_down;
@@ -102,7 +102,7 @@ fn turns_freely(p: &OpParams, tool: &Tool) -> bool {
 pub(crate) fn at<'a>(op: &Operation, spindle: Option<f64>, to: &Cut<'_>, follow: (bool, bool), stood: &dyn Fn(&str) -> Option<Stood<'a>>) -> Changed {
     let mut out = Changed { params: op.params.clone(), spindle_rpm: spindle, origins: op.origins.clone(), speed: None, feeds: Vec::new() };
     let its = own(&op.params, spindle, to);
-    let follows = |n: &Number| op.origins.of(*n) == Origin::Given && if matches!(n, Number::Feed | Number::Plunge) { follow.0 } else { follow.1 };
+    let follows = |n: &Number| op.origins.of(*n) == Origin::Given && if matches!(n, Number::Feed | Number::Plunge | Number::Return) { follow.0 } else { follow.1 };
     for n in origins::read(&op.params).numbers().filter(follows) {
         origins::put(&mut out.params, n, &its);
     }
@@ -132,6 +132,7 @@ pub(crate) fn at<'a>(op: &Operation, spindle: Option<f64>, to: &Cut<'_>, follow:
             *f = m.now;
         }
     });
+    hold_to_share(&mut out.params, |n| op.origins.of(n) == Origin::Given);
     out
 }
 
@@ -199,6 +200,9 @@ pub(crate) fn follow(was: &Operation, now: &Operation, from: &Cut<'_>, to: &Cut<
         each_feed(&mut out.params, |what, f| *f = f.min(had.iter().find(|(w, _)| *w == what).map_or(top, |(_, v)| *v)));
     }
     origins::copy(&mut out.params, &now.params, Some(&given));
+    // A lower cutting feed that the change states takes the feeds that are made from it down.
+    let made = |n: Number| now.origins.of(n) == Origin::Given && !given.iter().any(|w| w == n.name());
+    hold_to_share(&mut out.params, made);
     out
 }
 
@@ -219,7 +223,7 @@ fn states_its_speed(from: &Cut<'_>, to: &Cut<'_>) -> bool {
 /// No feed of `out` is higher than in `top`. The feeds that a tool does not give count as
 /// typed, and [`at`] raises none of those. The steps are no matter of this rule.
 fn hold_down(out: &mut Changed, top: &OpParams) {
-    for n in [Number::Feed, Number::Plunge] {
+    for n in [Number::Feed, Number::Plunge, Number::Return] {
         let (Some(now), Some(stood)) = (origins::number(&out.params, n), origins::number(top, n)) else { continue };
         if now > stood {
             origins::set(&mut out.params, n, stood);

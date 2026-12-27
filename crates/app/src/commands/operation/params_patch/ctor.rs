@@ -63,9 +63,11 @@ impl CreateOperation {
         // The feeds of the tool, at the speed that the patch states.
         let its = rpm.flatten().zip(model::find_by_name(world, tool).and_then(|e| model::tool_of(world, &e)));
         let seed = its.map_or_else(|| seed.clone(), |(rpm, t)| numbers::own(&seed, Some(rpm), &numbers::Cut::of(world, crate::setup::active(world).as_deref(), tool, &t)));
-        let params = if states_nothing(&rest) { seed } else { read_patch(&seed, &rest, tool_diameter(world, tool))? };
+        let given = origins::named(&rest);
+        let mut params = if states_nothing(&rest) { seed } else { read_patch(&seed, &rest, tool_diameter(world, tool))? };
+        origins::hold_new(&mut params, &given);
         let cmd = Self::with_spindle_rpm(world, name, tool, src, params, rpm.flatten(), names_entry(&rest))?;
-        Ok(cmd.stating(&origins::named(&rest)))
+        Ok(cmd.stating(&given))
     }
 }
 

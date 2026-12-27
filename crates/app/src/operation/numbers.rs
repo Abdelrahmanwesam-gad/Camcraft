@@ -11,7 +11,9 @@
 //!   goes above the one that stands, whoever gave it.
 //! - Another machine alone changes nothing: the post names what is over (#1241), and
 //!   Generate takes the numbers that stand.
-//! - A feed that is made from another one is rounded down (`whole_down`).
+//! - A feed that is made from another one is rounded down (`whole_down`). The ones that are
+//!   made from the cutting feed are at most their share of the one that runs, also where the
+//!   user typed that one (`cut_feeds::hold_to_share`).
 //! - Each feed is held to the machine: across to X and Y, down to Z. One that nobody
 //!   typed is held to the maximum chip load of the tool too (`chip_limit`).
 //! - A Drill and a Thread never get more than their tool states: the post
@@ -22,6 +24,7 @@
 use flecs_ecs::prelude::World;
 
 use super::{OpParams, chip_limit};
+use super::cut_feeds::hold_to_share;
 use super::feed_hold::FeedHold;
 pub(crate) use super::landing::{Changed, Limit, Moved, MovedSpeed, Stood, at, follow, speed_on};
 use super::origins::{self, Number, Origin, Value};
@@ -117,6 +120,7 @@ pub(super) fn seed(p: &mut OpParams, cut: &Cut<'_>) {
     take(p, cut);
     chip_limit::hold(p, cut.tool, cut.speed(None), &start);
     cut.hold.axes(p);
+    hold_to_share(p, |_| true);
 }
 
 /// `params` with every number that the tool gives: what stands there when
@@ -128,7 +132,7 @@ pub(crate) fn own(params: &OpParams, speed: Option<f64>, cut: &Cut<'_>) -> OpPar
     let start = super::seed_params(params.kind().ordinal());
     // From the start values of the kind: a feed or a step that the row of
     // another tool or material gave is taken back.
-    for n in [Number::Feed, Number::Plunge, Number::Stepover, Number::Stepdown] {
+    for n in [Number::Feed, Number::Plunge, Number::Return, Number::Stepover, Number::Stepdown] {
         origins::put(&mut q, n, &start);
     }
     let at = speed.and_then(usable).zip(cut.tool_speed()).map(|(s, its)| s / its);
@@ -147,6 +151,7 @@ pub(crate) fn own(params: &OpParams, speed: Option<f64>, cut: &Cut<'_>) -> OpPar
     }
     chip_limit::hold(&mut q, cut.tool, cut.speed(speed), &start);
     cut.hold.axes(&mut q);
+    hold_to_share(&mut q, |_| true);
     if matches!(params, OpParams::Face { stepdown: None, .. }) {
         origins::put(&mut q, Number::Stepdown, params);
     }
@@ -171,6 +176,11 @@ pub(crate) fn after_edit(world: &World, before: &Operation, mut next: Operation,
         next.origins.state(what);
     }
     if before.spindle_rpm == next.spindle_rpm && before.params.kind() == next.params.kind() {
+        let mut params = next.params.clone();
+        hold_to_share(&mut params, |n| next.origins.of(n) == Origin::Given);
+        if params != next.params {
+            (next.params, next.stamp) = (params, None);
+        }
         return next;
     }
     let Some(tool) = crate::model::find_by_name(world, &next.tool).and_then(|e| crate::model::tool_of(world, &e)) else { return next };

@@ -57,6 +57,7 @@ fn face_to_size(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> 
         Some(Value::Bool(b)) => *b,
         Some(other) => return Err(format!("\"climb\" must be true or false, got {other}")),
     };
+    let feed = num(a, "feed")?.unwrap_or(FEED);
     let spec = FaceToSizeSpec::new(
         word(a, "name")?,
         word(a, "tool")?.unwrap_or_default(),
@@ -66,8 +67,8 @@ fn face_to_size(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> 
         need(a, "stepdown")?,
         need(a, "stepover")?,
         climb,
-        num(a, "feed")?.unwrap_or(FEED),
-        num(a, "plunge_feed")?.unwrap_or(PLUNGE_FEED),
+        feed,
+        num(a, "plunge_feed")?.unwrap_or_else(|| PLUNGE_FEED.min(crate::operation::tool_seed::plunge_of(feed))),
     );
     let cmd = FaceToSize::new(env.session.world(), &spec).map_err(cmd_err)?;
     let (operation, stock_set, fixed) = (cmd.operation().to_owned(), cmd.stock_set(), cmd.origins_fixed().to_vec());
@@ -90,7 +91,7 @@ fn s_face_to_size() -> Value {
             "stepover": { "type": "number", "description": "Radial stepover between rows, mm; not wider than the tool clears in one row (its cutting diameter at the tip, DC for an indexable mill, less two corner radii)." },
             "climb": { "type": "boolean", "description": "Climb cut (default true); false cuts conventional." },
             "feed": { "type": "number", "description": "Cutting feed, mm/min (default 1200)." },
-            "plunge_feed": { "type": "number", "description": "Plunge feed, mm/min (default 300)." },
+            "plunge_feed": { "type": "number", "description": "Plunge feed, mm/min (default: a quarter of the feed, at most 300)." },
             "name": { "type": "string", "description": "The operation's name (default: Face to size, then Face to size 2, ...)." }
         }),
         &["tool", "top_z", "final_z", "stepdown", "stepover"],

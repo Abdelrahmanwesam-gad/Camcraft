@@ -25,7 +25,7 @@ pub(in crate::commands) fn follow_material(world: &World, name: &str, op: &Opera
         said.extend(tool_change::material_words(op, &changed, to, u));
         said.extend(tool_change::unmarked_words(op, &changed, to, u));
         let now = Operation { params: changed.params.clone(), spindle_rpm: changed.spindle_rpm, ..op.clone() };
-        said.extend(crate::operation::feed_hold::gives_more(&now, to, u));
+        said.extend(crate::operation::feed_hold::gives_more(world, &now, to, u));
     }
     let line = (!said.is_empty()).then(|| (name.to_owned(), said.join(" \u{b7} ")));
     let moves = changed.params != op.params || changed.spindle_rpm != op.spindle_rpm;

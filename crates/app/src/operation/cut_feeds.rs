@@ -2,6 +2,30 @@
 //! Provenance: our own operation parameters.
 
 use super::OpParams;
+use super::origins::{self, Number};
+use super::tool_seed::{PLUNGE_SHARE, RETURN_SHARE};
+
+/// The numbers that are made from the cutting feed, each with its share of it. The other
+/// feeds that nobody typed need no line here, because no number of them is stored: a ramp
+/// and a finish or a boundary pass run at the cutting feed, an entry plunge at the plunge
+/// feed, and a lead-in at a percentage of the cutting feed.
+pub(crate) const SHARES: [(Number, f64); 2] = [(Number::Plunge, PLUNGE_SHARE), (Number::Return, RETURN_SHARE)];
+
+/// No number of `p` that is `made` from the cutting feed is over its share of the cutting
+/// feed that `p` runs, rounded down. It only goes down. A Drill runs one feed, and a
+/// Thread the one that its tool states.
+pub(crate) fn hold_to_share(p: &mut OpParams, made: impl Fn(Number) -> bool) {
+    if matches!(p, OpParams::Drill { .. } | OpParams::Thread { .. }) {
+        return;
+    }
+    let Some(feed) = origins::number(p, Number::Feed).filter(|f| f.is_finite() && *f > 0.0) else { return };
+    for (n, share) in SHARES {
+        let top = crate::commands::tool::clamp::whole_down(feed * share);
+        if made(n) && origins::number(p, n).is_some_and(|v| v > top) {
+            origins::set(p, n, top);
+        }
+    }
+}
 
 /// The cutting feeds that `p` states, mm/min, each by its row's name. A 0
 /// ("Auto") and an unset feed state nothing.

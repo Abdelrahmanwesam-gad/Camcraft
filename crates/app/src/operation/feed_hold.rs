@@ -98,7 +98,7 @@ impl FeedHold {
     /// Hold the cutting and the plunge feed to the axes that they drive.
     pub(crate) fn axes(self, p: &mut OpParams) {
         let (across, down) = self.tops(p);
-        for (n, top) in [(Number::Feed, across), (Number::Plunge, down)] {
+        for (n, top) in [(Number::Feed, across), (Number::Plunge, down), (Number::Return, across)] {
             if let (Some(v), Some(top)) = (origins::number(p, n), top)
                 && v > top
             {
@@ -149,11 +149,12 @@ pub fn words(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
             }
             said.push(format!("{name} {} -> {} {unit} (chip load kept)", f(free), f(slower)));
         }
-        if differ(slower, held) {
+        // A plunge feed that only went down with the cutting feed is not the machine's.
+        if differ(slower, held) && (n == Number::Feed || cut.hold.tops(&op.params).1.is_some_and(|top| !differ(held, top))) {
             said.push(format!("{whose}{name} {} {unit} held to the machine's {}", f(slower), f(held)));
         }
     }
-    said.extend(gives_more(op, &cut, u));
+    said.extend(gives_more(world, op, &cut, u));
     (!said.is_empty()).then(|| said.join("; "))
 }
 
@@ -162,9 +163,10 @@ pub(crate) const MORE: &str = "the tool gives ";
 
 /// The speed and the feeds that the tool of `cut` gives there and that are higher than those
 /// of `op`: no change by itself raises them. "the tool gives 5800 rpm, feed 3000 mm/min (type
-/// it or use the suggestion)". `None` where the operation has them.
+/// it or use the suggestion)"; without the suggestion where that raises none of them. `None`
+/// where the operation has them.
 #[must_use]
-pub(crate) fn gives_more(op: &Operation, cut: &Cut<'_>, u: Unit) -> Option<String> {
+pub(crate) fn gives_more(world: &World, op: &Operation, cut: &Cut<'_>, u: Unit) -> Option<String> {
     if !crate::posting::spins_spindle(cut.tool.kind) || crate::posting::feed_depends_on_spindle(&op.params, Some(cut.tool.kind)) {
         return None;
     }
@@ -173,14 +175,26 @@ pub(crate) fn gives_more(op: &Operation, cut: &Cut<'_>, u: Unit) -> Option<Strin
     // A speed and the feeds beside it are one pair: those of the tool at that speed.
     let its = numbers::own(&op.params, op.spindle_rpm.filter(|_| faster.is_none()), cut);
     let holes = matches!(op.params, OpParams::Drill { .. } | OpParams::Thread { .. });
+    let mut slower = None;
     for (n, name) in [(Number::Feed, "feed"), (Number::Plunge, "plunge feed")] {
         let (Some(now), Some(its)) = (origins::number(&op.params, n), origins::number(&its, n)) else { continue };
         if its >= now + 1.0 && !(holes && n == Number::Plunge) && cut.states_a_feed(&op.params) {
+            slower = slower.or((n == Number::Feed).then_some(now));
             list.push(format!("{name} {}", units::feed(its, u)));
         }
     }
+    if list.is_empty() {
+        return None;
+    }
+    // Only the material of the suggestion is needed here, so a change that is not made yet
+    // reads it for the material that it brings.
+    let suggested = cut.material.and_then(|m| crate::cutting::suggest_for(world, op, cut.tool, m).ok());
+    let raises = suggested.is_some_and(|s| {
+        slower.is_some_and(|now| s.feed >= now + 1.0) || faster.is_some() && op.spindle_rpm.is_some_and(|now| s.rpm >= now + 1.0)
+    });
+    let how = if raises { "type it or use the suggestion" } else { "type it" };
     let unit = if list.last().is_some_and(|w| w.ends_with("rpm")) { String::new() } else { format!(" {}", u.feed_suffix()) };
-    (!list.is_empty()).then(|| format!("{MORE}{}{unit} (type it or use the suggestion)", list.join(", ")))
+    Some(format!("{MORE}{}{unit} ({how})", list.join(", ")))
 }
 
 /// [`gives_more`] of each operation that `asked` picks by its name and itself, for the answer
@@ -190,7 +204,7 @@ pub(crate) fn left_behind(world: &World, asked: impl Fn(&str, &Operation) -> boo
     let of = |(name, e): (String, _)| {
         let op = crate::model::operation_of(world, &e).filter(|op| asked(&name, op))?;
         let tool = crate::tool_change::tool_named(world, &op.tool)?;
-        Some(format!("{name}: {}", gives_more(&op, &Cut::of(world, op.setup.as_deref(), &op.tool, &tool), units::of(world))?))
+        Some(format!("{name}: {}", gives_more(world, &op, &Cut::of(world, op.setup.as_deref(), &op.tool, &tool), units::of(world))?))
     };
     crate::model::named_entities(world).into_iter().filter_map(of).collect()
 }

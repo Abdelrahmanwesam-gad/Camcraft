@@ -168,6 +168,7 @@ pub(crate) fn unmarked_words(op: &Operation, changed: &numbers::Changed, to: &Cu
     let word = |n: Number, v: f64| match n {
         Number::Feed => format!("F{}", units::feed(v, u)),
         Number::Plunge => format!("plunge F{}", units::feed(v, u)),
+        Number::Return => format!("return F{}", units::feed(v, u)),
         _ => format!("{} {}", n.name().replace('_', " "), mm(v)),
     };
     let kept: Vec<(String, String)> = origins::read(&op.params)
@@ -195,7 +196,7 @@ pub fn on_tool_change(world: &World, op: &Operation, old: Option<&Tool>, name: &
     let changed = numbers::follow(&fitted, &fitted, &from, &to, true, &[]);
     let mut words = said(world, op, &changed, &to, steps);
     let now = Operation { params: changed.params.clone(), spindle_rpm: changed.spindle_rpm, ..op.clone() };
-    words.extend(crate::operation::feed_hold::gives_more(&now, &to, units::of(world)));
+    words.extend(crate::operation::feed_hold::gives_more(world, &now, &to, units::of(world)));
     Changed { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, kept: line(&words) }
 }
 

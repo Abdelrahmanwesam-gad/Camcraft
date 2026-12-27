@@ -29,10 +29,12 @@ pub enum Number {
     Helix,
     Lead,
     Peck,
+    /// The return feed of a Trochoidal slot.
+    Return,
 }
 
 /// Each number with its name in the project file (its parameter's name).
-pub(super) const NUMBERS: [(Number, &str); 7] = [
+pub(super) const NUMBERS: [(Number, &str); 8] = [
     (Number::Feed, "feed"),
     (Number::Plunge, "plunge_feed"),
     (Number::Stepover, "stepover"),
@@ -40,6 +42,7 @@ pub(super) const NUMBERS: [(Number, &str); 7] = [
     (Number::Helix, "helix_radius"),
     (Number::Lead, "lead"),
     (Number::Peck, "peck"),
+    (Number::Return, "return_feed"),
 ];
 
 impl Number {
@@ -91,10 +94,17 @@ impl NumberOrigins {
     /// tool gives there is given, each other one was stated.
     #[must_use]
     pub fn of_new(world: &World, params: &OpParams, tool: Option<(&str, &Tool)>, setup: Option<&str>, rpm: Option<f64>) -> Self {
-        let its = tool.map(|(name, t)| super::numbers::own(params, rpm, &super::numbers::Cut::of(world, setup, name, t)));
+        let own = tool.map(|(name, t)| super::numbers::own(params, rpm, &super::numbers::Cut::of(world, setup, name, t)));
+        // What is made from the cutting feed goes with the one that stands.
+        let its = own.clone().map(|mut p| {
+            put(&mut p, Number::Feed, params);
+            super::cut_feeds::hold_to_share(&mut p, |_| true);
+            p
+        });
         let mut out = Self::default();
         for n in read(params).numbers() {
-            let seeded = its.as_ref().is_some_and(|p| same(read(p).of(n), read(params).of(n)));
+            let its = if n == Number::Feed { own.as_ref() } else { its.as_ref() };
+            let seeded = its.is_some_and(|p| same(read(p).of(n), read(params).of(n)));
             out.set(n, if seeded { Origin::Given } else { Origin::Typed });
         }
         out
@@ -151,6 +161,12 @@ pub(crate) fn named(patch: &serde_json::Value) -> Vec<String> {
     // Those of the links are named inside a group.
     let links = [("ramp_entry_feed", "ramp_feed"), ("entry_plunge_feed", "plunge_feed")];
     own.chain(links.into_iter().filter(|(_, field)| is(patch.pointer(&format!("/links/approach/{field}")))).map(|(what, _)| what)).map(str::to_owned).collect()
+}
+
+/// A new operation from the numbers of its tool with a patch over them that names `given`:
+/// a feed that is made from the cutting feed goes down with the one of the patch.
+pub(crate) fn hold_new(p: &mut OpParams, given: &[String]) {
+    super::cut_feeds::hold_to_share(p, |n| !given.iter().any(|w| w == n.name()));
 }
 
 /// The names of the numbers and feeds that differ between `a` and `b`.
@@ -257,15 +273,15 @@ fn same(a: Option<Value>, b: Option<Value>) -> bool {
 fn slots(p: &mut OpParams) -> [Option<Slot<'_>>; NUMBERS.len()] {
     use Slot::{Maybe, Plain, Shape};
     match p {
-        OpParams::Face { feed, plunge_feed, stepover, stepdown, .. } => [Some(Plain(feed)), Some(Plain(plunge_feed)), Some(Plain(stepover)), Some(Maybe(stepdown)), None, None, None],
-        OpParams::Drill { feed, plunge_feed, peck, .. } => [Some(Plain(feed)), Some(Plain(plunge_feed)), None, None, None, None, Some(Plain(peck))],
-        OpParams::Thread { feed, plunge_feed, .. } => [Some(Plain(feed)), Some(Plain(plunge_feed)), None, None, None, None, None],
+        OpParams::Face { feed, plunge_feed, stepover, stepdown, .. } => [Some(Plain(feed)), Some(Plain(plunge_feed)), Some(Plain(stepover)), Some(Maybe(stepdown)), None, None, None, None],
+        OpParams::Drill { feed, plunge_feed, peck, .. } => [Some(Plain(feed)), Some(Plain(plunge_feed)), None, None, None, None, Some(Plain(peck)), None],
+        OpParams::Thread { feed, plunge_feed, .. } => [Some(Plain(feed)), Some(Plain(plunge_feed)), None, None, None, None, None, None],
         OpParams::Finish3D { pattern: crate::finishing3d::FinishPattern::Waterline, feed, plunge_feed, stepdown, .. } => {
-            [Some(Plain(feed)), Some(Plain(plunge_feed)), None, Some(Maybe(stepdown)), None, None, None]
+            [Some(Plain(feed)), Some(Plain(plunge_feed)), None, Some(Maybe(stepdown)), None, None, None, None]
         }
         other => {
             let f = tool_seed::fields(other);
-            [f.feed.map(Plain), f.plunge.map(Plain), f.stepover.map(Plain), f.stepdown.map(Plain), f.helix.map(Plain), f.lead.map(Shape), f.peck.map(Plain)]
+            [f.feed.map(Plain), f.plunge.map(Plain), f.stepover.map(Plain), f.stepdown.map(Plain), f.helix.map(Plain), f.lead.map(Shape), f.peck.map(Plain), f.back.map(Plain)]
         }
     }
 }

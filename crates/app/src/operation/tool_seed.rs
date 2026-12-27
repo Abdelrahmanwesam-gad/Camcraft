@@ -28,6 +28,9 @@ use crate::tools::{Tool, ToolKind, WorkMaterial};
 /// The plunge feed as a share of the cutting feed (the 300 of 1200 that
 /// every kind seeded before).
 pub const PLUNGE_SHARE: f64 = 0.25;
+/// The return feed of a Trochoidal slot as a share of the cutting feed (the 2400 of 1200
+/// that it starts with). The move cuts nothing: it goes back over the cut floor.
+pub const RETURN_SHARE: f64 = 2.0;
 /// Stepover where a pocket clears: a share of the diameter.
 pub const CLEAR_STEPOVER: f64 = 0.5;
 /// Stepover of a 2D Adaptive: a light side load for its depth, a share of the
@@ -140,10 +143,12 @@ pub(super) struct Fields<'a> {
     pub helix: Option<&'a mut f64>,
     pub lead: Option<&'a mut Lead>,
     pub peck: Option<&'a mut f64>,
+    /// The return feed of a Trochoidal slot.
+    pub back: Option<&'a mut f64>,
 }
 
 pub(super) fn fields(p: &mut OpParams) -> Fields<'_> {
-    let mut f = Fields { feed: None, plunge: None, stepover: None, stepdown: None, helix: None, lead: None, peck: None };
+    let mut f = Fields { feed: None, plunge: None, stepover: None, stepdown: None, helix: None, lead: None, peck: None, back: None };
     match p {
         OpParams::Contour { feed, plunge_feed, stepdown, helix_radius, lead, .. } => {
             (f.feed, f.plunge, f.stepdown, f.helix, f.lead) = (Some(feed), Some(plunge_feed), Some(stepdown), Some(helix_radius), Some(lead));
@@ -160,8 +165,10 @@ pub(super) fn fields(p: &mut OpParams) -> Fields<'_> {
         OpParams::RotaryOffset { feed, plunge_feed, stepover, stepdown, .. } | OpParams::MultiAxisRough { feed, plunge_feed, stepover, stepdown, .. } => {
             (f.feed, f.plunge, f.stepover, f.stepdown) = (Some(feed), Some(plunge_feed), Some(stepover), Some(stepdown));
         }
-        OpParams::TrochoidalSlot { feed, plunge_feed, stepdown, .. }
-        | OpParams::Trace { feed, plunge_feed, stepdown, .. }
+        OpParams::TrochoidalSlot { feed, plunge_feed, stepdown, return_feed, .. } => {
+            (f.feed, f.plunge, f.stepdown, f.back) = (Some(feed), Some(plunge_feed), Some(stepdown), Some(return_feed));
+        }
+        OpParams::Trace { feed, plunge_feed, stepdown, .. }
         | OpParams::Engrave { feed, plunge_feed, stepdown, .. }
         | OpParams::VCarve { feed, plunge_feed, stepdown, .. }
         | OpParams::Bore { feed, plunge_feed, stepdown, .. } => {

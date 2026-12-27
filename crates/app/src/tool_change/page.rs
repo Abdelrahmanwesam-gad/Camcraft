@@ -15,7 +15,8 @@ use flecs_ecs::prelude::World;
 use super::{Changed, fit_steps, line, said, tool_named};
 use crate::operation::OpParams;
 use crate::operation::numbers::{self, Cut, SPEED, Stood};
-use crate::operation::origins::{self, Number, NumberOrigins};
+use crate::operation::cut_feeds::hold_to_share;
+use crate::operation::origins::{self, Number, NumberOrigins, Origin};
 use crate::schema::Operation;
 use crate::tools::Tool;
 
@@ -87,9 +88,15 @@ pub fn on_page(world: &World, stored: &Operation, typed: &Typed, page: &Operatio
     }
     let speed = typed.0.get(SPEED);
     let other_tool = page.tool != stored.tool;
-    let follows = other_tool || speed.is_some();
+    // Under a typed cutting feed the feeds that are made from it follow. The tool of a Drill
+    // and of a Thread states each of theirs.
+    let typed_feed = typed.0.contains_key(Number::Feed.name()) && !matches!(op.params, OpParams::Drill { .. } | OpParams::Thread { .. });
+    let follows = other_tool || speed.is_some() || typed_feed;
     let new = tool_named(world, &page.tool).filter(|_| follows || typed.0.values().any(|g| g.tool != page.tool));
     let Some(new) = new else {
+        if typed_feed {
+            hold_to_share(&mut op.params, |n| op.origins.of(n) == Origin::Given);
+        }
         return Changed { params: op.params, spindle_rpm: speed.map_or(stored.spindle_rpm, |g| g.spindle_rpm), origins: op.origins, kept: None };
     };
     let setup = stored.setup.as_deref();
