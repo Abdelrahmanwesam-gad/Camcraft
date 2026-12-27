@@ -62,8 +62,8 @@ for each mesh content.
 **Known limits.**
 
 - A sheet directly on a plate, with one more body under or over it on the same
-  line, reads as closed: there are then as many facets elsewhere as at the sheet
-  (a pinned row). A Drill into the gap of such a stock posts. It did so before.
+  line, read as closed here. #9477 holds it, and it replaces the second rule
+  (`9477-sheet-on-plate-over-table.md`).
 - The part of the gap that is open must have a place in it. The places are some
   5 mm apart, on a facet of more than about 12 000 mm2 or on a long thin facet
   they are farther apart.

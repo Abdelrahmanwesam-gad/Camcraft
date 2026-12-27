@@ -1,4 +1,4 @@
-//! A sheet between closed bodies (#9414, #9433). A body with two sides and a gap
+//! A sheet between closed bodies (#9414, #9433, #9477). A body with two sides and a gap
 //! has two facets on each edge of the gap. Where closed bodies stand against that
 //! edge, the count of its facets is even and they are on different sides, so
 //! the edge alone shows no gap (`open_edge`).
@@ -6,15 +6,17 @@
 //! Two laws, asked at places on each facet:
 //!
 //! - **A facet of a closed body has the solid on one side, so no way leaves from
-//!   that side without a crossing**, with one leg or with two ([`Mesh::leaves`]).
+//!   that side without a crossing**, with one leg or with two ([`Mesh::held`]).
 //!   A facet with a free way to the outside from each of its two sides has no
 //!   solid behind it.
-//! - **On a line through closed bodies, each facet is one end of a piece of
-//!   solid, and the other end is at a different place.** So the facets at one
-//!   place are never more than all the others on that line ([`too_many_here`]).
-//!   This shows a sheet that lies directly on a closed body.
+//! - **Each way from a place to the outside gives the count of the closed bodies
+//!   that hold the place** ([`Held`]). At each wall that the way passes, a body
+//!   starts or ends for each facet there. When two ways have no count in common,
+//!   or the two sides of a facet do not fit the facets between them, closed
+//!   bodies do not give this mesh. This shows a sheet that lies directly on a
+//!   closed body, also with more bodies on the same line.
 //!
-//! Each doubt counts as a crossing, or as a line that says nothing. So a mesh of
+//! Each doubt counts as a crossing, or as a way that says nothing. So a mesh of
 //! closed bodies is not called open, with one exception: at a place where a body
 //! is not thicker than the tolerance, its two walls are the two sides of a sheet.
 //!
@@ -48,8 +50,9 @@ const MOST_PARTS: f64 = 32.0;
 /// rounding of an STL turns a facet of 1 mm by less.
 const PARALLEL: f64 = 1e-4;
 
-/// A place on a facet of `tris` that is a sheet. The facets are read from the
-/// lowest middle on, so the answer does not change from run to run.
+/// A place on a facet of `tris` that is a sheet: one that is free on its two
+/// sides if there is one, because it is under the gap. The facets are read from
+/// the lowest middle on, so the answer does not change from run to run.
 pub(super) fn free_on_both_sides(tris: Vec<Triangle>, tol: f64) -> Option<Point3> {
     let tris: Arc<[Triangle]> = tris.into();
     // Equal facets, and the two sides of one facet, have the same places.
@@ -66,9 +69,18 @@ pub(super) fn free_on_both_sides(tris: Vec<Triangle>, tol: f64) -> Option<Point3
         .filter(|(_, n, _)| n.dot(*n) > 0.0)
         .collect();
     from.sort_by(|(a, ..), (b, ..)| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)).then(a.z.total_cmp(&b.z)));
-    let size = tris.iter().flat_map(|t| [t.a, t.b, t.c]).fold(0.0_f64, |m, p| m.max(p.x.abs()).max(p.y.abs()).max(p.z.abs()));
-    let mesh = Mesh { tris: Arc::clone(&tris), out: 4.0 * size + 1.0, tol };
-    from.iter().find_map(|(_, n, t)| places(t).into_iter().find(|o| mesh.is_sheet(*o, *n)))
+    let mesh = Mesh { tris: Arc::clone(&tris), tol };
+    let mut at = None;
+    for (_, n, t) in &from {
+        for o in places(t) {
+            match mesh.reads(o, *n) {
+                Reads::Free => return Some(o),
+                Reads::NoCount => at = at.or(Some(o)),
+                Reads::Closed => {}
+            }
+        }
+    }
+    at
 }
 
 /// The point of `t` at the part `u` of the way to `b` and `v` of the way to `c`.
@@ -112,90 +124,168 @@ fn axes() -> impl Iterator<Item = Point3> {
     [1.0, -1.0].into_iter().flat_map(|v| [Point3::new(0.0, 0.0, v), Point3::new(v, 0.0, 0.0), Point3::new(0.0, v, 0.0)])
 }
 
+/// How many closed bodies can hold a place: `lo`, `lo + 2`, and so on to `hi`.
+/// No count is possible when `lo` is more than `hi`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Held {
+    lo: usize,
+    hi: usize,
+}
+
+impl Held {
+    /// The outside: no body is there.
+    const NONE: Self = Self { lo: 0, hi: 0 };
+
+    /// The counts behind a wall with `facets` facets at one place. Each facet is
+    /// the wall of one body, and that body starts there or ends there.
+    fn past(self, facets: usize) -> Self {
+        let lo = if facets < self.lo {
+            self.lo - facets
+        } else if facets > self.hi {
+            facets - self.hi
+        } else {
+            (facets - self.lo) % 2
+        };
+        Self { lo, hi: self.hi + facets }
+    }
+
+    /// The counts that are in the two. One of them is odd and the other is even
+    /// only when a way missed a facet, and then the two say nothing.
+    fn and(self, other: Self) -> Option<Self> {
+        (self.lo % 2 == other.lo % 2).then(|| Self { lo: self.lo.max(other.lo), hi: self.hi.min(other.hi) })
+    }
+
+    fn impossible(self) -> bool {
+        self.lo > self.hi
+    }
+}
+
+/// How a facet reads at one place.
+enum Reads {
+    /// Closed bodies can give it, or it is in doubt.
+    Closed,
+    /// No body is on its two sides.
+    Free,
+    /// No count of closed bodies gives it.
+    NoCount,
+}
+
 struct Mesh {
     tris: Arc<[Triangle]>,
-    /// A length that goes from each place of the mesh to the outside.
-    out: f64,
     tol: f64,
 }
 
 impl Mesh {
-    /// Is the facet with the unit normal `n` a sheet at its place `o`?
-    fn is_sheet(&self, o: Point3, n: Point3) -> bool {
+    /// The facet with the unit normal `n` at its place `o`.
+    fn reads(&self, o: Point3, n: Point3) -> Reads {
         let tol = self.tol;
-        let line: Vec<(Meet, &Triangle)> = ray_index::facets_near(&self.tris, along(o, n, -self.out), n, 2.0 * tol)
+        let here: Vec<(Meet, &Triangle)> = ray_index::facets_near(&self.tris, along(o, n, -2.0 * tol), n, 2.0 * tol)
             .filter_map(|(_, t)| meet(t, o, n, tol).map(|m| (m, t)))
+            .filter(|(m, _)| if m.near { m.lo <= tol && m.hi >= -tol } else { m.at.abs() <= tol })
             .collect();
         // One facet alone is no sheet: each edge of the mesh has an even count,
         // so a loop through this one facet crosses the mesh at one more place.
-        let is_here = |m: &Meet| if m.near { m.lo <= tol && m.hi >= -tol } else { m.at.abs() <= tol };
-        if line.iter().filter(|(m, _)| is_here(m)).count() < 2 {
-            return false;
+        if here.len() < 2 {
+            return Reads::Closed;
         }
-        too_many_here(&line, tol) || [1.0, -1.0].iter().all(|s| self.leaves(o, n, *s))
+        let [above, below] = [1.0, -1.0].map(|s| self.held(o, n, s));
+        if above.into_iter().chain(below).any(Held::impossible) {
+            return Reads::NoCount;
+        }
+        let (Some(above), Some(below)) = (above, below) else { return Reads::Closed };
+        if above == Held::NONE && below == Held::NONE {
+            return Reads::Free;
+        }
+        // The count of facets is in doubt at an edge, and at the sharp edge of a body.
+        let sure = here.iter().all(|(m, t)| !m.near && parallel(t, n));
+        if sure && above.past(here.len()).and(below).is_some_and(Held::impossible) {
+            return Reads::NoCount;
+        }
+        Reads::Closed
     }
 
-    /// Does a way from `o` leave the mesh on the side `s` of the facet with the
-    /// normal `n`? The straight ways are the normal, the six axes, and four flat
-    /// ways. The ways with two legs go half of the free distance along the normal,
-    /// and then along the facet or an axis: for a sheet close to a wide body.
-    fn leaves(&self, o: Point3, n: Point3, s: f64) -> bool {
+    /// How many closed bodies can hold the place directly beside `o`, on the side
+    /// `s` of the facet with the normal `n`? No body when a straight way leaves the
+    /// mesh: the normal, the six axes, or one of four flat ways. If none leaves,
+    /// ways are read from half of the free distance along the normal: along the
+    /// facet, along the axes and on along the normal. `None` if that is in doubt.
+    fn held(&self, o: Point3, n: Point3, s: f64) -> Option<Held> {
         let (u, w) = square_to(n);
         let up = along(Point3::ZERO, n, s);
         let flat = [(u, 1.0), (u, -1.0), (w, 1.0), (w, -1.0)]
             .map(|(e, v)| along(along(Point3::ZERO, up, 0.25), e, v * (1.0_f64 - 0.25 * 0.25).sqrt()));
-        let Some(free) = self.first(o, up, Some(n), self.tol) else { return true };
+        let Some(free) = self.first(o, up, n) else { return Some(Held::NONE) };
         let mut straight = axes().chain(flat).filter(|d| d.dot(up) >= AWAY);
-        if straight.any(|d| self.first(o, d, Some(n), self.tol).is_none()) {
-            return true;
+        if straight.any(|d| self.first(o, d, n).is_none()) {
+            return Some(Held::NONE);
         }
-        // A facet closer than this is at the start: `too_many_here` reads it.
+        // A facet closer than this is at the start.
         if free <= self.tol {
-            return false;
+            return None;
         }
-        // The second leg is clear of the facet at each end of the first. The corners
+        // These ways are clear of the facet at each end of the first. The corners
         // are on one point each, so a closed body has no gap for a thinner way.
         let tol = self.tol.min(0.25 * free);
         let turn = along(o, up, 0.5 * free);
         let half = std::f64::consts::FRAC_1_SQRT_2;
         let around = [(1.0, 0.0), (half, half), (0.0, 1.0), (-half, half), (-1.0, 0.0), (-half, -half), (0.0, -1.0), (half, -half)]
             .map(|(a, b)| along(along(Point3::ZERO, u, a), w, b));
-        around.into_iter().chain(axes()).any(|d| self.first(turn, d, None, tol).is_none())
+        let mut read: Vec<Held> = Vec::new();
+        for one in around.into_iter().chain(axes()).chain([up]).filter_map(|d| self.held_along(turn, d, tol)) {
+            if one == Held::NONE {
+                return Some(one);
+            }
+            read.push(one);
+        }
+        let (first, rest) = read.split_first()?;
+        rest.iter().try_fold(*first, |held, one| held.and(*one))
+    }
+
+    /// How many closed bodies can hold `o`, read from the outside along the way
+    /// `d` from `o`? `o` is on no facet. `None` if the way passes within `tol` of
+    /// an edge. Facets at one place are counted together only if they are parallel:
+    /// counted one by one they permit more, so a doubt here permits more too.
+    fn held_along(&self, o: Point3, d: Point3, tol: f64) -> Option<Held> {
+        let mut walls: Vec<(f64, &Triangle)> = Vec::new();
+        for (_, t) in ray_index::facets_near(&self.tris, o, d, 2.0 * tol) {
+            match meet(t, o, d, tol) {
+                Some(m) if m.near && m.hi > 0.0 => return None,
+                Some(m) if !m.near && m.at > 0.0 => walls.push((m.at, t)),
+                _ => {}
+            }
+        }
+        walls.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+        let same = |(a, t): &(f64, &Triangle), (b, u): &(f64, &Triangle)| a - b <= self.tol && parallel(u, t.normal());
+        let mut held = Held::NONE;
+        let mut rest = walls.as_slice();
+        while let Some(wall) = rest.first() {
+            let facets = rest.iter().take_while(|w| same(wall, w)).count().max(1);
+            held = held.past(facets);
+            rest = rest.get(facets..).unwrap_or_default();
+        }
+        Some(held)
     }
 
     /// The distance from `o` along `d` that has no crossing; `None` if the way
-    /// leaves the mesh. With `start`, the normal of the facet that `o` is on, a
-    /// facet in that plane is the start itself or its other side: the way leaves
-    /// that plane at once. Without it, `o` is on no facet. A facet within `tol` of
-    /// the way is a crossing.
-    fn first(&self, o: Point3, d: Point3, start: Option<Point3>, tol: f64) -> Option<f64> {
-        let in_start = |t: &Triangle| start.is_some_and(|n| [t.a, t.b, t.c].iter().all(|p| (*p - o).dot(n).abs() <= self.tol));
+    /// leaves the mesh. `n` is the normal of the facet that `o` is on: a facet in
+    /// that plane is the start itself or its other side, and the way leaves that
+    /// plane at once. A facet within the tolerance of the way is a crossing.
+    fn first(&self, o: Point3, d: Point3, n: Point3) -> Option<f64> {
+        let tol = self.tol;
+        let in_start = |t: &Triangle| [t.a, t.b, t.c].iter().all(|p| (*p - o).dot(n).abs() <= tol);
         ray_index::facets_near(&self.tris, o, d, 2.0 * tol)
             .filter(|(_, t)| !in_start(t))
             .filter_map(|(_, t)| meet(t, o, d, tol))
-            .filter(|m| m.at > 0.0 || (start.is_none() && m.near && m.hi > 0.0))
+            .filter(|m| m.at > 0.0)
             .map(|m| if m.near { m.lo.max(0.0) } else { m.at })
             .reduce(f64::min)
     }
 }
 
-/// Are more facets at the start of `line` than at all other places of it? A line
-/// in doubt says nothing: it passes an edge, its count is odd, or two facets at
-/// the start are not parallel (the sharp edge of a body).
-fn too_many_here(line: &[(Meet, &Triangle)], tol: f64) -> bool {
-    if line.len() % 2 == 1 || line.iter().any(|(m, _)| m.near) {
-        return false;
-    }
-    // The rounding can put all the facets at the start a little behind it.
-    line.iter().filter(|(low, _)| low.at.abs() <= tol).any(|(low, first)| {
-        let here = || line.iter().filter(|(m, _)| m.at >= low.at && m.at - low.at <= tol);
-        let n = first.normal();
-        let parallel = |t: &Triangle| {
-            let off = n.cross(t.normal());
-            off.dot(off) <= PARALLEL * PARALLEL
-        };
-        2 * here().count() > line.len() && here().all(|(_, t)| parallel(t))
-    })
+/// Is `t` parallel to the facet with the unit normal `n`?
+fn parallel(t: &Triangle, n: Point3) -> bool {
+    let off = n.cross(t.normal());
+    off.dot(off) <= PARALLEL * PARALLEL
 }
 
 /// Two unit vectors square to the unit vector `d` and to each other.

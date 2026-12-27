@@ -1,0 +1,53 @@
+## #9477 - The count of closed bodies at a place shows a sheet on a plate over a table
+
+**Decided.** The second rule of #9433 (count the facets on one line) is replaced.
+`pick/winding/sheet.rs` now asks how many closed bodies can hold a place directly
+beside the facet, and it reads that from up to 15 ways to the outside.
+
+- Outside, the count is 0. At each wall that a way passes, a body starts or ends for
+  each facet there. So `k` bodies and a wall with `m` facets give `|k - m|`, and each
+  second number from there to `k + m`.
+- All ways from one place must have a count in common. The counts on the two sides of
+  the facet must fit the facets between them. If not, no set of closed bodies gives
+  this mesh, and the mesh is open.
+
+**Why.** With a table below the plate, one line has 3 facets at the sheet and 3
+elsewhere. Closed bodies that overlap can give that line, so no rule on one line
+can hold this mesh. The way to the side shows it: the plate has one wall there, so one
+body holds the plate, and the sheet above it needs three.
+The side walls of the sheet show it too: the closed block beside such a wall holds one
+body, no body is in the gap, and three facets are between the two.
+
+**The place.** A place that is free on its two sides is given first, because it is
+under the gap. If there is none, it is the first place with no count.
+
+The new rule also gives each answer of the old one: a line with more facets at one
+place than elsewhere has no count that fits. So the old rule is removed, not kept
+beside the new one. The free ways of #9414 and of rule 1 of #9433 are the case "no
+body on the two sides".
+
+**A doubt says nothing.** A way that passes within the tolerance of an edge is not
+read. When two ways give an odd and an even count, one of them missed a facet, and
+the place is not judged. Facets at one place that are not parallel are counted one by
+one: that permits more counts, never fewer.
+
+**Considered and dropped.**
+
+- Read each body that shares no edge with the sheet alone, and leave it out of the
+  count. A plate of two layers with the size of the sheet shares its edges with the
+  sheet, so that job would still post.
+- Count the facets above and below the sheet each by itself (the start that the
+  issue names). A body that starts at the sheet and ends in the table gives the same
+  counts.
+- Read the direction of the facets. The check does not read it on purpose: the
+  simulation does not read it, and a facet that faces the wrong way is no gap.
+
+**Known limits.**
+
+- If each way to the side is in doubt, or passes more bodies, the counts can have a
+  number in common, and the sheet is missed. Such a mesh reads as closed, as before.
+- The limits of #9433 for the distance of the places, for a body that is not thicker
+  than 0.001 mm, and for the time stay.
+- The rows are synthetic. No mesh of a real exporter was read.
+
+**Cost to change later.** Small: one function behind `open_at`.
