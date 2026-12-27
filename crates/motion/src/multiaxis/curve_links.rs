@@ -104,7 +104,7 @@ fn crosses(p0: Point3, p1: Point3, f: &Triangle) -> bool {
 }
 
 /// The distance between the segment `p0 p1` and a triangle.
-fn seg_tri(p0: Point3, p1: Point3, f: &Triangle) -> f64 {
+pub(super) fn seg_tri(p0: Point3, p1: Point3, f: &Triangle) -> f64 {
     if crosses(p0, p1, f) {
         return 0.0;
     }

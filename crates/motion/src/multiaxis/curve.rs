@@ -463,55 +463,169 @@ fn rest_at(
         })
 }
 
-/// The tip reached by sliding back along `axis` until it stands
-/// [`super::stamp_rapid::LIFT`] past every vertex of the part and of
-/// `clear_of` (the stock the caller knows). The ball ends at the tip,
-/// so the whole tool is then on the far side of a plane the work does
-/// not cross. `tip` itself when it already stands there.
+/// The tip reached by the shortest slide back along `axis` that lets the
+/// ball rise straight up in Z to `hop_z` without meeting the part or the
+/// stock. Geometry the rising column never reaches (a tower off to the
+/// side, a plate under the cut) does not lengthen the slide, and the tip
+/// does not climb past the height that rise needs. `tip` itself when the
+/// rise is already clear. No finite slide clears: `tip` again, and the
+/// link audit refuses a rise that still meets the part.
 ///
-/// Provenance: the half-space leave of a leaned tool is the same
-/// argument as the swarf axial link; our own geometry, no vendor material.
-fn slide_clear(tip: Point3, axis: [f64; 3], facets: &[Triangle], clear_of: &[Triangle]) -> Point3 {
-    if !tip.is_finite() || !axis.iter().all(|v| v.is_finite()) {
+/// Provenance: the ball is a sphere of radius `r` on the tool axis; the
+/// clearance is segment-triangle distance (Ericson, ch. 5), the same
+/// measure as the link audit. Our own geometry, no vendor material.
+fn slide_clear(
+    tip: Point3,
+    axis: [f64; 3],
+    r: f64,
+    hop_z: f64,
+    facets: &[Triangle],
+    clear_of: &[Triangle],
+) -> Point3 {
+    if !tip.is_finite()
+        || !axis.iter().all(|v| v.is_finite())
+        || !(r.is_finite() && r > 0.0)
+        || !hop_z.is_finite()
+    {
         return tip;
     }
-    let mut far = 0.0f64;
-    let mut see = |p: Point3| {
-        if !p.is_finite() {
-            return;
-        }
-        let s = (p.x - tip.x) * axis[0] + (p.y - tip.y) * axis[1] + (p.z - tip.z) * axis[2];
-        if s.is_finite() {
-            far = far.max(s);
-        }
-    };
-    for f in facets.iter().chain(clear_of) {
-        see(f.a);
-        see(f.b);
-        see(f.c);
-    }
-    // Already past the work: a straight rise is the leave.
-    if far <= 1e-9 {
+    let n2 = axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2];
+    if !n2.is_finite() || (n2 - 1.0).abs() > 1e-4 {
         return tip;
     }
-    let l = far + super::stamp_rapid::LIFT;
+    let cap = axial_cap(tip, axis, facets, clear_of);
+    let clear = |l: f64| leave_is_clear(tip, axis, r, hop_z, l, facets, clear_of);
+    if clear(0.0) {
+        return tip;
+    }
+    // The first length that clears is the one. A longer slide can enter a
+    // tower the short slide never meets, so this walk stops at the first hit.
+    let mut lo = 0.0;
+    let mut l = 0.0;
+    let mut step = 0.1;
+    let mut n = 0u32;
+    while l + 1e-9 < cap && n < 4000 {
+        let next = (l + step).min(cap);
+        if clear(next) {
+            lo = l;
+            l = next;
+            break;
+        }
+        l = next;
+        n += 1;
+        if l > 2.0 {
+            step = 0.5;
+        }
+    }
+    if !clear(l) {
+        return tip;
+    }
+    let mut hi = l;
+    for _ in 0..12 {
+        let mid = (lo + hi) * 0.5;
+        if clear(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let lifted = (hi + super::stamp_rapid::LIFT).min(cap);
+    let l = if clear(lifted) { lifted } else { hi };
     Point3::new(tip.x + axis[0] * l, tip.y + axis[1] * l, tip.z + axis[2] * l)
+}
+
+/// How far a vertex of the work stands in front of `tip` along `axis`.
+/// The search cap, not the slide: the walk above stops at the first
+/// length that clears.
+fn axial_cap(tip: Point3, axis: [f64; 3], facets: &[Triangle], clear_of: &[Triangle]) -> f64 {
+    let mut far = 0.0f64;
+    for f in facets.iter().chain(clear_of) {
+        for p in [f.a, f.b, f.c] {
+            if !p.is_finite() {
+                continue;
+            }
+            let s = (p.x - tip.x) * axis[0] + (p.y - tip.y) * axis[1] + (p.z - tip.z) * axis[2];
+            if s.is_finite() {
+                far = far.max(s);
+            }
+        }
+    }
+    far + super::stamp_rapid::LIFT
+}
+
+fn ball_centre(tip: Point3, axis: [f64; 3], r: f64) -> Point3 {
+    Point3::new(tip.x + axis[0] * r, tip.y + axis[1] * r, tip.z + axis[2] * r)
+}
+
+/// The ball of the axial slide stays off the part (it may start tangent
+/// to the cut), and the ball of the straight rise stays off the part and
+/// off the stock.
+fn leave_is_clear(
+    tip: Point3,
+    axis: [f64; 3],
+    r: f64,
+    hop_z: f64,
+    l: f64,
+    facets: &[Triangle],
+    clear_of: &[Triangle],
+) -> bool {
+    if !l.is_finite() || l < 0.0 {
+        return false;
+    }
+    let band = 0.01 + 1e-6 * r;
+    let part_need = (r - band).max(0.0);
+    // The pinning test allows 0.02 mm of stock entry on the rise.
+    let stock_need = (r - 0.015).max(0.0);
+    let start = ball_centre(tip, axis, r);
+    let tip1 = Point3::new(tip.x + axis[0] * l, tip.y + axis[1] * l, tip.z + axis[2] * l);
+    let end = ball_centre(tip1, axis, r);
+    if l > 1e-9 && !segment_clears(start, end, facets, part_need) {
+        return false;
+    }
+    let z = hop_z.max(tip1.z);
+    let top = Point3::new(end.x, end.y, z + axis[2] * r);
+    segment_clears(end, top, facets, part_need) && segment_clears(end, top, clear_of, stock_need)
+}
+
+fn segment_clears(a: Point3, b: Point3, mesh: &[Triangle], need: f64) -> bool {
+    if mesh.is_empty() {
+        return true;
+    }
+    let lo = [a.x.min(b.x) - need, a.y.min(b.y) - need, a.z.min(b.z) - need];
+    let hi = [a.x.max(b.x) + need, a.y.max(b.y) + need, a.z.max(b.z) + need];
+    for f in mesh {
+        let x0 = f.a.x.min(f.b.x.min(f.c.x));
+        let x1 = f.a.x.max(f.b.x.max(f.c.x));
+        let y0 = f.a.y.min(f.b.y.min(f.c.y));
+        let y1 = f.a.y.max(f.b.y.max(f.c.y));
+        let z0 = f.a.z.min(f.b.z.min(f.c.z));
+        let z1 = f.a.z.max(f.b.z.max(f.c.z));
+        if x1 < lo[0] || x0 > hi[0] || y1 < lo[1] || y0 > hi[1] || z1 < lo[2] || z0 > hi[2] {
+            continue;
+        }
+        let d = super::curve_links::seg_tri(a, b, f);
+        if !d.is_finite() || d < need {
+            return false;
+        }
+    }
+    true
 }
 
 /// Leave the cut the tool is holding, then stand at the hop height.
 /// A leaned pose (#9418) first slides back along its own axis until
-/// the ball is clear of `clear_of`; the rise after that is straight
-/// up in Z and never back down into the work. An upright pose rises
-/// in Z only: that rise is the axis.
+/// the ball can rise clear of the part and of `clear_of`. The rise
+/// after that is straight up in Z and never back down into the work.
+/// An upright pose rises in Z only: that rise is the axis.
 fn lift_out(
     b: &mut PathBuilder,
     pose: Option<[f64; 3]>,
     hop_z: f64,
+    r: f64,
     facets: &[Triangle],
     clear_of: &[Triangle],
 ) -> f64 {
     if let Some(a) = pose.filter(|a| !crate::cl::is_vertical(a)) {
-        b.push(MoveKind::Rapid, slide_clear(b.at(), a, facets, clear_of), None);
+        b.push(MoveKind::Rapid, slide_clear(b.at(), a, r, hop_z, facets, clear_of), None);
     }
     let at = b.at();
     let z = hop_z.max(at.z);
@@ -525,8 +639,9 @@ fn lift_out(
 /// state TIPS (each ball centre backed off `r` along its pose);
 /// rapids travel under the pose they inherit; a ring chain closes
 /// itself. `clear_of` is the stock the retract must stand past
-/// (empty when the caller has none): a leaned leave runs back along
-/// the tool axis until the ball is clear of it, then rises.
+/// (empty when the caller has none): a leaned leave slides back along
+/// the tool axis only until the straight rise clears the part and the
+/// stock, then rises.
 pub fn contour_curve(
     chains: &[Vec<Point3>],
     facets: &[Triangle],
@@ -724,7 +839,7 @@ pub fn contour_curve(
             // the ball through the stock over the cut), then across at
             // the height that rise reached. An upright tool still rises
             // in Z, never sideways through the rim it rode.
-            let hop = lift_out(b, last_pose, hop_z, facets, clear_of);
+            let hop = lift_out(b, last_pose, hop_z, r, facets, clear_of);
             b.push(MoveKind::Rapid, Point3::new(t0.x, t0.y, hop), None);
             // #3414: the rotaries swing FIRST, at a standstill on the
             // hop plane over the first station - a zero-travel rapid
@@ -753,7 +868,7 @@ pub fn contour_curve(
         return Err(GenError::Empty("multi-axis contour walked no station on any chain".into()));
     };
     b.set_axis(last_pose);
-    lift_out(&mut b, last_pose, hop_z, facets, clear_of);
+    lift_out(&mut b, last_pose, hop_z, r, facets, clear_of);
     // #4684: every rapid and plunge is swept as the ball it carries; a
     // link through material refuses the pass, never posts it.
     super::curve_links::audit_links(b.moves(), facets, &boxes, r, band)?;
@@ -1034,7 +1149,7 @@ mod tests {
             let pure_z = d[0].abs() < 1e-6 && d[1].abs() < 1e-6 && d[2] > 1.0;
             let pen = stock_entry(m, 3.0);
             assert!(
-                !pure_z && along > 0.5 && off2.sqrt() < 1e-4,
+                !pure_z && along > 0.15 && along < 8.0 && off2.sqrt() < 1e-4,
                 "lift {i} rises straight up in Z under the lean and the ball enters the raw stock by {pen:.3} mm: {m:?}"
             );
             // The rise to Retract that follows the axial slide stays outside the stock box.
@@ -1049,6 +1164,64 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// A tower beside the cut, and a plate under it, used to pull the
+    /// slide out past Retract. They are not on the rising column.
+    #[test]
+    fn a_far_tower_and_a_low_plate_do_not_pull_the_leave() {
+        let tip = Point3::new(-20.0, 0.0, 20.5);
+        let axis = [-0.8632094877932468, 0.0, 0.504845897461513];
+        let stock = cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 30.0));
+        let near = slide_clear(tip, axis, 3.0, 45.0, &chamfer_block(), stock.facets.as_ref());
+        let mut facets = chamfer_block();
+        let tower = cube(Point3::new(-75.0, -10.0, 0.0), Point3::new(-65.0, 10.0, 55.0));
+        let plate = cube(Point3::new(-150.0, -20.0, 0.0), Point3::new(150.0, 20.0, 5.0));
+        facets.extend_from_slice(tower.facets.as_ref());
+        facets.extend_from_slice(plate.facets.as_ref());
+        let far = slide_clear(tip, axis, 3.0, 45.0, &facets, stock.facets.as_ref());
+        let travel = |p: Point3| ((p.x - tip.x).powi(2) + (p.y - tip.y).powi(2) + (p.z - tip.z).powi(2)).sqrt();
+        assert!((travel(near) - travel(far)).abs() < 0.05, "far geometry moved the leave: near {} far {}", travel(near), travel(far));
+        assert!(far.z < 30.0, "the tip climbed to {}, through the clearance of the rise", far.z);
+        let edge = vec![Point3::new(-20.0, -20.0, 20.5), Point3::new(-20.0, 20.0, 20.5)];
+        let cp = CurveParams {
+            tool_diameter: 6.0,
+            clearance_z: 60.0,
+            retract_z: Some(45.0),
+            feed: 500.0,
+            plunge_feed: 120.0,
+            climb: true,
+        };
+        let control = AxisControl { lead_deg: 0.0, lag_deg: 0.0, max_tilt_deg: Some(75.0) };
+        let path = contour_curve(&[edge], &facets, &cp, &control, None, stock.facets.as_ref())
+            .unwrap_or_else(|e| panic!("the edge did not post beside the tower: {e}"));
+        let max_z = path.moves.iter().fold(0.0f64, |z, m| z.max(m.from.z).max(m.to.z));
+        assert!(max_z < 46.0, "the posted leave climbed to {max_z}");
+    }
+
+    /// The hop stays at the slide when the slide ends above Retract.
+    /// Dropping that clamp sends the next rapid back down.
+    ///
+    /// The stock is a thin sheet the rising column starts inside. A fat
+    /// box would not pin this: distance is to the surface, so the middle
+    /// of a large solid reads clear and the slide never starts. The sheet
+    /// runs far enough along the retract that the first clear slide ends
+    /// above the hop.
+    #[test]
+    fn a_slide_above_the_hop_does_not_descend() {
+        let axis = [-0.8632094877932468, 0.0, 0.504845897461513];
+        let tip = Point3::new(-20.0, 0.0, 20.5);
+        let sheet = cube(Point3::new(-55.0, -0.2, 0.0), Point3::new(-18.0, 0.2, 90.0));
+        let hop = 25.0;
+        let mut b = crate::cl::PathBuilder::new(tip);
+        b.set_axis(Some(axis));
+        let z = lift_out(&mut b, Some(axis), hop, 3.0, &[], sheet.facets.as_ref());
+        let slide = b.moves().iter().find(|m| m.kind == MoveKind::Rapid).expect("the axial slide");
+        assert!(slide.to.z > hop + 0.5, "the fixture must end the slide above the hop, got {}", slide.to.z);
+        assert!((z - slide.to.z).abs() < 1e-6 || z > slide.to.z, "the rise dropped from {} to {z}", slide.to.z);
+        for m in b.moves() {
+            assert!(m.to.z + 1e-4 >= m.from.z, "the leave descended: {m:?}");
         }
     }
 }

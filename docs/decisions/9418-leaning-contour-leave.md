@@ -1,14 +1,16 @@
 ## #9418 - a leaned contour leaves along the tool axis before it rises
 
 **Chosen.** After a Multi-Axis Contour chain, and at the final exit, a
-leaned pose slides the tip back along the tool axis until it stands
-0.01 mm past every vertex of the part and of the stock the caller
-passes. The ball ends at the tip, so the tool is then on the far side
-of a plane the work does not cross. The rise after that slide is
-straight up in Z, to the hop or to the slide, whichever is higher, and
-the link across and the rotary swing stay at that height. An upright
-pose still rises in Z only. A pose that is already past the work does
-not slide.
+leaned pose slides the tip back along the tool axis only until the ball
+can rise straight up in Z without meeting the part or the stock. The
+slide is the shortest such length, plus 0.01 mm when that still clears.
+A tower off the rising column, and a plate under the cut, do not
+lengthen it. The rise after that slide is straight up in Z, to the hop
+or to the slide, whichever is higher, and the link across and the
+rotary swing stay at that height. An upright pose still rises in Z
+only. A pose whose rise is already clear does not slide. A saved
+Multi-Axis Contour cache from before this leave reads Stale once
+(`stamp_9418`).
 
 The application passes the stock facets. Callers with no stock pass an
 empty list, and then only the part vertices count.
@@ -31,7 +33,9 @@ fills the chamfer the part mesh has already removed.
   to start outside the stock.
 - To slide past the part only. The fixture still entered the raw box.
 - To drop the hop when the slide climbs above it. The link would
-  descend back into the work.
+  descend back into the work. A test pins that clamp.
+- To slide past every vertex of the part and of the stock. That plane
+  reads a tower the rise never meets, and it climbs above Retract.
 
 **Not covered.** The plunge into the cut is a different finding. Swarf
 and flowline generation are unchanged.
