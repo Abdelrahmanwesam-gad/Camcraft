@@ -127,3 +127,31 @@ fn the_stamp_has_all_that_the_reader_uses() {
     change(&world, OP, |d| d.kind = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 3, spacing: 60.0 });
     assert_eq!(status(&world), OpStatus::Stale, "a copy more in the folder of the two");
 }
+
+/// The shank is wider than the cutter: at a copy where the cutter is inside the plate and the shank hangs past its edge, the grid does
+/// not tell what stands beside the shank.
+#[test]
+fn a_copy_whose_shank_hangs_past_the_plate_has_the_raw_stock_beside_it() {
+    for (by, clear) in [(30.0, true), (56.0, false)] {
+        let f = Fix::one(EM6, 11.0, 14.0, 1.0).with(|f| f.stock = [100.0, 100.0, 22.0]);
+        let (world, mut h) = base(&f);
+        let wide = catalog().into_iter().find(|(n, _)| *n == EM10).map(|(_, t)| t).expect("tool");
+        h.execute(&world, AddTool::new(&world, EM10, wide).expect("tool"));
+        set_planner_choice(&world, true);
+        h.execute(&world, CreateOperation::new(&world, "Low", EM10, SrcRef::Stock, circular(&world, 20.0, 22.0, 14.0)).expect("create"));
+        h.execute(&world, GenerateOperation::new(&world, "Low").unwrap_or_else(|e| panic!("ahead: {e}")));
+        let mut p = circular(&world, 5.5, 14.0, 1.0);
+        if let OpParams::Circular { stepdown, .. } = &mut p {
+            *stepdown = 2.0;
+        }
+        h.execute(&world, CreateOperation::new(&world, OP, EM6, SrcRef::Entity(PART.into()), p).expect("create"));
+        folder(&world, &mut h, &row(by), &["Low", OP]);
+        let planned = generated(&world, &mut h, true);
+        if clear {
+            path_of(planned, "each shank is over the plate");
+        } else {
+            let why = refusal(planned, "the shank of the copy is past the plate");
+            assert!(why.contains("the shank (Ø8.0)") && why.contains("Z22.000"), "{why}");
+        }
+    }
+}

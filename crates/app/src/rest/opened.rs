@@ -77,7 +77,8 @@ impl Opened {
     }
 
     /// The grid of the program ahead tells the stock in the box of `reach` round `c` at each place. It has the cells of the plate of
-    /// the first place only (`plate`): what a copy has beside them, or past the edge of the plate, is not in it.
+    /// the first place only (`plate`): what a copy has beside them, or past the edge of the plate, is not in it. So the plate must hold
+    /// the whole box at each place, and a wider box is never told more than a narrow one.
     #[must_use]
     pub fn told(&self, plate: Option<(Point3, Point3)>, c: [f64; 2], reach: f64) -> bool {
         if self.raw {
@@ -85,9 +86,8 @@ impl Opened {
         }
         let Some((lo, hi)) = plate else { return self.copies.is_empty() };
         let (lo, hi) = ([lo.x, lo.y], [hi.x, hi.y]);
-        let inside = |i: usize| c[i] - reach >= lo[i] && c[i] + reach <= hi[i];
-        let meets = |o: &V, i: usize| c[i] + o[i] + reach > lo[i] && c[i] + o[i] - reach < hi[i];
-        self.copies.iter().all(|o| (0..2).all(|i| inside(i) && meets(o, i)))
+        let inside = |o: &V, i: usize| c[i] + o[i] - reach >= lo[i] && c[i] + o[i] + reach <= hi[i];
+        self.copies.iter().all(|o| (0..2).all(|i| inside(&[0.0; 3], i) && inside(o, i)))
     }
 
     /// The radius that is open at each place, by `read`, the radius that the drills of one place opened there: the smallest one.
@@ -114,6 +114,30 @@ pub(crate) fn write(world: &World, name: &str, setup: Option<&str>, h: &mut std:
         if let Some(p) = &read.placing {
             h.write_u8(u8::from(p.with(a)));
             put(&p.places(a), h);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A wider tool is never told more: each place holds its whole box, or the raw stock counts.
+    #[test]
+    fn each_place_must_hold_the_whole_width_of_the_tool() {
+        let plate = Some((Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, 26.0)));
+        let told = |copies: &[f64], x: f64, reach: f64| {
+            let copies = copies.iter().map(|by| [*by, 0.0, 0.0]).collect();
+            Opened { copies, ..Opened::default() }.told(plate, [x, 0.0], reach)
+        };
+        for (by, reach, want) in [(60.0, 8.0, false), (60.0, 18.0, false), (52.0, 8.0, false), (400.0, 18.0, false), (42.0, 8.0, true), (42.0, 8.1, false), (30.0, 18.0, true)] {
+            assert_eq!(told(&[by], 0.0, reach), want, "a copy at +{by}, reach {reach}");
+        }
+        assert!(!told(&[30.0, 60.0], 0.0, 18.0) && !told(&[20.0], -45.0, 8.0), "one place that is not in the plate is enough");
+        assert!(told(&[], 45.0, 18.0), "one place: the grid is made for it");
+        for by in [10.0, 45.0, 60.0, 110.0] {
+            let wide: Vec<bool> = (1..150).map(|r| told(&[by], 0.0, f64::from(r))).collect();
+            assert!(wide.windows(2).all(|w| w[0] || !w[1]), "a copy at +{by}: a wider tool is told more");
         }
     }
 }
