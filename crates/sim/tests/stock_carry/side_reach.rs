@@ -29,10 +29,16 @@ enum Cutter {
 
 /// The block with a groove along Y at each of `at`, its bottom at `z`, on its edge.
 fn grooved(cutter: Cutter, at: &[f64], z: f64, turn: [[f64; 3]; 3]) -> Body {
+    let lines: Vec<_> = at.iter().map(|x| (Point3::new(*x, -20.0, z), Point3::new(*x, 20.0, z))).collect();
+    cut_along(cutter, &lines, turn)
+}
+
+/// The block with one cut along each of `lines`, on its edge.
+fn cut_along(cutter: Cutter, lines: &[(Point3, Point3)], turn: [[f64; 3]; 3]) -> Body {
     let block = Dexel::block(-HALF, -6.0, HALF, 6.0, TOP, CELL).expect("block");
     let mut stock = CarriedStock::Column(Body::on_floor(block, 0.0));
-    for x in at {
-        let moves = [Move::new(MoveKind::Feed, Point3::new(*x, -20.0, z), Point3::new(*x, 20.0, z), Some(600.0))];
+    for (from, to) in lines {
+        let moves = [Move::new(MoveKind::Feed, *from, *to, Some(600.0))];
         let cone = if let Cutter::Cone(slope) = cutter { Some(slope) } else { None };
         let op = SimOp { moves: &moves, radius: 6.0, ball: matches!(cutter, Cutter::Ball), cone, corner: None };
         stock.simulate(&[op]).expect("groove");
@@ -104,6 +110,61 @@ fn a_slope_at_the_edge_of_the_stock_is_held() {
         for z in [4.0, 4.2, 4.45, 4.6] {
             let at: Vec<f64> = (0..12).map(|i| 10.0 - 2.0 * f64::from(i)).collect();
             holds(Cutter::Cone(slope), &at, z, 0.006);
+        }
+    }
+}
+
+/// The valleys end inside the last column here, and the reads at three places miss
+/// each ridge that stands past it: they do not make a level face (#9408, pre-read).
+#[test]
+fn ridges_past_the_last_column_are_held() {
+    let rows = [
+        (Cutter::Cone(3.0), -13.795, 1.25, 3.91),
+        (Cutter::Cone(2.0), -13.567, 2.49, 3.25),
+        (Cutter::Cone(1.0), -14.0, 1.75, 3.34),
+        (Cutter::Cone(3.0), -14.32, 1.58, 3.3),
+        (Cutter::Ball, -13.489, 4.24, 3.01),
+    ];
+    for (cutter, first, pitch, z) in rows {
+        let at: Vec<f64> = (0..40).map(|i| first + pitch * f64::from(i)).filter(|x| *x < 15.0).collect();
+        holds(cutter, &at, z, 0.006);
+    }
+}
+
+/// A rib with upright walls on a level floor, thinner than the space between two
+/// reads, at places over one cell.
+#[test]
+fn a_thin_rib_on_a_level_floor_is_held() {
+    let (floor, rib) = (5.9, 6.1);
+    let along = |x: f64, z: f64| (Point3::new(x, -20.0, z), Point3::new(x, 20.0, z));
+    for wide in [0.05, 0.1, 0.2] {
+        for i in 0..8 {
+            let middle = 0.11 + CELL * f64::from(i) / 8.0;
+            let mut lines: Vec<_> = row(5.0, 0.0).into_iter().map(|x| along(x, rib)).collect();
+            for side in [-1.0, 1.0] {
+                lines.extend((0..4).map(|k| along(middle + side * (0.5 * wide + 6.0 + 5.0 * f64::from(k)), floor)));
+            }
+            for (turn, sign) in [(X_M90, 1.0), (X_P90, -1.0)] {
+                let (lo, hi) = cut_along(Cutter::Flat, &lines, turn).side_reach().expect("a body with its record");
+                let side = if sign > 0.0 { hi.y } else { -lo.y };
+                assert!((side - rib).abs() < 0.006, "rib {wide} wide at {middle}: side {side}, metal to {rib}");
+            }
+        }
+    }
+}
+
+/// Grooves along X: each ray crosses the ridges. Their tips thinner than a film
+/// ([`Body::FILM`]) are no metal, here as in each other read of a body.
+#[test]
+fn ridges_that_a_ray_crosses_are_held_to_a_film() {
+    for slope in [1.0, 3.0] {
+        for shift in [0.1, 0.4] {
+            let (pitch, z) = (1.5, 4.1 + shift);
+            let lines: Vec<_> = row(pitch, shift).into_iter().map(|y| (Point3::new(-20.0, y, z), Point3::new(20.0, y, z))).collect();
+            let real = z + 0.5 * pitch * slope;
+            let (_, hi) = cut_along(Cutter::Cone(slope), &lines, X_M90).side_reach().expect("a body with its record");
+            let tip = 0.5 * Body::FILM * slope;
+            assert!(hi.y >= real - tip - 1e-6 && hi.y <= real + 0.006, "slope {slope}, shift {shift}: side {}, metal to {real}", hi.y);
         }
     }
 }

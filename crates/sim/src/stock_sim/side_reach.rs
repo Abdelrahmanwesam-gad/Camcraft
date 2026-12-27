@@ -9,6 +9,13 @@
 //! there counts as metal. A flank up to [`STEEP`] mm on 1 mm is held; a level face
 //! keeps its exact place.
 //!
+//! A read that ends inside the last column goes on for one cell ([`Side::low`]):
+//! cut off at the column, three slopes there read as one level face. A rib with
+//! upright walls can stand between two places that agree. So there is one more read
+//! between two walls of the cuts that stand close together ([`Side::between_walls`]).
+//! Metal thinner than [`Body::FILM`] along the ray is a film here too: where a ray
+//! crosses a sharp ridge, the last 0.01 mm times its slope do not count.
+//!
 //! A place is read to less than [`COARSE`] only, always on the outer side. Only
 //! a level side takes the last digits, at the end. The rays run along the grooves
 //! that they come near to, so they are read with [`History::coarse_spans`].
@@ -17,7 +24,7 @@
 //! 1972; Shubert, 1972), on the body's own exact ray reads.
 
 use super::carry::Body;
-use super::carry_history::History;
+use super::carry_history::{Cut, History};
 use crate::geometry::Point3;
 
 /// The places of the reads in each cell. No pitch down to a quarter of a cell has
@@ -67,6 +74,9 @@ struct Side<'a> {
     sign: f64,
     /// The outermost column centre with metal, and the side of the blank.
     inner: f64,
+    /// One cell inside `inner`. Between two reads that end here, no metal of a
+    /// flank up to [`STEEP`] comes out to `inner`.
+    low: f64,
     rim: f64,
     half: f64,
     /// The last step of a read.
@@ -90,23 +100,64 @@ impl Side<'_> {
         air
     }
 
-    /// How far out the metal stands at the place `at`; `inner` where it ends before.
+    /// How far out the metal stands at the place `at`; `low` where it ends before.
     /// `guess`: the read beside it.
     fn read(&self, at: f64, guess: f64) -> f64 {
-        if guess > self.inner && guess < self.rim && self.has(at, guess - self.step) && !self.has(at, guess) {
+        if guess > self.low && guess < self.rim && self.has(at, guess - self.step) && !self.has(at, guess) {
             return guess;
         }
         if self.has(at, self.rim - INSIDE) {
             return self.rim;
         }
-        if !self.has(at, self.inner) {
-            return self.inner;
+        if !self.has(at, self.low) {
+            return self.low;
         }
-        let (mut metal, mut air) = (self.inner, self.rim);
+        let (mut metal, mut air) = (self.low, self.rim);
         while metal + self.half < air {
             if self.has(at, metal + self.half) { metal += self.half } else { air = metal + self.half }
         }
         self.between(at, (metal, air), self.step * 1.001)
+    }
+
+    /// A place between each two walls of the cuts that stand closer together than
+    /// the reads of a cell: a rib there can miss them all. Walls closer than a film
+    /// share a place.
+    fn between_walls(&self, (from, to): (f64, f64)) -> Vec<f64> {
+        let axis = if self.along_x { 2 } else { 0 };
+        let mut walls: Vec<f64> = self.history.cuts.iter().map(Cut::reach).flat_map(|r| [r[axis], r[axis + 1]]).collect();
+        walls.retain(|w| *w > from && *w < to);
+        walls.sort_by(f64::total_cmp);
+        let mut places: Vec<f64> = Vec::new();
+        for w in walls.windows(2) {
+            let wide = w[1] - w[0];
+            if wide > Body::FILM && wide < 0.8 * self.half {
+                places.push(0.5 * (w[0] + w[1]));
+            } else if wide <= Body::FILM && places.last().is_none_or(|p| w[1] - p > Body::FILM) {
+                places.push(w[1]);
+            }
+        }
+        places
+    }
+
+    /// `gaps` with one more read at each of `places`. Such a read can be very close
+    /// to another one, so it never makes a gap level; it can only end a level one.
+    fn split(&self, gaps: Vec<Gap>, places: &[f64], reads: &mut Vec<(f64, f64)>) -> Vec<Gap> {
+        let mut out = Vec::with_capacity(gaps.len() + places.len());
+        let mut next = places.iter().copied().peekable();
+        for mut gap in gaps {
+            while let Some(at) = next.next_if(|p| *p < gap.at.1) {
+                if at <= gap.at.0 {
+                    continue;
+                }
+                let read = self.read(at, gap.out.0.max(gap.out.1));
+                reads.push((at, read));
+                let level = gap.level && (read - gap.out.0).abs() < 1e-9;
+                out.push(Gap { at: (gap.at.0, at), out: (gap.out.0, read), level });
+                gap = Gap { at: (at, gap.at.1), out: (read, gap.out.1), level };
+            }
+            out.push(gap);
+        }
+        out
     }
 
     /// The side that holds the metal between the places `from` and `to`.
@@ -114,18 +165,19 @@ impl Side<'_> {
         let cell = 2.0 * self.half;
         let cells = ((to - from) / cell).ceil().max(1.0) as usize;
         let places = (0..cells).flat_map(|i| PLACES.map(|p| from + (i as f64 + p) * cell)).filter(|&at| at < to);
-        let (mut reads, mut last): (Vec<(f64, f64)>, f64) = (Vec::new(), self.inner);
+        let (mut reads, mut last): (Vec<(f64, f64)>, f64) = (Vec::new(), self.low);
         for at in places.chain([to]) {
             last = self.read(at, last);
             reads.push((at, last));
         }
-        let mut best = reads.iter().map(|r| r.1).fold(self.inner, f64::max);
         let mut open: Vec<Gap> = reads.windows(2).map(|w| Gap { at: (w[0].0, w[1].0), out: (w[0].1, w[1].1), level: false }).collect();
         let agree: Vec<bool> = open.iter().map(Gap::agrees).collect();
         for (i, gap) in open.iter_mut().enumerate() {
             gap.level = agree[i] && (i > 0 && agree[i - 1] || agree.get(i + 1) == Some(&true));
         }
-        let mut level_at = open.iter().filter(|g| g.level).map(|g| g.out.0).fold(self.inner, f64::max);
+        open = self.split(open, &self.between_walls((from, to)), &mut reads);
+        let mut best = reads.iter().map(|r| r.1).fold(self.inner, f64::max);
+        let mut level_at = open.iter().filter(|g| g.level).map(|g| g.out.0).fold(f64::NEG_INFINITY, f64::max);
         // What can stand in the gaps that need no closer read.
         let mut left = f64::NEG_INFINITY;
         while best < self.rim {
@@ -201,7 +253,7 @@ impl Body {
             let (from, to) = if along_x { (b0.y, b1.y) } else { (b0.x, b1.x) };
             // A column centre can stand past the blank by its rounding.
             let (rim, inner) = (rim * sign, (inner * sign).min(rim * sign));
-            sign * Side { history, along_x, sign, inner, rim, half, step }.reach((from + INSIDE, to - INSIDE))
+            sign * Side { history, along_x, sign, inner, low: inner - d.cell, rim, half, step }.reach((from + INSIDE, to - INSIDE))
         };
         Some((
             Point3::new(side(true, -1.0, lo.x, b0.x), side(false, -1.0, lo.y, b0.y), lo.z),

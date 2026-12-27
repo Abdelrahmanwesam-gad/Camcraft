@@ -10,6 +10,12 @@ a cusp, a ridge or a slope can stand between two lines, so the box still ended u
   not repeat with the grid.
 - Where two places beside each other do not agree, it reads closer between them. It
   stops when no metal between two reads can stand more than 0.005 mm past the side.
+- A place where the metal ends inside the last column is read on for one cell. The
+  first form stopped at the column. Three slopes there gave the same number, read as a
+  level face, and a ridge between them stood up to 0.16 mm past the side.
+- There is one more read between two walls of the cuts that stand closer together than
+  the reads of a cell. A rib with upright walls on a level floor can stand there. The
+  places of the walls come from the reach of each cut (`Cut::reach`).
 - A level face keeps its exact place, so a rapid 0.05 mm clear of it still posts.
 - A side can move out by more than half a cell. A steep ridge between two lines can
   stand there. No side moves past the uncut stock.
@@ -46,8 +52,12 @@ a cusp, a ridge or a slope can stand between two lines, so the box still ended u
 - A hop that is clear of the cusps by less than a cell can still be refused. The grid of
   the body can keep a column past the tops (0.2 mm in one row of the tests), and no side
   moves in from its columns (#9365). That is a safe refusal, and it was there before.
-- A flank steeper than 4 mm on 1 mm (76 degrees), and a rib that is thinner than a
-  third of a cell and stands between all the reads.
+- A flank steeper than 4 mm on 1 mm (76 degrees). A rib with upright walls is held
+  where its walls are the outer edges of cuts along an axis. A rib thinner than a third
+  of a cell is not held where a turn by another angle leans the walls.
+- A piece of metal shorter than a film (0.02 mm) along the ray, as in each other read of
+  a body. Where the rays cross a sharp ridge, the side is short by 0.01 mm times the
+  slope at the most.
 - Cusps with a pitch under a quarter of a cell.
 - A body without a record of its cuts: a ridge between two lines can stand past the
   half cell there.
