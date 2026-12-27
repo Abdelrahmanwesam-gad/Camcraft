@@ -228,7 +228,8 @@ pub(crate) fn play_from(state: &mut State, name: &str) {
 fn duplicate(state: &mut State, name: &str) {
     let kept = state.operation_clipboard.take();
     actions::copy_operation(state, name);
-    actions::paste_operation(state);
+    let own = state.operation_clipboard.as_ref().and_then(|clip| clip.operation.setup.clone());
+    state.paste_operation_into(own.as_deref());
     state.operation_clipboard = kept;
 }
 
@@ -248,8 +249,10 @@ pub(super) fn act(ctx: &egui::Context, state: &mut State, target: &TreeMenuTarge
         // queued: the add rows of an operation or a setup's list
     } else if code == MENU_PASTE {
         // A dark Paste (nothing copied) queues nothing.
+        // The copy goes into the setup of the row that has the menu.
         if state.operation_clipboard.is_some() {
-            actions::paste_operation(state);
+            let own = op.as_ref().and_then(|(_, o)| o.setup.clone());
+            state.paste_operation_into(own.as_deref());
         }
     } else if code == MENU_APPLY_RECIPE {
         super::browser_pane::cut_recipe_dialog::open_apply(ctx, state);

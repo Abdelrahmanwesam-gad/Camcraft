@@ -19,7 +19,7 @@ use camcraft_app::machine::Kind;
 use camcraft_app::{part_in_spindle, setup, setup_mount, stock_fit, stock_proposal};
 
 use super::rows::{Fix, IssueRow, Level, Say};
-use crate::state::{SetupPage, State, UiTarget};
+use crate::state::State;
 
 /// A setup whose carry the stock simulation refuses.
 #[derive(Debug, PartialEq)]
@@ -196,8 +196,7 @@ fn posts_through(state: &State, name: &str) -> bool {
 
 /// A setup that takes the carried stock and cannot get it blocks the stock
 /// simulation (Failed), and the post too while an operation of it is active.
-/// A setup with its own stock gets a Note, but only while its own Settings
-/// page is open.
+/// A setup with its own stock gets a Note, but only while its own page is open.
 pub(crate) fn rows(state: &State) -> Vec<IssueRow> {
     let list = refusals(state);
     let mut out = proposals(state);
@@ -215,7 +214,7 @@ pub(crate) fn rows(state: &State) -> Vec<IssueRow> {
             );
             let say = if stops { Say::stops() } else { Say::default() };
             out.push(IssueRow { level: Level::Failed, cause, fix, op: None, say });
-        } else if matches!(state.pane_target(), UiTarget::SetupNode(n, SetupPage::Settings) if n == *name) {
+        } else if crate::setup_groups::page_setup(state).flatten().as_deref() == Some(name.as_str()) {
             let cause = format!("{name} cannot take what {prev} leaves behind. {why}.");
             out.push(IssueRow { level: Level::Note, cause, fix, op: None, say: Default::default() });
         }

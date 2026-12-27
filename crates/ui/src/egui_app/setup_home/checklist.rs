@@ -121,6 +121,10 @@ pub(in crate::egui_app) fn workholding(state: &State, ctx: Option<&str>) -> (Che
     let asked = seat_rows::rows(state)
         .iter()
         .chain(&gap_rows::rows(state))
-        .any(|r| r.level != Level::Note && r.subject().is_some_and(|name| holds.iter().any(|(n, _)| n == name)));
+        .any(|r| match &r.fix {
+            // Fixtures that no check could judge: the row names their setup.
+            Fix::ShowStockSource(of) => of == ctx.unwrap_or_default(),
+            _ => r.level != Level::Note && r.subject().is_some_and(|name| holds.iter().any(|(n, _)| n == name)),
+        });
     (if asked { Check::Issue } else { Check::Set }, count(holds.len(), "fixture"))
 }

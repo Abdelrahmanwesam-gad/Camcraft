@@ -76,7 +76,10 @@ pub(super) fn header(ui: &mut Ui, state: &mut State, ctx: Option<&str>, pal: &To
                 }
                 ui.add(Label::new(RichText::new(ctx.unwrap_or("Setup")).heading()).truncate());
                 if ctx.is_some() {
-                    ui.label(RichText::new("Setup").color(pal.text_dim));
+                    // With a choice, the page says which setup it is.
+                    let choice = setup::names(&state.world).len() > 1;
+                    let active = choice && setup::active(&state.world).as_deref() == ctx;
+                    ui.label(RichText::new(if active { "Active setup" } else { "Setup" }).color(pal.text_dim));
                 }
             });
         });

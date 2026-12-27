@@ -3,15 +3,29 @@
 //! row of the operation list shows (#8984).
 //! Provenance: our own Browser copy/paste law; no vendor material consulted.
 
-use camcraft_app::row_names;
+use camcraft_app::{model, program_entry, row_names, setup};
 
-use super::{CommandKind, State};
+use super::{CommandKind, State, UiTarget};
 
 impl State {
-    /// Paste into the setup that the copy came from.
+    /// Paste into the setup of the row that is marked in the Browser: a selected
+    /// operation or program entry, else the setup of the open page. With no such
+    /// row the copy goes to the setup that it came from.
     pub(crate) fn paste_operation(&mut self) {
         let from = self.operation_clipboard.as_ref().and_then(|clip| clip.operation.setup.clone());
-        self.paste_operation_into(from.as_deref());
+        let marked = self.marked_setup().filter(|to| *to != setup::effective(&self.world, from.as_deref()));
+        self.paste_operation_into(marked.unwrap_or(from).as_deref());
+    }
+
+    fn marked_setup(&self) -> Option<Option<String>> {
+        let row = self.selected_names().into_iter().filter_map(|n| model::find_by_name(&self.world, &n)).find(|e| program_entry::is_sequenced(&self.world, e));
+        if let Some(e) = row {
+            return Some(program_entry::effective_setup(&self.world, &e));
+        }
+        match self.pane_target() {
+            UiTarget::None => None,
+            _ => crate::setup_groups::page_setup(self),
+        }
     }
 
     /// Paste at the end of the setup `setup` (`None`: the unnamed one).

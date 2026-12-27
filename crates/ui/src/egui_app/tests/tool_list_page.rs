@@ -363,6 +363,15 @@ fn unrated_rotary_shows_note_on_operation_tool_list_and_setup_total() {
         harness.query_all_by_label_contains(ROTARY_RATE_MISSING_NOTE).next().is_some(),
         "setup total label must display the missing-rate note"
     );
+    // The note stands under the header, also when the group is folded; no tick then.
+    let fold = |h: &mut Harness<'static, ShellUi>, open: bool| {
+        h.state_mut().state.setup_groups.set_open(crate::setup_groups::HomeGroup::Tools, open);
+        h.run_steps(2);
+    };
+    fold(&mut harness, false);
+    assert_eq!(harness.query_all_by_label_contains(ROTARY_RATE_MISSING_NOTE).count(), 1, "on the folded page");
+    assert!(harness.get_by_label("Tools group").accesskit_node().description().is_some_and(|d| d.starts_with("needs a look")));
+    fold(&mut harness, true);
 
     // 5. Adding a rotary rate clears the note from every UI surface.
     {
@@ -386,8 +395,5 @@ fn unrated_rotary_shows_note_on_operation_tool_list_and_setup_total() {
         harness.query_all_by_label_contains(ROTARY_RATE_MISSING_TAG).next().is_none(),
         "rated rotary clears missing-rate tag from tool list table"
     );
-    assert!(
-        harness.query_all_by_label_contains(ROTARY_RATE_MISSING_NOTE).next().is_none(),
-        "rated rotary clears missing-rate note from setup total"
-    );
+    assert!(harness.query_all_by_label_contains(ROTARY_RATE_MISSING_NOTE).next().is_none(), "rated rotary clears missing-rate note from setup total");
 }

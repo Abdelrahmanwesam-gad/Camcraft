@@ -119,10 +119,10 @@ fn the_incoming_stock_shows_while_the_carried_setups_page_is_open() {
     assert_eq!(h.state().incoming_view.measured, once + 1, "re-measured once per document version");
 
     // Another page: the sheet leaves the scene and the cache.
-    h.state_mut().close_property_editor();
+    // Setup1's page. (With nothing selected the page is the one of the active setup.)
+    crate::actions::target(h.state_mut(), UiTarget::SetupNode("Setup1".into(), SetupPage::Settings));
     h.run_steps(2);
-    assert!(!matches!(h.state().ui_target, UiTarget::SetupNode(..)), "the page closed");
-    assert!(incoming_parts(h.state()).is_empty(), "no incoming sheet once the page is closed");
+    assert!(incoming_parts(h.state()).is_empty(), "no incoming sheet on another page");
     assert!(incoming_view::mesh(h.state()).is_none(), "nothing cached to draw");
     assert!(incoming_view::measured(h.state(), "Setup2").is_none(), "the cached mesh is dropped");
 }
@@ -134,10 +134,10 @@ fn no_incoming_stock_for_own_stock_or_another_page() {
     state.ui_target = UiTarget::SetupNode("Setup1".into(), SetupPage::Settings);
     state.drain_actions();
     assert!(incoming_parts(&state).is_empty(), "the first setup carries nothing");
-    // Setup2's Machine page: not the settings page.
-    state.ui_target = UiTarget::SetupNode("Setup2".into(), SetupPage::Machine);
+    // The page of a model: not the page of the setup.
+    state.ui_target = UiTarget::Model("part".into());
     state.drain_actions();
-    assert!(incoming_parts(&state).is_empty(), "only the settings page shows it");
+    assert!(incoming_parts(&state).is_empty(), "only the page of the setup shows it");
     // Setup2 back on its own stock: nothing carried to show.
     state.ui_target = UiTarget::SetupNode("Setup2".into(), SetupPage::Settings);
     let own = SetSetupStockSource::new(&state.world, "Setup2", StockSource::Own).expect("own");
