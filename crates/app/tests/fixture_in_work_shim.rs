@@ -2,11 +2,10 @@
 //! touches the stock is quiet, on the stock, under it and at its side, in
 //! each winding. A body that goes into the stock is still refused: a strap
 //! 0.06 mm in, a shim wholly in the block, and the 0.05 mm shim itself when
-//! it goes 0.001 mm in (the tie margin `TIE_MM` breaks only the tie).
-//! The same holds 3 m from the origin, where the float pad of the meshes is
-//! larger than `TIE_MM` (#9324). A shim 2e-5 mm in, a few ties past the
-//! allowance, is refused there too: only overlaps smaller than the tie (at
-//! most 1e-4 mm) read as touching.
+//! it goes 0.001 mm or 2e-4 mm in. The same holds 3 m from the origin,
+//! where the float pad of the meshes is about 3e-6 mm, and for a shim with
+//! the f32 corners of an STL file (#9324). Only an overlap past the
+//! allowance smaller than the tie `TIE_MM` (1e-4 mm) reads as touching.
 //! Provenance: our own shims and straps over plain clamping practice
 //! (machine-tool handbooks); no vendor material consulted.
 //!
@@ -129,19 +128,19 @@ fn a_body_sunk_just_over_the_allowance_is_refused() {
 fn the_shim_of_the_allowance_a_micron_in_is_still_refused() {
     // The same 0.05 mm shim, 0.001 mm into the top: only the facet sample
     // sees it (a crossing needs more depth), and it reads as before #9137.
-    // And 2e-5 mm in: at `FAR` the tie is two stock pads, 2 x 3.05e-6 mm,
-    // so the sample stands 2e-5 - 6.1e-6 = 1.4e-5 mm in the block, more
-    // than four pads; the band that reads as touching ends well before it.
+    // And 2e-4 mm in: the tie is 1e-4 mm, so the sample stands 1e-4 mm in
+    // the block, 30 stock pads at `FAR` (3.05e-6 mm each); the band that
+    // reads as touching ends well before it.
     let t = PENETRATION_MM;
-    let s = 2e-5;
+    let s = 2e-4;
     let rows = [
         ("shim 0.001 in", p(-7.0, -8.0, TOP - 0.001), p(9.0, 8.0, TOP - 0.001 + t)),
-        ("shim 2e-5 in", p(-7.0, -8.0, TOP - s), p(9.0, 8.0, TOP - s + t)),
+        ("shim 2e-4 in", p(-7.0, -8.0, TOP - s), p(9.0, 8.0, TOP - s + t)),
     ];
     for (name, _, held) in read(&rows) {
-        // A margin that is not far under 0.001 mm (or, for the 2e-5 row, a
-        // tie past 2e-5 mm), or a sample deeper than the allowance, makes
-        // this shim quiet.
+        // A tie that is not far under 0.001 mm (or, for the 2e-4 row, a tie
+        // past 2e-4 mm), or a sample deeper than the allowance, makes this
+        // shim quiet.
         assert_eq!(held.len(), 1, "{name}: {held:?}");
         assert!(held[0].contains("the stock '"), "{name}: {held:?}");
     }
@@ -158,7 +157,8 @@ fn an_imported_shim_that_touches_the_block_is_quiet() {
     // #9324: an STL keeps f32 corners, so a 0.05 mm shim drawn at Z
     // 32.30..32.35 reads 32.29999924..32.34999847: its lower face is 7.6e-7
     // mm in the block and it is 7.6e-7 mm thin. A sample at the depth less
-    // 1e-6 mm stands 5.3e-7 mm in the block; less 1e-4 mm, 9.8e-5 mm above.
+    // 1e-6 mm stood 5.3e-7 mm in the block; less `TIE_MM` (1e-4 mm) it
+    // stands 9.8e-5 mm above it.
     let top = 32.3;
     let mut loud = Vec::new();
     for (ox, outward) in [(0.0, true), (0.0, false), (FAR, true), (FAR, false)] {

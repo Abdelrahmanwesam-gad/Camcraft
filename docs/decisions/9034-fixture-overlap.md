@@ -29,14 +29,16 @@
    fixture that we draw from a profile, add to the contact allowance of
    0.05 mm. An error that nobody knows adds nothing. An overlap that only
    this allowance excuses is named in the "not judged" line.
-   A facet sample stands short of the depth (#9137): a shim exactly the
-   allowance thick that only touches put the sample on the shared face,
-   which reads as inside. It stands two float pads of the meshes short (1e-9
-   of the largest coordinate each), at least 1e-6 mm and at most 1e-4 mm, so
-   the same shim 0.001 mm in is refused. Past 50 m from the origin a
-   touching shim reads as inside again. Thus an overlap past the allowance
-   that is smaller than the tie (at most 1e-4 mm, about 6e-6 mm at 3 m)
-   reads as touching; a shim 2e-5 mm in at 3 m is refused (#9324).
+   A facet sample stands a fixed 1e-4 mm short of the depth (#9137,
+   #9324): a shim exactly the allowance thick that only touches put the
+   sample on the shared face, which reads as inside. The tie is fixed and
+   not smaller because an STL file keeps f32 corners: an imported shim's
+   faces are off by up to 3.1e-5 mm each below 1024 mm, and a tie of 1e-6
+   mm still refused a touching shim at Z 32.3. Thus an overlap past the
+   allowance that is smaller than 1e-4 mm reads as touching; the same shim
+   2e-4 mm or 0.001 mm in is refused. Past 1024 mm for an imported shim, or
+   100 m for any mesh (the float pad, 1e-9 of the largest coordinate), a
+   touching shim can read as inside again (the safe side).
    A built-in chuck gets no allowance. This check reads it with the flats of
    its bore on the circle, not inside it. A chuck that was fitted to a bar
    closed on the box of a polygon with 32 sides, up to 0.48 % smaller than
