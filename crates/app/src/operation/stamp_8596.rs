@@ -1,7 +1,7 @@
 //! The scoped salt of #8596: a 2D Contour with pass link Keep down and
-//! carried stock (`stock_top > top_z`) now proves ring-to-ring links on the
-//! second level instead of treating `entry_top - z <= carried + stepdown` as
-//! the first level. A Keep down cache saved before #8596 can hold a deep
+//! carried stock (`stock_top > top_z`) took its second level for the first,
+//! and fed ring to ring through the carried stock plus one stepdown. That
+//! link needs a proof now. A Keep down cache saved before #8596 can hold a deep
 //! ring-to-ring feed on the second level under `OpStatus::Ok`, so it reads
 //! Stale once.
 //!
