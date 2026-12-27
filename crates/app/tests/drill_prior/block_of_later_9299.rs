@@ -113,6 +113,18 @@ fn a_later_copy_that_is_switched_on_makes_the_drill_stale() {
     }
 }
 
+/// The digest of the stock that the copies read has the block too, not only the stamp of the rapids.
+#[test]
+fn the_digest_of_the_program_ahead_has_the_block_of_a_later_copy() {
+    let mut d = inside("Setup1", &[1]).run().0;
+    let digest = |d: &Doc| camcraft_app::rest::prior_digest(&d.world, "Drill1", Some("Setup1")).expect("a Face is ahead");
+    let before = digest(&d);
+    switch_of(&mut d, "Slot", 2, true);
+    assert_eq!(digest(&d), before, "copy 2 is on the first block");
+    switch_of(&mut d, "Slot", 3, true);
+    assert_ne!(digest(&d), before, "copy 3 has a block of its own");
+}
+
 /// A later folder on the plate of the operations ahead shows no block more, so it makes none of them out of date.
 #[test]
 fn a_later_folder_on_the_plate_leaves_the_program_ahead_fresh() {
