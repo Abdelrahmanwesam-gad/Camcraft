@@ -26,7 +26,7 @@ pub(super) struct TrueStock {
     /// The true shape of a carried stock, where it is proved.
     pub carried: Option<Carried>,
     /// Its stock is judged as the box round it.
-    boxed: bool,
+    pub(super) boxed: bool,
     /// The places of a path that a pattern folder posts at more than its own
     /// one (#9212). Empty for a path that is read at the first place only.
     places: Vec<[f64; 3]>,
@@ -115,7 +115,7 @@ impl TrueStock {
 
 /// Is a point found that is in the solid `a` and in `b` moved by `v`? `false`
 /// is no proof that there is none.
-fn share_a_point(a: &[Triangle], b: &[Triangle], v: [f64; 3]) -> bool {
+pub(super) fn share_a_point(a: &[Triangle], b: &[Triangle], v: [f64; 3]) -> bool {
     let ends = |f: &[Triangle]| crate::setup_align::bounds(f.iter().flat_map(|t| [t.a, t.b, t.c]));
     let (Some(p), Some(q)) = (ends(a), ends(b)) else { return false };
     let lo = [p.min.x.max(q.min.x + v[0]), p.min.y.max(q.min.y + v[1]), p.min.z.max(q.min.z + v[2])];
@@ -156,31 +156,31 @@ fn inside(f: &[Triangle], p: Point3) -> bool {
 
 /// A box in XY: x0, y0, x1, y1.
 #[derive(Clone, Copy)]
-struct Span([f64; 4]);
+pub(super) struct Span(pub(super) [f64; 4]);
 
 impl Span {
-    fn of(points: impl Iterator<Item = Point3>) -> Self {
+    pub(super) fn of(points: impl Iterator<Item = Point3>) -> Self {
         let none = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
         Self(points.fold(none, |s, p| [s[0].min(p.x), s[1].min(p.y), s[2].max(p.x), s[3].max(p.y)]))
     }
 
-    fn moved(self, v: [f64; 2]) -> Self {
+    pub(super) fn moved(self, v: [f64; 2]) -> Self {
         let s = self.0;
         Self([s[0] + v[0], s[1] + v[1], s[2] + v[0], s[3] + v[1]])
     }
 
-    fn grown(self, r: f64) -> Self {
+    pub(super) fn grown(self, r: f64) -> Self {
         let s = self.0;
         Self([s[0] - r, s[1] - r, s[2] + r, s[3] + r])
     }
 
-    fn meet(self, o: Self) -> Self {
+    pub(super) fn meet(self, o: Self) -> Self {
         let (s, o) = (self.0, o.0);
         Self([s[0].max(o[0]), s[1].max(o[1]), s[2].min(o[2]), s[3].min(o[3])])
     }
 
     /// A box that is not known meets each other one.
-    fn meets(self, o: Self) -> bool {
+    pub(super) fn meets(self, o: Self) -> bool {
         let m = self.meet(o).0;
         !(m[0] > m[2] || m[1] > m[3])
     }
@@ -206,7 +206,7 @@ fn past_the_first(path: &Toolpath, cx: &VerifyContext, at: &[usize], (solids, fi
     let mut all: Option<DeclaredGaps> = None;
     for solid in solids {
         camcraft_motion::cancel::check_inner().map_err(|e| e.to_string())?;
-        all = match (all, DeclaredGaps::of(&lattice, solid, first)?) {
+        all = match (all, crate::rest::gaps_between(&lattice, solid, first)?) {
             (Some(all), Some(here)) => Some(all.and(&here)?),
             (all, here) => all.or(here),
         };
@@ -232,8 +232,8 @@ fn widest(cx: &VerifyContext) -> f64 {
 /// The solids that a carried stock is inside of, and the largest distance that
 /// a true stock stands past its mesh.
 pub(super) struct Carried {
-    solids: Vec<Vec<Triangle>>,
-    error: f64,
+    pub(super) solids: Vec<Vec<Triangle>>,
+    pub(super) error: f64,
 }
 
 impl Carried {
@@ -317,7 +317,7 @@ pub(super) fn judge(
         match read.as_ref().map(|s| past_the_first(path, cx, &struck, (s, first), raw.carried.cuts.as_ref())) {
             Some(Ok(None)) => {}
             Some(Ok(Some(grid))) => {
-                let standing = StandingStock { solid: None, outline: None, prior: Some(&Columns::of_grid(&grid)) };
+                let standing = StandingStock { solid: None, outline: None, facets: None, prior: Some(&Columns::of_grid(&grid)) };
                 verify::rapid_stack_hits(path, cx, bodies, &struck, &standing, warns);
             }
             // What cannot be read clears no rapid.
@@ -342,11 +342,12 @@ pub(super) fn judge(
     let dex = prior.and_then(|p| if p.sure().is_some() { p.sure() } else { p.setup_sure().filter(holds_the_top) });
     let columns = dex.map(Columns::of_grid);
     // The projected outline: a Stock source has none in its context, and
-    // its region is the operation's own, not the block's.
+    // its region is the operation's own, not the block's. It is joined from
+    // slices, so the facets are read beside it (#9350).
     let outline = match (&columns, stock) {
         (None, Some(s)) => slice::project(s, FOOTPRINT_SAMPLES).ok().filter(|r| !r.is_empty()),
         _ => None,
     };
-    let standing = StandingStock { solid, outline: outline.as_ref(), prior: columns.as_ref() };
+    let standing = StandingStock { solid, outline: outline.as_ref(), facets: stock, prior: columns.as_ref() };
     verify::rapid_stack_hits(path, cx, bodies, &suspects, &standing, warns);
 }
