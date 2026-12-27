@@ -95,7 +95,7 @@ pub(super) fn kerf_stock<'a>(judged: Option<&'a [Triangle]>, src: &SrcRef, mater
     judged.or_else(|| matches!(src, SrcRef::Stock).then_some(material))
 }
 
-/// #9289: `stock` as the re-reads that clear a rapid may read it. The mesh of
+/// #9289: `stock` ([`kerf_stock`]'s answer) as the re-reads that clear a rapid may read it. The mesh of
 /// a round stands inside its true circle, so a rapid that law (d) holds there
 /// meets no facet of it, and a lower part under the tool cleared the rapid.
 /// The round gives a second solid that holds the circle, upright or on its side
@@ -116,6 +116,13 @@ pub(super) fn round_bar(analytic: bool, stock: Option<&[Triangle]>) -> Option<ve
 /// would stand lower than the stock on the high side. Empty without a stock.
 pub(super) fn stock_solids<'a>(stock: Option<&'a [Triangle]>, round: Option<&'a [Triangle]>) -> Vec<&'a [Triangle]> {
     stock.map_or_else(Vec::new, |s| std::iter::once(s).chain(round).collect())
+}
+
+/// [`stock_solids`] for the re-read at Clearance (`clearance_stock::Reread`),
+/// which also runs without a judged stock: for a Stock source the mesh is then the
+/// part, and the round stands beside it (#9335). [`acquit`] keeps none there.
+pub(super) fn clearance_solids<'a>(stock: Option<&'a [Triangle]>, round: Option<&'a [Triangle]>) -> Vec<&'a [Triangle]> {
+    stock.into_iter().chain(round).collect()
 }
 
 /// #9000: the footprint of `stock` ([`kerf_stock`]'s answer, in the frame

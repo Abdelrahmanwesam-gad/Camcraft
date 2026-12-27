@@ -58,10 +58,12 @@ struct Job {
     cut_ahead: bool,
     /// Setup2 takes the stock of Setup1.
     carried: bool,
+    /// The source of the drill is the stock, not the model in it.
+    of_stock: bool,
 }
 
 fn bar(dia: f64, turn: f64, deep: f64) -> Job {
-    Job { dia, turn, deep, way: Way::Beside, at_clearance: false, cut_ahead: false, carried: false }
+    Job { dia, turn, deep, way: Way::Beside, at_clearance: false, cut_ahead: false, carried: false, of_stock: false }
 }
 
 /// Whether the rapid in question goes across, not down.
@@ -113,7 +115,8 @@ fn held(job: &Job) -> (bool, bool) {
         Way::Beside => (r - 5.0, r - 6.0, vec![Point2::new(edge(0.0), -80.0), Point2::new(edge(0.0), 80.0)]),
         Way::Down => (r - 6.0, r - 6.0, vec![Point2::new(edge(0.0), 0.0)]),
         Way::DownHigh => (r + high, r + high, vec![Point2::new(edge(high), 0.0)]),
-        Way::Over => (job.dia - job.deep, r - 6.0, vec![Point2::new(-r - 10.0, 0.0), Point2::new(r + 10.0, 0.0)]),
+        // Of the stock, a Top under the bar's own is held for the feed down to it.
+        Way::Over => (job.dia - job.deep, if job.of_stock { job.dia - job.deep } else { r - 6.0 }, vec![Point2::new(-r - 10.0, -40.0), Point2::new(r + 10.0, -40.0)]),
     };
     let hop = if across(job.way) { low } else { job.dia + 10.0 };
     let mut params = drill(0.0, hop, 3.0);
@@ -123,7 +126,8 @@ fn held(job: &Job) -> (bool, bool) {
         *top_z = Height::fixed(plane);
         *clearance_z = Height::fixed(if job.at_clearance { hop } else { job.dia + 25.0 });
     }
-    if let Some(refusal) = add("Drill1", "Drill", SrcRef::Entity("part".into()), params) {
+    let src = if job.of_stock { SrcRef::Stock } else { SrcRef::Entity("part".into()) };
+    if let Some(refusal) = add("Drill1", "Drill", src, params) {
         // The R plane law reads the mesh: where that is in the metal too, there is no path.
         assert!(refusal.contains("would cross uncut stock") && !across(job.way), "{refusal}");
         return (true, true);
@@ -135,7 +139,10 @@ fn held(job: &Job) -> (bool, bool) {
         m.kind == MoveKind::Rapid && way && (m.from.z.min(m.to.z) - low).abs() < 1e-9
     };
     let at = tp.path.moves.iter().position(ours).expect("the rapid in question");
-    (tp.warnings.contains(&Warning::RapidInStock { at }), posting::post_setup_unwritten(&w).is_err())
+    let post = posting::post_setup_unwritten(&w);
+    // A failed row shows what held it.
+    println!("{:?} {:?}", tp.warnings, post.as_ref().err());
+    (tp.warnings.contains(&Warning::RapidInStock { at }), post.is_err())
 }
 
 /// The rows of the issue.
@@ -196,6 +203,41 @@ fn a_hop_over_the_top_is_read_at_the_true_top() {
                 let job = |deep| Job { way: Way::Over, at_clearance, ..bar(dia, turn, deep) };
                 assert!(held(&job(0.1)).0, "{dia} mm turned {turn}, at Clearance {at_clearance}: 0.1 mm in it");
                 assert!(!held(&job(-0.05)).0, "{dia} mm turned {turn}, at Clearance {at_clearance}: over it");
+            }
+        }
+    }
+}
+
+/// Where the stock is the source, no stock is judged beside it, and the re-read
+/// at Clearance had the mesh alone: it cleared a hop over the mesh in the bar.
+#[test]
+fn a_hop_over_the_top_is_held_where_the_stock_is_the_source() {
+    for dia in [100.0, 300.0] {
+        for turn in [CORNER, SIDE] {
+            for at_clearance in [false, true] {
+                let job = |deep| Job { way: Way::Over, at_clearance, of_stock: true, ..bar(dia, turn, deep) };
+                let what = format!("{dia} mm turned {turn}, at Clearance {at_clearance}");
+                for deep in [0.05, 0.1, 0.3, 0.6] {
+                    assert_eq!(held(&job(deep)), (true, true), "{deep} mm in it: {what}");
+                }
+                assert_eq!(held(&job(-0.05)), (false, false), "clear: {what}");
+            }
+        }
+    }
+}
+
+/// The grid of the cuts ahead does not clear the metal over the mesh.
+#[test]
+fn a_cut_ahead_does_not_clear_a_hop_over_the_top() {
+    for dia in [100.0, 300.0] {
+        for turn in [CORNER, SIDE] {
+            for (at_clearance, of_stock) in [(false, false), (true, false), (false, true), (true, true)] {
+                let job = |deep| Job { way: Way::Over, at_clearance, of_stock, cut_ahead: true, ..bar(dia, turn, deep) };
+                let what = format!("{dia} mm turned {turn}, at Clearance {at_clearance}, of the stock {of_stock}");
+                for deep in [0.1, 0.6] {
+                    assert!(held(&job(deep)).0, "{deep} mm in it: {what}");
+                }
+                assert!(!held(&job(-0.05)).0, "clear: {what}");
             }
         }
     }

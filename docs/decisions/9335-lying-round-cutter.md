@@ -21,6 +21,10 @@ not stand upright at its true round. #9289 did the same for an upright round.
 - The sampling, the solid for the re-reads and the wider read of a rapid down on
   the grid of the cuts ahead follow #9289. The solid has 512 sides, because the
   mesh made wider would hold a cutter that is clear over the round.
+- Where the stock is the source of the operation, no stock is judged beside it. The
+  re-read at Clearance then had the mesh alone and cleared a hop in the metal over
+  it (found by a pre-read of the PR). It gets the solid of the bar there too. The
+  re-read of a rapid down gets none there, as before, so it clears no more.
 - A stored path on a declared cylinder that does not stand along the tool, with a
   tip height under the true top, reads Stale one time (`stamp_9335`).
 
@@ -43,5 +47,8 @@ is judged as a box over its grid (#9336). A rapid down that is in the round by
 less than one cell diagonal is held also where a cut ahead opened that place, if
 the cut is not wider than the tool by about one and a half diagonals (#9337). The
 laws for a feed and for the shank and the holder read the mesh as before (#9258).
+A rapid with a leaning tool that law (d) holds is read again by `rapids_posed`,
+where the operation has a model. That reading takes the axis of the tool and the
+outline of the mesh, not the bar, so it can clear a contact of the rim.
 
 **Cost to change later.** Small: one module, one field and one salt.
