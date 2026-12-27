@@ -130,7 +130,7 @@ fn push_lifted(b: &mut PathBuilder, arm: Entry3D, zig: bool, l: &Lvl, leg: Point
         d = plan(arm, zig, l, leg, lv.z, lifted_ramp_top(top, a.plunge_height, lv.prev_z, tz), m);
     }
     if let (true, Some(step)) = (vault, m.level_step) {
-        d = over_a_steeper_turn(b.moves(), d, lv.z, step);
+        d = over_a_steeper_turn(b.moves(), d, lv.z, step, lv.prev_z >= m.clearance_z);
     }
     if from <= lv.prev_z {
         return push(b, &d, l, lv.z, tz, m);

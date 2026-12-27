@@ -153,10 +153,14 @@ pub(super) fn over_a_high_floor(done: &[Move], d: &Descent, prev_z: f64, z: f64)
 /// cut deeper over the last turn above it. That is the rule of #9163: over a
 /// turn that dropped `up`, a turn that drops `own` cuts more than one stepdown
 /// only where `up > own > stepdown`. Turns are a whole number, and a retract
-/// plane or a stated pitch changes them from level to level.
-pub(super) fn over_a_steeper_turn(done: &[Move], d: Descent, z: f64, stepdown: f64) -> Descent {
-    let Some(Some(up)) = turn_above(done, &d, z) else {
-        return d;
+/// plane or a stated pitch changes them from level to level. An orbit that no
+/// level flew holds the standing core: an endless `up`, except on the `first`
+/// level, where the stock over the level is one step.
+pub(super) fn over_a_steeper_turn(done: &[Move], d: Descent, z: f64, stepdown: f64, first: bool) -> Descent {
+    let up = match turn_above(done, &d, z) {
+        Some(Some(up)) => up,
+        Some(None) if !first => f64::INFINITY,
+        _ => return d,
     };
     let slow = |mut h: Hel| {
         let own = (h.from - z) / h.turns;

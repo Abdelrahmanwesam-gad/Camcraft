@@ -244,6 +244,35 @@ fn a_vault_helix_with_a_flatter_pitch_than_the_one_above_cuts_one_stepdown() {
     all_safe(&rows);
 }
 
+/// A tool that is not centre-cutting enters on a ramp, and flies a helix in place
+/// of the plunge or arc transition. No level opened the core under that helix, and
+/// it has the entry's automatic pitch.
+#[test]
+fn a_helix_in_place_of_a_transition_over_a_standing_core_cuts_one_stepdown() {
+    let mut rows = Vec::new();
+    for transition in [Entry3D::Plunge, Entry3D::Arc] {
+        for start in [PassStart::Outside, PassStart::Inside] {
+            for level in [Link::Clearance, Link::Retract, Link::KeepDown] {
+                for helix in [2.0, 2.5, 3.0, 5.0] {
+                    for plunge_height in [0.0, 1.0, 5.0] {
+                        let mut p = report(0.0, 0.0, true, false);
+                        p.entry = Entry3D::Ramp;
+                        p.pass_start = start;
+                        p.helix_radius = helix;
+                        p.retract_z = Some(4.0);
+                        p.links.level = level;
+                        p.links.transition = Some(transition);
+                        p.links.approach.center_cutting = false;
+                        p.links.approach.plunge_height = plunge_height;
+                        rows.push((format!("{transition:?}, {start:?}, {level:?}, helix {helix}, plunge height {plunge_height}"), p));
+                    }
+                }
+            }
+        }
+    }
+    all_safe(&rows);
+}
+
 /// The helix from the floor above would cut more than 2.1 mm in these jobs. The
 /// one from the plunge height crosses the helix of a neighbor ring. A tool that
 /// is not centre-cutting flies it in place of the arc, so its rings are read for
