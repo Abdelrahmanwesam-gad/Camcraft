@@ -51,10 +51,10 @@ fn past(mut top: f64, bottom: f64, held: &[Layer]) -> Option<f64> {
 }
 
 /// A column, and the top and the bottom of one solid layer in it.
-type Layer = (usize, f64, f64);
+pub(super) type Layer = (usize, f64, f64);
 
 /// The solid layers of `facets`, by column, and the highest first.
-fn layers(facets: &[Triangle], xs: &[f64], ys: &[f64]) -> Vec<Layer> {
+pub(super) fn layers(facets: &[Triangle], xs: &[f64], ys: &[f64]) -> Vec<Layer> {
     // The facets of a mesh that is inside out face the other way.
     let origin = Point3::new(0.0, 0.0, 0.0);
     let volume: f64 = facets.iter().map(|f| dot(cross(sub(f.a, origin), sub(f.b, origin)), sub(f.c, origin))).sum();

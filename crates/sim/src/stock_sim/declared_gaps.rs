@@ -101,6 +101,11 @@ impl DeclaredGaps {
         Ok(any.then_some(Self { tops }))
     }
 
+    /// The gaps with these tops, one for each column (`touched_gaps`).
+    pub(super) fn from_tops(tops: Vec<f64>) -> Self {
+        Self { tops }
+    }
+
     /// These gaps and those of `other`, the higher top in each column (#9212: a
     /// path that is cut at more than one place).
     ///

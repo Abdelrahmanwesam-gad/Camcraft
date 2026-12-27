@@ -1,0 +1,144 @@
+//! #9331: stock that is thinner than a column of the grid at a copy, and two parts that fit into each other. The columns are 0.375 mm
+//! wide for the 6 mm drill, and the raw stock was read at the middle of each one.
+//! Provenance: our own synthetic fixtures, from the jobs of the issue.
+
+use super::*;
+
+/// `outline` in (Y, Z), counterclockwise and cut into `caps`, from X-50 to X50.
+fn along_x(outline: &[(f64, f64)], caps: &[[usize; 3]]) -> Mesh {
+    let p = |i: usize, x: f64| Point3::new(x, outline[i].0, outline[i].1);
+    let mut f = Vec::new();
+    for i in 0..outline.len() {
+        let n = (i + 1) % outline.len();
+        f.push(Triangle::new(p(i, -50.0), p(n, -50.0), p(n, 50.0)));
+        f.push(Triangle::new(p(i, -50.0), p(n, 50.0), p(i, 50.0)));
+    }
+    for &[a, b, c] in caps {
+        f.push(Triangle::new(p(a, 50.0), p(b, 50.0), p(c, 50.0)));
+        f.push(Triangle::new(p(a, -50.0), p(c, -50.0), p(b, -50.0)));
+    }
+    Mesh::from_facets(f)
+}
+
+/// A base of 100 x 40 up to `base`, and a rib of 0.2 mm on it, about Y0 and up to Z30.
+fn rib(base: f64) -> Doc {
+    let outline = [(-20.0, 0.0), (20.0, 0.0), (20.0, base), (0.1, base), (0.1, 30.0), (-0.1, 30.0), (-0.1, base), (-20.0, base)];
+    let mesh = along_x(&outline, &[[0, 1, 2], [0, 2, 3], [0, 3, 6], [0, 6, 7], [3, 4, 5], [3, 5, 6]]);
+    let mut d = block_in("Setup1");
+    let w = &d.world;
+    d.history.execute(w, ImportModel::from_mesh("blank", mesh));
+    d.history.execute(w, SetStock::new(w, StockShape::FromModel { source: "blank".into() }, Location::default()).expect("stock"));
+    d
+}
+
+/// The drill at X-30 and X30 with two copies, the second one `by` along Y-.
+fn drilled(mut d: Doc, tool: &str, op: OpParams, by: f64, off: &[u32]) -> Doc {
+    d.add("Op", tool, part(), op);
+    put_in_folder(&mut d, &["Op"], (BACK, 2, by), PatternOrder::ByTool, off);
+    d
+}
+
+/// Row A: at copy 2 the drill goes down through the rib. No column has its middle in it.
+#[test]
+fn a_drill_through_a_rib_that_is_thinner_than_a_column_is_held() {
+    for off in [&[][..], &[1]] {
+        let d = drilled(rib(2.0), "LongDrill", holes(30.0, 60.0, 31.0), 60.0, off);
+        assert_eq!(named(&d, "Op"), (2, 0), "off {off:?}");
+        let tp = model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Op").expect("op")).expect("path");
+        assert!(tp.path.notes.iter().any(|n| n.starts_with("copy 2 of the pattern folder: ")), "off {off:?}: {:?}", tp.path.notes);
+    }
+    assert_eq!(named(&drilled(rib(2.0), "LongDrill", holes(30.0, 60.0, 31.0), 60.0, &[2]), "Op"), (0, 0), "only copy 1 on");
+}
+
+/// Row B: the drill is 0.05 mm in the side of the block at copy 2, and 0.05 mm beside it at copy 1.
+#[test]
+fn a_drill_just_in_the_edge_at_a_copy_is_held() {
+    let at = |y: f64| {
+        let mut d = block_in("Setup1");
+        let w = &d.world;
+        d.history.execute(w, SetStock::new(w, StockShape::Box { dx: 100.0, dy: 40.2, dz: 30.0 }, Location::default()).expect("stock"));
+        named(&drilled(d, "LongDrill", holes(30.0, y, 31.0), 0.1, &[]), "Op")
+    };
+    assert_eq!(at(23.15), (2, 0), "0.05 mm in the side");
+    assert_eq!(at(23.25), (0, 0), "0.05 mm beside it at copy 2");
+}
+
+/// Row C: the solid is read first, so a drill that is just clear of the rib needs no grid.
+#[test]
+fn a_drill_just_beside_the_rib_posts() {
+    for beside in [0.1, 1.0] {
+        assert_eq!(named(&drilled(rib(2.0), "LongDrill", holes(30.0, 63.1 + beside, 31.0), 60.0, &[]), "Op"), (0, 0), "{beside} mm beside it");
+    }
+}
+
+/// Row D: the drill goes under the base, in a slot that is cut ahead beside the rib. A column or more from the rib is clear.
+#[test]
+fn a_drill_in_a_slot_beside_the_rib_posts() {
+    let at = |beside: f64| {
+        let mut d = rib(20.0);
+        d.add("Slot", "Mill", SrcRef::Stock, slot(13.5, 26.0));
+        named(&drilled(d, "LongDrill", holes(30.0, 63.1 + beside, 31.0), 60.0, &[]), "Op")
+    };
+    assert_eq!(at(1.0), (0, 0), "1 mm beside the rib");
+    assert_eq!(at(-0.1), (2, 0), "0.1 mm in it");
+}
+
+/// Row E: the hop goes along the rib at copy 2. The cutter is 2.9 mm beside it, and the holder reaches 4 mm past it.
+#[test]
+fn a_holder_that_hops_through_the_rib_at_a_copy_is_held() {
+    let at = |y: f64| named(&drilled(rib(2.0), "Drill", holes(30.0, y, 12.0), 60.0, &[]), "Op");
+    let (cutter, stack) = at(66.0);
+    assert!(cutter == 0 && stack > 0, "the holder is in the rib: {cutter} {stack}");
+    assert_eq!(at(71.0), (0, 0), "0.9 mm beside it");
+}
+
+/// Two arms with a web between them, and a tongue on the other side that fits between the arms of a second part 27 away. Setup1 makes a small
+/// room in the web, so its cuts and not the uncut shape prove where a copy stands.
+fn forked() -> Doc {
+    let outline = [
+        (-20.0, 0.0), (-9.0, 0.0), (6.0, 0.0), (6.0, 13.0), (17.0, 13.0), (17.0, 17.0), (6.0, 17.0),
+        (6.0, 30.0), (-9.0, 30.0), (-20.0, 30.0), (-20.0, 26.0), (-9.0, 26.0), (-9.0, 4.0), (-20.0, 4.0),
+    ];
+    let arms = [[0, 1, 12], [0, 12, 13], [10, 11, 8], [10, 8, 9]];
+    let web = [[1, 2, 3], [1, 3, 12], [12, 3, 6], [12, 6, 11], [11, 6, 7], [11, 7, 8]];
+    let caps = [&arms[..], &web, &[[3, 4, 5], [3, 5, 6]]].concat();
+    let mut d = Doc::carrying(Some(along_x(&outline, &caps)), StockShape::FromModel { source: "blank".into() }, Location::default());
+    let w = &d.world;
+    d.history.execute(w, DeleteEntity::new(w, "part").expect("delete"));
+    let low = camcraft_app::geometry::cube(Point3::new(-50.0, -2.0, 0.0), Point3::new(50.0, 2.0, 6.0));
+    d.history.execute(w, ImportModel::from_mesh("part", low));
+    let long = Tool { flute_len: 60.0, shank_d: 6.0, ..catalog_tool("DR-0600") };
+    d.history.execute(w, AddTool::new(w, "LongDrill", long).expect("tool"));
+    d.activate("Setup1");
+    let mut room = disc_at(0.0, -1.5);
+    if let OpParams::Circular { top_z, bottom_z, retract_z, .. } = &mut room {
+        (*top_z, *bottom_z, *retract_z) = (Height::fixed(30.0), Height::fixed(26.0), Some(Height::fixed(40.0)));
+    }
+    d.add("Room", "Mill", SrcRef::Stock, room);
+    d.activate("Setup2");
+    d
+}
+
+/// Row F: a second part stands 27 away, with its tongue between the arms of the first one, and copy 1 goes down into its web. Row G: 15
+/// away the arms meet the web, so the two copies are on one part.
+#[test]
+fn a_part_that_fits_into_the_first_one_is_read() {
+    let at = |y: f64, by: f64| named(&drilled(forked(), "LongDrill", holes(30.0, y, 31.0), by, &[]), "Op");
+    assert_eq!(at(-33.0, 27.0), (2, 0), "in the web of the second part");
+    assert_eq!(at(-51.0, 27.0), (0, 0), "in front of the two parts");
+    assert_eq!(at(-28.0, 15.0), (0, 0), "one part, and in front of it");
+}
+
+/// Row H: Setup1 cut Y5 to Y20 away through the whole height, and the drill goes down there at each copy along X.
+#[test]
+fn a_drill_in_the_room_that_an_earlier_setup_cut_posts() {
+    for y in [12.0, 16.0] {
+        let mut d = super::super::cut_carry::trimmed(true);
+        let w = &d.world;
+        let long = Tool { flute_len: 60.0, shank_d: 6.0, ..catalog_tool("DR-0600") };
+        d.history.execute(w, AddTool::new(w, "LongDrill", long).expect("tool"));
+        d.add("Op", "LongDrill", part(), holes(20.0, y, 31.0));
+        put_in_folder(&mut d, &["Op"], ([1.0, 0.0, 0.0], 2, 15.0), PatternOrder::ByTool, &[]);
+        assert_eq!(named(&d, "Op"), (0, 0), "at Y{y}");
+    }
+}

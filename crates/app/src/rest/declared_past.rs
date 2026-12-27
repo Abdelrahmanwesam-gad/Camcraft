@@ -193,7 +193,7 @@ pub(crate) fn carried_solids(world: &World, name: &str, setup: Option<&str>) -> 
 pub(crate) type CarriedSolids = Vec<(Option<String>, Vec<Triangle>)>;
 
 /// The uncut stock of `origin`, the first setup of `chain`, in the consumer's frame.
-fn turned_facets(world: &World, chain: &Chain, origin: Option<&str>) -> Result<Vec<Triangle>, String> {
+pub(super) fn turned_facets(world: &World, chain: &Chain, origin: Option<&str>) -> Result<Vec<Triangle>, String> {
     Ok(stock_facets(world, origin)?
         .iter()
         .map(|f| Triangle::new(turned(chain, f.a), turned(chain, f.b), turned(chain, f.c)))

@@ -355,3 +355,6 @@ fn a_mill_with_an_index_of_zero_degrees_is_read_too() {
 
 #[path = "only_the_cutter_9281.rs"]
 mod only_the_cutter;
+// #9331: stock that is thinner than a column.
+#[path = "thin_9331.rs"]
+mod thin;

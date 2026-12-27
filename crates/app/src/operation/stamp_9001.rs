@@ -77,6 +77,8 @@ fn write_copies(world: &World, op_name: &str, setup: Option<&str>, places: &[[f6
     let copies = places != [[0.0; 3]];
     if copies && !skip_salt() {
         h.write(b"each-rapid-at-each-copy-9281");
+        // Stock that is thinner than a column, and a part with a hollow, are read since then.
+        h.write(b"thin-stock-at-a-copy-9331");
         places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
         crate::rest::write_ahead(world, op_name, setup, h);
     }
@@ -301,6 +303,30 @@ mod tests {
             copies
         };
         assert!(wrote("In") && !wrote("Out") && !wrote("no such operation"));
+    }
+
+    /// #9331: the stamp that the version before wrote for a member of a folder is not the one of today, so its path is out of date.
+    #[test]
+    fn a_path_from_before_thin_stock_was_read_is_out_of_date() {
+        use crate::commands::{CreateOperation, CreatePatternFolder};
+        use crate::schema::PatternKind;
+        let w = world(19.0);
+        let mut h = History::default();
+        h.execute(&w, CreateOperation::new(&w, "In", "EM8", SrcRef::Stock, face(11.0, None)).expect("operation"));
+        let kind = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: 90.0 };
+        h.execute(&w, CreatePatternFolder::new(&w, &kind, Default::default(), &["In".to_owned()]).expect("folder"));
+        let places = crate::rest::places(&w, "In");
+        let by_hand = |salts: &[&[u8]]| {
+            let mut d = std::hash::DefaultHasher::new();
+            salts.iter().for_each(|s| d.write(s));
+            places.iter().flatten().for_each(|v| d.write_u64(v.to_bits()));
+            crate::rest::write_ahead(&w, "In", None, &mut d);
+            d.finish()
+        };
+        let mut now = std::hash::DefaultHasher::new();
+        write_copies(&w, "In", None, &places, &mut now);
+        assert_ne!(now.finish(), by_hand(&[b"each-rapid-at-each-copy-9281"]), "as before");
+        assert_eq!(now.finish(), by_hand(&[b"each-rapid-at-each-copy-9281", b"thin-stock-at-a-copy-9331"]), "nothing else moved");
     }
 
     /// A side plane reads the block's own height along the tool: 50 mm of
