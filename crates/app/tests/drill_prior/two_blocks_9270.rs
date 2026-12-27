@@ -129,6 +129,11 @@ impl Between {
         for (member, on) in [("Slot", self.slot), ("Drill1", self.drill)].into_iter().take(if self.alone { 1 } else { 2 }) {
             (1..=self.count).filter(|n| !on.contains(n)).for_each(|n| switch_of(&mut d, member, n, false));
         }
+        // On a carried stock the stamp has no proof that a later copy is on the first block, so the new folders made the Face Stale one
+        // time (#9299). In Setup1 it has the proof: there the Face stays as it was made, and must be fresh.
+        if self.faced && self.setup == "Setup2" {
+            d.generate("Face");
+        }
         if !self.later {
             d.generate("Slot");
         }
