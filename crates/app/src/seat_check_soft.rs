@@ -235,7 +235,7 @@ fn out_of_place(t: &Shim, p: &ViseParams, plan: &Plan, soft: &[Soft]) -> Option<
     let wide = spacing + 2.0 * rails.thickness;
     let pair = around(plan.local(at.x, at.y).1, wide);
     // The faces that it must stand between, and the soft jaw that has them.
-    let (mut lo, mut hi): ((f64, Option<&Soft>), (f64, Option<&Soft>)) = ((own.0, None), (own.1, None));
+    let (mut lo, mut hi) = ((own.0, None::<&Soft>), (own.1, None::<&Soft>));
     for j in soft {
         let [along, across, z] = j.steel_box(plan);
         if !meet(around(rails.along, rails.length), along) || !meet((at.z, at.z + t.height), z) {
