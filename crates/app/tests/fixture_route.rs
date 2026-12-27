@@ -166,31 +166,35 @@ fn a_link_over_a_clamp_between_two_parts_rises_and_posts() {
     assert!(after.notes.iter().any(|n| n.contains("raised over the workholding") && n.contains("Clamp1")), "{:?}", after.notes);
 }
 
-/// #8648: after a tabbed level the rapid between the parts is raised over the
-/// stock, here to Z 25. It clears this clamp by one millimetre, and the link at
-/// the retract plane strikes it. The route over the clamp and its note stay.
+/// #8648: a rapid raised to Z 25 clears this clamp by one millimetre, and at the
+/// retract plane it strikes it. The route over the clamp and its note stay.
 #[test]
 fn a_link_raised_beside_a_tabbed_level_still_goes_over_the_clamp_with_the_gap() {
     let (world, mut h) = two_parts(60.0, 2);
     let lifted: Vec<f64> = crossings(&path_of(&world)).iter().map(|m| m.to.z).collect();
     assert_eq!(lifted, [22.0, 60.0, 25.0], "whole level, way back, tabbed level");
-    let top = 24.0;
-    plant_clamp(&world, &mut h, top);
+    plant_clamp(&world, &mut h, 24.0);
     h.execute(&world, GenerateOperation::new(&world, "Contour1").expect("regenerate"));
     let after = path_of(&world);
     for m in crossings(&after) {
-        assert!(m.from.z >= top + ROUTE_GAP - 1e-6, "over the clamp: {m:?}");
+        assert!(m.from.z >= 24.0 + ROUTE_GAP - 1e-6, "over the clamp: {m:?}");
     }
     assert!(after.notes.iter().any(|n| n.contains("2 link(s) raised over the workholding") && n.contains("Clamp1")), "{:?}", after.notes);
     assert!(after.is_chained());
     assert!(posting::verification_gate(&world).is_empty(), "{:?}", posting::verification_gate(&world));
 
-    // A clamp under the retract plane is no reason to route: the lift stays.
-    let (world, mut h) = two_parts(60.0, 2);
-    let before = path_of(&world);
-    plant_clamp(&world, &mut h, STOCK_TOP + 1.0);
-    h.execute(&world, GenerateOperation::new(&world, "Contour1").expect("regenerate"));
-    assert_eq!(path_of(&world), before);
+    // The lift stays over a low clamp, and on a mill-turn, where no link is routed.
+    for mill_turn in [false, true] {
+        let (world, mut h) = two_parts(60.0, 2);
+        let before = path_of(&world);
+        if mill_turn {
+            machine::set(&world, "mt.mch", Some(&Machine { kind: Some("mill-turn".into()), ..Default::default() }));
+        } else {
+            plant_clamp(&world, &mut h, STOCK_TOP + 1.0);
+        }
+        h.execute(&world, GenerateOperation::new(&world, "Contour1").expect("regenerate"));
+        assert_eq!(path_of(&world).moves, before.moves, "mill-turn {mill_turn}");
+    }
 }
 
 #[test]
@@ -370,9 +374,8 @@ fn a_ceiling_under_the_steel_refuses_and_over_it_caps_the_rise() {
     assert!(t.moves.iter().map(|m| m.to.z).fold(f64::MIN, f64::max) == 32.0, "{:?}", t.moves);
 }
 
-/// #8648: a raised rapid is judged again over the steel and the "Do not touch"
-/// items. A beam that only the raised holder meets keeps the rapid low, and the
-/// path says so. Beside a far beam the rapid rises again as it was.
+/// #8648: a beam, as steel or as a "Do not touch" item, that only the raised
+/// holder meets keeps the rapid low, and the path says so.
 #[test]
 fn a_raised_rapid_that_meets_a_beam_stays_at_its_own_plane() {
     let ap = Approach { plunge_height: 5.0, ..Approach::DEFAULT };

@@ -125,4 +125,24 @@ mod tests {
         assert_eq!(none_cut(0, 1.5), None, "no tabs asked for");
         assert_eq!(none_cut(4, 0.0), None, "no tab height: none asked for");
     }
+
+    /// #8648: the tabs count from the stock's bottom, as the kernel cut them. A
+    /// path that cuts no tab, or that the kernel raised, is not raised here.
+    #[test]
+    fn the_lift_reads_the_tabs_that_the_kernel_cut() {
+        let mut params = crate::operation::seed_params(crate::operation::OpType::Contour.ordinal());
+        let OpParams::Contour { tab_count, tab_height, plunge_feed, .. } = &mut params else { return };
+        (*tab_count, *tab_height, *plunge_feed) = (2, 1.5, 300.0);
+        let hl = ResolvedHeights { clearance: 25.0, top: Some(0.0), bottom: Some(-10.0), face_top: None, retract: Some(2.0) };
+        let stock = Some((Point3::new(0.0, 0.0, -8.0), Point3::new(9.0, 9.0, 0.0)));
+        let mut lk = params.generation_links();
+        let mut path = Toolpath::new(Vec::new());
+        assert_eq!(lift_of(&path, &params, &hl, &lk, stock), None, "the kernel raised it");
+        lk.approach.tab_lift_held = true;
+        let want = TabLift::new((25.0, 2.0), (0.0, -10.0), (2, 3.5), 300.0, &lk.approach);
+        assert!(want.is_some());
+        assert_eq!(lift_of(&path, &params, &hl, &lk, stock), want);
+        path.notes.extend(none_cut(2, 1.5));
+        assert_eq!(lift_of(&path, &params, &hl, &lk, stock), None, "no tab is cut");
+    }
 }
