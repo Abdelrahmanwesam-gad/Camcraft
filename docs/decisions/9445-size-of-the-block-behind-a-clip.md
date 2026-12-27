@@ -7,6 +7,7 @@
 
 The places of the other folders, the plan of each copy, the law of the cutter at each copy and the law of the shank and the holder all ask this one walk.
 
+- A model that is all inside the block is a stock of another size too. At the first place the clip leaves the model (#8911), but nothing clips the block at another place. So the walk asks if the two blocks are the same, and not what a clip leaves.
 - A block counts only where the program ahead runs in its setup or in one before it. This is the rule of #9164: a program that starts in Setup3 starts on the stock of Setup3.
 - The blocks go into the stamp only where a place can have a block of its own by them. With all copies on the first block, no operation becomes Stale. Without a stock of another size in the same hold, nothing changes.
 
@@ -23,6 +24,7 @@ The places of the other folders, the plan of each copy, the law of the cutter at
 
 - **A correct job can be held.** Setup1 faces both blocks down, Setup3 declares the lower stock, and a hop in Setup3 is between the new top and the old one. The second block reads as uncut, so the hop is held by name. The way out is a retract over the uncut block, or "What the setup before leaves" as the stock of Setup3.
 - A user who puts a larger block in Setup3 in the same hold gets a hold for a low rapid beside it. The program simulation also says that this is the same block. The way out is a different hold.
+- A model as the own stock has a mesh allowance at a copy, as before (0.005 mm for a box mesh). A drill whose feed starts exactly on the top of the second block is then held. From 0.2 mm over it, it posts.
 - A round bar or a model behind the clip proves no shift in the plan of a copy, so each copy has its own block there.
 - The plan of a copy still reads the declared size of the stock at its own place, as at the first place. A feed is not read in such a block (#3013, #9342).
 - Operations of a document with such a folder and such a stock become Stale one time.

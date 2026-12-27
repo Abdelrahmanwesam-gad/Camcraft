@@ -7,6 +7,7 @@
 //! - The proof "one block" must hold for each block on the way back to the start. A smaller one can only show more blocks.
 //! - The block at another place is the one where the stock starts, uncut: the cuts of the setups before the clip are not read.
 //! - A block counts where the program ahead runs in its setup or in one before it, as for the first traverse (#9164).
+//! - A model inside the block is another block too: the clip leaves the model at the first place, and nothing clips the second one.
 //! - A block of the same size is not in the list. So no other project gets another verdict or another stamp.
 //!
 //! Provenance: our own document model of the pattern folders (#3012) and of the setups (#320).
@@ -62,7 +63,7 @@ impl BehindClip {
             }
             // A setup that takes what the one before it leaves has no block of its own.
             if clipped && setup_stock::effective(world, &before) != Some(StockSource::FromPrevious) {
-                out.starts_there = crate::stock_sim::route::blocks_differ(world, Some(&before), Some(&read));
+                out.starts_there = crate::stock_sim::route::is_another_block(world, &before, &read);
                 if out.starts_there {
                     out.blocks.push(Block::of(world, before.clone(), &into));
                 }
