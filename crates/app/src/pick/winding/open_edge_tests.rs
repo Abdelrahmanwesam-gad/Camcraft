@@ -13,6 +13,20 @@ fn turned(facets: &[Triangle]) -> Vec<Triangle> {
     facets.iter().map(|f| Triangle::new(f.a, f.c, f.b)).collect()
 }
 
+/// The same flat quads, each cut along its other diagonal. Each two facets of
+/// `facets` that follow each other are one quad.
+fn other_diagonals(facets: &[Triangle]) -> Vec<Triangle> {
+    let quad = |two: &[Triangle]| {
+        let [f, g] = [two[0], two[1]].map(|t| [t.a, t.b, t.c]);
+        let far = *g.iter().find(|p| !f.contains(p)).expect("a quad");
+        // The corner of `f` that is not on the diagonal comes first.
+        let i = (0..3).find(|i| !g.contains(&f[*i])).expect("a quad");
+        let (own, next, last) = (f[i], f[(i + 1) % 3], f[(i + 2) % 3]);
+        [Triangle::new(own, next, far), Triangle::new(own, far, last)]
+    };
+    facets.chunks_exact(2).flat_map(quad).collect()
+}
+
 /// `facets` without those that lie wholly at `z`.
 fn without(facets: &[Triangle], z: f64) -> Vec<Triangle> {
     facets.iter().filter(|f| [f.a, f.b, f.c].iter().any(|p| p.z != z)).copied().collect()
@@ -31,6 +45,9 @@ fn bodies_that_are_closed_are_closed_together() {
         ("a block two times", [one.clone(), one.clone()].concat()),
         ("a block with one facet two times", [one.clone(), one[..1].to_vec()].concat()),
         ("a block with two sides", [one.clone(), turned(&one)].concat()),
+        ("a block with two sides, other diagonals inside", [one.clone(), turned(&other_diagonals(&one))].concat()),
+        ("two blocks with the same side", [one.clone(), block(0.0, 20.0, 10.0)].concat()),
+        ("two blocks with the same bottom", [one.clone(), block(0.0, 10.0, 4.0)].concat()),
     ] {
         assert_eq!(open_at(&facets, TOL), None, "{what}");
     }
@@ -50,7 +67,8 @@ fn a_gap_is_found() {
         ("half a top, two times", [half, top[..1].to_vec()].concat()),
         ("no top, two times", [no_top.clone(), no_top.clone()].concat()),
         ("no top, with two sides", [no_top.clone(), turned(&no_top)].concat()),
-        ("no top, with two sides, beside a closed block", [no_top.clone(), turned(&no_top), far.clone()].concat()),
+        ("no top, with two sides, other diagonals inside", [no_top.clone(), turned(&other_diagonals(&no_top))].concat()),
+        ("no top, with two sides, beside a closed block",[no_top.clone(), turned(&no_top), far.clone()].concat()),
         ("no top, beside a closed block", [no_top.clone(), far].concat()),
         ("no top and no bottom", without(&no_top, 0.0)),
         ("no facet", Vec::new()),

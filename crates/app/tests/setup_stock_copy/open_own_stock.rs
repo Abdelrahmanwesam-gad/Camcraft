@@ -64,8 +64,9 @@ struct Job {
 }
 
 impl Job {
-    /// `setups` setups that state the model `facets` as their stock. The model
-    /// is deleted after that. The operations are in the last setup.
+    /// `setups` setups (0: a document without setups) that state the model
+    /// `facets` as their stock. The model is deleted after that. The operations
+    /// are in the last setup.
     fn new(facets: Vec<Triangle>, setups: usize) -> Self {
         let world = new_world();
         let mut h = History::default();
@@ -81,6 +82,10 @@ impl Job {
             let name = format!("Setup{i}");
             h.execute(&world, CreateSetup::new(&world, Some(&name), before.as_deref()).expect("setup"));
             set_stock(&world, &mut h, &name, StockShape::FromModel { source: "blank".into() }, 0.0);
+        }
+        if setups == 0 {
+            // A document without setups has one stock of its own.
+            h.execute(&world, SetStock::new(&world, StockShape::FromModel { source: "blank".into() }, Location::default()).expect("stock"));
         }
         h.execute(&world, DeleteEntity::new(&world, "blank").expect("delete"));
         Self { world, h }
@@ -109,13 +114,25 @@ impl Job {
         self.h.execute(&self.world, op);
     }
 
+    /// A Face to Z11 in the last setup, or in the document without setups.
+    fn face(&mut self) {
+        if let Some(last) = camcraft_app::setup::names(&self.world).pop() {
+            face_from(&self.world, &mut self.h, &last, "First", 11.0, 32.0);
+            return;
+        }
+        let mut params = face(11.0);
+        if let OpParams::Face { clearance_z, .. } = &mut params {
+            *clearance_z = Height::fixed(32.0);
+        }
+        self.h.execute(&self.world, CreateOperation::new(&self.world, "First", TOOL, SrcRef::Stock, params).expect("face"));
+    }
+
     /// The job of the issue: `before`, then the Drill at X25 from Z9.
     fn cut(mut self, before: Before) -> Self {
-        let last = setup_of_last(&self.world);
         match before {
             Before::Nothing => {}
             Before::Drill => self.drill("First", 13.0, &[(-30.0, 0.0)]),
-            Before::Face => face_from(&self.world, &mut self.h, &last, "First", 11.0, 32.0),
+            Before::Face => self.face(),
         }
         self.drill("Last", 9.0, &[(25.0, -30.0), (25.0, 30.0)]);
         self.h.execute(&self.world, RegenerateProgram::new(&self.world));
@@ -124,8 +141,7 @@ impl Job {
 
     /// A job that is right on a closed block: a Face to Z11, then a Drill from it.
     fn right(mut self) -> Self {
-        let last = setup_of_last(&self.world);
-        face_from(&self.world, &mut self.h, &last, "First", 11.0, 32.0);
+        self.face();
         self.drill("Last", 11.0, &[(25.0, -30.0), (25.0, 30.0)]);
         self.h.execute(&self.world, RegenerateProgram::new(&self.world));
         self
@@ -134,10 +150,6 @@ impl Job {
     fn post(&self) -> Result<(), String> {
         posting::post_setup_unwritten(&self.world).map(|_| ()).map_err(|e| e.to_string())
     }
-}
-
-fn setup_of_last(world: &World) -> String {
-    camcraft_app::setup::names(world).pop().expect("a setup")
 }
 
 /// The findings of this clause.
@@ -151,7 +163,7 @@ fn a_drill_into_the_gap_of_an_open_stock_does_not_post() {
     let mut wrong = Vec::new();
     for (what, facets, is_open) in [("closed", closed(), false), ("open", open(), true), ("open, a neighbour two times", open_twice(), true)] {
         for before in [Before::Nothing, Before::Drill, Before::Face] {
-            for setups in [1, 3] {
+            for setups in [0, 1, 3] {
                 let j = Job::new(facets.clone(), setups).cut(before);
                 let (posted, lines) = (j.post(), named(&j.world));
                 if posted.is_ok() || lines.len() != usize::from(is_open) {

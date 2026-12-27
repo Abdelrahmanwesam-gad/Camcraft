@@ -4,12 +4,14 @@
 //! closed, so the sum of them is closed too.
 //!
 //! The mesh is closed when each edge is used the same number of times in its
-//! two directions, and two or more different facets are on it:
+//! two directions, and no edge is a fold:
 //!
-//! - **A facet that is there two times counts one time.** Two copies of the
-//!   neighbours of a gap could hide the gap.
-//! - **A facet and its reverse are one facet.** A sheet with two sides uses its
-//!   free edge in the two directions, but it has no solid behind it.
+//! - **Equal facets are counted in one of two ways for the whole mesh**: each of
+//!   them (two bodies can have the same bottom), or one time (a facet that is
+//!   there two times is no gap). Each way alone shows a closed surface.
+//! - **A fold is an edge with all its facets on the same side.** A sheet with
+//!   two sides uses its free edge in the two directions, but it has no solid
+//!   behind it. The two sides can have different diagonals.
 //!
 //! Gaps and T-vertices up to the tolerance are closed first ([`healed`]).
 //!
@@ -52,12 +54,36 @@ pub fn open_at(tris: &[Triangle], tol: f64) -> Option<Point3> {
     })
 }
 
-/// The uses of an edge: the sum of its directions, one facet on it, and
-/// whether a different facet is on it too.
+/// Two facets on an edge with an angle below this between them are on the same
+/// side of it (a sine, 0.06 degrees).
+const SAME_SIDE: f64 = 1e-3;
+
+/// The uses of an edge: the sum of its directions with each facet counted and
+/// with equal facets counted one time, the side of one facet on it, and
+/// whether a facet is on a different side.
 struct Uses {
-    sum: i64,
-    facet: [Key; 3],
-    more: bool,
+    all: i64,
+    once: i64,
+    side: Option<Point3>,
+    solid: bool,
+}
+
+/// The direction from the edge `p`..`q` to the corner `far` of its facet,
+/// square to the edge, with length 1.
+fn side_of(p: Point3, q: Point3, far: Point3) -> Option<Point3> {
+    let unit = |v: Point3| {
+        let len = v.dot(v).sqrt();
+        (len.is_finite() && len > 0.0).then(|| Point3::new(v.x / len, v.y / len, v.z / len))
+    };
+    let along = unit(q - p)?;
+    let to = far - p;
+    let t = to.dot(along);
+    unit(to - Point3::new(along.x * t, along.y * t, along.z * t))
+}
+
+fn same_side(a: Point3, b: Point3) -> bool {
+    let off = a.cross(b);
+    a.dot(b) > 0.0 && off.dot(off) < SAME_SIDE * SAME_SIDE
 }
 
 fn read(tris: &[Triangle], tol: f64) -> Option<Point3> {
@@ -75,23 +101,24 @@ fn read(tris: &[Triangle], tol: f64) -> Option<Point3> {
         let [a, b, c] = [t.a, t.b, t.c].map(key);
         // The same facet can start at each of its corners.
         let turned = [[a, b, c], [b, c, a], [c, a, b]].into_iter().min().unwrap_or([a, b, c]);
-        if !seen.insert(turned) {
-            continue;
-        }
-        let mut sides = [a, b, c];
-        sides.sort_unstable();
-        for (p, q) in [(a, b), (b, c), (c, a)] {
-            let e = edges.entry((p.min(q), p.max(q))).or_insert(Uses { sum: 0, facet: sides, more: false });
-            e.sum = e.sum.saturating_add(if p < q { 1 } else { -1 });
-            e.more |= e.facet != sides;
+        let new = seen.insert(turned);
+        for (p, q, ends) in [(a, b, (t.a, t.b, t.c)), (b, c, (t.b, t.c, t.a)), (c, a, (t.c, t.a, t.b))] {
+            let side = side_of(ends.0, ends.1, ends.2);
+            let e = edges.entry((p.min(q), p.max(q))).or_insert(Uses { all: 0, once: 0, side, solid: false });
+            let way = if p < q { 1 } else { -1 };
+            e.all = e.all.saturating_add(way);
+            e.once = e.once.saturating_add(if new { way } else { 0 });
+            e.solid |= e.side.zip(side).is_some_and(|(a, b)| !same_side(a, b));
+            e.side = e.side.or(side);
         }
     }
+    let each_counts = edges.values().all(|e| e.all == 0);
     let mid = |(p, q): &(Key, Key)| {
         let half = |i: usize| (f64::from_bits(p[i]) + f64::from_bits(q[i])) * 0.5;
         Point3::new(half(0), half(1), half(2))
     };
     let order = |a: &Point3, b: &Point3| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)).then(a.z.total_cmp(&b.z));
-    edges.iter().filter(|(_, e)| e.sum != 0 || !e.more).map(|(k, _)| mid(k)).min_by(order)
+    edges.iter().filter(|(_, e)| !e.solid || (!each_counts && e.once != 0)).map(|(k, _)| mid(k)).min_by(order)
 }
 
 /// A zero has one key: -0.0 and 0.0 are one place.

@@ -2,9 +2,12 @@
 
 **Decided.** A program whose stock is a model with an open mesh does not post.
 The new clause `setup_stock_open` reads each stock that the simulation goes
-through, and it names the setup, the model and the place of the gap. The mesh is
-closed when each edge is used equally in its two directions, and by two or more
-different facets (`pick::winding::open_at`). Gaps up to 0.001 mm are closed first.
+through, and it names the setup, the model and the place of the gap. The one stock
+of a document without setups is read too. The mesh is closed when each edge is used
+equally in its two directions, and no edge has all its facets on the same side
+(`pick::winding::open_at`). Equal facets are counted each, or one time, for the
+whole mesh: each way alone shows a closed surface. Gaps up to 0.001 mm are closed
+first.
 
 **Why.** The columns of the simulation come from the facets. Under a gap a column
 has no material, so after one cut the checks see air where the block stands. The
@@ -28,6 +31,9 @@ bounds of the stock show the block, but only the first operation is judged on th
 - Refused more than necessary: a usable mesh with a gap that no tool comes near,
   and a mesh with a facet that faces the wrong way. The way round is in the line:
   a repaired mesh, or a box or a cylinder as the stock.
+- An open sheet with two sides passes when its two sides are curved and have
+  different diagonals: the facets at the free edge are then not on the same side.
+- A mesh that has a facet two times, and also two bodies with an equal facet, is held.
 - A program that the simulation does not cut (a wire, a torch, a jet) is not read.
 - The import of the model gives no note. The line comes at the post check.
 

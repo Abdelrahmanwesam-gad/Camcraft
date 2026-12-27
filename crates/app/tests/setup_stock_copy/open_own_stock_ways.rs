@@ -33,6 +33,19 @@ fn a_closed_stock_posts_and_an_open_one_does_not() {
     }
 }
 
+/// A document without setups has one stock, and the simulation cuts it too.
+#[test]
+fn a_document_without_setups_is_read() {
+    for (facets, is_open) in [(closed(), false), (open(), true)] {
+        let j = Job::new(facets, 0).right();
+        assert!(camcraft_app::setup::names(&j.world).is_empty());
+        let (posted, lines) = (j.post(), named(&j.world));
+        assert_eq!(posted.is_err(), is_open, "{posted:?}");
+        assert_eq!(lines.len(), usize::from(is_open), "{lines:?}");
+        assert!(lines.iter().all(|l| l.contains("the stock is a model") && l.contains("'blank'")), "{lines:?}");
+    }
+}
+
 /// The same right job with a gap at each other place, or with a slit wider than
 /// the limit of 0.001 mm. A T-vertex on an edge of the top is no gap.
 #[test]
