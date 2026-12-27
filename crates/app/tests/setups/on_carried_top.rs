@@ -248,6 +248,48 @@ fn a_corner_that_a_cut_left_is_the_top_after_a_quarter_turn() {
     }
 }
 
+/// A casting of 40 x 40 with a ridge along Y at X0, 60 high. Its sides go down to
+/// Z30.
+fn ridge() -> Mesh {
+    let ring = [(-20.0, 0.0), (20.0, 0.0), (20.0, 30.0), (0.0, 60.0), (-20.0, 30.0)];
+    let at = |i: usize, y: f64| Point3::new(ring[i % 5].0, y, ring[i % 5].1);
+    let mut facets = Vec::new();
+    for i in 0..5 {
+        facets.push(Triangle::new(at(i, -20.0), at(i + 1, -20.0), at(i + 1, 20.0)));
+        facets.push(Triangle::new(at(i, -20.0), at(i + 1, 20.0), at(i, 20.0)));
+    }
+    for i in 1..4 {
+        facets.push(Triangle::new(at(0, -20.0), at(i + 1, -20.0), at(i, -20.0)));
+        facets.push(Triangle::new(at(0, 20.0), at(i, 20.0), at(i + 1, 20.0)));
+    }
+    Mesh::from_facets(facets)
+}
+
+/// A raw stock with a slope up, in a job that turns nothing: the ridge stands
+/// between two cells of the body, which reads lower. Only the shape of the stock
+/// says it, so the uncut block is judged.
+#[test]
+fn a_ridge_of_a_casting_that_no_setup_turns_is_read_uncut() {
+    for (z, held) in [(59.95, true), (60.0, true), (60.001, true), (60.01, false)] {
+        let (world, mut h) = (new_world(), History::default());
+        add_tool(&world, &mut h, "EM-1200-2FL");
+        add_tool(&world, &mut h, "DR-0400");
+        h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-15.0, -15.0, 0.0), Point3::new(15.0, 15.0, 25.0))));
+        h.execute(&world, ImportModel::from_mesh("casting", ridge()));
+        h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
+        let casting = StockShape::FromModel { source: "casting".into() };
+        h.execute(&world, SetStock::new(&world, casting, Default::default()).expect("the casting"));
+        h.execute(&world, CreateOperation::new(&world, "Drill1", "DR-0400", SrcRef::Stock, drill(10.0, 60.0)).expect("drill"));
+        generate(&world, &mut h, "Drill1");
+        next(&world, &mut h, "Setup1", "Setup2", StockSource::FromPrevious);
+        h.execute(&world, CreateOperation::new(&world, "Face2", "EM-1200-2FL", part(), face(Height::fixed(z), 26.0)).expect("a face"));
+        generate(&world, &mut h, "Face2");
+        let tops = low_tops(&world, "Face2");
+        assert_eq!(tops.len(), usize::from(held), "clearance {z}: {tops:?}");
+        assert!(tops.iter().all(|t| (t - 60.0).abs() < 1e-6), "clearance {z}: {tops:?}");
+    }
+}
+
 /// A round bar on its side: its highest line is between two cells. On its end the
 /// top is flat, and the cut of Setup1 counts.
 #[test]
