@@ -221,6 +221,7 @@ fn a_saved_pair_stays_where_it_is_and_a_new_fit_puts_it_right() {
     let right = j.fitted(5.0);
     let (vise, good) = (j.pose(&j.vise), j.pose(&right));
     let (old, def) = (old_place(&j), fixture::def_of(&j.world, &model::find_by_name(&j.world, &right).expect("pair")).expect("fixture"));
+    assert!((old.pos.y - good.pos.y + 22.0).abs() < 1e-9, "the old place was half the opening off: {old:?} {good:?}");
     j.h.execute(&j.world, DeleteFixture::new(&j.world, &right).expect("delete"));
     let sizes = def.accessory.expect("parallels");
     let cmd = InsertAccessory::new(&j.world, &sizes, None, AccessoryPlacement::At(old)).expect("as it was saved");
@@ -235,6 +236,7 @@ fn a_saved_pair_stays_where_it_is_and_a_new_fit_puts_it_right() {
     j.h.execute(&j.world, DeleteFixture::new(&j.world, &pair).expect("delete"));
     let again = j.fitted(5.0);
     assert_eq!((j.pose(&j.vise), j.pose(&again)), (vise, good), "a second fit gives the right place and leaves the vise");
+    j.through_hole((0.0, 0.0), 0.0).expect("clear of the pair");
 }
 
 #[test]
