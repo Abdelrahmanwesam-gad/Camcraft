@@ -149,6 +149,9 @@ fn the_holder_of_a_boring_bar_is_read_at_each_copy() {
         let found = run(nose, &job(Some(-3.0)));
         let link = found.rapids(|dx| dx > 50.0);
         assert!(link.len() == 1 && found.hits().contains(&link[0]), "nose {nose}: {:?}", found.warns);
+        // The rapid straight down to the first hole is read at a copy too (#9281).
+        let down = found.moves.iter().position(|m| m.kind == MoveKind::Rapid && m.to.z < m.from.z).expect("a rapid down");
+        assert!(found.hits().contains(&down), "nose {nose}: {:?}", found.warns);
         assert!(found.posted.expect_err("copy 2 is in the block").contains("shank/holder"), "nose {nose}");
     }
 }
