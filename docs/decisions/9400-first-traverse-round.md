@@ -29,5 +29,9 @@ was made before this change is held at the post without a new generation.
 - The bar that still stands from a setup before this one, beside an own stock of
   this setup (`standing_top`, #9164). Its top still comes from the mesh: 299.278 mm
   for a bar of 300 mm (measured). It has a different source of points, and a
-  follow-up issue has it. A bar that this setup takes from the setup before, cut
-  or not cut, is read at its true top (the cut one by #9336).
+  follow-up issue has it.
+- The round at generate for an operation on the stock that this setup takes from
+  the setup before. The uncut stock is one box there, from the mesh, and the job
+  has no other source. The read at the post takes the round, and it decides, so
+  generate says nothing and the post refuses. A cut stock is read at its true top
+  in the two places (#9336). The other checks of that box are a follow-up issue.

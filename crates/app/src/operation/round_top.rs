@@ -22,7 +22,10 @@ use super::SrcRef;
 /// still its mesh. A box round a carried rest is no such mesh and gives `None`.
 pub(super) fn declared(world: &World, setup: Option<&str>, stock: Option<&[Triangle]>, src: &SrcRef, material: &[Triangle]) -> Option<RoundBar> {
     let shape = crate::setup_stock::effective_stock_entity(world, setup).and_then(|e| crate::model::stock_def_of(world, &e));
-    round_bar(matches!(shape, Some(StockShape::Cylinder { .. })), kerf_stock(stock, src, material))
+    // A Stock source reads an uncut stock that is carried here as its mesh box.
+    let carried = (stock.is_none() && matches!(src, SrcRef::Stock) && crate::setup_stock::uses_carried_stock(world, setup))
+        .then(|| crate::setup_stock::effective_stock_facets(world, setup)).flatten();
+    round_bar(matches!(shape, Some(StockShape::Cylinder { .. })), carried.as_deref().or_else(|| kerf_stock(stock, src, material)))
 }
 
 /// `top` raised to the true top of `bar`; the two in one frame.

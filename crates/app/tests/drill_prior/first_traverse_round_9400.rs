@@ -154,6 +154,11 @@ fn an_uncut_bar_of_the_setup_before_is_held_at_its_round() {
         let (tops, post) = beside_a_lying_bar(300.0, TURNS[1], under, false, From::SetupBefore);
         check(&tops, want, &format!("carried, {under} mm under"));
         assert_eq!(post.is_some(), want.is_some(), "carried, {under} mm under: {post:?}");
+        // With the stock as the source, generate has the mesh box alone. The read at
+        // the post has the round, and it decides.
+        let (tops, post) = beside_a_lying_bar(300.0, TURNS[1], under, true, From::SetupBefore);
+        check(&[want, tops[1]], want, &format!("carried, of the stock, {under} mm under"));
+        assert!(want.is_none() || post.is_some(), "carried, of the stock, {under} mm under: it posts");
     }
 }
 
