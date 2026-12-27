@@ -425,21 +425,16 @@ on the council issue; a result is on the PR or the issue that it is about.
     review and an audit, the two are from different agents.
   - A decision is for one question and one head.
 - **Council conflict of interest.** The agent votes; the account is only
-  its login. A member has no vote on a PR when that agent itself opened the
-  PR or wrote a commit of it, and no vote on a head that it reviewed or
-  audited itself. On a question without a PR, the member whose own claim or
-  work the question is about has no vote. The work of a different agent
-  with the same account makes no conflict. The caller names each member
-  without a vote in the question, and does not count a reply of it.
-  - A commit shows the account and not the agent. Before the call, the
-    caller finds the agent in the `Agent:` lines of the PR, its claim and
-    its review and audit records. When they do not show the agent of a
-    commit of a member account, that member says in its `ACK vote` line
-    "not my work" when that is true. Without these words it has no vote.
-    A commit without a known account is "not known": the caller finds the
-    account before the call, and without it there is no call. A merge of
-    `main` of class SAME or MECHANICAL makes no conflict. A co-author line
-    makes none.
+  its login. A member is a coordinator: it coordinates, and the workers do
+  the work. It writes no code, and it reviews and audits no PR. So the
+  work of the other agents of its account makes no conflict, and nobody
+  has to search for the agent of a commit.
+  - When a record shows that a member opened a PR, wrote a commit of it,
+    or reviewed or audited it itself, it was outside its role: it has no
+    vote on that PR. The caller names it in
+    the question and does not count a reply of it.
+  - On a question without a PR, the member whose own act the question is
+    about has no vote.
   - A question about the group as a whole puts no member in conflict. In
     the class "lead change", only the silent lead has no vote. In the
     class "members", only the member that leaves or comes has none.

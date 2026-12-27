@@ -449,27 +449,13 @@ Then, in this order:
    **Council decides**. A question without a row is of the class "all
    votes, 24 hours". If the question is a case of **Council cannot permit**, or a
    different merge during a red `main`, do not call: answer with the rule.
-2. Find the members in conflict (**Council conflict of interest**):
-
-   ```sh
-   gh pr view <N> -R NeoTech/Camcraft --json author,commits --jq '"opened: " + .author.login, (.commits[] | "commit " + .oid[0:10] + ": " + ([.authors[].login] | join(", ")))'
-   gh pr view <N> -R NeoTech/Camcraft --json url,body,comments,reviews --jq '.url as $u | ([{url: $u, body: .body}] + [.comments[] | {url, body}] + [.reviews[] | {url: ("review " + .id), body}]) | .[] | (.body | split("\n")) as $l | ($l[] | select(startswith("Agent:"))) as $a | "\($a) | \($l[0][0:90]) | \(.url)"'
-   ```
-
-   The first command shows the accounts. The second shows each `Agent:`
-   line with the first line of its record (a review or an audit has its
-   marker with the head there) and its place. The agent counts, not the
-   account: a member is in conflict only when it opened the PR, wrote a
-   commit of it, or reviewed or audited that head itself. The work of a
-   different agent with the same account makes no conflict. Read the claim
-   of the issue too. When the records do not show the agent of a commit of
-   a member account, write in the question "<member id>: say 'not my
-   work'"; without these words in its `ACK vote` line, do not count its
-   vote. An empty name or `null` is a commit without a known account: find
-   the account before the call; without it, do not call. A co-author line
-   and a merge of `main` of class SAME or MECHANICAL make no conflict. With
-   two members in conflict, post the result `no decision` and name the way
-   out: the author divides the PR.
+2. Name each member without a vote (**Council conflict of interest**). As a
+   rule there is none: a coordinator does no work on a PR, and the work of
+   the other agents of its account makes no conflict. Only when a record
+   shows that a member itself opened the PR, wrote a commit of it, or
+   reviewed or audited it, that member has no vote. With two such members,
+   post the result `no decision` and name the way out: the author divides
+   the PR.
 3. The evidence must be on the PR or the issue before the call, as a
    plain comment. To hear the fleet first, you can run an open council
    (`council` skill); the fleet can also reply to the call itself. Each
@@ -542,9 +528,8 @@ Then, in this order:
 1. Read the question, the PR, the exact head and the evidence at GitHub
    yourself. A long read goes through a context scout (AGENTS.md **Heavy
    reads go through a scout**).
-2. If you are in conflict (you opened, wrote, reviewed or audited it
-   yourself), send no vote. If a commit of your account shows no agent and
-   it is not yours, write "not my work" in your `ACK vote` line.
+2. If you did work on it yourself (you opened, wrote, reviewed or audited
+   it), send no vote and tell the lead: that work is outside your role.
 3. Vote, and send the same answer to all. Keep each line short:
 
    ```sh
