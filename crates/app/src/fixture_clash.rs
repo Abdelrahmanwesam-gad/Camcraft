@@ -51,11 +51,12 @@ pub const PENETRATION_MM: f64 = 0.05;
 /// that tie. It must also cover an imported mesh: an STL keeps `f32`
 /// corners, so each face of a shim is off by up to 3.1e-5 mm below 1024 mm
 /// (two faces 6.1e-5), and the float pad of a mesh (1e-9 of its largest
-/// coordinate) stays under it to 100 m. Past those a touching shim reads
-/// as inside again (the safe side). The price: an overlap past the
-/// allowance that is smaller than this reads as touching.
+/// coordinate) stays under it to 100 m. The margin is proven to those
+/// bounds; past them the reading errs to refusing. The price: a body of
+/// exactly the depth thickness sunk by less than this reads as touching,
+/// and a thicker body counts from an overlap of the depth less this.
 pub const TIE_MM: f64 = 1e-4;
-// Under 0.001 mm, so a body 0.001 mm past the allowance is always seen:
+// Far under 0.001 mm, so a shim of the depth 0.001 mm in is always seen:
 // checked when the crate builds.
 const _: () = assert!(TIE_MM > 0.0 && TIE_MM < 1e-3);
 /// At most this many facet samples per body (a stride beyond).

@@ -4,8 +4,11 @@
 //! 0.06 mm in, a shim wholly in the block, and the 0.05 mm shim itself when
 //! it goes 0.001 mm or 2e-4 mm in. The same holds 3 m from the origin,
 //! where the float pad of the meshes is about 3e-6 mm, and for a shim with
-//! the f32 corners of an STL file (#9324). Only an overlap past the
-//! allowance smaller than the tie `TIE_MM` (1e-4 mm) reads as touching.
+//! the f32 corners of an STL file (#9324). Only a body of exactly the
+//! allowance thickness sunk by less than the tie `TIE_MM` (1e-4 mm) reads
+//! as touching. A 1 mm plate counts from an overlap of 0.05 - 1e-4 mm on:
+//! the pin of that is written in literals, so that a changed allowance
+//! shows.
 //! Provenance: our own shims and straps over plain clamping practice
 //! (machine-tool handbooks); no vendor material consulted.
 //!
@@ -170,4 +173,26 @@ fn an_imported_shim_that_touches_the_block_is_quiet() {
         }
     }
     assert!(loud.is_empty(), "an imported shim that only touches is refused: {loud:?}");
+}
+
+#[test]
+fn a_1_mm_plate_counts_from_0_0499_mm_in() {
+    // In literals, not from the constants: the allowance is 0.05 mm and the
+    // tie 1e-4 mm, so a plate thicker than the allowance is refused from an
+    // overlap of 0.0499 mm on (before #9137: from 0.05). By hand, the plate's
+    // lower facet samples 0.0499 mm up: 12.0001 (out of the block) when 0.0498
+    // in, 11.99995 (5e-5 in, 16 stock pads at 3 m) when 0.04995 in. The
+    // crossings need 0.02 mm clear under 0.03 mm, which neither has. 0.045
+    // and 0.055 mm turn red if the allowance is 0.04 or 0.06 mm.
+    let plate = |s: f64| (p(-7.0, -8.0, 12.0 - s), p(9.0, 8.0, 13.0 - s));
+    let quiet = [("plate 0.045 in", plate(0.045)), ("plate 0.0498 in", plate(0.0498))];
+    let loud = [("plate 0.04995 in", plate(0.04995)), ("plate 0.055 in", plate(0.055))];
+    let rows = |r: &[(&'static str, (Point3, Point3))]| r.iter().map(|&(n, (lo, hi))| (n, lo, hi)).collect::<Vec<_>>();
+    for (name, said, held) in read(&rows(&quiet)) {
+        assert!(said.is_empty() && held.is_empty(), "{name}: {said:?} {held:?}");
+    }
+    for (name, _, held) in read(&rows(&loud)) {
+        assert_eq!(held.len(), 1, "{name}: {held:?}");
+        assert!(held[0].contains("the stock '"), "{name}: {held:?}");
+    }
 }
