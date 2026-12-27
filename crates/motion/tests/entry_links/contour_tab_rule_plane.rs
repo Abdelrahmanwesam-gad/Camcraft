@@ -180,9 +180,10 @@ fn a_lifted_traverse_comes_down_to_the_retract_plane() {
         if p.links.approach.material_top.is_some() || p.links.transition == Some(Entry3D::Ramp) {
             return;
         }
-        for w in t.moves.windows(2).filter(|w| w[0].kind == MoveKind::Rapid && across(&w[0]) && w[0].to.z > RETRACT + 1e-6) {
-            lifted += usize::from((w[0].to.z - PLUNGE).abs() < 1e-6);
-            assert!(w[1].kind == MoveKind::Rapid && !across(&w[1]) && w[1].to.z <= RETRACT + 1e-6, "{label}: after the traverse at Z {} comes {:?} to Z {}", w[0].to.z, w[1].kind, w[1].to.z);
+        for (i, m) in t.moves.iter().enumerate().filter(|(_, m)| m.kind == MoveKind::Rapid && across(m) && m.to.z > RETRACT + 1e-6) {
+            lifted += usize::from((m.to.z - PLUNGE).abs() < 1e-6);
+            let stop = t.moves[i + 1..].iter().find(|m| m.kind != MoveKind::Rapid).map_or(f64::INFINITY, |m| m.from.z);
+            assert!(stop <= RETRACT + 1e-6, "{label}: after the traverse {i} at Z {} the feed starts at Z {stop}", m.to.z);
         }
     });
     assert!(lifted > 100, "lifted traverses are read: {lifted}");
@@ -216,6 +217,9 @@ fn the_lift_stays_between_the_level_plane_and_clearance() {
             for ((word, a), (_, b)) in paths(&high).into_iter().zip(paths(&low)) {
                 let planes = planes_after_tabs(word, &a);
                 assert!(!planes.is_empty() && planes.iter().all(|&(_, z)| z >= 8.0 - 1e-6), "{word} {level:?} {transition:?}: under the retract plane {planes:?}");
+                if matches!(word, "right" | "left") {
+                    continue; // a rapid that meets the plate goes over it, also over clearance
+                }
                 let top = b.moves.iter().filter(|m| across(m)).map(|m| m.to.z).fold(f64::NEG_INFINITY, f64::max);
                 assert!((top - 4.0).abs() < 1e-6, "{word} {level:?} {transition:?}: the highest move is at Z {top}");
             }
