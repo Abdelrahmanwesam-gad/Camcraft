@@ -23,11 +23,14 @@
 - **A nest gives room only where it is cut through.** Below the floor of a nest
   the jaw is steel, and a pair on the floor of the vise meets it. A nest with no
   steel at the height of the pair gives room up to its nearest wall over the
-  length of the bars. The clearance of the nest is not counted. In each other
-  case (a jaw that is turned out of line, or a nest that is not open at the
+  length of the bars. The nest is read as it is cut, with its clearance. In each
+  other case (a jaw that is turned out of line, or a nest that is not open at the
   face) the jaw counts as a full block. That is the safe side.
 - **Soft jaws that are wider than the vise.** A pair along such a jaw counts,
-  also beyond the end of the vise's own jaws (`shims_between`).
+  also beyond the end of the vise's own jaws (`shims_between`). It is always
+  read against the faces. Its height and its floor count for the seat of the
+  part only when stock stands over it: a spare pair at the end of the soft jaws
+  carries nothing, and a taller one would put the vise at a wrong height.
 - **Considered and dropped:** An automatic move of the pair between the soft
   jaws. It changes where a bar stands without a person who looks at it, and
   #9461 changes the seat of a pair at this time.

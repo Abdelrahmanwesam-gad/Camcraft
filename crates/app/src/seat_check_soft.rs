@@ -55,18 +55,22 @@ pub(super) fn in_the_jaws<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Pl
 }
 
 /// The finding on vise `v`, whose part is between the soft jaws `soft`.
-pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[Shim], soft: &[Soft]) -> Option<Finding> {
+pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Vec<Shim>, soft: &[Soft]) -> Option<Finding> {
     let mut f = s.hold(&v.name);
     let mut jaws = vise_grip::jaws(p);
     for j in soft {
         if j.fixed_side { jaws.1 -= j.thickness } else { jaws.0 += j.thickness }
     }
+    // A pair beyond the vise, with no stock over it, carries nothing: its height
+    // and its floor say nothing about the seat. Steel in a jaw is read for each.
+    let (shims, spare): (Vec<Shim>, Vec<Shim>) =
+        shims.into_iter().partition(|t| !beyond(t, p, plan) || shims::lowest(&s.held, &[t], plan, jaws).is_some());
     // What carries: the highest nest floor, else the parallels or the floor.
     let nests: Vec<(f64, f64)> = soft.iter().filter_map(|j| carriers::gap_over_top(s, j.steel)).collect();
     let up = if let Some((_, gap)) = nests.iter().copied().max_by(|a, b| a.0.total_cmp(&b.0)) {
         gap
     } else {
-        let on_top = shims::highest(shims);
+        let on_top = shims::highest(&shims);
         let low = if on_top.is_empty() {
             s.held.heights(plan, (around(0.0, p.width), jaws)).map(|r| r.0)
         } else {
@@ -88,7 +92,7 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[
         what.push(t.off_the_floor());
         f.refusal = Some(format!("set the {} on its floor", t.word()));
     }
-    for (why, advice) in shims.iter().filter_map(|t| out_of_place(t, p, plan, soft)) {
+    for (why, advice) in shims.iter().chain(&spare).filter_map(|t| out_of_place(t, p, plan, soft)) {
         what.push(why);
         f.refusal = Some(advice);
     }
@@ -174,6 +178,12 @@ pub(super) fn shims_between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &
     all
 }
 
+/// Does it stand past the end of the vise's own jaws, along a wider soft jaw?
+fn beyond(t: &Shim, p: &ViseParams, plan: &Plan) -> bool {
+    let [.., length] = t.sizes();
+    plan.local(t.steel.at.pos.x, t.steel.at.pos.y).0.abs() >= 0.5 * (p.width + length)
+}
+
 /// Do two ranges share more than a touch?
 fn meet(a: Range, b: Range) -> bool {
     a.1.min(b.1) - a.0.max(b.0) > TOL
@@ -198,7 +208,8 @@ impl Soft<'_> {
     }
 
     /// How far into this jaw it is open for a pair `t` that stands in it: to the
-    /// wall of a nest that has no floor at the height of the pair (cut through).
+    /// wall of a nest that has no floor at the height of the pair (cut through),
+    /// as it is cut, with its clearance.
     /// 0 where steel can meet a bar: the jaw then counts as a full block.
     fn open(&self, t: &Shim, length: f64, plan: &Plan) -> f64 {
         let (at, foot) = (t.steel.at.pos, self.steel.at.pos.z);
@@ -212,7 +223,7 @@ impl Soft<'_> {
             return 0.0;
         }
         let (bar, jaw) = (around(own.local(at.x, at.y).0, length), around(0.0, self.width));
-        open_depth(&n.shape, (bar.0.max(jaw.0) + TOL, bar.1.min(jaw.1) - TOL))
+        n.cut().map_or(0.0, |cut| open_depth(&cut, (bar.0.max(jaw.0) + TOL, bar.1.min(jaw.1) - TOL)))
     }
 }
 

@@ -26,6 +26,9 @@ use camcraft_app::tools::catalog;
 use camcraft_app::vise;
 use camcraft_app::world::new_world;
 
+#[path = "parallels_in_soft_jaw/room_and_spare.rs"]
+mod room_and_spare;
+
 const FIXED: &str = "6 in";
 const CENTRED: &str = "125 mm self-centering";
 /// The stock: 60 x 44 x 15 on Z0, on parallels of 15.
@@ -53,6 +56,10 @@ struct Setup {
     sunk: f64,
     /// Where the middle of the soft jaws stands along the jaws of the vise.
     x: f64,
+    /// How much longer than 60 mm the stock is, along the jaws.
+    longer: f64,
+    /// How far the soft jaws are turned out of line, in degrees.
+    turn: f64,
 }
 
 struct Job {
@@ -70,7 +77,8 @@ fn job(size: &str, width: f64) -> Job {
 fn job_of(size: &str, width: f64, set: Setup) -> Job {
     let world = new_world();
     let mut h = History::default();
-    let (dx, dy) = if set.quarter { (2.0 * HALF, 60.0) } else { (60.0, 2.0 * HALF) };
+    let long = 60.0 + set.longer;
+    let (dx, dy) = if set.quarter { (2.0 * HALF, long) } else { (long, 2.0 * HALF) };
     let at = Location { pos: Point3::ZERO, ..Default::default() };
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx, dy, dz: TALL }, at).expect("stock"));
     let opening = 2.0 * (HALF + THICK);
@@ -87,7 +95,7 @@ fn job_of(size: &str, width: f64, set: Setup) -> Job {
         let soft = Accessory::SoftJaw { width, height: UNDER + 10.0, thickness, spec };
         let face = HALF - set.pocket + set.sunk;
         let (y, deg) = if back { (face + thickness, deg + 180.0) } else { (face, deg) };
-        let at = j.spot(set.x, side * y, set.up, deg);
+        let at = j.spot(set.x, side * y, set.up, deg + set.turn);
         j.insert(&soft, at);
     }
     j
@@ -379,17 +387,5 @@ fn the_advice_for_a_wide_pair_names_the_room() {
         let why = SeatFixture::new(&j.world, &j.vise).err().expect("the seat went through").to_string();
         assert!(why.contains("stand the parallels between the jaws, along them"), "{why}");
         assert_eq!(why.contains("a narrower pair, at most 44.000 mm over both bars"), narrower, "{wide}: {why}");
-    }
-}
-
-/// Soft jaws that reach out at one end only: a pair beyond the other end, on
-/// something else, is not in the vise.
-#[test]
-fn a_pair_beyond_the_other_end_of_the_soft_jaws_is_not_in_the_vise() {
-    for (x, held) in [(120.0, true), (-120.0, false)] {
-        let mut j = job_of(CENTRED, 100.0, Setup { x: 60.0, ..Default::default() });
-        j.pair_at(34.0, 60.0, j.spot(x, 0.0, 1.0, 0.0));
-        let off = j.found().iter().any(|f| f.1.contains("1.000 mm off its floor"));
-        assert_eq!(off, held, "a pair at {x}: {:?}", j.found());
     }
 }

@@ -181,7 +181,7 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let shims = super::soft::shims_between(s, v, p, &plan, &soft);
     let on_top = shims::highest(&shims);
     if !soft.is_empty() {
-        return seen(super::soft::judge(s, v, p, &plan, &shims, &soft), false);
+        return seen(super::soft::judge(s, v, p, &plan, shims, &soft), false);
     }
     let under = on_top.first().map_or(0.0, |t| t.height);
     // Where the vise floor goes: the part comes down on the floor or on the

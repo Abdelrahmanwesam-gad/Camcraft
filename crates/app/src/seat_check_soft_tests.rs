@@ -23,6 +23,24 @@ fn a_circle_is_open_to_its_lower_end() {
     near(open_depth(&circle(-30.0), (-7.0, 7.0)), 0.0);
 }
 
+/// The clearance is cut on each side of the shape, at its ends also.
+#[test]
+fn a_nest_is_as_open_as_it_is_cut() {
+    let cut = |shape: NestShape, clearance: f64| Nest { shape, depth: 5.0, clearance }.cut().expect("a pocket");
+    // 7-24-25 on a radius of 24.5 + 0.5.
+    let bore = NestShape::Circle { diameter: 49.0, centre: [0.0, 0.0] };
+    near(open_depth(&cut(bore, 0.5), (-7.0, 7.0)), 24.0);
+    let close = |got: f64, want: f64| assert!((got - want).abs() < 1e-3, "{got} is not {want}");
+    let square = |y: f64| outline(&[[-30.0, y], [30.0, y], [30.0, 5.0], [-30.0, 5.0]]);
+    close(open_depth(&cut(square(-1.0), 0.0), (-20.0, 20.0)), 5.0);
+    close(open_depth(&cut(square(-1.0), 0.5), (-20.0, 20.0)), 5.5);
+    close(open_depth(&cut(square(-1.0), 0.5), (-30.4, 30.4)), 5.0 + 0.09_f64.sqrt());
+    close(open_depth(&cut(square(-1.0), 0.5), (-30.6, 30.6)), 0.0);
+    // One that starts behind the face, and one that its clearance opens there.
+    close(open_depth(&cut(square(0.8), 0.5), (-20.0, 20.0)), 0.0);
+    close(open_depth(&cut(square(0.3), 0.5), (-20.0, 20.0)), 5.5);
+}
+
 #[test]
 fn an_outline_is_open_to_its_nearest_wall() {
     let slope = outline(&[[-30.0, 0.0], [30.0, 0.0], [30.0, 4.0], [-30.0, 10.0]]);
