@@ -6,7 +6,7 @@ use super::*;
 
 /// "Use suggestion" lowers the speed of the tool or of the operation. A plunge feed
 /// and a finish feed that were typed go down with it: at the old number each tooth
-/// took 2.5 times what was typed. They still count from the speed of before.
+/// took 2.5 times what was typed.
 #[test]
 fn a_suggestion_keeps_what_the_other_feeds_were_typed_for() {
     let grade = |t: Tool| Tool { tool_material: Some(ToolMaterial::Hss), ..t };
@@ -27,7 +27,10 @@ fn a_suggestion_keeps_what_the_other_feeds_were_typed_for() {
         d.take("D20");
         let k = d.op().spindle_rpm.unwrap_or(2228.0) / 2228.0;
         let OpParams::Contour { plunge_feed, finish_feed, .. } = d.op().params else { panic!("a contour") };
-        assert_eq!((plunge_feed, finish_feed), ((35.0 * k.min(slower / 2228.0)).floor(), Some((40.0 * k.min(slower / 2228.0)).floor())), "own speed {own_speed:?}");
+        let at_most = |v: f64| (v * k.min(slower / 2228.0)).floor();
+        // Whole numbers go down at each change.
+        let near = |now: f64, v: f64| now <= at_most(v) && now >= at_most(v) - 1.0;
+        assert!(near(plunge_feed, 35.0) && finish_feed.is_some_and(|f| near(f, 40.0)), "own speed {own_speed:?}: {plunge_feed} {finish_feed:?}");
         assert!(cutting::feed_of(&d.op().params).is_some_and(|f| f > 0.0));
     }
 }
@@ -57,21 +60,21 @@ fn each_typed_feed_goes_down_with_a_speed_that_the_program_lowers() {
     assert_eq!((typed(&d), d.tool("T").rpm), (half, 6000.0), "the hold of the tool");
     let op = d.op();
     let words = camcraft_app::operation::feed_hold::words(&d.w, &op, &d.tool("T")).expect("the page says it");
-    assert!(words.contains("feed 600, held at 300") && words.contains("ramp entry feed 240, held at 120"), "{words}");
+    assert_eq!(words, "the tool gives feed 600, plunge feed 150 mm/min (type it or use the suggestion)");
     d.edit("T", |t| t.shank_len += 1.0);
     assert_eq!(typed(&d), half, "nothing goes down twice");
     d.h.undo(&d.w);
     d.h.undo(&d.w);
     assert_eq!(typed(&d), full, "undo");
-    // Typed on the slow machine: that feed is one for its speed.
+    // Typed beside the S12000 of the tool, which the machine does not run.
     d.type_in(None, |p| {
         if let OpParams::Contour { feed, .. } = p {
             *feed = 500.0;
         }
     });
     d.edit("T", |t| t.shank_len += 1.0);
-    assert_eq!(typed(&d), [500.0, 60.0, 150.0, 120.0]);
-    // An axis limit held the feed: that is no feed per tooth of anybody.
+    assert_eq!(typed(&d), [250.0, 60.0, 150.0, 120.0]);
+    // An axis limit held the feed, and then the speed goes down.
     let mut d = start();
     let axis = |n: &str| AxisLimits { name: n.into(), feed: Some(400.0), ..Default::default() };
     let m = Machine { model: "S".into(), kind: Some("mill".into()), axes: vec![axis("X"), axis("Y")], ..Default::default() };
@@ -80,7 +83,7 @@ fn each_typed_feed_goes_down_with_a_speed_that_the_program_lowers() {
     assert_eq!(typed(&d)[0], 400.0);
     d.machine(Some(6000.0));
     d.edit("T", |t| t.shank_len += 1.0);
-    assert_eq!(typed(&d)[0], 300.0);
+    assert_eq!(typed(&d)[0], 200.0);
     let mut d = start();
     d.edit("T", |t| t.rpm = 6000.0);
     assert_eq!(typed(&d), half, "a speed that the user types");
@@ -176,13 +179,12 @@ fn a_suggestion_on_one_operation_lowers_the_typed_feed_of_the_other() {
     assert_eq!((d.tool("T").cutting[0].rpm, d.feeds().0), (slower, 20.0));
 }
 
-/// A feed that the chip table of another tool holds keeps what was typed beside it: at
-/// another speed it is worked out from that, for the teeth of the tool, up to the number
-/// that the change left.
+/// A feed that the chip table of another tool holds takes the own feed per tooth of that tool
+/// at the speed that runs, and goes down with it.
 #[test]
-fn a_feed_that_gave_way_counts_from_what_was_typed() {
+fn a_feed_that_gave_way_is_the_one_of_the_tool() {
     let grade = |t: Tool| Tool { tool_material: Some(ToolMaterial::Carbide), ..t };
-    let small = grade(with(mill(3.0, 1, 12000.0, 600.0), &[CuttingRow::plain(Some(STEEL), 12000.0, 120.0)]));
+    let small = grade(with(mill(3.0, 1, 2400.0, 120.0), &[CuttingRow::plain(Some(STEEL), 2400.0, 24.0)]));
     let mut d = Doc::new(&[("D16", grade(mill(16.0, 4, 2400.0, 800.0))), ("D3", small)], Some(STEEL), None);
     d.add("2D Pocket", "D16");
     d.type_in(None, |p| {
@@ -191,11 +193,11 @@ fn a_feed_that_gave_way_counts_from_what_was_typed() {
         }
     });
     d.take("D3");
-    assert_eq!(d.feeds().0, 120.0, "its own 0.010 mm for its one tooth");
+    assert_eq!(d.feeds().0, 24.0, "its own 0.010 mm for its one tooth");
     d.edit("D3", |t| t.cutting[0].rpm = 6000.0);
-    assert_eq!(d.feeds().0, 120.0, "0.020 mm is inside the table");
+    assert_eq!(d.feeds().0, 24.0);
     d.edit("D3", |t| t.cutting[0].rpm = 1500.0);
-    assert_eq!(d.feeds().0, 15.0, "0.080 mm is not");
+    assert_eq!(d.feeds().0, 6.0, "0.004 mm at S6000 stays");
 }
 
 /// A suggestion states its speed also where that number stands already: another tool
@@ -228,7 +230,7 @@ fn a_typed_feed_of_a_project_of_before_counts_from_the_speed_of_its_tool() {
     let mut file: serde_json::Value = serde_json::from_str(&camcraft_app::project::save_text(&d.w).expect("save")).expect("json");
     for e in file["entities"].as_array_mut().expect("entities") {
         if let Some(op) = e.get_mut("operation").and_then(|op| op.as_object_mut()) {
-            assert!(op["origins"]["intent"].is_object(), "the file has it");
+            assert!(op["origins"]["typed"].is_array(), "the file has it");
             op.remove("origins");
         }
     }
@@ -261,8 +263,6 @@ fn a_patch_that_names_a_ramp_feed_states_it() {
     assert_eq!(ramp(&d), 150.0);
     let patch = serde_json::json!({ "links": { "approach": { "ramp_feed": 150.0 } } });
     d.h.execute(&d.w, EditOperationParams::with_params_patch(&d.w, "Op", &patch).expect("patch"));
-    let words = camcraft_app::operation::feed_hold::words(&d.w, &d.op(), &d.tool("B"));
-    assert_eq!(words, None, "150 is what was typed now");
     d.take("C");
     assert_eq!(ramp(&d), 75.0);
 }

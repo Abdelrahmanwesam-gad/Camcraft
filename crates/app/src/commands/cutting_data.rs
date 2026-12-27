@@ -41,7 +41,8 @@ pub struct SetWorkMaterial {
     prev: Option<WorkMaterial>,
     next: Option<WorkMaterial>,
     tools: Vec<ChangeTool>,
-    ops: Vec<EditOperationParams>,
+    /// How many operations have other numbers in the material (`commands::follow` moves them).
+    moved: usize,
     kept: Vec<(String, String)>,
 }
 
@@ -52,7 +53,7 @@ impl SetWorkMaterial {
             return Err(CommandError::Invalid("that workpiece material is already stated".to_owned()));
         }
         let mut tools = Vec::new();
-        let (mut ops, mut kept) = (Vec::new(), Vec::new());
+        let (mut moved, mut kept) = (0, Vec::new());
         let named = model::named_entities(world);
         for (name, e) in &named {
             if let Some(t) = model::tool_of(world, e)
@@ -71,23 +72,23 @@ impl SetWorkMaterial {
             let material = crate::stock_material::of_setup(world, op.setup.as_deref()).or(next);
             let prev_in_force = crate::stock_material::in_force(world, op.setup.as_deref());
             let running = cutting_rows::seeded_for(&tool, next).unwrap_or_else(|| tool.clone());
-            let (edit, line) = follow_material(
+            let (moves, line) = follow_material(
                 world,
                 name,
                 &op,
                 &Cut { material: prev_in_force, document: prev, ..Cut::of(world, op.setup.as_deref(), &op.tool, &tool) },
                 &Cut { material, document: next, ..Cut::of(world, op.setup.as_deref(), &op.tool, &running) },
             )?;
-            ops.extend(edit);
+            moved += usize::from(moves);
             kept.extend(line);
         }
-        Ok(Self { prev, next, tools, ops, kept })
+        Ok(Self { prev, next, tools, moved, kept })
     }
 
     /// How many tools and operations the material's rows re-seeded.
     #[must_use]
     pub fn seeded(&self) -> (usize, usize) {
-        (self.tools.len(), self.ops.iter().filter(|o| o.moves_a_number()).count())
+        (self.tools.len(), self.moved)
     }
 
     /// What it did with the tools and the operations, for the status line.
@@ -110,15 +111,9 @@ impl Command for SetWorkMaterial {
         for t in &self.tools {
             t.apply(world);
         }
-        for o in &self.ops {
-            o.apply(world);
-        }
     }
 
     fn invert(&self, world: &World) {
-        for o in self.ops.iter().rev() {
-            o.invert(world);
-        }
         for t in self.tools.iter().rev() {
             t.invert(world);
         }
@@ -155,7 +150,10 @@ impl ApplyCuttingData {
             .ok_or_else(|| CommandError::NotFound(op.tool.clone()))?;
         let mut params = op.params.clone();
         let mut next = tool.clone();
-        let override_rpm = op.spindle_rpm.is_some();
+        // A speed that only stands because no number goes up by itself is one of the tool: the
+        // suggestion goes in the tool's row, and the operation runs that again.
+        let held = op.origins.held_speed;
+        let override_rpm = op.spindle_rpm.is_some() && !held;
         // #8143: the speed the operation runs is its tool's row for the
         // material in force on its setup; the suggestion lands in that row
         // (the tool's own speed is the `Unknown` row's).
@@ -202,7 +200,9 @@ impl ApplyCuttingData {
             *feed = s.feed;
             moved.then_some(params)
         };
-        let next_override = if override_rpm && (rpm_now - s.rpm).abs() >= 1e-9 {
+        let next_override = if held {
+            Some(None)
+        } else if override_rpm && (rpm_now - s.rpm).abs() >= 1e-9 {
             Some(Some(s.rpm))
         } else {
             None
@@ -216,11 +216,10 @@ impl ApplyCuttingData {
             (None, None) => None,
         };
         // Without a speed of its own the operation runs the tool's row: its
-        // feeds are the tool's too, and follow another material. Each other
-        // typed feed goes with the speed (`numbers::land`).
+        // feed is the tool's too. No other feed goes up with it (`commands::follow`).
         let hole = s.hole.is_some();
         let stated: &[(Number, f64)] = if s.turning.is_some() { &[] } else { &[(Number::Feed, s.feed), (Number::Plunge, s.feed)][..if hole { 2 } else { 1 }] };
-        let edit = edit.map(|e| e.suggested(world, !override_rpm, stated)).filter(EditOperationParams::changes);
+        let edit = edit.map(|e| e.suggested(!override_rpm, stated)).filter(EditOperationParams::changes);
         // #7569: `judged`, not `new` - the suggestion reads the operation's
         // setup machine, and a hold here would read the active setup's
         // maximum. One machine judges the pair the suggestion states.

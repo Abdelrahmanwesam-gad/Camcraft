@@ -106,7 +106,7 @@ impl EditOperationPage {
             crate::operation::origins::copy(&mut op.params, edit.params.as_ref().unwrap_or(&prev.params), None);
             op.spindle_rpm = edit.spindle_rpm.unwrap_or(prev.spindle_rpm);
         }
-        Ok(crate::operation::numbers::settled(world, op))
+        Ok(op)
     }
 
     fn part(world: &World, name: &str, edit: &PageEdit, part: Part) -> Result<(), CommandError> {

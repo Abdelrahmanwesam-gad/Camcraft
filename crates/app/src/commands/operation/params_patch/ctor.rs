@@ -65,7 +65,7 @@ impl CreateOperation {
         let seed = its.map_or_else(|| seed.clone(), |(rpm, t)| numbers::own(&seed, Some(rpm), &numbers::Cut::of(world, crate::setup::active(world).as_deref(), tool, &t)));
         let params = if states_nothing(&rest) { seed } else { read_patch(&seed, &rest, tool_diameter(world, tool))? };
         let cmd = Self::with_spindle_rpm(world, name, tool, src, params, rpm.flatten(), names_entry(&rest))?;
-        Ok(cmd.stating(world, &origins::named(&rest)))
+        Ok(cmd.stating(&origins::named(&rest)))
     }
 }
 

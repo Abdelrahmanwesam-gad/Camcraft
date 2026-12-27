@@ -216,8 +216,8 @@ still the previous row's number or the kind's own seed
 (`cutting_rows::reseeded_params`). A typed number stays; undo still restores
 exactly. The existing fixtures that made an operation with explicit numbers
 now start from the `Unknown` row's numbers.
-(Since then: a typed feed keeps its feed per tooth in another material, and no
-number is compared with an earlier one. The rule is in
+(Since then: a typed feed keeps its feed per tooth in another material, and no number of an
+existing operation goes up with a material. The rule is in
 `8151-tool-change-keeps-vc-and-fz.md`.)
 
 **Test changed (item 5).** `cutting_unknown_row.rs` said "the tool's spindle

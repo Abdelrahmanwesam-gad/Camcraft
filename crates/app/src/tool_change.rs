@@ -3,8 +3,10 @@
 //! spindle speed and the feeds are calculated for the new diameter and
 //! number of flutes. One function for the operation page and the command.
 //!
-//! - The speed and the feeds come from `operation::numbers`, which every
+//! - The speed and the feeds come from `operation::landing`, which every
 //!   other change asks too. Here are the steps, and the words on what stayed.
+//! - The command raises no number of the operation; on the page a number that
+//!   nobody typed follows the tool (`page`).
 //! - A typed depth per pass stays; one deeper than the new
 //!   tool's cutting length gives way to the tool's own, and so does a stepover
 //!   wider than the tool, with a line. A Face's typed stepover keeps its share
@@ -25,9 +27,9 @@ use crate::schema::Operation;
 use crate::tools::Tool;
 use crate::units::{self, Unit};
 
-#[path = "tool_change/tries.rs"]
-mod tries;
-pub use tries::Tries;
+#[path = "tool_change/page.rs"]
+mod page;
+pub use page::{Numbers, Typed, on_page};
 
 /// The numbers of the operation with its new tool.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,13 +42,14 @@ pub struct Changed {
     pub kept: Option<String>,
 }
 
-/// The typed steps that the new tool cannot take, or that go with its size.
-/// `own`: the numbers that the tool gives. The words of what gave way.
-fn fit_steps(out: &mut Changed, old: Option<&Tool>, name: &str, new: &Tool, own: &OpParams, u: Unit) -> Vec<String> {
+/// The typed steps that the tool of `to` cannot take, or that go with its size. `from`: the
+/// tool that a step was typed on, where it is another one. `own`: the numbers that the tool
+/// gives. The words of what gave way.
+fn fit_steps<'a>(op: &mut Operation, from: &dyn Fn(Number) -> Option<&'a Tool>, to: &Cut<'_>, own: &OpParams, u: Unit) -> Vec<String> {
     let mut said = Vec::new();
-    let sizes = old.and_then(|t| usable(t.diameter)).zip(usable(new.diameter));
-    if out.origins.of(Number::Stepover) != Origin::Given
-        && let (OpParams::Face { stepover, .. }, Some((was, now))) = (&mut out.params, sizes)
+    let sizes = from(Number::Stepover).and_then(|t| usable(t.diameter)).zip(usable(to.tool.diameter));
+    if op.origins.of(Number::Stepover) != Origin::Given
+        && let (OpParams::Face { stepover, .. }, Some((was, now))) = (&mut op.params, sizes)
         && was != now
         && stepover.is_finite()
     {
@@ -54,17 +57,18 @@ fn fit_steps(out: &mut Changed, old: Option<&Tool>, name: &str, new: &Tool, own:
     }
     let mm = |v: f64| format!("{} {}", units::len(v, u, 3), u.suffix());
     for (n, what, limit) in [
-        (Number::Stepdown, "stepdown", usable(new.flute_len)),
-        (Number::Stepover, "stepover", usable(new.diameter)),
+        (Number::Stepdown, "stepdown", usable(to.tool.flute_len)),
+        (Number::Stepover, "stepover", usable(to.tool.diameter)),
     ] {
-        if out.origins.of(n) != Origin::Given
-            && let (Some(v), Some(limit), Some(its)) = (origins::number(&out.params, n), limit, origins::number(own, n))
+        if op.origins.of(n) != Origin::Given
+            && from(n).is_some()
+            && let (Some(v), Some(limit), Some(its)) = (origins::number(&op.params, n), limit, origins::number(own, n))
             && v > limit + 1e-6
             && its < v
         {
-            origins::put(&mut out.params, n, own);
-            out.origins.set(n, Origin::Given);
-            said.push(format!("{what} {} is too much for {name}: {} taken", mm(v), mm(its)));
+            origins::put(&mut op.params, n, own);
+            op.origins.set(n, Origin::Given);
+            said.push(format!("{what} {} is too much for {}: {} taken", mm(v), to.name, mm(its)));
         }
     }
     said
@@ -155,9 +159,9 @@ pub(crate) fn material_words(op: &Operation, changed: &numbers::Changed, to: &Cu
     said
 }
 
-/// The numbers that the file has no mark for: they stay, and the line has what
-/// the tool gives. "stepdown 5.000 mm kept, the file does not say if it was
-/// typed (the tool: 1.000 mm)".
+/// The numbers that the file has no mark for and for which the tool gives less: they stay,
+/// and the line has both. "stepdown 5.000 mm kept, the file does not say if it was typed
+/// (the tool: 1.000 mm)".
 pub(crate) fn unmarked_words(op: &Operation, changed: &numbers::Changed, to: &Cut<'_>, u: Unit) -> Option<String> {
     let its = numbers::own(&op.params, changed.spindle_rpm, to);
     let mm = |v: f64| format!("{} {}", units::len(v, u, 3), u.suffix());
@@ -171,71 +175,52 @@ pub(crate) fn unmarked_words(op: &Operation, changed: &numbers::Changed, to: &Cu
         .filter(|n| op.origins.of(*n) == Origin::Unknown)
         .filter_map(|n| {
             let (was, now, its) = (origins::number(&op.params, n)?, origins::number(&changed.params, n)?, origins::number(&its, n)?);
-            (origins::close(was, now) && !origins::close(now, its)).then(|| (word(n, now), word(n, its)))
+            (origins::close(was, now) && its < now - 1e-6).then(|| (word(n, now), word(n, its)))
         })
         .collect();
     let list = |pick: fn(&(String, String)) -> &String| kept.iter().map(|k| pick(k).as_str()).collect::<Vec<_>>().join(", ");
     (!kept.is_empty()).then(|| format!("{} kept, the file does not say if it was typed (the tool: {})", list(|k| &k.0), list(|k| &k.1)))
 }
 
-/// `op` (as it stands with the tool `old`) with `new` in its place, the tool
-/// named `name`.
+/// `op` (as it stands with the tool `old`) with `new` in its place, the tool named `name`:
+/// the command, outside of the open page. No number goes up.
 #[must_use]
 pub fn on_tool_change(world: &World, op: &Operation, old: Option<&Tool>, name: &str, new: &Tool) -> Changed {
-    let from = old.map(|t| Cut::of(world, op.setup.as_deref(), &op.tool, t));
-    changed(world, op, from.as_ref(), old, name, new)
-}
-
-/// `from`: what the numbers stood for; `old`: the tool that the stepover was typed on.
-fn changed(world: &World, op: &Operation, from: Option<&Cut<'_>>, old: Option<&Tool>, name: &str, new: &Tool) -> Changed {
-    let u = units::of(world);
-    let to = Cut::of(world, op.setup.as_deref(), name, new);
+    let setup = op.setup.as_deref();
+    let to = Cut::of(world, setup, name, new);
+    let from = Cut::of(world, setup, &op.tool, old.unwrap_or(new));
     // The steps first: how wide the tool cuts says how much feed per tooth it can take.
-    let mut out = Changed { params: op.params.clone(), spindle_rpm: op.spindle_rpm, origins: op.origins.clone(), kept: None };
-    let steps = fit_steps(&mut out, old, name, new, &numbers::own(&op.params, None, &to), u);
-    let fitted = Operation { params: out.params, origins: out.origins, ..op.clone() };
-    let changed = numbers::land(&fitted, from, &to);
+    let mut fitted = op.clone();
+    let steps = fit_steps(&mut fitted, &|_| Some(old.unwrap_or(new)), &to, &numbers::own(&op.params, None, &to), units::of(world));
+    let changed = numbers::follow(&fitted, &fitted, &from, &to, true, &[]);
+    let mut words = said(world, op, &changed, &to, steps);
+    let now = Operation { params: changed.params.clone(), spindle_rpm: changed.spindle_rpm, ..op.clone() };
+    words.extend(crate::operation::feed_hold::gives_more(&now, &to, units::of(world)));
+    Changed { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, kept: line(&words) }
+}
+
+/// The words on another tool: what `op` kept, and what gave way.
+fn said(world: &World, op: &Operation, changed: &numbers::Changed, to: &Cut<'_>, steps: Vec<String>) -> Vec<String> {
+    let u = units::of(world);
     let mut said: Vec<String> = changed.speed.as_ref().and_then(|m| speed_words(m, op.spindle_rpm, u)).into_iter().collect();
-    said.extend(words_on_feeds(op, &changed, &to, u, |per, f| format!("{per} of {name}: F{}", units::feed(f, u))));
+    said.extend(words_on_feeds(op, changed, to, u, |per, f| format!("{per} of {}: F{}", to.name, units::feed(f, u))));
     said.extend(steps);
-    let mut out = Changed { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, kept: None };
-    out.kept = (!said.is_empty()).then(|| said.join(" \u{b7} "));
-    out
+    said
 }
 
-/// `op` with the typed speed `rpm`, also where it is the one that stands, or with the
-/// speed of its tool again: the feeds that nobody typed follow it.
+/// The words as one line; `None`: nothing to say.
+fn line(words: &[String]) -> Option<String> {
+    (!words.is_empty()).then(|| words.join(" \u{b7} "))
+}
+
+/// The line `words` without what the tool gives more, for a page that says that beside the
+/// cutting data.
 #[must_use]
-pub fn on_typed_speed(world: &World, op: &Operation, rpm: Option<f64>) -> Operation {
-    numbers::after_edit(world, op, Operation { spindle_rpm: rpm, ..op.clone() }, &[numbers::SPEED.to_owned()])
+pub fn without_more(words: &str) -> Option<String> {
+    let kept: Vec<String> = words.split(" \u{b7} ").filter(|w| !w.starts_with(crate::operation::feed_hold::MORE)).map(str::to_owned).collect();
+    line(&kept)
 }
 
-/// `op`, a draft of the page, with what each number that was typed there means.
-#[must_use]
-pub fn as_typed(world: &World, op: Operation) -> Operation {
-    numbers::settled(world, op)
-}
-
-/// What the numbers of a draft are made for: its tool and its material.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Basis(numbers::Inputs);
-
-#[must_use]
-pub fn basis(world: &World, op: &Operation) -> Option<Basis> {
-    let tool = tool_named(world, &op.tool)?;
-    Some(Basis(numbers::Inputs::of(&Cut::of(world, op.setup.as_deref(), &op.tool, &tool))))
-}
-
-fn tool_named(world: &World, name: &str) -> Option<Tool> {
+pub(crate) fn tool_named(world: &World, name: &str) -> Option<Tool> {
     crate::model::find_by_name(world, name).and_then(|e| crate::model::tool_of(world, &e))
-}
-
-/// `op`, a draft of the page, with the numbers that its tool, its material and its
-/// machine give now.
-#[must_use]
-pub fn as_it_is_now(world: &World, op: &Operation) -> Operation {
-    let Some(tool) = tool_named(world, &op.tool) else { return op.clone() };
-    let cut = Cut::of(world, op.setup.as_deref(), &op.tool, &tool);
-    let changed = numbers::land(op, Some(&cut), &cut);
-    Operation { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, ..op.clone() }
 }

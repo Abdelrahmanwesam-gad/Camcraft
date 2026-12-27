@@ -38,3 +38,12 @@ pub(crate) fn plunge_mut(p: &mut OpParams) -> Option<&mut f64> {
         _ => None,
     }
 }
+
+/// The feed straight down that the page of `p` edits: the plunge feed, or the feed of a drill.
+#[must_use]
+pub fn plunge_or_drill_feed(p: &OpParams) -> Option<f64> {
+    match p {
+        OpParams::Drill { plunge_feed, .. } => Some(*plunge_feed),
+        _ => plunge_mut(&mut p.clone()).map(|f| *f),
+    }
+}

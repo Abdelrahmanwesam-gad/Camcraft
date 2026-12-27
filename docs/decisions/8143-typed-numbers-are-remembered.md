@@ -1,31 +1,31 @@
 ## #8143 - An operation remembers which numbers were typed
 
-**What was decided:** (owner, 23 Dec) a number that the user typed stays; one
-that nobody typed follows the tool, the material and the machine; a speed and
-its feed always come from one row of the tool.
+**What was decided:** (owner, 23 and 27 Dec) a number that the user typed stays. On the open
+page one that nobody typed follows the tool, the material and the speed. A speed and its feed
+always come from one row of the tool. Outside of the page the marks raise nothing
+(`8151-tool-change-keeps-vc-and-fz.md`).
 
-The operation stores where each number that a tool gives comes from: feed,
-plunge feed, stepover, stepdown, helix radius, lead and peck, each "typed" or
-"tool" (`operation/origins.rs`, `Operation::origins`). It is not guessed from
-the number: 1200 mm/min is both a typed feed and the start value of a kind.
-- The typing is the mark. A number that the user types in a field of the page, or
-  that a patch names, is typed, also with the value that it had, and it is marked
-  before any other number is worked out. A click in a field and out of it is not.
+The operation stores where each number that a tool gives comes from: feed, plunge feed,
+stepover, stepdown, helix radius, lead and peck, each "typed" or "tool"
+(`operation/origins.rs`, `Operation::origins`). It is not guessed from the number: 1200
+mm/min is both a typed feed and the start value of a kind.
+- The typing is the mark. A number that the user types in a field, or that a patch names, is
+  typed, also with the value that it had. A field knows the place that it writes, not a name,
+  so each page is covered, and the operation graph and the feed per tooth too. A click in a
+  field and out of it is not typing.
 - An edit through a door that gives no names (a script with whole parameters) marks
   what it changes.
 - What a change of tool or material sets is the tool's. So is a suggestion
   that an operation without its own speed takes together with the tool's row.
 - A new operation compares one time, when it is made: a number that its tool
   gives there is the tool's, each other one was stated. A number that a patch, a
-  hole pattern or "Face to size" names is typed.
+  hole pattern, "Face to size" or a cut recipe names is typed.
 
-**Files:** the project file has the word for each number (`origins`), and under
-`gave` the values that the tool gave (`operation/origins_file.rs`). The numbers of the
-operation win: one that somebody changed in the file counts as typed. No posted
-number depends on it, so there is no version bump: an older build ignores it.
-A project of before has no memory: each of its numbers counts as typed and
-stays, and the command says so in one line: "Op1: F1200 kept, the file does not
-say if it was typed (the tool: F2400)".
+**Files:** the project file has the word for each number (`origins`). A missing mark, one
+under both words and one that nobody knows count as typed. No posted number depends on it, so
+there is no version bump: an older build ignores it. For a project of before the command says
+where a number of the tool is lower: "Op1: stepdown 5.000 mm kept, the file does not say if it
+was typed (the tool: 1.000 mm)".
 
 **One row:** the feed of an operation without a row for its material is that
 of the tool's general values, the row that gives its speed. Before, it could
@@ -41,36 +41,13 @@ every page and from MCP. The general values, which speak for every other
 material, stay. This replaces "else the `Unknown` row" of
 `8143-stock-material.md` for a stated material.
 
-**Another material under a typed speed or feed** (coordinator, 23 Dec):
-- The speed is typed and the feed is not: the feed is the new row's feed per
-  tooth (a drill: per revolution) at the typed speed, row F x typed S / row S;
-  the plunge feed the same way. Before, the row's F came in at the old speed:
-  F2400 of S12000 at S1500 is 8 times the chip.
-- The feed is typed and the speed is not: the speed is the new row's, and the
-  feed keeps its feed per tooth, so it goes down with a slower speed. It never
-  goes above the typed number (#8151 has the whole rule).
-- The status line, MCP (`kept`) and the page under Tool say it: "S1500 kept:
-  0.050 mm/tooth of Aluminium 6061, F300". Where a typed number stays and the
-  chip load is over the table, they say that too.
+**Another material** (coordinator, 23 Dec): a feed that nobody typed is that of the new row at
+the speed that runs, where it is lower. A typed feed keeps its feed per tooth, so it goes down
+with a slower speed. The status line, MCP (`kept`) and the page under Tool say it. Where a
+typed number stays and the chip load is over the table, they say that too.
 
 **Dropped:** comparing the number with the start values at each change (it
 doubled a typed F1200), and an "Auto" state in each field (a change of every
 page and of the parameters' file format).
 
-**Main's pins refitted to this rule:**
-- `tests/tool_cutting_rows.rs` `stating_the_material_seeds_tool_and_ops_in_one_undo_step`:
-  a material without a row moves the untyped feed to the general values too,
-  with the speed. It kept the brass row's F at the general S.
-- `tests/hole_feed_rating.rs` `setting_a_new_tool_takes_its_feed_and_undo_restores_the_old_one`:
-  the untyped feed still takes the new drill's; a typed one keeps its feed per
-  revolution.
-- `tests/hole_feed_rating.rs` `a_running_feed_lowered_below_the_material_row_is_the_rating`:
-  the feed of the drill is typed there. One that nobody typed goes down with the
-  tool, and the post has nothing to refuse.
-- `tests/mcp_compact.rs` `get_job_summary_drops_the_machine_definition_and_default_fields`:
-  a Face has its tool's feeds, no longer the fixed ones, so the summary shows
-  them: at most 5 changed fields, and 2600 characters in place of 2500.
-- `tests/stock_material_in_force/posted_pair.rs` (five): a typed feed kept its
-  mm/min in another material, also at a sixth of the speed. It keeps its feed per
-  tooth now, a drill at most what its row states. The check of the post still
-  judges it at the speed that posts.
+**Main's pins refitted to this rule:** they are listed in the pull request.

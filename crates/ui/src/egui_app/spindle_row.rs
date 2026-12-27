@@ -43,17 +43,15 @@ fn whole_rpm_for(vc: f64, d_mm: f64, u: Unit) -> Option<f64> {
     rpm_for(vc, d_mm, u).map(|rpm| if rpm >= 1.0 { (rpm + 1e-6).floor() } else { rpm })
 }
 
-/// #8143: the `ChangeTool` that sets the speed that posts for `material` to
+/// #8143: the edit of the tool that sets the speed that posts for `material` to
 /// `rpm`: it writes the tool's row in force (`cutting_rows::with_row_speed`),
 /// or `None` when `rpm` is not usable or is the speed that posts already.
 pub(super) fn set_row_rpm(name: &str, tool: &Tool, material: Option<camcraft_app::tools::WorkMaterial>, now: f64, rpm: f64) -> Option<CommandKind> {
     if !(rpm.is_finite() && rpm > 0.0) || (rpm - now).abs() < 1e-6 {
         return None;
     }
-    // The user gives a speed: the feed per tooth of the tool stays, so its feed goes along.
     let next = camcraft_app::cutting_rows::with_row_speed(tool, material, rpm, None);
-    let tool = camcraft_app::cutting_rows::speed_alone(tool, next, true);
-    Some(CommandKind::ChangeTool { name: name.to_owned(), tool })
+    Some(CommandKind::ToolSpeed { name: name.to_owned(), tool: next })
 }
 
 /// Why a committed value `v` set no speed, for the status line, or
@@ -209,7 +207,11 @@ pub(super) fn op_row(ui: &mut Ui, state: &mut State, op_name: &str, op: &Operati
         ),
     };
     let id = ui.scope_id().with(("op_spindle_rpm", op_name, as_vc));
-    let mut draft = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| shown.clone());
+    let edited_key = id.with("edited");
+    // A text that nobody typed in is that of the draft, also when the number changed under
+    // the caret (an agent, an undo).
+    let typing = ui.data(|d| d.get_temp::<bool>(edited_key)).unwrap_or(false);
+    let mut draft = ui.data(|d| d.get_temp::<String>(id)).filter(|_| typing).unwrap_or_else(|| shown.clone());
     let mut clear_clicked = false;
     let mut committed: Option<String> = None;
     prop_row_hint(ui, "Operation spindle speed", &help, |ui| {
@@ -230,7 +232,6 @@ pub(super) fn op_row(ui: &mut Ui, state: &mut State, op_name: &str, op: &Operati
             .push_id(id, |ui| ui.allocate_ui(size, |ui| solidcraft_ui_kit::text_field_reserving(ui, &mut draft, &hint_text, 0.0).1).inner)
             .inner;
         let resp = super::layout::name_by_row(ui, resp);
-        let edited_key = id.with("edited");
         if resp.has_focus() {
             ui.data_mut(|d| d.insert_temp(id, draft.clone()));
             if resp.changed() {
@@ -241,7 +242,7 @@ pub(super) fn op_row(ui: &mut Ui, state: &mut State, op_name: &str, op: &Operati
             // The typing counts, also of the number that stood there.
             let edited = ui.data_mut(|d| d.remove_temp::<bool>(edited_key)).unwrap_or(false);
             let escaped = ui.input(|i| i.key_pressed(egui::Key::Escape));
-            if resp.lost_focus() && !escaped && (edited || draft.trim() != shown) {
+            if resp.lost_focus() && !escaped && (edited || resp.changed()) {
                 committed = Some(draft);
             }
         }
@@ -302,12 +303,12 @@ mod tests {
     fn a_new_speed_is_one_change_tool_and_a_same_or_bad_one_is_none() {
         let (name, tool) = camcraft_app::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0600-4FL").expect("catalog");
         match set_row_rpm(name, &tool, None, tool.rpm, 9000.0) {
-            Some(CommandKind::ChangeTool { name: n, tool: t }) => {
+            Some(CommandKind::ToolSpeed { name: n, tool: t }) => {
                 assert_eq!(n, name);
-                assert_eq!((t.rpm, t.feed), (9000.0, (tool.feed * 9000.0 / tool.rpm).floor()), "the feed per tooth of the tool stays");
+                assert_eq!((t.rpm, t.feed), (9000.0, tool.feed), "the speed alone: the command takes the feed along");
                 assert_eq!(Tool { rpm: tool.rpm, feed: tool.feed, ..t }, tool, "nothing else changes");
             }
-            other => panic!("expected a ChangeTool, got {other:?}"),
+            other => panic!("expected an edit of the speed, got {other:?}"),
         }
         assert!(set_row_rpm(name, &tool, None, tool.rpm, tool.rpm).is_none(), "the same speed is no command");
         assert!(set_row_rpm(name, &tool, None, tool.rpm, 0.0).is_none() && set_row_rpm(name, &tool, None, tool.rpm, f64::NAN).is_none());
@@ -320,12 +321,12 @@ mod tests {
         let (name, tool) = camcraft_app::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0600-4FL").expect("catalog");
         let steel = Some(WorkMaterial::MildSteel);
         let tool = Tool { cutting: vec![CuttingRow::plain(steel, 1500.0, 120.0)], ..tool };
-        let Some(CommandKind::ChangeTool { tool: t, .. }) = set_row_rpm(name, &tool, steel, 1500.0, 1800.0) else {
-            panic!("a new speed is one ChangeTool");
+        let Some(CommandKind::ToolSpeed { tool: t, .. }) = set_row_rpm(name, &tool, steel, 1500.0, 1800.0) else {
+            panic!("a new speed is one edit");
         };
         assert_eq!((t.rpm, t.cutting[0].rpm), (tool.rpm, 1800.0), "the steel row moves; the tool's own speed stays");
-        let Some(CommandKind::ChangeTool { tool: t, .. }) = set_row_rpm(name, &tool, None, tool.rpm, 8000.0) else {
-            panic!("a new speed is one ChangeTool");
+        let Some(CommandKind::ToolSpeed { tool: t, .. }) = set_row_rpm(name, &tool, None, tool.rpm, 8000.0) else {
+            panic!("a new speed is one edit");
         };
         assert_eq!((t.rpm, t.cutting[0].rpm), (8000.0, 1500.0), "no row names the material: the tool's own speed moves");
         assert!(set_row_rpm(name, &tool, steel, 1500.0, 1500.0).is_none());

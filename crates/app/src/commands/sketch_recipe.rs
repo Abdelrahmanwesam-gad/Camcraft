@@ -221,7 +221,7 @@ impl AddQuickOp {
         profile.apply(world);
         let op = CreateOperation::new(world, operation, tool, SrcRef::Entity(name.clone()), params);
         profile.invert(world);
-        let op = op?.stating(world, given);
+        let op = op?.stating(given);
         let label = format!("Quick op: {} {name}", recipe.shape());
         let batch = BatchCommand::new(label, vec![Box::new(profile), Box::new(op)]);
         Ok(AddQuickOp { profile: name, operation: operation.to_owned(), batch })

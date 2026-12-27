@@ -288,7 +288,7 @@ fn the_page_remembers_what_was_typed_and_not_what_the_tools_brought() {
     assert_eq!((op.tool.as_str(), stepdown_of(&op.params)), (OTHER, 0.37));
     assert_eq!(op.origins.of(Number::Stepdown), Origin::Typed);
     assert_eq!(op.origins.of(Number::Feed), Origin::Given, "nobody typed the feed");
-    assert!(state.op_ui.followed.is_none(), "the page has nothing left to send");
+    assert!(state.op_ui.typed.is_empty() && !state.has_page_edits(), "the page has nothing left to send");
 }
 
 /// While the page is open, tools are tried from the numbers of before the first try,
@@ -302,7 +302,7 @@ fn trying_tools_on_the_page_costs_no_typed_feed_and_a_landed_tool_does() {
     state.execute_edit(camcraft_app::commands::ChangeTool::new(&state.world, OTHER, slower).expect("half the speed"));
     let feed = |state: &State| camcraft_app::cutting::feed_of(&state.op_ui.params).expect("a feed");
     open(&mut state, "Rough");
-    if let OpParams::Pocket { feed, .. } = &mut state.op_ui.params {
+    if let OpParams::Pocket { feed, .. } = &mut *state.op_ui.by_user() {
         *feed = 500.0;
     }
     for (tool, want) in [(OTHER, 250.0), (TOOL, 500.0), (OTHER, 250.0), (TOOL, 500.0), (OTHER, 250.0)] {

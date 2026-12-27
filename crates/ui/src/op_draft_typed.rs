@@ -1,51 +1,118 @@
-//! Who gave the numbers of the open operation page. A number that the user types is his
-//! from the typing on, also where it is the one that stood there: the page says which
-//! field it was, and no value is compared for it.
+//! Who gave the numbers of the open operation page. The parameters and the speed of the
+//! draft are read by everybody and written here alone: by [`OpUi::by_user`] and the two
+//! setters beside it, which mark each number that they write as typed, and by
+//! [`OpUi::take_fields`], for what the page worked out from the document. There is no other
+//! way to write them, so a new field cannot forget it.
 //! Provenance: our own page law.
 
-use camcraft_app::operation::OpParams;
-use camcraft_app::operation::origins::{NumberOrigins, differing};
-use camcraft_app::schema::Operation;
-use camcraft_app::tool_change::{Basis, as_typed};
+use std::ops::{Deref, DerefMut};
 
+use camcraft_app::operation::OpParams;
+use camcraft_app::operation::origins::{NumberOrigins, differing, name_at, set_feed};
+use camcraft_app::schema::Operation;
+use camcraft_app::tool_change::{Numbers, Typed};
+
+use super::Fields;
 use super::merge::changed_paths;
 use super::names::{self, Mark};
-use super::{Fields, op_of};
-use crate::state::{OpUi, State};
+use crate::state::OpUi;
 
-/// The numbers as the last calculation on the page left them, what they were made for, and
-/// which were typed.
-#[derive(Clone, Debug)]
-pub struct Followed {
-    pub(super) given: OpParams,
-    pub(super) origins: NumberOrigins,
-    pub(super) basis: Option<Basis>,
-}
-
-/// The names in the project file.
+/// The name of the operation's own speed in the project file.
 const SPEED: &str = "speed";
 
-/// The rows of the pages, and the numbers behind them.
-const ROWS: [(&str, &str); 15] = [
-    ("Feed", "feed"),
-    ("Plunge feed", "plunge_feed"),
-    ("Finish feed", "finish_feed"),
-    ("Boundary feed", "boundary_feed"),
-    ("Ramp / helix / arc feed", "ramp_entry_feed"),
-    ("Entry plunge feed", "entry_plunge_feed"),
-    ("Stepover", "stepover"),
-    ("Stepover (Y spacing)", "stepover"),
-    ("Stepdown", "stepdown"),
-    ("Stepdown (radial)", "stepdown"),
-    ("Helix pitch", "stepdown"),
-    ("Helix radius", "helix_radius"),
-    ("Peck depth", "peck"),
-    ("Lead arc radius", "lead"),
-    ("Lead length", "lead"),
-];
+/// The parameters and the speed of the draft: a value that only the setters of this file
+/// write. In the tests of this crate it is the plain value, so that they can make a page
+/// that no door makes; what the program itself is built of has no way around the setters.
+#[cfg(not(test))]
+mod value {
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ReadOnly<T>(T);
+
+    impl<T> std::ops::Deref for ReadOnly<T> {
+        type Target = T;
+        fn deref(&self) -> &T {
+            &self.0
+        }
+    }
+
+    pub(super) fn new<T>(v: T) -> ReadOnly<T> {
+        ReadOnly(v)
+    }
+
+    pub(super) fn read<T>(v: &ReadOnly<T>) -> &T {
+        &v.0
+    }
+
+    pub(super) fn write<T>(v: &mut ReadOnly<T>) -> &mut T {
+        &mut v.0
+    }
+}
+#[cfg(test)]
+mod value {
+    pub type ReadOnly<T> = T;
+
+    pub(super) fn new<T>(v: T) -> T {
+        v
+    }
+
+    pub(super) fn read<T>(v: &T) -> &T {
+        v
+    }
+
+    pub(super) fn write<T>(v: &mut T) -> &mut T {
+        v
+    }
+}
+pub use value::ReadOnly;
+use value::{read, write};
+
+/// A value as the document has it, or as a new operation starts.
+pub(crate) fn of_document<T>(v: T) -> ReadOnly<T> {
+    value::new(v)
+}
+
+/// The parameters of the draft while the user edits them. Each number that he changed, or
+/// that a field took from him ([`Typing::took`]), is typed when this goes away.
+pub struct Typing<'a> {
+    ui: &'a mut OpUi,
+    before: OpParams,
+    took: Vec<String>,
+}
+
+impl Typing<'_> {
+    /// Fields took a typed number, also the one that stood there: the addresses of the
+    /// values that they write.
+    pub(crate) fn took(&mut self, places: &[usize]) {
+        let names: Vec<String> = places.iter().filter_map(|at| name_at(write(&mut self.ui.params), *at)).collect();
+        self.took.extend(names);
+    }
+}
+
+impl Deref for Typing<'_> {
+    type Target = OpParams;
+    fn deref(&self) -> &OpParams {
+        read(&self.ui.params)
+    }
+}
+
+impl DerefMut for Typing<'_> {
+    fn deref_mut(&mut self) -> &mut OpParams {
+        write(&mut self.ui.params)
+    }
+}
+
+impl Drop for Typing<'_> {
+    fn drop(&mut self) {
+        let mut names = std::mem::take(&mut self.took);
+        if self.before.kind() == self.ui.params().kind() {
+            names.extend(differing(&self.before, self.ui.params()));
+        }
+        self.ui.gave(&names);
+    }
+}
 
 /// Where a number stands in the parameters, for the mark of its control.
-pub(super) fn path_of(what: &str) -> &str {
+fn path_of(what: &str) -> &str {
     match what {
         "ramp_entry_feed" => "links.approach.ramp_feed",
         "entry_plunge_feed" => "links.approach.plunge_feed",
@@ -54,30 +121,11 @@ pub(super) fn path_of(what: &str) -> &str {
     }
 }
 
-/// The numbers that the user gave since the last calculation on the page, or since the page
-/// was read.
-pub(super) fn typed_now(draft: &OpUi) -> Vec<String> {
-    let from = draft.followed.as_deref().map(|f| &f.given).or(draft.base.as_deref().map(|b| &b.params));
-    let mut out = from.map(|from| differing(from, &draft.params)).unwrap_or_default();
-    out.extend(draft.typed.iter().filter(|what| !out.contains(what)).cloned().collect::<Vec<_>>());
-    out
-}
-
-/// Which numbers of `draft` were typed: what the document `op` remembers, and [`typed_now`].
-pub(super) fn origins_of(draft: &OpUi, op: &Operation) -> NumberOrigins {
-    let mut origins = draft.followed.as_deref().map_or_else(|| op.origins.clone(), |f| f.origins.clone());
-    for what in typed_now(draft) {
-        origins.state(&what);
-    }
-    origins
-}
-
 /// The controls with an edit: what differs from `base`, and what was typed again.
 pub(super) fn marks(base: &Fields, draft: &OpUi) -> Vec<Mark> {
     let mine = Fields::of_draft(draft);
     let mut paths = changed_paths(base, &mine);
-    for what in draft.typed.iter().chain(&draft.mine) {
-        let path = path_of(what);
+    for path in draft.typed.names().map(path_of) {
         if !paths.iter().any(|p| p == path) {
             paths.push(path.to_owned());
         }
@@ -86,76 +134,79 @@ pub(super) fn marks(base: &Fields, draft: &OpUi) -> Vec<Mark> {
 }
 
 impl OpUi {
-    /// The document has what the draft holds: nothing is left to send.
-    pub(crate) fn landed_as(&mut self, base: Fields) {
+    /// The parameters that the page shows.
+    #[must_use]
+    pub fn params(&self) -> &OpParams {
+        read(&self.params)
+    }
+
+    /// The speed of its own that the page shows.
+    #[must_use]
+    pub fn own_speed(&self) -> Option<f64> {
+        *read(&self.spindle_rpm)
+    }
+
+    /// The parameters, for an edit of the user.
+    pub fn by_user(&mut self) -> Typing<'_> {
+        Typing { before: self.params().clone(), ui: self, took: Vec::new() }
+    }
+
+    /// The user gave the feed `what` (its name in the file), also where it stood there.
+    pub(crate) fn feed_by_user(&mut self, what: &str, feed: f64) {
+        set_feed(write(&mut self.params), what, feed);
+        self.gave(&[what.to_owned()]);
+    }
+
+    /// The user gave the operation the speed `rpm`, or took its own speed away.
+    pub(super) fn speed_by_user(&mut self, rpm: Option<f64>) {
+        *write(&mut self.spindle_rpm) = rpm;
+        self.gave(&[SPEED.to_owned()]);
+    }
+
+    fn gave(&mut self, names: &[String]) {
+        let Some(base) = self.base.as_deref() else { return };
+        let page = Numbers { params: read(&self.params), spindle_rpm: *read(&self.spindle_rpm), tool: &self.tool };
+        let stored = Numbers { params: &base.params, spindle_rpm: base.spindle_rpm, tool: &base.tool };
+        for what in names {
+            self.typed.give(what, page, stored, &self.stored_marks);
+            self.marks.state(what);
+        }
+    }
+
+    /// The parameters of a command that the page queued itself: they are the
+    /// document's next ones, not an edit to apply on top of it.
+    pub(crate) fn queued_params(&mut self, params: OpParams) {
+        if let Some(base) = self.base.as_deref_mut() {
+            base.params = params.clone();
+        }
+        *write(&mut self.params) = params;
+    }
+
+    /// Take the edited fields; `base` stays the operation as it stands.
+    pub(crate) fn take_fields(&mut self, fields: Fields) {
+        let Fields { tool, src, params, area, coolant, spindle_rpm } = fields;
+        self.tool = tool;
+        self.set_src(&src);
+        (self.area, self.coolant) = (area, coolant);
+        (*write(&mut self.params), *write(&mut self.spindle_rpm)) = (params, spindle_rpm);
+    }
+
+    /// The document has what was sent; `base` is the operation now, with its `marks`. A
+    /// number that the draft has otherwise was typed after that.
+    pub(crate) fn landed_as(&mut self, base: Fields, marks: NumberOrigins) {
+        let mut later = differing(&base.params, self.params());
+        if base.spindle_rpm != self.own_speed() {
+            later.push(SPEED.to_owned());
+        }
         self.base = Some(Box::new(base));
-        self.typed.clear();
-        self.mine.clear();
-        (self.followed, self.tries) = (None, None);
+        self.typed = Typed::default();
+        (self.stored_marks, self.marks) = (marks.clone(), marks);
+        self.gave(&later);
     }
 
-    /// The draft holds a number of the user that has the value of before.
-    pub(crate) fn typed_again(&self) -> bool {
-        self.base.is_some() && !(self.typed.is_empty() && self.mine.is_empty())
+    /// The draft as an operation, over `op`.
+    pub(super) fn drafted(&self, op: Operation) -> Operation {
+        let Fields { tool, src, params, area, coolant, spindle_rpm } = Fields::of_draft(self);
+        Operation { tool, src, params, area, coolant, spindle_rpm, origins: self.marks.clone(), ..op }
     }
-}
-
-impl State {
-    /// A number was typed in each of these rows of the open page.
-    pub(crate) fn typed_rows(&mut self, rows: &[String]) {
-        for row in rows {
-            let drill = matches!(self.op_ui.params, OpParams::Drill { .. });
-            for (_, what) in ROWS.iter().filter(|(label, _)| label == row) {
-                self.typed_again(what);
-                // The one feed of a drill is written to both.
-                if drill && *what == "feed" {
-                    self.typed_again("plunge_feed");
-                }
-            }
-        }
-    }
-
-    /// The user typed the number `what`. It is an edit, also with the value of before, where
-    /// it means something else than what stands: his number, and not that of the tool.
-    pub(super) fn typed_again(&mut self, what: &str) {
-        let Some(op) = op_of(self, &self.op_ui.name) else { return };
-        if self.op_ui.base.is_none() || self.op_ui.typed.iter().any(|t| t == what) {
-            return;
-        }
-        let was = self.drafted_operation(&self.op_ui.name, camcraft_app::commands::remember(&self.world, &op));
-        let was = as_typed(&self.world, was);
-        let mut now = was.clone();
-        now.origins.state(what);
-        if as_typed(&self.world, now) != was {
-            self.op_ui.typed.push(what.to_owned());
-        }
-    }
-
-    /// The document changed under the draft `was`. A number that the user typed there stays,
-    /// also where it is the one that the document had. Under another tool or material each
-    /// number of the draft is worked out for it, and none is taken from the document, whose
-    /// operation has another tool or speed.
-    pub(super) fn keep_numbers(&mut self, was: OpUi) {
-        if was.params.kind() != self.op_ui.params.kind() {
-            return;
-        }
-        let mut keep = typed_now(&was);
-        keep.extend(was.mine.iter().cloned());
-        let numbers = |ui: &mut OpUi, keys: Option<&[String]>| camcraft_app::operation::origins::copy(&mut ui.params, &was.params, keys);
-        if keep.iter().any(|what| what == SPEED) {
-            self.op_ui.spindle_rpm = was.spindle_rpm;
-        }
-        (self.op_ui.followed, self.op_ui.tries) = (was.followed.clone(), was.tries.clone());
-        (self.op_ui.typed, self.op_ui.mine) = (was.typed.clone(), was.mine.clone());
-        if let Some(tries) = &mut self.op_ui.tries {
-            tries.follow(&self.world);
-        }
-        if self.basis_moved() {
-            numbers(&mut self.op_ui, None);
-            self.follow_in_draft();
-        } else {
-            numbers(&mut self.op_ui, Some(&keep));
-        }
-    }
-
 }

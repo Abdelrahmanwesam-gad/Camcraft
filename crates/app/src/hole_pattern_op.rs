@@ -184,7 +184,7 @@ fn build(world: &World, kind: usize, tool: &str, name: &str, patch: Map<String, 
     full.extend(patch);
     full.insert("holes".into(), holes);
     let params = apply(&params, full)?;
-    CreateOperation::with_named_entry(world, name, tool, SrcRef::Stock, params, named_entry).map(|op| op.stating(world, &given)).map_err(|e| e.to_string())
+    CreateOperation::with_named_entry(world, name, tool, SrcRef::Stock, params, named_entry).map(|op| op.stating(&given)).map_err(|e| e.to_string())
 }
 
 fn positive(v: f64, what: &str) -> Result<f64, String> {

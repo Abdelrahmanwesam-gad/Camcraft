@@ -135,25 +135,33 @@ pub fn with_row_speed(tool: &Tool, material: Option<WorkMaterial>, rpm: f64, fee
 }
 
 /// `next`, where the user gave a speed and no feed: a tool states a feed per tooth, so the
-/// feed that stands beside a new speed goes with it. `rows`: also in the rows of the table.
-/// For the doors where a speed alone can be given; an editor that shows the feed too states
-/// both.
-#[must_use]
-pub fn speed_alone(prev: &Tool, mut next: Tool, rows: bool) -> Tool {
-    if next.turning.is_some() {
-        return next;
+/// feed that stands beside a new speed goes with it, not rounded yet
+/// (`ChangeTool::speed_alone` holds it to the machine first). `rows`: also in the rows of the
+/// table. Refused where the feed that is made so is under 1 mm/min.
+pub(crate) fn speed_alone(prev: &Tool, mut next: Tool, rows: bool) -> Result<Tool, String> {
+    if crate::operation::chip_limit::of_a_lathe(next.kind) {
+        return Ok(next);
     }
+    // A tap feeds at its pitch.
+    let taps = next.kind == crate::tools::ToolKind::Tap;
     let follow = |was: (f64, f64), now: (f64, f64)| {
         let usable = [was.0, was.1, now.0].iter().all(|v| v.is_finite() && *v > 0.0);
-        if usable && was.0 != now.0 && was.1 == now.1 { crate::commands::tool::clamp::held_feed(was, now.0) } else { now.1 }
+        if !usable || was.0 == now.0 || was.1 != now.1 {
+            return Ok(now.1);
+        }
+        let feed = was.1 * now.0 / was.0;
+        if feed < 1.0 && was.1 >= 1.0 && !taps {
+            return Err(format!("the feed of {} mm/min at {:.0} rpm is {feed:.2} mm/min at {:.0} rpm, and a program states no feed under 1 mm/min: state a feed too", was.1, was.0, now.0));
+        }
+        Ok(feed)
     };
-    next.feed = follow((prev.rpm, prev.feed), (next.rpm, next.feed));
+    next.feed = follow((prev.rpm, prev.feed), (next.rpm, next.feed))?;
     for row in next.cutting.iter_mut().filter(|r| rows && !r.is_recipe()) {
         if let Some(was) = prev.cutting.iter().find(|r| r.material == row.material && !r.is_recipe()) {
-            row.feed = follow((was.rpm, was.feed), (row.rpm, row.feed));
+            row.feed = follow((was.rpm, was.feed), (row.rpm, row.feed))?;
         }
     }
-    next
+    Ok(next)
 }
 
 /// #8143: where the speed of `tool` for `material` comes from, in words.

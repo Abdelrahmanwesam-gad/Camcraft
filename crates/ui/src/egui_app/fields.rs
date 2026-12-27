@@ -129,7 +129,10 @@ pub(crate) fn num_narrow(ui: &mut Ui, u: Unit, v: &mut f64) -> egui::Response {
 const NARROW_W: f32 = 62.0;
 
 fn num_sized(ui: &mut Ui, u: Unit, v: &mut f64, prec: usize, suffix: &str, width: f32) -> egui::Response {
-    let r = num_lens(ui, u, v, prec, suffix, width);
+    let (typed, r) = numeric::typed_while(ui, |ui| num_lens(ui, u, v, prec, suffix, width));
+    if typed {
+        typed_rows::note(ui, v);
+    }
     super::layout::name_by_row(ui, ring(ui, r))
 }
 

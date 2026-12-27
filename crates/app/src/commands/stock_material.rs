@@ -15,7 +15,7 @@
 use flecs_ecs::prelude::World;
 
 use crate::commands::operation::{follow_material, said};
-use crate::commands::{Command, CommandError, EditOperationParams};
+use crate::commands::{Command, CommandError};
 use crate::model;
 use crate::operation::numbers::Cut;
 use crate::setup;
@@ -27,7 +27,8 @@ pub struct SetStockMaterial {
     stock_name: String,
     prev: Option<WorkMaterial>,
     next: Option<WorkMaterial>,
-    ops: Vec<EditOperationParams>,
+    /// How many operations have other numbers in the material (`commands::follow` moves them).
+    moved: usize,
     kept: Vec<(String, String)>,
 }
 
@@ -45,7 +46,7 @@ impl SetStockMaterial {
             return Err(CommandError::Invalid(format!("'{stock_name}' already states that workpiece material")));
         }
         let material = next.or_else(|| crate::cutting::material_of(world));
-        let (mut ops, mut kept) = (Vec::new(), Vec::new());
+        let (mut moved, mut kept) = (0, Vec::new());
         for (name, e) in model::named_entities(world) {
             let Some(op) = model::operation_of(world, &e) else { continue };
             // #8143: keyed on the stock entity, so setups that share a stock all follow it.
@@ -57,17 +58,17 @@ impl SetStockMaterial {
             };
             let prev_in_force = stock_material::in_force(world, op.setup.as_deref());
             let cut = Cut::of(world, op.setup.as_deref(), &op.tool, &tool);
-            let (edit, line) = follow_material(world, &name, &op, &Cut { material: prev_in_force, ..cut }, &Cut { material, ..cut })?;
-            ops.extend(edit);
+            let (moves, line) = follow_material(world, &name, &op, &Cut { material: prev_in_force, ..cut }, &Cut { material, ..cut })?;
+            moved += usize::from(moves);
             kept.extend(line);
         }
-        Ok(Self { stock_name, prev, next, ops, kept })
+        Ok(Self { stock_name, prev, next, moved, kept })
     }
 
     /// How many operations the material's rows re-seeded.
     #[must_use]
     pub fn seeded(&self) -> usize {
-        self.ops.iter().filter(|o| o.moves_a_number()).count()
+        self.moved
     }
 
     /// What it did with the operations' numbers, for the status line.
@@ -92,15 +93,9 @@ impl SetStockMaterial {
 impl Command for SetStockMaterial {
     fn apply(&self, world: &World) {
         stock_material::land(world, &self.stock_name, self.next);
-        for o in &self.ops {
-            o.apply(world);
-        }
     }
 
     fn invert(&self, world: &World) {
-        for o in self.ops.iter().rev() {
-            o.invert(world);
-        }
         stock_material::land(world, &self.stock_name, self.prev);
     }
 }

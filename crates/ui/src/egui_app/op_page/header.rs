@@ -109,7 +109,7 @@ pub(super) fn link_rows(ui: &mut Ui, state: &mut State, target: &str, live: Opti
         Some(o) => o.setup.clone(),
         None => camcraft_app::setup::active(&state.world),
     };
-    let mut src_items = super::super::op_source::source_items(&state.world, op_setup.as_deref(), &state.op_ui.params);
+    let mut src_items = super::super::op_source::source_items(&state.world, op_setup.as_deref(), state.op_ui.params());
     let models: Vec<String> = src_items.iter().skip(1).cloned().collect();
     let mut s_idx: usize = if state.op_ui.src_kind == 2 {
         src_items.push("Selection".to_owned());
@@ -128,7 +128,7 @@ pub(super) fn link_rows(ui: &mut Ui, state: &mut State, target: &str, live: Opti
     };
     // #7195: Engrave's list ends with "New text…", which opens the text
     // form under this row and leaves the Source as it is.
-    let text_entry = super::super::engrave_text::offers_text(&state.op_ui.params).then(|| {
+    let text_entry = super::super::engrave_text::offers_text(state.op_ui.params()).then(|| {
         src_items.push(super::super::engrave_text::NEW_TEXT.to_owned());
         src_items.len() - 1
     });

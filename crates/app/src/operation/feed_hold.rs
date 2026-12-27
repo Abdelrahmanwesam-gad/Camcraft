@@ -31,7 +31,7 @@ use crate::units::{self, Unit};
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FeedHold {
     /// The largest speed of the spindle.
-    pub(super) spindle: Option<f64>,
+    pub(crate) spindle: Option<f64>,
     plane: Option<f64>,
     driven: Option<f64>,
     down: Option<f64>,
@@ -56,7 +56,7 @@ impl FeedHold {
     /// `tool` with the feeds that keep its chip load where one of its speeds is
     /// above the spindle.
     pub(crate) fn tool(self, tool: &Tool) -> Cow<'_, Tool> {
-        let Some(top) = self.spindle.filter(|_| tool.turning.is_none() && crate::posting::spins_spindle(tool.kind)) else {
+        let Some(top) = self.spindle.filter(|_| !super::chip_limit::of_a_lathe(tool.kind) && crate::posting::spins_spindle(tool.kind)) else {
             return Cow::Borrowed(tool);
         };
         let over = |rpm: f64| rpm.is_finite() && rpm > top;
@@ -85,7 +85,7 @@ impl FeedHold {
     }
 
     /// The largest feed of `p` by the name of its row.
-    pub(super) fn top_of(self, p: &OpParams, what: &str) -> Option<f64> {
+    pub(crate) fn top_of(self, p: &OpParams, what: &str) -> Option<f64> {
         let (across, down) = self.tops(p);
         match what {
             "plunge feed" | "entry plunge feed" => down,
@@ -110,8 +110,7 @@ impl FeedHold {
 
 /// What the machine held of the feeds that `tool` gives to `op`, while those
 /// numbers stand and nobody typed them: "tool feed 3000 mm/min held to the
-/// machine's 2000"; and the typed numbers that a change took down: "typed feed 500, held
-/// at 258 (type again to raise)". `None` where nothing was held.
+/// machine's 2000"; and what the tool gives more ([`gives_more`]).
 #[must_use]
 pub fn words(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
     let setup = op.setup.as_deref();
@@ -137,9 +136,8 @@ pub fn words(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
         if op.origins.of(n) != Origin::Given {
             continue;
         }
-        // Another machine moves no number by itself, and Generate takes the one that stands.
+        // It is not the one that the tool gives here: no change by itself raises it.
         if differ(now, held) {
-            said.push(format!("{name} {} {unit} is from another machine: {} here", f(now), f(held)));
             continue;
         }
         if differ(free, slower) {
@@ -155,23 +153,44 @@ pub fn words(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
             said.push(format!("{whose}{name} {} {unit} held to the machine's {}", f(slower), f(held)));
         }
     }
-    // Typed numbers that a change took down, in one line: they do not come back by
-    // themselves.
-    let mut held = Vec::new();
-    if let (Some(i), Some(now)) = (op.origins.intent(super::intents::SPEED), op.spindle_rpm)
-        && now < i.typed - 0.5
-    {
-        held.push(format!("speed {:.0}, held at {now:.0} rpm", i.typed));
+    said.extend(gives_more(op, &cut, u));
+    (!said.is_empty()).then(|| said.join("; "))
+}
+
+/// How the words of [`gives_more`] start.
+pub(crate) const MORE: &str = "the tool gives ";
+
+/// The speed and the feeds that the tool of `cut` gives there and that are higher than those
+/// of `op`: no change by itself raises them. "the tool gives 5800 rpm, feed 3000 mm/min (type
+/// it or use the suggestion)". `None` where the operation has them.
+#[must_use]
+pub(crate) fn gives_more(op: &Operation, cut: &Cut<'_>, u: Unit) -> Option<String> {
+    if !crate::posting::spins_spindle(cut.tool.kind) || crate::posting::feed_depends_on_spindle(&op.params, Some(cut.tool.kind)) {
+        return None;
     }
-    for (what, now) in super::intents::typed_feeds(op, &cut) {
-        if let Some(i) = op.origins.intent(&numbers::key(what)).filter(|i| now < i.typed - 1e-6) {
-            held.push(format!("{what} {}, held at {}", f(i.typed), f(now)));
+    let mut list: Vec<String> = cut.speed(None).filter(|its| op.spindle_rpm.is_some_and(|now| *its >= now + 1.0)).map(|its| format!("{its:.0} rpm")).into_iter().collect();
+    let its = numbers::own(&op.params, op.spindle_rpm, cut);
+    let holes = matches!(op.params, OpParams::Drill { .. } | OpParams::Thread { .. });
+    for (n, name) in [(Number::Feed, "feed"), (Number::Plunge, "plunge feed")] {
+        let (Some(now), Some(its)) = (origins::number(&op.params, n), origins::number(&its, n)) else { continue };
+        if its >= now + 1.0 && !(holes && n == Number::Plunge) && cut.states_a_feed(&op.params) {
+            list.push(format!("{name} {}", units::feed(its, u)));
         }
     }
-    if !held.is_empty() {
-        said.push(format!("typed {} (type again to raise)", held.join(", ")));
-    }
-    (!said.is_empty()).then(|| said.join("; "))
+    let unit = if list.last().is_some_and(|w| w.ends_with("rpm")) { String::new() } else { format!(" {}", u.feed_suffix()) };
+    (!list.is_empty()).then(|| format!("{MORE}{}{unit} (type it or use the suggestion)", list.join(", ")))
+}
+
+/// [`gives_more`] of each operation that `asked` picks by its name and itself, for the answer
+/// to an agent: "Op: the tool gives ...".
+#[must_use]
+pub(crate) fn left_behind(world: &World, asked: impl Fn(&str, &Operation) -> bool) -> Vec<String> {
+    let of = |(name, e): (String, _)| {
+        let op = crate::model::operation_of(world, &e).filter(|op| asked(&name, op))?;
+        let tool = crate::tool_change::tool_named(world, &op.tool)?;
+        Some(format!("{name}: {}", gives_more(&op, &Cut::of(world, op.setup.as_deref(), &op.tool, &tool), units::of(world))?))
+    };
+    crate::model::named_entities(world).into_iter().filter_map(of).collect()
 }
 
 /// A feed of `op` that is more per tooth than `tool` states for this material:
@@ -181,7 +200,7 @@ pub fn words(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
 #[must_use]
 pub fn above_tool(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
     use crate::posting::{feed_depends_on_spindle, posted_rpm_in, spins_spindle};
-    if !spins_spindle(tool.kind) || tool.turning.is_some() || feed_depends_on_spindle(&op.params, Some(tool.kind)) {
+    if !spins_spindle(tool.kind) || super::chip_limit::of_a_lathe(tool.kind) || feed_depends_on_spindle(&op.params, Some(tool.kind)) {
         return None;
     }
     let setup = op.setup.as_deref();

@@ -35,8 +35,8 @@ tool (`operation::tool_seed`):
   Trochoidal slot) is no step: it stays a fixed start value, and a cutter that is
   too small for it is refused by name.
 
-**Tool change (O7).** The steps of the tool follow another tool; a typed number
-stays. The first design compared a number with what the old tool proposed. An
+**Tool change (O7).** On the open page the steps of the tool follow another tool; a typed
+number stays. The first design compared a number with what the old tool proposed. An
 operation now stores which numbers were typed: the rule is in
 `8143-typed-numbers-are-remembered.md`, and that of the speed and the feeds in
 `8151-tool-change-keeps-vc-and-fz.md`.

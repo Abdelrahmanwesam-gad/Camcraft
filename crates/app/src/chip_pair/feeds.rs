@@ -155,6 +155,11 @@ pub fn untabled(p: &OpParams) -> Vec<PostedFeed> {
     }
 }
 
+/// The feed of a tapping cycle: the pitch of the tap at each turn.
+pub(super) fn tapped(tool: &crate::tools::Tool, rpm: f64) -> PostedFeed {
+    PostedFeed { always: true, ..full(tool.pitch * rpm, "tapping feed") }
+}
+
 /// [`posted`] of a generated operation: a feed that only some paths post
 /// counts where a move of `path` runs at it. No path yet: every feed counts.
 #[must_use]

@@ -6,9 +6,9 @@
 //! - [`own`]: the numbers that nobody typed. The feed of the tool for the
 //!   material, a quarter of it down; under a typed speed the feed per tooth of
 //!   the tool at that speed. Never a stored number, and never compared with one.
-//! - [`land`] (`landing`): the same, and the typed numbers from what they mean (`intents`): a
-//!   typed speed keeps its surface speed, a typed feed its feed per tooth, and none
-//!   goes above the number that the last landed change left.
+//! - [`follow`] (`landing`): an existing operation after a change outside of its open page.
+//!   A typed speed keeps its surface speed, a typed feed its feed per tooth, and no number
+//!   goes above the one that stands, whoever gave it.
 //! - Another machine alone changes nothing: the post names what is over (#1241), and
 //!   Generate takes the numbers that stand.
 //! - A feed that is made from another one is rounded down (`whole_down`).
@@ -22,11 +22,8 @@
 use flecs_ecs::prelude::World;
 
 use super::{OpParams, chip_limit};
-use super::cut_feeds::feeds;
 use super::feed_hold::FeedHold;
-pub(crate) use super::intents::{SPEED, fill, is_given, key, landed, settle};
-pub(crate) use super::landing::{Changed, Limit, Moved, MovedSpeed, land};
-use super::landing;
+pub(crate) use super::landing::{Changed, Limit, Moved, MovedSpeed, Stood, at, follow, speed_on};
 use super::origins::{self, Number, Origin, Value};
 use crate::machining2d::Lead;
 use crate::schema::Operation;
@@ -44,6 +41,23 @@ pub(crate) struct Cut<'a> {
     /// (#2724).
     pub document: Option<WorkMaterial>,
     pub hold: FeedHold,
+}
+
+/// The name of the operation's own speed in the project file.
+pub(crate) const SPEED: &str = "speed";
+
+/// The name of a feed in the project file, from its row.
+pub(crate) fn key(what: &str) -> String {
+    what.replace(' ', "_")
+}
+
+/// Did nobody type the feed `what` of `op`?
+pub(crate) fn is_given(op: &Operation, what: &str) -> bool {
+    match what {
+        "feed" => op.origins.of(Number::Feed) == Origin::Given,
+        "plunge feed" => op.origins.of(Number::Plunge) == Origin::Given,
+        _ => false,
+    }
 }
 
 pub(crate) fn usable(v: f64) -> Option<f64> {
@@ -99,8 +113,9 @@ fn take(p: &mut OpParams, cut: &Cut<'_>) {
 
 /// The numbers of a new operation.
 pub(super) fn seed(p: &mut OpParams, cut: &Cut<'_>) {
+    let start = p.clone();
     take(p, cut);
-    chip_limit::hold(p, cut.tool, cut.speed(None));
+    chip_limit::hold(p, cut.tool, cut.speed(None), &start);
     cut.hold.axes(p);
 }
 
@@ -130,7 +145,7 @@ pub(crate) fn own(params: &OpParams, speed: Option<f64>, cut: &Cut<'_>) -> OpPar
             }
         }
     }
-    chip_limit::hold(&mut q, cut.tool, cut.speed(speed));
+    chip_limit::hold(&mut q, cut.tool, cut.speed(speed), &start);
     cut.hold.axes(&mut q);
     if matches!(params, OpParams::Face { stepdown: None, .. }) {
         origins::put(&mut q, Number::Stepdown, params);
@@ -146,68 +161,30 @@ fn rated(f: f64, p: &OpParams, cut: &Cut<'_>) -> f64 {
     cut.rating(p).map_or(f, |top| f.min(top))
 }
 
-/// The numbers of `op` that nobody typed, for `cut`; each typed one stays.
-#[must_use]
-pub(crate) fn given(op: &Operation, cut: &Cut<'_>) -> OpParams {
-    let its = own(&op.params, op.spindle_rpm, cut);
-    let mut p = op.params.clone();
-    for n in origins::read(&op.params).numbers().filter(|n| op.origins.of(*n) == Origin::Given) {
-        origins::put(&mut p, n, &its);
-    }
-    p
-}
-
 /// After an edit from `before` to `next` that the user made. `stated`: the numbers that he
 /// gave, by their names in the file, also where the value is the one of before; what the
-/// edit changed was given too. Those stand as they are. Under another speed each other
-/// feed goes with it.
+/// edit changed was given too. Those stand as they are. Under a lower speed each other
+/// feed goes down with it, and under a higher one none goes up.
 #[must_use]
 pub(crate) fn after_edit(world: &World, before: &Operation, mut next: Operation, stated: &[String]) -> Operation {
-    // Before any number is made: the mark comes from the typing.
     for what in stated {
         next.origins.state(what);
     }
-    let Some(tool) = tool_of(world, &next.tool) else { return next };
-    let cut = Cut::of(world, next.setup.as_deref(), "", &tool);
-    let stood = feeds(&before.params);
-    let is_stated = |what: &str| stated.iter().any(|s| *s == key(what));
-    let fresh: Vec<&str> = feeds(&next.params).into_iter().filter(|(what, v)| is_stated(what) || !stood.iter().any(|(w, was)| w == what && origins::close(*was, *v))).map(|(what, _)| what).collect();
-    let mut was = before.clone();
-    fill(&mut was, &cut);
-    for (what, _) in &stood {
-        let old = next.origins.intent(&key(what)).is_none() && !fresh.contains(what) && !is_given(&next, what);
-        if let Some(i) = was.origins.intent(&key(what)).filter(|_| old) {
-            next.origins.intend(&key(what), i.clone());
-        }
+    if before.spindle_rpm == next.spindle_rpm && before.params.kind() == next.params.kind() {
+        return next;
     }
-    if before.spindle_rpm != next.spindle_rpm || before.params.kind() != next.params.kind() {
-        let mut params = given(&next, &cut);
-        if let Some(rpm) = cut.speed(next.spindle_rpm) {
-            landing::put_typed(&next, &mut params, next.spindle_rpm, rpm, &cut, &|what| !fresh.contains(&what));
-        }
-        if params != next.params {
-            (next.params, next.stamp) = (params, None);
-        }
-    }
+    let Some(tool) = crate::model::find_by_name(world, &next.tool).and_then(|e| crate::model::tool_of(world, &e)) else { return next };
+    let cut = Cut::of(world, next.setup.as_deref(), &next.tool, &tool);
+    let mut given = stated.to_vec();
     if before.spindle_rpm != next.spindle_rpm {
-        next.origins.drop_intent(SPEED);
+        next.origins.state(SPEED);
+        given.push(SPEED.to_owned());
     }
-    settle(&mut next, &cut);
-    next
-}
-
-fn tool_of(world: &World, name: &str) -> Option<Tool> {
-    crate::model::find_by_name(world, name).and_then(|e| crate::model::tool_of(world, &e))
-}
-
-/// `op` after a door of the user: each typed number has what it means.
-#[must_use]
-pub(crate) fn settled(world: &World, mut op: Operation) -> Operation {
-    if let Some(tool) = tool_of(world, &op.tool) {
-        let cut = Cut::of(world, op.setup.as_deref(), "", &tool);
-        settle(&mut op, &cut);
+    let out = follow(before, &next, &cut, &cut, false, &given);
+    if out.params != next.params {
+        next.stamp = None;
     }
-    op
+    Operation { params: out.params, spindle_rpm: out.spindle_rpm, origins: out.origins, ..next }
 }
 
 /// What the numbers of an operation are made for but the machine, for "did it

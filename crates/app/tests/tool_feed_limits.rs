@@ -65,6 +65,13 @@ fn add(w: &World, h: &mut History, kind: &str, name: &str, tool: &Tool) {
     h.execute(w, CreateOperation::new(w, "Op", name, SrcRef::Stock, seeded(w, kind, tool)).expect("op"));
 }
 
+/// A Pocket with the numbers of `tool` for the material of the document.
+fn add_here(w: &World, h: &mut History, tool: &Tool) {
+    let mut p = seed_params(KindInfo::ALL.iter().position(|k| k.label == "2D Pocket").expect("kind"));
+    seed_for_tool(w, &mut p, tool);
+    h.execute(w, CreateOperation::new(w, "Op", "T", SrcRef::Stock, p).expect("op"));
+}
+
 fn type_feed(w: &World, h: &mut History, v: f64) {
     let mut p = op(w).params;
     if let OpParams::Pocket { feed, .. } = &mut p {
@@ -130,7 +137,7 @@ fn a_held_feed_still_follows_and_a_typed_one_is_held_at_the_next_change() {
     h.execute(&w, SetStockMaterial::new(&w, STEEL).expect("steel"));
     assert_eq!(pocket(&w), (2000.0, 400.0), "the steel row has F2600");
     h.execute(&w, EditOperationLinks::new(&w, "Op", Some("SLOW"), None).expect("tool"));
-    assert_eq!(pocket(&w), (900.0, 225.0), "nobody typed the 2000");
+    assert_eq!(pocket(&w), (852.0, 213.0), "nobody typed the 2000: F900 of S9500 at the S9000 that stands");
     let mut p = seeded(&w, "2D Pocket", &t);
     if let OpParams::Pocket { feed, .. } = &mut p {
         *feed = 2500.0;
@@ -158,7 +165,7 @@ fn a_kept_feed_per_tooth_is_held_to_the_machine() {
     let words = cmd.kept().map(str::to_owned).unwrap_or_default();
     h.execute(&w, cmd);
     assert_eq!(pocket(&w).0, 2000.0, "the typed 2500 is over the machine: {words}");
-    assert!(words.contains("needs F7500: held to the machine's 2000"), "{words}");
+    assert!(words.contains("needs F2500: held to the machine's 2000"), "{words}");
 }
 
 /// The tool runs S10000 F2000; the machine takes S5000. The feed keeps the
@@ -199,19 +206,19 @@ fn a_drill_over_the_spindle_keeps_its_feed_per_revolution() {
 fn a_stated_speed_is_not_held_twice() {
     let t = Tool { rpm: 4000.0, ..mill(800.0, &[CuttingRow::plain(STEEL, 10000.0, 2600.0)]) };
     let (w, mut h) = doc_at(&[("T", t.clone())], Some(5000.0));
-    add(&w, &mut h, "2D Pocket", "T", &t);
+    h.execute(&w, SetStockMaterial::new(&w, STEEL).expect("steel"));
+    add_here(&w, &mut h, &t);
     let e = EditOperationParams::with_params_and_spindle_rpm(&w, "Op", op(&w).params, Some(4500.0), false).expect("speed");
     h.execute(&w, e);
-    h.execute(&w, SetStockMaterial::new(&w, STEEL).expect("steel"));
     assert_eq!(pocket(&w).0, 1170.0, "0.26 mm for each revolution at S4500");
     assert_eq!(words(&w), None);
     // The limit is for the feed of that speed: 5000 at S10000 is 2250 at S4500.
     let t = Tool { rpm: 4000.0, ..mill(800.0, &[CuttingRow::plain(STEEL, 10000.0, 5000.0)]) };
     let (w, mut h) = doc_at(&[("T", t.clone())], None);
-    add(&w, &mut h, "2D Pocket", "T", &t);
+    h.execute(&w, SetStockMaterial::new(&w, STEEL).expect("steel"));
+    add_here(&w, &mut h, &t);
     let e = EditOperationParams::with_params_and_spindle_rpm(&w, "Op", op(&w).params, Some(4500.0), false).expect("speed");
     h.execute(&w, e);
-    h.execute(&w, SetStockMaterial::new(&w, STEEL).expect("steel"));
     assert_eq!(pocket(&w), (2000.0, 400.0));
     assert_eq!(words(&w).as_deref(), Some("tool feed 2250 mm/min held to the machine's 2000; tool plunge feed 562 mm/min held to the machine's 400"));
 }
@@ -226,7 +233,7 @@ fn a_kept_feed_is_made_for_the_speed_that_the_machine_runs() {
     add(&w, &mut h, "2D Pocket", "OLD", &old);
     type_feed(&w, &mut h, 700.0);
     h.execute(&w, EditOperationLinks::new(&w, "Op", Some("NEW"), None).expect("tool"));
-    assert_eq!(pocket(&w), (700.0, 250.0), "700 at S4000 would be 875 at S5000; the plunge is the tool's 500, halved");
+    assert_eq!((pocket(&w), op(&w).spindle_rpm), ((700.0, 200.0), Some(4000.0)), "the speed and the feeds that stand; the tool has S10000");
 }
 
 #[test]
@@ -236,7 +243,7 @@ fn the_page_says_a_held_feed_until_another_one_is_typed() {
     add(&w, &mut h, "2D Pocket", "T", &t);
     assert_eq!(words(&w).as_deref(), Some("tool feed 3000 mm/min held to the machine's 2000; tool plunge feed 750 mm/min held to the machine's 400"));
     type_feed(&w, &mut h, 1500.0);
-    assert_eq!(words(&w).as_deref(), Some("tool plunge feed 750 mm/min held to the machine's 400"));
+    assert_eq!(words(&w).as_deref(), Some("tool plunge feed 750 mm/min held to the machine's 400; the tool gives feed 2000 mm/min (type it or use the suggestion)"));
     type_feed(&w, &mut h, 2000.0);
     assert_eq!(words(&w).as_deref(), Some("tool plunge feed 750 mm/min held to the machine's 400"), "the same number, typed");
     let slow = mill(900.0, &[]);
@@ -283,7 +290,7 @@ fn a_feed_per_tooth_over_the_tools_own_is_said() {
 fn a_typed_feed_on_a_smaller_tool_stays_and_is_said() {
     let base = |d: f64, rpm: f64, feed: f64| Tool { diameter: d, shank_d: d, rpm, ..mill(feed, &[]) };
     let (large, small) = (base(10.0, 5800.0, 3000.0), base(6.0, 9500.0, 1800.0));
-    for (from, to, typed, stays, note) in [(&large, &small, 2900.0, 2900.0, Some("0.076 mm/tooth, NEW states 0.047")), (&small, &large, 1700.0, 1037.0, None)] {
+    for (from, to, typed, stays, note) in [(&large, &small, 2900.0, 2900.0, Some("0.125 mm/tooth, NEW states 0.047")), (&small, &large, 1700.0, 1037.0, None)] {
         let (w, mut h) = (new_world(), History::default());
         h.execute(&w, AddTool::new(&w, "OLD", from.clone()).expect("old"));
         h.execute(&w, AddTool::new(&w, "NEW", to.clone()).expect("new"));

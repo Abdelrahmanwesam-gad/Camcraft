@@ -3,22 +3,18 @@
 //! number itself is never asked: 1200 mm/min can be both.
 //!
 //! The law: a typed number stays; one that nobody typed follows the tool, the
-//! material and the machine (`operation::numbers`, the one function). A number
-//! without a mark, of a project of before, counts as typed.
+//! material and the machine (`operation::numbers`). A number without a mark, or with
+//! two, counts as typed.
 //!
-//! Beside each typed speed and feed stands what it means ([`Intent`], `intents`). The
-//! project file has both (`origins_file`).
+//! The marks serve the open page: which numbers follow there, and what it says. Outside of
+//! it no number goes up, whoever gave it (`landing::follow`).
 //!
 //! Provenance: our own law over our own seeds.
 
-use std::collections::BTreeMap;
-
 use flecs_ecs::prelude::World;
-use serde::{Deserialize, Serialize};
 
 use super::OpParams;
 use super::cut_feeds::feeds;
-use super::intents::FEEDS;
 use super::tool_seed;
 use crate::machining2d::Lead;
 use crate::tools::Tool;
@@ -63,39 +59,15 @@ pub enum Origin {
     Given,
 }
 
-/// What a typed speed or feed means (`operation::intents`).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Intent {
-    /// The number as it was typed, rpm or mm/min.
-    pub typed: f64,
-    /// A feed: mm per revolution. A speed: rpm x diameter.
-    pub per: f64,
-    /// The teeth that shared the feed (0: not stated).
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub teeth: u32,
-    /// No change by itself gives a higher number.
-    pub top: f64,
-    /// A feed that was typed on another tool: the chip table of each later one holds it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub away: bool,
-}
-
-#[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
-fn is_zero(v: &u32) -> bool {
-    *v == 0
-}
-
-impl Intent {
-    pub(super) fn usable(&self) -> bool {
-        [self.typed, self.per, self.top].iter().all(|v| v.is_finite() && *v > 0.0)
-    }
-}
-
-/// The origin of each number of one operation, and what was typed.
+/// The origin of each number of one operation.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NumberOrigins {
     marks: [Origin; NUMBERS.len()],
-    pub(super) intent: BTreeMap<String, Intent>,
+    /// The operation's own speed is one of a tool: it stands because the tool gives a higher
+    /// one now, and no number goes up by itself. A lower one of a tool ends it.
+    pub(crate) held_speed: bool,
+    /// Of a copy that is not in a document: the speed that its tool gave it there.
+    pub(crate) ran: Option<f64>,
 }
 
 impl NumberOrigins {
@@ -104,7 +76,7 @@ impl NumberOrigins {
         self.marks.get(n as usize).copied().unwrap_or_default()
     }
 
-    pub(crate) fn set(&mut self, n: Number, origin: Origin) {
+    pub fn set(&mut self, n: Number, origin: Origin) {
         if let Some(o) = self.marks.get_mut(n as usize) {
             *o = origin;
         }
@@ -113,26 +85,6 @@ impl NumberOrigins {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
-    }
-
-    /// What the typed number `what` means.
-    pub(crate) fn intent(&self, what: &str) -> Option<&Intent> {
-        self.intent.get(what).filter(|i| i.usable())
-    }
-
-    pub(crate) fn intend(&mut self, what: &str, intent: Intent) {
-        self.intent.insert(what.to_owned(), intent);
-    }
-
-    pub(crate) fn drop_intent(&mut self, what: &str) {
-        self.intent.remove(what);
-    }
-
-    /// The number `what` has landed as `now`.
-    pub(crate) fn land(&mut self, what: &str, now: f64) {
-        if let Some(i) = self.intent.get_mut(what) {
-            i.top = i.top.min(now);
-        }
     }
 
     /// The origins of a new operation at its own speed `rpm`: a number that its
@@ -160,13 +112,6 @@ impl NumberOrigins {
         let (a, b) = (read(before), read(after));
         for n in b.numbers().filter(|n| !same(a.of(*n), b.of(*n))) {
             self.set(n, origin);
-            self.intent.remove(n.name());
-        }
-        let (was, now) = (feeds(before), feeds(after));
-        for (what, v) in &now {
-            if !was.iter().any(|(w, old)| w == what && close(*old, *v)) {
-                self.intent.remove(&super::numbers::key(what));
-            }
         }
         self
     }
@@ -176,30 +121,25 @@ impl NumberOrigins {
     #[must_use]
     pub(crate) fn retyped(self, before: &OpParams, after: &OpParams) -> Self {
         let (a, b) = (read(before), read(after));
-        let mut out = Self { intent: self.intent.clone(), ..Self::default() };
+        let mut out = Self { marks: Default::default(), ..self.clone() };
         for n in b.numbers() {
             out.set(n, if same(a.of(n), b.of(n)) { self.of(n) } else { Origin::Given });
         }
         out
     }
 
-    /// The user gave the number `what` (its name in the file): what it meant is over.
+    /// Is the number `what` (its name in the file) one that the tool gave?
+    #[must_use]
+    pub fn gives(&self, what: &str) -> bool {
+        NUMBERS.iter().any(|(n, name)| *name == what && self.of(*n) == Origin::Given)
+    }
+
+    /// The user gave the number `what` (its name in the file).
     pub fn state(&mut self, what: &str) {
         if let Some((n, _)) = NUMBERS.iter().find(|(_, name)| *name == what) {
             self.set(*n, Origin::Typed);
         }
-        self.intent.remove(what);
-    }
-
-    /// The mark and the meaning of the number `what` are those of `from`.
-    pub(crate) fn take(&mut self, what: &str, from: &Self) {
-        if let Some((n, _)) = NUMBERS.iter().find(|(_, name)| *name == what) {
-            self.set(*n, from.of(*n));
-        }
-        self.intent.remove(what);
-        if let Some(i) = from.intent.get(what) {
-            self.intent.insert(what.to_owned(), i.clone());
-        }
+        self.held_speed &= what != super::numbers::SPEED;
     }
 }
 
@@ -211,12 +151,6 @@ pub(crate) fn named(patch: &serde_json::Value) -> Vec<String> {
     // Those of the links are named inside a group.
     let links = [("ramp_entry_feed", "ramp_feed"), ("entry_plunge_feed", "plunge_feed")];
     own.chain(links.into_iter().filter(|(_, field)| is(patch.pointer(&format!("/links/approach/{field}")))).map(|(what, _)| what)).map(str::to_owned).collect()
-}
-
-/// The name of each number and feed in the file.
-pub(crate) fn names() -> impl Iterator<Item = String> {
-    let marked = NUMBERS.iter().map(|(_, name)| *name);
-    marked.chain(FEEDS.iter().copied().filter(|what| !matches!(*what, "feed" | "plunge feed"))).map(super::numbers::key)
 }
 
 /// The names of the numbers and feeds that differ between `a` and `b`.
@@ -232,6 +166,40 @@ pub fn differing(a: &OpParams, b: &OpParams) -> Vec<String> {
         }
     }
     out
+}
+
+/// Set the feed `what` (its name in the file) of `p`; the one feed of a drill is written to
+/// both of its numbers.
+pub fn set_feed(p: &mut OpParams, what: &str, feed: f64) {
+    let drill = matches!(p, OpParams::Drill { .. });
+    super::cut_feeds::each_feed(p, |row, f| {
+        if drill || super::numbers::key(row) == what {
+            *f = feed;
+        }
+    });
+}
+
+/// The number of `p` that stands at the address `at`, by its name in the file: for a field
+/// that took a typed number and knows the place that it writes, and no name.
+#[must_use]
+pub fn name_at(p: &mut OpParams, at: usize) -> Option<String> {
+    let here = |v: &f64| std::ptr::from_ref(v).addr() == at;
+    let slot = slots(p).into_iter().zip(NUMBERS).find_map(|(slot, (_, name))| {
+        let hit = match slot? {
+            Slot::Plain(v) => here(v),
+            Slot::Maybe(v) => v.as_ref().is_some_and(here),
+            Slot::Shape(Lead::Arc { radius: v } | Lead::Tangential { radius: v } | Lead::Linear { length: v } | Lead::Perpendicular { length: v }) => here(v),
+            Slot::Shape(Lead::None) => false,
+        };
+        hit.then(|| name.to_owned())
+    });
+    let mut found = slot;
+    super::cut_feeds::each_feed(p, |what, v| {
+        if found.is_none() && here(v) {
+            found = Some(super::numbers::key(what));
+        }
+    });
+    found
 }
 
 /// Put the numbers `keys` (names in the file) of `from` in `p`; `None`: each one.

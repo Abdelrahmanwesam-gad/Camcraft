@@ -38,13 +38,16 @@ fn page(kind: OpType, tools: &[(&str, Tool)]) -> State {
 
 /// What the row `label` does when its field took the typed number `v`.
 fn type_in(state: &mut State, label: &str, v: f64) {
-    let (OpParams::Pocket { feed, stepover, stepdown, .. } | OpParams::Face { feed, stepover, stepdown: Some(stepdown), .. }) = &mut state.op_ui.params else { panic!("{:?}", state.op_ui.params) };
-    *match label {
+    let mut typing = state.op_ui.by_user();
+    let (OpParams::Pocket { feed, stepover, stepdown, .. } | OpParams::Face { feed, stepover, stepdown: Some(stepdown), .. }) = &mut *typing else { panic!("a Pocket or a Face") };
+    let field = match label {
         "Feed" => feed,
         "Stepover" => stepover,
         _ => stepdown,
-    } = v;
-    state.typed_rows(&[label.to_owned()]);
+    };
+    *field = v;
+    let place = std::ptr::from_ref(field).addr();
+    typing.took(&[place]);
 }
 
 fn feeds(p: &OpParams) -> (f64, f64) {
@@ -118,10 +121,10 @@ fn a_typed_number_waits_on_the_page_over_a_change_of_the_document() {
     let faster = Tool { feed: 2000.0, ..mill(10.0, 4, 4000.0, 1200.0) };
     state.execute_edit(camcraft_app::commands::ChangeTool::new(&state.world, "T", faster).expect("tool"));
     state.sync_ops_ui();
-    assert_eq!(feeds(&live(&state, "Op").params), (2000.0, 500.0), "the document follows its tool");
-    assert_eq!(feeds(&state.op_ui.params), (1200.0, 500.0), "the page keeps what was typed");
+    assert_eq!(feeds(&live(&state, "Op").params), (1200.0, 300.0), "a tool raises no operation");
+    assert_eq!(feeds(&state.op_ui.params), (1200.0, 300.0), "the page keeps what was typed");
     let op = apply(&mut state);
-    assert_eq!((feeds(&op.params), op.origins.of(Number::Feed)), ((1200.0, 500.0), Origin::Typed));
+    assert_eq!((feeds(&op.params), op.origins.of(Number::Feed)), ((1200.0, 300.0), Origin::Typed));
 }
 
 /// The first tool gives back all of its numbers, also after three others: the stepover of a
@@ -133,7 +136,7 @@ fn the_first_tool_gives_back_the_steps_too() {
     let tools = [("D10", mill(10.0, 4, 4000.0, 1440.0)), ("D20", mill(20.0, 4, 2000.0, 800.0)), ("SHORT", short), ("D3", mill(3.0, 2, 9000.0, 300.0))];
     for kind in [OpType::Face, OpType::Pocket] {
         let mut state = page(kind, &tools);
-        if let OpParams::Face { stepdown, .. } = &mut state.op_ui.params {
+        if let OpParams::Face { stepdown, .. } = &mut *state.op_ui.by_user() {
             *stepdown = Some(1.0);
         }
         type_in(&mut state, "Stepover", 2.0);
@@ -184,4 +187,72 @@ fn a_try_does_not_hold_a_number_of_the_first_tool() {
     state.execute_edit(AddTool::new(&state.world, "V", mill(8.0, 4, 5000.0, 900.0)).expect("tool"));
     state.sync_ops_ui();
     assert_eq!(feeds(&state.op_ui.params).0, 2000.0);
+}
+
+fn agent(state: &mut State, patch: &serde_json::Value) {
+    state.execute_edit(camcraft_app::commands::EditOperationParams::with_params_patch(&state.world, "Op", patch).expect("patch"));
+    state.sync_ops_ui();
+}
+
+fn tool_edit(state: &mut State, name: &str, edit: impl FnOnce(&mut Tool)) {
+    let mut t = camcraft_app::model::find_by_name(&state.world, name).and_then(|e| camcraft_app::model::tool_of(&state.world, &e)).expect("tool");
+    edit(&mut t);
+    state.execute_edit(camcraft_app::commands::ChangeTool::new(&state.world, name, t).expect("tool edit"));
+    state.sync_ops_ui();
+}
+
+/// An agent gives the operation other numbers while a tool is tried on its page: they stand,
+/// and the tool that was tried is dropped, with a line. A number of nobody comes back.
+#[test]
+fn another_edit_of_the_operation_ends_the_tries() {
+    let mut state = page(OpType::Pocket, &[("A", mill(10.0, 4, 4000.0, 1200.0)), ("B", mill(10.0, 4, 4000.0, 2400.0))]);
+    type_in(&mut state, "Feed", 1100.0);
+    state.put_tool_in_draft("B");
+    agent(&mut state, &serde_json::json!({ "spindle_rpm": 1000.0, "feed": 300.0 }));
+    assert_eq!((state.op_ui.tool.as_str(), state.op_ui.spindle_rpm, feeds(&state.op_ui.params).0), ("A", Some(1000.0), 300.0));
+    assert!(state.status.contains("the tool that was tried is dropped") && !state.has_page_edits(), "{}", *state.status);
+    // An edit beside the numbers leaves the tries.
+    state.put_tool_in_draft("B");
+    agent(&mut state, &serde_json::json!({ "stock_to_leave": 0.2 }));
+    assert_eq!(state.op_ui.tool, "B");
+    let op = apply(&mut state);
+    assert_eq!((op.tool.as_str(), op.spindle_rpm, feeds(&op.params).0), ("B", Some(1000.0), 300.0));
+}
+
+/// Each try is worked out from the tools of now: a tool that was tried, and that got a lower
+/// feed or a maximum after that, gives the lower number, on the page and in the document.
+#[test]
+fn a_tool_that_is_tried_again_gives_the_numbers_of_now() {
+    for maximum in [false, true] {
+        for wait in [false, true] {
+            let mut state = page(OpType::Pocket, &[("A", mill(10.0, 4, 4000.0, 1200.0)), ("B", mill(10.0, 4, 4000.0, 2400.0)), ("C", mill(8.0, 4, 5000.0, 900.0))]);
+            state.put_tool_in_draft("B");
+            assert_eq!(feeds(&state.op_ui.params), (2400.0, 600.0));
+            if !wait {
+                state.put_tool_in_draft("C");
+            }
+            tool_edit(&mut state, "B", |t| if maximum { t.max_chip_load = Some(0.075) } else { t.feed = 1200.0 });
+            state.put_tool_in_draft("B");
+            assert_eq!(feeds(&state.op_ui.params).0, 1200.0, "maximum {maximum}, still on the page {wait}");
+            assert_eq!(feeds(&apply(&mut state).params).0, 1200.0);
+        }
+    }
+}
+
+/// A feed that was typed counts from the speed and the tool that it was typed for: it goes
+/// down with a lower speed that is typed after it, comes back with the first one, and never
+/// goes over what was typed.
+#[test]
+fn a_typed_feed_never_goes_over_what_was_typed() {
+    let mut state = page(OpType::Pocket, &[("T", mill(10.0, 4, 4000.0, 1200.0)), ("U", mill(10.0, 2, 4000.0, 1200.0))]);
+    type_in(&mut state, "Feed", 1200.0);
+    for (speed, feed) in [(8000.0, 1200.0), (2000.0, 600.0), (4000.0, 1200.0)] {
+        state.put_speed_in_draft(Some(speed));
+        assert_eq!(feeds(&state.op_ui.params).0, feed, "S{speed}");
+    }
+    state.put_tool_in_draft("U");
+    assert_eq!(feeds(&state.op_ui.params).0, 600.0, "0.075 mm for each of two teeth");
+    type_in(&mut state, "Feed", 700.0);
+    state.put_tool_in_draft("T");
+    assert_eq!(feeds(&state.op_ui.params).0, 700.0, "typed on two teeth, and never over it");
 }

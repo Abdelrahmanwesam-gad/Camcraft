@@ -28,6 +28,7 @@ use crate::tools::{Tool, ToolKind};
 
 pub mod feeds;
 
+use crate::operation::chip_limit::Maximum;
 use feeds::{Cut, PostedFeed};
 
 /// A pair over a limit: the factor, the full line, and whether the limit is the maximum chip
@@ -148,21 +149,27 @@ fn judge(material: Option<crate::tools::WorkMaterial>, name: &str, op: &Operatio
 /// The feeds against the maximum chip load that the tool states (#6137), also without a
 /// stated material.
 fn by_tool(name: &str, op: &Operation, tool: &Tool, rpm: f64, feeds: &[PostedFeed]) -> Option<Over> {
-    let (most, teeth) = crate::operation::chip_limit::of(tool)?;
+    let Maximum::Stated(most, teeth) = crate::operation::chip_limit::of(tool) else { return None };
     if !(rpm.is_finite() && rpm > 0.0) {
         return None;
     }
-    let untabled = feeds::untabled(&op.params);
+    // A tap runs its pitch at each turn, also where the cycle is Auto, and no feed that the
+    // operation states.
+    let taps = crate::posting::feed_depends_on_spindle(&op.params, Some(tool.kind));
+    let others = if taps { vec![feeds::tapped(tool, rpm)] } else { feeds::untabled(&op.params) };
     let (per, worst) = feeds
         .iter()
-        .chain(&untabled)
+        .filter(|_| !taps)
+        .chain(&others)
         .map(|f| (f.feed / (rpm * teeth), f))
         .filter(|(per, _)| per.is_finite() && *per > most + 1e-9)
         .max_by(|a, b| a.0.total_cmp(&b.0))?;
     let (factor, what) = (per / most, worst.what);
     let message = format!(
-        "{name}: {what} {:.0} at {rpm:.0} rpm is {per:.4} mm/tooth, over the maximum chip load {most:.4} that tool {} states (x{factor:.2}) - lower the {what}, or raise the maximum of the tool if its maker allows more",
-        worst.feed, op.tool
+        "{name}: {what} {:.0} at {rpm:.0} rpm is {per:.4} mm/tooth, over the maximum chip load {most:.4} that tool {} states (x{factor:.2}) - {}raise the maximum of the tool if its maker allows more",
+        worst.feed,
+        op.tool,
+        if taps { String::new() } else { format!("lower the {what}, or ") }
     );
     Some(Over { factor, message, of_tool: true })
 }

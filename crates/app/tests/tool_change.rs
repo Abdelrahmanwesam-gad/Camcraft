@@ -1,7 +1,8 @@
 //! Another tool on an operation (the owner's decision of 23 Dec): a typed
 //! surface speed and the feed per tooth stay, the speed and the feeds are
 //! calculated for the new diameter and flutes. A table: old tool, new tool,
-//! what is typed, and the S, F and words that must come out.
+//! what is typed, and the S, F and words that must come out on the open page. The
+//! command gives the same, and no number above the one that stood there.
 //!
 //! Gate map: covers app::tool_change, app::commands (EditOperationLinks),
 //! app::operation::face_step (the Face's stepover).
@@ -30,8 +31,17 @@ fn drill(d: f64, rpm: f64, feed: f64) -> Tool {
 }
 
 /// An operation `kind` with `old`, made as the app makes it, changed by
-/// `typed`, then moved to `new` by the command. The operation after it, and
-/// the command's words.
+/// `typed`, then moved to `new` on its page or by the command. The operation after it, and
+/// the words.
+fn on_the_page(kind: &str, old: &Tool, new: &Tool, material: Option<WorkMaterial>, max_rpm: Option<f64>, typed: impl Fn(&mut Operation)) -> (Operation, Option<String>, World, History) {
+    let (_, _, w, mut h) = change(kind, old, new, material, max_rpm, typed);
+    h.undo(&w);
+    let op = model::find_by_name(&w, "Op").and_then(|e| model::operation_of(&w, &e)).expect("op");
+    let page = Operation { tool: "NEW".into(), ..op.clone() };
+    let out = camcraft_app::tool_change::on_page(&w, &op, &Default::default(), &page);
+    (Operation { params: out.params, spindle_rpm: out.spindle_rpm, origins: out.origins, ..page }, out.kept, w, h)
+}
+
 fn change(kind: &str, old: &Tool, new: &Tool, material: Option<WorkMaterial>, max_rpm: Option<f64>, typed: impl Fn(&mut Operation)) -> (Operation, Option<String>, World, History) {
     let (w, mut h) = (new_world(), History::default());
     h.execute(&w, AddTool::new(&w, "OLD", old.clone()).expect("old"));
@@ -114,19 +124,33 @@ fn the_table_of_a_tool_change() {
         Row { what: "drill, nothing typed", kind: "Drill", old: drill(6.0, 3000.0, 450.0), new: drill(10.0, 2000.0, 400.0), speed: None, feed: None, max: None, out: (2000.0, 400.0, 400.0), says: None },
     ];
     for r in rows {
-        let (op, kept, w, mut h) = change(r.kind, &r.old, &r.new, None, r.max, |op| {
+        let typed = |op: &mut Operation| {
             op.spindle_rpm = r.speed;
             if let Some((f, plunge)) = r.feed {
                 set_feeds(op, f, plunge);
             }
-        });
+        };
+        let (op, kept, w, _) = on_the_page(r.kind, &r.old, &r.new, None, r.max, typed);
         let got = numbers(&w, &op, &r.new);
         eprintln!("{}: {got:?} {kept:?}", r.what);
         assert_eq!(got, r.out, "{}", r.what);
-        assert_eq!(kept.as_deref(), r.says, "{}", r.what);
+        let kept = kept.as_deref().map(|k| k.split(" \u{b7} ").filter(|w| !w.starts_with("the tool gives")).collect::<Vec<_>>().join(" \u{b7} "));
+        assert_eq!(kept.as_deref().filter(|k| !k.is_empty()), r.says, "{}", r.what);
         assert_eq!(op.spindle_rpm.is_some(), r.speed.is_some(), "{}: a speed is stated only when one was typed", r.what);
+        // The command: the lower of these numbers and of those that stood there, at a speed
+        // that is no higher.
+        let (op, words, w, mut h) = change(r.kind, &r.old, &r.new, None, r.max, typed);
+        let by_command = numbers(&w, &op, &r.new);
         h.undo(&w);
         let back = model::find_by_name(&w, "Op").and_then(|e| model::operation_of(&w, &e)).expect("op");
+        let stood = numbers(&w, &back, &r.old);
+        assert_eq!(by_command.0, got.0.min(stood.0), "{}, the command", r.what);
+        assert!(by_command.1 <= got.1.min(stood.1) && by_command.2 <= got.2.min(stood.2), "{}, the command: {by_command:?}, the page {got:?}, before {stood:?}", r.what);
+        if by_command.0 == got.0 {
+            assert_eq!((by_command.1, by_command.2), (got.1.min(stood.1), got.2.min(stood.2)), "{}, the command", r.what);
+        } else {
+            assert!(words.is_some_and(|w| w.contains(&format!("the tool gives {:.0} rpm", got.0))), "{}", r.what);
+        }
         assert_eq!((back.tool.as_str(), back.spindle_rpm), ("OLD", r.speed), "{}: one undo step", r.what);
     }
 }
@@ -145,7 +169,7 @@ fn a_feed_per_tooth_that_the_new_tool_cannot_take_gives_way_to_its_own() {
     // S2000 does not go up to the Vc 101 of 16 mm; the tool's own 0.010 mm per tooth is F40.
     let got = numbers(&w, &op, &small);
     assert_eq!((got.0, got.1), (2000.0, 40.0), "{kept:?}");
-    assert_eq!(kept.as_deref(), Some("S2000 kept, not raised to 10666 (Vc 101) · 0.110 mm/tooth is too much for NEW: 0.010 mm/tooth taken, F40"));
+    assert_eq!(kept.as_deref(), Some("S2000 kept, not raised to 10666 (Vc 101) · 0.110 mm/tooth is too much for NEW: 0.010 mm/tooth taken, F40 · the tool gives 12000 rpm (type it or use the suggestion)"));
     assert!(got.2 <= got.1, "the plunge feed gives way too: {}", got.2);
     assert_eq!(camcraft_app::chip_pair::problem(&w, "Op", &op, &small, got.0), None);
 }
@@ -155,13 +179,16 @@ fn a_feed_per_tooth_that_the_new_tool_cannot_take_gives_way_to_its_own() {
 #[test]
 fn the_stepover_of_a_face_keeps_its_share_of_the_diameter() {
     for (typed, want) in [(None, 3.0), (Some(4.0), 20.0)] {
-        let (op, ..) = change("Face", &mill(10.0, 4, 5000.0, 1000.0), &mill(50.0, 5, 1200.0, 900.0), None, None, |op| {
+        let edit = |op: &mut Operation| {
             if let (OpParams::Face { stepover, .. }, Some(v)) = (&mut op.params, typed) {
                 *stepover = v;
             }
-        });
-        let OpParams::Face { stepover, .. } = op.params else { panic!("a Face") };
-        assert_eq!(stepover, want, "{typed:?}");
+        };
+        let (old, new) = (mill(10.0, 4, 5000.0, 1000.0), mill(50.0, 5, 1200.0, 900.0));
+        for op in [on_the_page("Face", &old, &new, None, None, edit).0, change("Face", &old, &new, None, None, edit).0] {
+            let OpParams::Face { stepover, .. } = op.params else { panic!("a Face") };
+            assert_eq!(stepover, want, "{typed:?}");
+        }
     }
 }
 
@@ -171,12 +198,12 @@ fn the_stepover_of_a_face_keeps_its_share_of_the_diameter() {
 fn a_typed_feed_does_not_give_way_for_the_plunge_feed() {
     let steel = Some(WorkMaterial::MildSteel);
     let small = Tool { cutting: vec![CuttingRow::plain(steel, 12000.0, 240.0)], ..mill(3.0, 2, 12000.0, 600.0) };
-    let (op, kept, w, _) = change("2D Pocket", &mill(16.0, 4, 2400.0, 800.0), &small, steel, None, |op| set_feeds(op, 96.0, Some(960.0)));
+    let (op, kept, w, _) = on_the_page("2D Pocket", &mill(16.0, 4, 2400.0, 800.0), &small, steel, None, |op| set_feeds(op, 96.0, Some(960.0)));
     // 96 / (2400 x 4) is 0.010; at S12000 with two flutes F240, over the typed 96.
     let (_, feed, plunge) = numbers(&w, &op, &small);
     assert_eq!(feed, 96.0, "{kept:?}");
     assert!(plunge < 960.0, "the plunge gives way: {plunge}");
-    assert_eq!(kept, Some(format!("F96 kept, not raised to F240 (0.010 mm/tooth) · plunge feed too much for NEW: F{plunge:.0} taken")));
+    assert_eq!(kept, Some(format!("F96 kept, not raised to F240 (0.010 mm/tooth) · plunge feed too much for NEW: F{plunge:.0} taken · the tool gives feed 240 mm/min (type it or use the suggestion)")));
 }
 
 /// The other cutting feeds that the operation states go with the feed; an
@@ -220,6 +247,7 @@ fn what_was_typed_stays_and_the_rest_follows() {
     // The typed S and F; then (S, F) with the small tool, and in steel.
     let rows = [
         (None, None, (9500.0, 1800.0), (1500.0, 120.0)),
+        // F120 of the steel row at S1500 is F320 at S4000, under the F2068 that stood there.
         (Some(4000.0), None, (4000.0, 757.0), (4000.0, 320.0)),
         (None, Some(2900.0), (9500.0, 2900.0), (1500.0, 750.0)),
         (Some(4000.0), Some(2900.0), (4000.0, 2900.0), (4000.0, 2900.0)),
@@ -231,7 +259,7 @@ fn what_was_typed_stays_and_the_rest_follows() {
                 set_feeds(op, f, None);
             }
         };
-        let (op, _, w, _) = change("2D Pocket", &large, &small, None, None, typed);
+        let (op, _, w, _) = on_the_page("2D Pocket", &large, &small, None, None, typed);
         let (s, f, _) = numbers(&w, &op, &small);
         assert_eq!((s, f), with_tool, "S {speed:?} F {feed:?}, the small tool");
         // The first tool, and then the material.
@@ -275,24 +303,23 @@ fn a_typed_feed_never_goes_up_by_itself() {
         }
         (numbers(&w, &op(), &tool(way[way.len() - 1])), kept.unwrap_or_default())
     };
-    // The smaller, faster tool: both typed feeds stay.
+    // The smaller, faster tool: both typed feeds stay, and the speed.
     let (got, words) = run(None, 2900.0, 700.0, &[10.0, 6.0], false);
-    assert_eq!(got, (9500.0, 2900.0, 700.0), "{words}");
-    assert_eq!(words, "F2900 kept, not raised to F4750 (0.125 mm/tooth)");
+    assert_eq!(got, (5800.0, 2900.0, 700.0), "{words}");
+    assert_eq!(words, "the tool gives 9500 rpm (type it or use the suggestion)");
     // The larger, slower one: down, with the feed per tooth.
     assert_eq!(run(None, 2900.0, 700.0, &[10.0, 16.0], false).0, (3000.0, 1500.0, 362.0));
-    assert_eq!(run(None, 500.0, 100.0, &[10.0, 6.0], false).0, (9500.0, 500.0, 100.0));
+    assert_eq!(run(None, 500.0, 100.0, &[10.0, 6.0], false).0, (5800.0, 500.0, 100.0));
     assert_eq!(run(None, 500.0, 100.0, &[10.0, 6.0, 10.0], false).0, (5800.0, 500.0, 100.0));
-    // F1500 on the 16 mm tool between them stays, and is still one for S3000.
-    let (got, words) = run(None, 2900.0, 700.0, &[10.0, 16.0, 6.0], false);
-    assert_eq!((got, words.as_str()), ((9500.0, 1500.0, 362.0), "F1500 kept, not raised to F4750 (0.125 mm/tooth)"));
+    // F1500 on the 16 mm tool between them stays, at its S3000.
+    assert_eq!(run(None, 2900.0, 700.0, &[10.0, 16.0, 6.0], false).0, (3000.0, 1500.0, 362.0));
     assert_eq!(run(None, 2900.0, 700.0, &[10.0, 16.0, 6.0, 16.0, 6.0, 16.0], false).0, (3000.0, 1500.0, 362.0));
     // A faster tool between them takes nothing.
     assert_eq!(run(None, 2900.0, 700.0, &[10.0, 6.0, 10.0], false).0, (5800.0, 2900.0, 700.0));
     // An inch document has the same numbers, in its own words.
-    let (got, words) = run(None, 2900.0, 700.0, &[10.0, 6.0], true);
-    assert_eq!(got, (9500.0, 2900.0, 700.0));
-    assert!(words.starts_with("F114.17 kept, not raised to F187.01 (") && words.contains("in/tooth"), "{words}");
+    let (got, words) = run(None, 2900.0, 700.0, &[10.0, 16.0], true);
+    assert_eq!(got, (3000.0, 1500.0, 362.0));
+    assert!(words.contains("in/tooth kept: F59.06"), "{words}");
     // No way back to the first tool ends over what was typed.
     let ways: [&[f64]; 6] = [&[10.0, 16.0, 6.0, 10.0], &[10.0, 6.0, 16.0, 10.0], &[10.0, 3.0, 10.0], &[16.0, 3.0, 6.0, 16.0], &[6.0, 10.0, 16.0, 3.0, 6.0], &[3.0, 16.0, 3.0]];
     for way in ways {
@@ -325,14 +352,14 @@ fn what_was_typed_before_ends_with_the_next_typed_number() {
         let OpParams::Contour { feed, finish_feed, .. } = op.params else { panic!("a contour") };
         (op.spindle_rpm, feed, finish_feed)
     };
-    assert_eq!(retyped(|_| {}), (None, 250.0, Some(150.0)), "F250 and F150 on the large tool, and back");
+    assert_eq!(retyped(|_| {}), (Some(1500.0), 250.0, Some(150.0)), "F250 and F150 on the large tool, and back");
     // Typed on the large tool: they do not go up on the faster one.
     let feeds = |op: &mut Operation| {
         if let OpParams::Contour { feed, finish_feed, .. } = &mut op.params {
             (*feed, *finish_feed) = (100.0, Some(80.0));
         }
     };
-    assert_eq!(retyped(feeds), (None, 100.0, Some(80.0)));
+    assert_eq!(retyped(feeds), (Some(1500.0), 100.0, Some(80.0)));
     // Half the speed takes half of each feed, and the smaller tool raises none.
     assert_eq!(retyped(|op| op.spindle_rpm = Some(750.0)), (Some(750.0), 125.0, Some(75.0)));
 }

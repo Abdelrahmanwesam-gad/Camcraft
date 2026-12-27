@@ -11,9 +11,8 @@ use crate::setup;
 /// position with `None`). The stamp is KEPT: resolved heights and the
 /// stock's identity re-digest on the next question, so the operation
 /// reads Ok when the placements match and Stale when they do not - the
-/// staleness law answering, not this command assuming. Another material or
-/// machine there counts as a change of it (`operation::numbers`): where a
-/// number moves, the stamp drops.
+/// staleness law answering, not this command assuming. Under another material
+/// there its numbers go down (`commands::follow`): where one moves, the stamp drops.
 pub struct SetOperationSetup {
     name: String,
     prev: Operation,
@@ -74,8 +73,6 @@ impl SetOperationSetup {
         // does, so ops moved one by one keep their relative order. The
         // old `None` rank fell into the name-ordered tail (tap before
         // its tap drill).
-        // Another material or another machine: the numbers follow.
-        next = crate::commands::operation::from_setup(world, next, prev.setup.as_deref());
         let mut pinned = Vec::new();
         if setup::effective(world, prev.setup.as_deref()) != setup::effective(world, target) {
             let (siblings, order) = crate::commands::operation::append_position(world, target)?;

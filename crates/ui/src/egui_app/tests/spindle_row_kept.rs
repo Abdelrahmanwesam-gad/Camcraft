@@ -23,7 +23,7 @@ fn a_typed_surface_speed_survives_a_tool_change() {
         model::find_by_name(w, &first).and_then(|e| model::tool_of(w, &e)).expect("tool").diameter
     };
     let rpm = (150.0 * 1000.0 / (std::f64::consts::PI * d)).round();
-    h.state_mut().state.op_ui.spindle_rpm = Some(rpm);
+    h.state_mut().state.put_speed_in_draft(Some(rpm));
     let other = "EM-1000-4FL".to_owned();
     {
         let st = &mut h.state_mut().state;
@@ -43,7 +43,7 @@ fn a_typed_surface_speed_survives_a_tool_change() {
     assert_eq!((op.tool.as_str(), op.spindle_rpm), (other.as_str(), Some(kept)));
     // Back to the first tool, and the first rpm typed again: it is what lands.
     h.state_mut().state.put_tool_in_draft(&first);
-    h.state_mut().state.op_ui.spindle_rpm = Some(kept);
+    h.state_mut().state.put_speed_in_draft(Some(kept));
     h.run_steps(2);
     assert!(h.query_by_label_contains("kept:").is_none(), "a typed speed ends the words");
     apply(&mut h);
@@ -84,11 +84,11 @@ fn the_page_says_what_another_material_did_under_a_typed_speed() {
         let rows = [(WorkMaterial::MildSteel, 1500.0, 120.0), (WorkMaterial::Aluminium6061, 12000.0, 2400.0)];
         let t = camcraft_app::tools::Tool { flutes: Some(4), cutting: rows.iter().map(|(m, s, f)| CuttingRow::plain(Some(*m), *s, *f)).collect(), ..t };
         st.pending.push_back(CommandKind::ChangeTool { name: used.clone(), tool: t });
-        st.pending.push_back(CommandKind::SetWorkMaterial(Some(WorkMaterial::MildSteel)));
+        st.pending.push_back(CommandKind::SetWorkMaterial(Some(WorkMaterial::Aluminium6061)));
         st.drain_actions();
     }
     open_new_contour(&mut h, &used);
-    h.state_mut().state.op_ui.spindle_rpm = Some(1500.0);
+    h.state_mut().state.put_speed_in_draft(Some(1500.0));
     h.run_steps(2);
     apply(&mut h);
     let material = |h: &mut Harness<'static, ShellUi>, m| {
@@ -97,11 +97,11 @@ fn the_page_says_what_another_material_did_under_a_typed_speed() {
         st.drain_actions();
         h.run_steps(4);
     };
-    material(&mut h, WorkMaterial::Aluminium6061);
+    material(&mut h, WorkMaterial::MildSteel);
     let st = &h.state().state;
     let op = model::find_by_name(&st.world, "Own").and_then(|e| model::operation_of(&st.world, &e)).expect("op");
     assert_eq!(op.spindle_rpm, Some(1500.0));
-    let words = "S1500 kept: 0.050 mm/tooth of Aluminium 6061, F300";
+    let words = "S1500 kept: 0.020 mm/tooth of Mild steel, F120";
     assert_eq!(h.state().state.kept_words(), Some(words), "{}", *h.state().state.status);
     // The page's own line, and the status line with the operation's name.
     assert_eq!(h.query_all_by_label(words).count(), 1, "the line under Tool");
@@ -137,7 +137,7 @@ fn the_page_says_that_the_machine_held_the_feed_of_the_tool() {
     assert!(h.query_by_label_contains(&words).is_some(), "{words}: {}", h.state().state.status);
     let st = &mut h.state_mut().state;
     assert_eq!(camcraft_app::cutting::feed_of(&st.op_ui.params), Some(700.0), "the held number is the one that is stored");
-    if let camcraft_app::operation::OpParams::Pocket { feed, .. } = &mut st.op_ui.params {
+    if let camcraft_app::operation::OpParams::Pocket { feed, .. } = &mut *st.op_ui.by_user() {
         *feed = 650.0;
     }
     h.run_steps(3);
@@ -164,11 +164,11 @@ fn a_number_typed_after_a_tool_change_stays_at_the_next_one() {
         *stepdown = v.unwrap_or(*stepdown);
         *stepdown
     };
-    step(&mut st.op_ui.params, Some(0.7));
+    step(&mut *st.op_ui.by_user(), Some(0.7));
     st.put_tool_in_draft("EM-0800-4FL");
-    assert_eq!(step(&mut st.op_ui.params, None), 0.7, "typed on the page");
+    assert_eq!(step(&mut *st.op_ui.by_user(), None), 0.7, "typed on the page");
     st.put_tool_in_draft(&first);
-    assert_eq!(step(&mut st.op_ui.params, None), 0.7);
+    assert_eq!(step(&mut *st.op_ui.by_user(), None), 0.7);
 }
 
 /// A typed feed stays with a smaller, faster tool. The page says
@@ -188,7 +188,7 @@ fn the_page_says_a_typed_feed_over_the_feed_per_tooth_of_the_tool() {
     st.doc_version += 1;
     st.put_tool_in_draft("EM-1000-4FL");
     // S5800 with four flutes: 0.099 mm per tooth, under the 0.100 of this tool.
-    if let OpParams::Contour { feed, .. } = &mut st.op_ui.params {
+    if let OpParams::Contour { feed, .. } = &mut *st.op_ui.by_user() {
         *feed = 2300.0;
     }
     h.run_steps(3);
@@ -207,7 +207,7 @@ fn the_page_says_a_typed_feed_over_the_feed_per_tooth_of_the_tool() {
 /// A speed typed on the page takes the feeds along that nobody typed, before
 /// anything is applied; what lands is what the page shows, and it is not typed.
 /// Another tool on the page, and then the material of the document changed under
-/// it: the page and the document have the numbers of that material.
+/// it: the operation gets other numbers, so the try is over and those stand.
 #[test]
 fn the_feeds_of_the_page_follow_a_typed_speed_and_the_document() {
     use camcraft_app::operation::OpParams;
@@ -252,9 +252,9 @@ fn the_feeds_of_the_page_follow_a_typed_speed_and_the_document() {
     st.drain_actions();
     h.run_steps(3);
     assert_eq!(feeds(&h.state().state.op_ui.params), (160.0, 40.0), "the page, in steel");
-    apply(&mut h);
+    assert_eq!((h.state().state.op_ui.tool.as_str(), h.state().state.has_page_edits()), ("A", false));
     let op = live(&h);
-    assert_eq!((op.tool.as_str(), feeds(&op.params)), ("B", (160.0, 40.0)));
+    assert_eq!((op.tool.as_str(), feeds(&op.params)), ("A", (160.0, 40.0)));
 }
 
 /// A typed speed has "Clear" beside it. The field stays whole in the narrow pane: it
@@ -267,7 +267,7 @@ fn the_field_of_a_typed_speed_is_not_cut() {
     h.run_steps(3);
     for (speed, vc) in [(None, false), (Some(24000.0), false), (Some(24000.0), true)] {
         h.state_mut().state.spindle_as_vc = vc;
-        h.state_mut().state.op_ui.spindle_rpm = speed;
+        h.state_mut().state.put_speed_in_draft(speed);
         h.run_steps(4);
         let field = h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Operation spindle speed").rect();
         let column = h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Flutes").rect();

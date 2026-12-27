@@ -1,10 +1,10 @@
-//! What a command changes beside an operation (its tool, its material) changes the
-//! numbers that are made for it. The history runs every command, so this one place
-//! sees each door: an edit of the tool, "Use suggestion" on another operation.
+//! What a command changes beside an operation (its tool, its material, its setup) changes
+//! the numbers that are made for it. The history runs every command, so this one place
+//! sees each door: an edit of the tool, another material, a move to another setup, "Use
+//! suggestion" on another operation.
 //!
-//! The numbers are made anew (`operation::numbers::land`). One that nobody typed is
-//! that of the tool; a typed one keeps its feed per tooth, and never goes up by
-//! itself. A number of a project of before counts as typed.
+//! No number of an operation goes up here, whoever gave it (`operation::landing::follow`).
+//! What the command itself states of the operation stands as stated.
 //!
 //! Another machine changes no number and stales no path (#1241): the post names what
 //! is over its limits, and Generate takes the numbers that stand.
@@ -40,8 +40,8 @@ struct Beside {
     material: Option<WorkMaterial>,
     document: Option<WorkMaterial>,
     hold: FeedHold,
-    machine: Kind,
-    in_spindle: bool,
+    /// `None`: a part in the spindle, which takes each kind.
+    machine: Option<Kind>,
 }
 
 impl Beside {
@@ -50,26 +50,17 @@ impl Beside {
             material: crate::stock_material::in_force(world, setup),
             document,
             hold: FeedHold::of(world, setup),
-            machine: crate::machine::kind_of_setup(world, setup),
-            in_spindle: crate::part_in_spindle::active(world, setup),
+            machine: (!crate::part_in_spindle::active(world, setup)).then(|| crate::machine::kind_of_setup(world, setup)),
         }
     }
-
-    /// Does the machine run an operation of the kind of `op`?
-    fn runs(&self, op: &Operation) -> bool {
-        self.in_spindle || op.params.kind().info().admits(self.machine)
-    }
-}
-
-/// Does the machine of the setup of `op` run it?
-pub(super) fn runs(world: &World, op: &Operation) -> bool {
-    Beside::of(world, op.setup.as_deref(), None).runs(op)
 }
 
 impl Stand {
     fn cut(&self) -> Cut<'_> {
-        let Beside { material, document, hold, .. } = self.beside;
-        Cut { name: &self.op.tool, tool: &self.tool, material, document, hold }
+        let Beside { material, document, hold, machine } = self.beside;
+        // The limits of a machine that does not run the operation say nothing of it.
+        let runs = machine.is_none_or(|kind| self.op.params.kind().info().admits(kind));
+        Cut { name: &self.op.tool, tool: &self.tool, material, document, hold: if runs { hold } else { FeedHold::default() } }
     }
 }
 
@@ -94,25 +85,16 @@ fn stands(world: &World) -> BTreeMap<String, Stand> {
         .collect()
 }
 
-/// `now` with its numbers for what stands beside it now, landed; `None` where nothing
-/// moves.
+/// `now` with its numbers for what stands beside it now; `None` where nothing moves.
 fn followed(was: &Stand, now: &Stand) -> Option<Operation> {
     let (from, to) = (was.cut(), now.cut());
-    let mut next = now.op.clone();
-    // Another tool or another setup is a change of the operation: its own door made it.
-    let beside = was.op.tool == now.op.tool && was.op.setup == now.op.setup;
-    if beside && now.beside.runs(&now.op) && Inputs::of(&from) != Inputs::of(&to) {
-        let changed = numbers::land(&now.op, Some(&from), &to);
-        // What a number of a project of before means is worked out one time, here, and it
-        // stays, also where no number moves now.
-        let moves = changed.params != now.op.params || changed.spindle_rpm != now.op.spindle_rpm;
-        let stamp = next.stamp.filter(|_| !moves);
-        next = Operation { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, stamp, ..next };
+    // Another tool is a change of the operation: its own door made it.
+    if was.op.tool != now.op.tool || Inputs::of(&from) == Inputs::of(&to) {
+        return None;
     }
-    if next != was.op {
-        numbers::landed(&mut next);
-    }
-    (next != now.op).then_some(next)
+    let changed = numbers::follow(&was.op, &now.op, &from, &to, true, &[]);
+    let moves = changed.params != now.op.params || changed.spindle_rpm != now.op.spindle_rpm;
+    moves.then(|| Operation { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, stamp: None, ..now.op.clone() })
 }
 
 /// A command with the operations that followed it.

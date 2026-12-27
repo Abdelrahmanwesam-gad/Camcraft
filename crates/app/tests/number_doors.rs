@@ -184,26 +184,25 @@ fn a_move_and_a_paste_take_the_numbers_of_the_material_there() {
         assert_eq!(d.op(), before, "one undo step");
         d.h.redo(&d.w);
         d.h.execute(&d.w, SetOperationSetup::new(&d.w, "Op", Some("Setup1")).expect("move back"));
-        assert_eq!(d.feeds(), if typed { (750.0, 750.0) } else { feeds(&before) }, "and back, typed: {typed}: a typed feed does not go up by itself");
+        assert_eq!((d.feeds(), d.op().spindle_rpm), (there, Some(1500.0)), "and back, typed: {typed}: no number goes up by itself");
     }
 }
 
-/// A typed speed alone: the feeds that nobody typed follow it, up and down, and
-/// go back when the speed is cleared. A typed feed keeps its feed per tooth.
+/// A stated speed alone: the feeds go down with it, also one that nobody typed, and none
+/// comes back when the speed is cleared. A typed feed keeps its feed per tooth.
 #[test]
-fn an_untyped_feed_follows_a_typed_speed() {
+fn a_feed_follows_a_stated_speed_down() {
     let mut d = Doc::new(&[("T", mill(10.0, 4, 5800.0, 3000.0))]);
     d.add("2D Pocket", "Op", "T");
     d.type_speed(Some(1500.0));
     assert_eq!(d.feeds(), (775.0, 193.0));
     d.type_speed(None);
-    assert_eq!(d.feeds(), (3000.0, 750.0));
-    d.type_feeds(Some(900.0), None);
+    assert_eq!(d.feeds(), (775.0, 193.0));
+    d.type_feeds(Some(900.0), Some(750.0));
     d.type_speed(Some(2900.0));
     assert_eq!(d.feeds(), (450.0, 375.0), "half the speed");
     d.type_feeds(Some(800.0), None);
     d.type_speed(Some(1450.0));
-    d.take("T");
     assert_eq!(d.feeds(), (400.0, 187.0), "typed for S2900");
 }
 
@@ -257,7 +256,7 @@ fn an_edited_tool_and_another_machine_reach_their_operations() {
 }
 
 /// "Use suggestion" on one of two operations with one tool: the other one gets
-/// the speed of it, and so the feed.
+/// the speed of it, and the feed where that is lower.
 #[test]
 fn a_suggestion_reaches_the_other_operation_of_the_tool() {
     let mut d = Doc::new(&[("T", mill(6.0, 4, 9500.0, 1800.0))]);
@@ -267,7 +266,7 @@ fn a_suggestion_reaches_the_other_operation_of_the_tool() {
     let typed = d.op();
     d.h.execute(&d.w, ApplyCuttingData::new(&d.w, "Op").expect("suggestion"));
     let row = d.tool("T").cutting.iter().find(|r| r.material == Some(STEEL)).cloned().expect("a steel row");
-    assert_ne!(row.feed, 1800.0, "else this proves nothing");
+    assert!(row.feed < 1800.0, "else this proves nothing: {}", row.feed);
     for name in ["Op", "Other"] {
         assert_eq!(feeds(&d.named(name)), (row.feed, (row.feed * 0.25).floor()), "{name}");
     }
@@ -333,27 +332,30 @@ fn a_typed_feed_is_held_to_the_axis_that_it_drives() {
     }
 }
 
-/// A typed feed counts from what was typed, also after several changes: it does not
-/// shrink from change to change, and it does not go up by itself.
+/// Several changes that land after each other: each one keeps the feed per tooth that stood
+/// before it, and none raises the speed or a feed.
 #[test]
-fn a_typed_feed_counts_from_what_was_typed() {
+fn landed_changes_only_go_down() {
     let mut d = Doc::new(&[("A", mill(10.0, 2, 3000.0, 600.0)), ("B", mill(4.0, 4, 12000.0, 4000.0)), ("C", mill(6.0, 4, 6000.0, 500.0)), ("BIG", mill(20.0, 2, 1500.0, 400.0))]);
     d.add("2D Pocket", "Op", "A");
     d.type_feeds(Some(500.0), Some(100.0));
     let mut end = Vec::new();
     for t in ["B", "C", "BIG", "C", "A"] {
         d.take(t);
-        end.push(d.feeds().0);
+        let s = camcraft_app::posting::posted_rpm_in(&d.w, &d.op(), &d.tool(t));
+        end.push((s, d.feeds().0));
     }
-    assert_eq!((end, d.feeds().1), (vec![500.0, 500.0, 250.0, 250.0, 250.0], 50.0));
-    // What it means is in the file, and no name of a tool is.
-    d.take("C");
+    assert_eq!((end, d.feeds().1), (vec![(3000.0, 500.0), (3000.0, 500.0), (1500.0, 125.0), (1500.0, 125.0), (1500.0, 62.0)], 12.0));
+    // The speed of a tool that stood is no typed one: the file knows it.
     let back = new_world();
     project::open(&back, &project::save_text(&d.w).expect("save")).expect("open");
     let mut d = Doc { w: back, h: History::default() };
-    d.h.execute(&d.w, RenameTool::new(&d.w, "A", "FIRST").expect("name"));
-    d.take("FIRST");
-    assert_eq!(d.feeds(), (250.0, 50.0));
+    d.h.execute(&d.w, RenameTool::new(&d.w, "C", "SMALL").expect("name"));
+    d.take("SMALL");
+    assert_eq!((d.op().spindle_rpm, d.feeds()), (Some(1500.0), (62.0, 12.0)));
+    d.edit("BIG", |t| (t.rpm, t.feed) = (1000.0, 200.0));
+    d.take("BIG");
+    assert_eq!(d.op().spindle_rpm, None, "the speed of the tool again, where it is lower");
 }
 
 /// Two tools that are faster than the spindle: each change counts with the speed
@@ -373,7 +375,7 @@ fn a_typed_feed_stays_between_tools_that_are_faster_than_the_spindle() {
 }
 
 /// The plunge feed of a Face follows also where the typed feed is the number of
-/// the new row.
+/// the new row: a quarter of the feed of the tool at the speed that runs.
 #[test]
 fn the_plunge_feed_of_a_face_follows_beside_a_typed_feed() {
     for typed in [120.0, 121.0] {
@@ -381,7 +383,7 @@ fn the_plunge_feed_of_a_face_follows_beside_a_typed_feed() {
         d.add("Face", "Op", "T");
         d.type_feeds(Some(typed), None);
         d.take("S");
-        assert_eq!(d.feeds().1, 30.0, "typed F{typed}, another tool");
+        assert_eq!(d.feeds().1, 18.0, "typed F{typed}, another tool at the S5800 that stands");
         d.h.undo(&d.w);
         d.material(Some(STEEL));
         assert_eq!(d.feeds().1, 30.0, "typed F{typed}, steel");

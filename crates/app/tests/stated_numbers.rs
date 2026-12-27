@@ -1,9 +1,9 @@
 //! A number that the user gives is his from the moment that he gives it, also where it is
 //! the one that stood there; a speed and a feed that he gives together stand as they are;
 //! the maximum chip load of a tool holds each feed that the program gives, and the post
-//! names a typed one that is over it; each limit is a ceiling beside the typed number.
+//! names a typed one that is over it.
 //!
-//! Gate map: covers app::operation (numbers, landing, origins, origins_file, chip_limit),
+//! Gate map: covers app::operation (numbers, landing, origins, chip_limit),
 //! app::chip_pair, app::commands (EditOperationParams, follow), app::mcp (edit_operation,
 //! edit_tool).
 //! Provenance: our own tests; F = fz z n of any machining handbook.
@@ -106,8 +106,8 @@ impl Doc {
     }
 }
 
-/// S8000 takes the untyped F1200 of the tool to F2400. The F1200 that is typed then is the
-/// number of before, and it is typed all the same.
+/// The F1200 that is typed beside another speed is the number of before, and it is typed all
+/// the same.
 #[test]
 fn the_number_of_before_that_is_typed_again_is_typed() {
     for together in [false, true] {
@@ -118,10 +118,10 @@ fn the_number_of_before_that_is_typed_again_is_typed() {
             d.patch(json!({ "spindle_rpm": 8000.0, "feed": 1200.0 }));
         } else {
             d.patch(json!({ "spindle_rpm": 8000.0 }));
-            assert_eq!(d.feeds(), (2400.0, 600.0), "the feed of the tool follows the speed");
+            assert_eq!(d.feeds(), (1200.0, 300.0), "no feed goes up with a speed");
             d.patch(json!({ "feed": 1200.0 }));
         }
-        assert_eq!((d.op().spindle_rpm, d.feeds()), (Some(8000.0), (1200.0, 600.0)), "together: {together}");
+        assert_eq!((d.op().spindle_rpm, d.feeds()), (Some(8000.0), (1200.0, 300.0)), "together: {together}");
         assert_eq!((d.op().origins.of(Number::Feed), d.op().origins.of(Number::Plunge)), (Origin::Typed, Origin::Given));
         d.take("U");
         assert_eq!(d.feeds().0, 1200.0, "0.0375 mm for each tooth stays");
@@ -143,20 +143,25 @@ fn a_feed_of_the_program_is_never_over_the_maximum_chip_load_of_the_tool() {
     assert_eq!(d.feeds(), (928.0, 750.0));
     let held = |feed: f64| Tool { max_chip_load: Some(0.04), ..mill(10.0, 4, 10000.0, feed) };
     let row = |t: Tool| Tool { cutting: vec![CuttingRow::plain(Some(STEEL), 5000.0, 2000.0)], ..t };
-    let mut d = Doc::new(&[("A", mill(10.0, 4, 10000.0, 3000.0)), ("T", row(held(3000.0))), ("P", held(9000.0))]);
-    d.add("2D Pocket", "T");
+    let start = |tool: &str| {
+        let mut d = Doc::new(&[("A", mill(10.0, 4, 10000.0, 4000.0)), ("T", row(held(3000.0))), ("P", held(9000.0))]);
+        d.add("2D Pocket", tool);
+        d
+    };
+    let mut d = start("T");
     assert_eq!(d.feeds(), (1600.0, 750.0), "new: 0.040 mm for each of four teeth at S10000");
     assert!(d.chip().is_none(), "{:?}", d.chip());
     d.patch(json!({ "spindle_rpm": 6000.0 }));
     assert_eq!(d.feeds().0, 960.0, "a typed speed");
-    d.patch(json!({ "spindle_rpm": null }));
+    let mut d = start("T");
     d.material(Some(STEEL));
     assert_eq!(d.feeds().0, 800.0, "the row of a material");
-    d.material(None);
-    d.take("A");
-    assert_eq!(d.feeds().0, 3000.0, "a tool without a maximum");
+    let mut d = start("A");
+    assert_eq!(d.feeds(), (4000.0, 1000.0), "a tool without a maximum");
     d.take("P");
-    assert_eq!(d.feeds(), (1600.0, 1600.0), "another tool, and its plunge feed of 2250");
+    assert_eq!(d.feeds(), (1600.0, 1000.0), "another tool");
+    let mut d = start("P");
+    assert_eq!(d.feeds(), (1600.0, 1600.0), "and its plunge feed of 2250");
     d.edit("P", |t| t.max_chip_load = Some(0.02));
     assert_eq!(d.feeds(), (800.0, 800.0), "an edit of the maximum");
     d.edit("P", |t| t.max_chip_load = Some(0.005));
@@ -201,60 +206,37 @@ fn a_typed_feed_over_the_maximum_chip_load_is_a_finding() {
     assert_eq!(d.chip().map(|f| (f.factor, f.message)), Some(table), "0.2 is over 0.19 too: the worse one stands");
 }
 
-/// Somebody changed the numbers of an operation in the file: they win, and nothing goes up
-/// to what the file says was typed or what the tool gives.
+/// Somebody changed the numbers of an operation in the file: they stand, and nothing goes up
+/// from them. A file that nobody changed says the same as before.
 #[test]
-fn the_numbers_of_a_file_win_over_what_it_says_was_typed() {
-    let tools = [("T", mill(10.0, 4, 4000.0, 1200.0))];
-    let mut d = Doc::new(&tools);
+fn the_numbers_of_a_file_stand() {
+    let mut d = Doc::new(&[("T", mill(10.0, 4, 4000.0, 1200.0))]);
     d.add("2D Pocket", "T");
-    d.patch(json!({ "spindle_rpm": 4000.0, "feed": 1200.0 }));
-    let mut e = d.reopened(|op| {
-        op["spindle_rpm"] = json!(1000.0);
-        op["params"]["pocket"]["feed"] = json!(300.0);
-    });
-    e.material(Some(ALU));
-    assert_eq!((e.op().spindle_rpm, e.feeds().0), (Some(1000.0), 300.0), "a material without a row");
-    e.edit("T", |t| t.shank_len += 1.0);
-    e.edit("T", |t| t.diameter = 5.0);
-    assert_eq!((e.op().spindle_rpm, e.feeds().0), (Some(1000.0), 300.0), "a smaller tool");
-    // The speed alone: the feed is one for the speed that stands beside it now.
-    let mut e = d.reopened(|op| op["spindle_rpm"] = json!(1000.0));
-    e.material(Some(ALU));
-    assert_eq!((e.op().spindle_rpm, e.feeds()), (Some(1000.0), (1200.0, 300.0)));
-    // The feed alone, and a number that the file calls the tool's.
-    let mut e = d.reopened(|op| op["params"]["pocket"]["feed"] = json!(300.0));
-    e.material(Some(ALU));
-    assert_eq!((e.op().spindle_rpm, e.feeds().0), (Some(4000.0), 300.0));
-    let mut d = Doc::new(&tools);
-    d.add("2D Pocket", "T");
-    let mut e = d.reopened(|op| op["params"]["pocket"]["feed"] = json!(300.0));
-    assert_eq!((e.op().origins.of(Number::Feed), e.op().origins.of(Number::Plunge)), (Origin::Typed, Origin::Given));
-    e.material(Some(ALU));
-    assert_eq!(e.feeds().0, 300.0);
-    // A file that nobody changed says the same as before.
     assert_eq!(d.reopened(|_| {}).op(), d.op());
+    d.patch(json!({ "spindle_rpm": 4000.0, "feed": 1200.0 }));
+    assert_eq!(d.reopened(|_| {}).op(), d.op());
+    for (speed, feed) in [(Some(1000.0), Some(300.0)), (Some(1000.0), None), (None, Some(300.0))] {
+        let mut e = d.reopened(|op| {
+            if let Some(v) = speed {
+                op["spindle_rpm"] = json!(v);
+            }
+            if let Some(v) = feed {
+                op["params"]["pocket"]["feed"] = json!(v);
+            }
+        });
+        let stands = (Some(speed.unwrap_or(4000.0)), feed.unwrap_or(1200.0));
+        e.material(Some(ALU));
+        assert_eq!((e.op().spindle_rpm, e.feeds().0), stands, "a material without a row");
+        e.edit("T", |t| t.shank_len += 1.0);
+        e.edit("T", |t| t.diameter = 5.0);
+        assert_eq!((e.op().spindle_rpm, e.feeds().0), stands, "a smaller tool");
+    }
 }
 
-/// The table of the ceilings (docs/decisions/8151): each one goes with its cause, and the
-/// typed feed per tooth is there again, up to the number that the last change left.
+/// A limit holds a typed feed at the next change, and nothing takes it up again when the
+/// limit goes. Another machine alone moves no number.
 #[test]
-fn a_ceiling_holds_the_typed_feed_and_never_replaces_it() {
-    let small = Tool { cutting: vec![CuttingRow::plain(Some(STEEL), 12000.0, 120.0)], ..mill(3.0, 1, 12000.0, 120.0) };
-    let mut d = Doc::new(&[("D16", mill(16.0, 4, 2400.0, 800.0)), ("D3", small), ("D3B", mill(3.0, 4, 1000.0, 60.0))]);
-    d.material(Some(STEEL));
-    d.add("2D Pocket", "D16");
-    d.patch(json!({ "feed": 880.0 }));
-    d.take("D3");
-    assert_eq!(d.feeds().0, 120.0, "the chip table: its own 0.010 mm for its one tooth");
-    d.patch(json!({ "spindle_rpm": 6000.0 }));
-    assert_eq!(d.feeds().0, 120.0, "0.020 mm is inside the table at S6000, and 120 is the ceiling");
-    d.patch(json!({ "spindle_rpm": null }));
-    d.take("D16");
-    assert_eq!(d.feeds().0, 120.0, "0.0917 mm was typed: the ceiling holds it, not 0.010 mm");
-    let words = camcraft_app::operation::feed_hold::words(&d.w, &d.op(), &d.tool("D16"));
-    assert_eq!(words.as_deref(), Some("typed feed 880, held at 120 (type again to raise)"));
-    // The limit of a machine goes with the machine, and moves nothing by itself.
+fn a_limit_that_goes_raises_nothing() {
     let mut d = Doc::new(&[("T", mill(10.0, 4, 4000.0, 1200.0)), ("U", mill(10.0, 2, 4000.0, 1200.0))]);
     d.add("2D Pocket", "T");
     d.patch(json!({ "feed": 1000.0 }));
@@ -264,9 +246,9 @@ fn a_ceiling_holds_the_typed_feed_and_never_replaces_it() {
     assert_eq!(d.feeds().0, 400.0, "0.0625 mm for two teeth is F500: the axis holds 400");
     d.machine(None, None);
     d.take("T");
-    assert_eq!(d.feeds().0, 400.0, "F1000 up to the ceiling");
+    assert_eq!(d.feeds().0, 400.0, "four teeth, and no more than what stands");
     d.edit("T", |t| (t.rpm, t.feed) = (1000.0, 300.0));
-    assert_eq!(d.feeds().0, 250.0, "0.0625 mm at S1000: what was typed still counts");
+    assert_eq!(d.feeds().0, 100.0, "a quarter of the speed");
 }
 
 /// Generate takes the numbers that stand on the page. A machine that is loaded between two
@@ -282,7 +264,7 @@ fn a_machine_between_two_generates_changes_no_number() {
     run(&mut d);
     d.machine(None, Some(9000.0));
     let words = camcraft_app::operation::feed_hold::words(&d.w, &d.op(), &d.tool("T"));
-    assert_eq!(words.as_deref(), Some("feed 1200 mm/min is from another machine: 3000 here"));
+    assert_eq!(words.as_deref(), Some("the tool gives feed 3000 mm/min (type it or use the suggestion)"));
     run(&mut d);
     assert_eq!(d.feeds(), (1200.0, 750.0));
     let e = model::find_by_name(&d.w, "Op").expect("op");
@@ -290,40 +272,18 @@ fn a_machine_between_two_generates_changes_no_number() {
     assert_eq!(top, 1200.0, "the path runs what the page shows");
 }
 
-/// A project of before: the meaning of its speed is worked out at the first change and
-/// kept, also where that change moves no number.
+/// A project of before, and a typed speed on another diameter: its surface speed stays, down.
 #[test]
-fn the_first_change_of_an_old_file_keeps_what_its_speed_means() {
+fn an_old_file_keeps_its_surface_speed_on_a_wider_tool() {
     let mut d = Doc::new(&[("T", mill(10.0, 4, 6000.0, 1200.0))]);
     d.add("2D Pocket", "T");
     d.patch(json!({ "spindle_rpm": 4000.0, "feed": 800.0 }));
     let mut d = d.reopened(|op| drop(op.remove("origins")));
     assert!(d.op().origins.is_empty());
-    d.edit("T", |t| t.diameter = 5.0);
-    assert_eq!((d.op().spindle_rpm, d.feeds().0), (Some(4000.0), 800.0), "S8000 is not taken");
-    d.edit("T", |t| t.diameter = 10.0);
-    assert_eq!((d.op().spindle_rpm, d.feeds().0), (Some(4000.0), 800.0), "the first tool again");
     d.edit("T", |t| t.diameter = 20.0);
     assert_eq!((d.op().spindle_rpm, d.feeds().0), (Some(2000.0), 400.0));
-}
-
-/// The speed that a change left, typed again: it means the surface speed on the tool of now,
-/// and not the one that was typed before.
-#[test]
-fn a_speed_that_is_typed_again_ends_what_was_typed_before() {
-    for again in [false, true] {
-        let mut d = Doc::new(&[("D25", mill(25.0, 2, 2292.0, 500.0)), ("D5", mill(5.0, 2, 9000.0, 500.0))]);
-        d.add("2D Pocket", "D5");
-        d.patch(json!({ "spindle_rpm": 3500.0 }));
-        d.machine(Some(2600.0), None);
-        d.edit("D5", |t| t.diameter = 5.5);
-        assert_eq!(d.op().spindle_rpm, Some(2600.0), "held to the machine");
-        if again {
-            d.patch(json!({ "spindle_rpm": 2600.0 }));
-        }
-        d.take("D25");
-        assert_eq!(d.op().spindle_rpm, Some(if again { 572.0 } else { 700.0 }), "typed again: {again}");
-    }
+    d.edit("T", |t| t.diameter = 5.0);
+    assert_eq!((d.op().spindle_rpm, d.feeds().0), (Some(2000.0), 400.0), "a smaller one raises none");
 }
 
 struct Client(Server, i64);

@@ -3,7 +3,7 @@
 //! go with their tool, and a suggestion keeps what the other feeds were typed for.
 //!
 //! Gate map: covers app::commands::tool (ChangeTool, hold, clamp), app::operation
-//! (numbers, number_records, tool_seed), app::commands (follow, ApplyCuttingData).
+//! (numbers, landing, tool_seed), app::commands (follow, ApplyCuttingData).
 //! Provenance: our own tests; F = fz z n of any machining handbook.
 
 use camcraft_app::commands::{AddTool, ApplyCuttingData, ChangeTool, CreateOperation, CreateSetup, DuplicateTool, EditOperationLinks, EditOperationParams, GenerateOperation, History, LoadMachine, SetSetupMachine, SetStock, SetStockMaterial};
@@ -84,11 +84,9 @@ impl Doc {
 
     fn change(&self, name: &str, edit: impl FnOnce(&mut Tool)) -> Result<ChangeTool, String> {
         // The door of a speed alone: the row of the operation page, a patch with an rpm.
-        let was = self.tool(name);
-        let mut t = was.clone();
+        let mut t = self.tool(name);
         edit(&mut t);
-        let t = camcraft_app::cutting_rows::speed_alone(&was, t, true);
-        ChangeTool::new(&self.w, name, t).map_err(|e| e.to_string())
+        ChangeTool::speed_alone(&self.w, name, t, true).map_err(|e| e.to_string())
     }
 
     /// The edit, and the line that it says.
@@ -222,8 +220,8 @@ fn a_held_pair_over_the_table_still_refuses_the_edit() {
     assert_eq!(d.tool("T"), before);
     let mut d = Doc::new(&[("T", row(3000.0))], Some(ALU), Some(10000.0));
     d.add("2D Pocket", "T");
-    let why = d.change("T", |t| t.cutting[0].feed = 9000.0).err().expect("the feed that lands is judged, not the one of before");
-    assert!(why.contains("Op runs 1500 at the held 10000 rpm"), "{why}");
+    d.edit("T", |t| t.cutting[0].feed = 9000.0);
+    assert_eq!(d.feeds().0, 500.0, "the feed that lands is judged: the operation does not go up with its tool");
     d.edit("T", |t| t.shank_len += 5.0);
     assert_eq!(d.feeds().0, 500.0, "0.0125 is inside the table");
 }
@@ -339,16 +337,15 @@ fn a_tool_that_is_added_is_held_with_its_row() {
 }
 
 /// A tool states a speed and a feed per tooth: its speed alone, edited inside the limits,
-/// takes its feed along, up and down, in the tool and in a row. An operation that nobody
-/// typed a feed of follows.
+/// takes its feed along, up and down, in the tool and in a row. An operation follows down.
 #[test]
 fn the_speed_of_a_tool_alone_takes_its_feed_along() {
     let tool = with(mill(6.0, 2, 12000.0, 1200.0), &[CuttingRow::plain(Some(STEEL), 3000.0, 150.0)]);
     let mut d = Doc::new(&[("T", tool)], None, None);
     d.add("2D Pocket", "T");
-    for (rpm, feeds) in [(6000.0, (600.0, 150.0)), (9000.0, (900.0, 225.0))] {
+    for (rpm, feed) in [(6000.0, 600.0), (9000.0, 900.0)] {
         d.edit("T", |t| t.rpm = rpm);
-        assert_eq!((d.tool("T").feed, d.feeds()), (feeds.0, feeds), "S{rpm}");
+        assert_eq!((d.tool("T").feed, d.feeds()), (feed, (600.0, 150.0)), "S{rpm}");
     }
     d.material(Some(STEEL));
     d.edit("T", |t| t.cutting.iter_mut().filter(|r| r.material == Some(STEEL)).for_each(|r| r.rpm = 1500.0));

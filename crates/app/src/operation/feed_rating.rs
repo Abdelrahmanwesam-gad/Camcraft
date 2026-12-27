@@ -195,19 +195,19 @@ pub fn problems(world: &World) -> Vec<String> {
 }
 
 /// A post writes whole mm/min, so a feed under 1 becomes F0 or a higher feed. One
-/// that was made from the feed of a tool or from a typed one, for a much lower
-/// speed, is named here; one that the user typed is his.
+/// that the program made, for a much lower speed, is named here; one that the user
+/// typed is his.
 fn too_small(world: &World, unit: Unit) -> Vec<String> {
     let u = per_minute(unit);
     let mut said = Vec::new();
     for (name, e) in crate::posting::program_ops(world).unwrap_or_default() {
         let Some(op) = model::operation_of(world, &e).filter(|op| !op.origins.is_empty()) else { continue };
         let Some(tool) = model::find_by_name(world, &op.tool).and_then(|t| model::tool_of(world, &t)) else { continue };
-        if !crate::posting::spins_spindle(tool.kind) || tool.turning.is_some() || crate::posting::feed_depends_on_spindle(&op.params, Some(tool.kind)) {
+        if !crate::posting::spins_spindle(tool.kind) || super::chip_limit::of_a_lathe(tool.kind) || crate::posting::feed_depends_on_spindle(&op.params, Some(tool.kind)) {
             continue;
         }
         for (what, v) in super::cut_feeds::feeds(&op.params) {
-            let made = super::numbers::is_given(&op, what) || op.origins.intent(&super::numbers::key(what)).is_some_and(|i| v < i.typed - 1e-6);
+            let made = super::numbers::is_given(&op, what);
             // A drill runs its plunge feed alone.
             let runs = !matches!(op.params, OpParams::Drill { .. }) || what == "plunge feed";
             if made && runs && v > 0.0 && v < 1.0 {
