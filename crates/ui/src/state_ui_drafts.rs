@@ -237,6 +237,8 @@ pub struct OpUi {
     /// Who gave each number of the draft, and of the operation as it was last read.
     pub marks: NumberOrigins,
     pub stored_marks: NumberOrigins,
+    /// The user gave a number since the others were worked out.
+    pub(crate) follow: bool,
     /// The operation as the draft last read it: what differs from it is an
     /// edit of the user (`op_draft`).
     pub base: Option<Box<crate::op_draft::Fields>>,
@@ -263,6 +265,7 @@ impl Default for OpUi {
             typed: Default::default(),
             marks: NumberOrigins::default(),
             stored_marks: NumberOrigins::default(),
+            follow: false,
             base: None,
             entity: None,
             start_exit_pick: None,
@@ -307,6 +310,7 @@ impl OpUi {
             typed: Default::default(),
             marks: op.origins.clone(),
             stored_marks: op.origins.clone(),
+            follow: false,
             base: Some(Box::new(crate::op_draft::Fields::of(op))),
             entity: None,
             start_exit_pick: None,

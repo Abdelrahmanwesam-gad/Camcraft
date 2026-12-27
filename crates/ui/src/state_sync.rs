@@ -132,6 +132,7 @@ impl State {
             _ => String::new(),
         };
         if self.op_synced == (ident.clone(), self.doc_version) {
+            self.follow_typed();
             return;
         }
         self.park_left_page();

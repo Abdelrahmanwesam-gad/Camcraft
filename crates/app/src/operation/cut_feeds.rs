@@ -14,7 +14,7 @@ const SHARES: [(Number, f64); 2] = [(Number::Plunge, PLUNGE_SHARE), (Number::Ret
 /// No number of `p` that is `made` from the cutting feed is over its share of the cutting
 /// feed that `p` runs, rounded down. It only goes down. A Drill runs one feed, and a
 /// Thread the one that its tool states.
-pub(super) fn hold_to_share(p: &mut OpParams, made: impl Fn(Number) -> bool) {
+pub(crate) fn hold_to_share(p: &mut OpParams, made: impl Fn(Number) -> bool) {
     if matches!(p, OpParams::Drill { .. } | OpParams::Thread { .. }) {
         return;
     }

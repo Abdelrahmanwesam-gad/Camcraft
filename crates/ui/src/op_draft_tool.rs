@@ -111,6 +111,7 @@ impl State {
     pub(super) fn put_on_page(&mut self, shown: Shown) {
         let ui = &mut self.op_ui;
         ui.take_fields(shown.fields);
+        ui.follow = false;
         (ui.typed, ui.marks) = (shown.typed, shown.marks);
         let (tool, spindle_rpm, feed) = (ui.tool.clone(), ui.own_speed(), main_feed(ui.params()));
         ui.kept = shown.words.map(|words| Kept { words, tool, spindle_rpm, feed });
@@ -118,12 +119,23 @@ impl State {
 
     /// The numbers of the draft for its tool, its speed and the document of now.
     fn work_out_draft(&mut self) {
+        self.op_ui.follow = false;
         let Some(op) = op_of(self, &self.op_ui.name) else { return };
         match self.over_the_document(&self.op_ui, &op) {
             Some(shown) => self.put_on_page(shown),
             // Back on what the document has.
             None => self.op_ui.kept = None,
         }
+    }
+
+    /// The numbers that nobody typed go with one that the user typed since the last look:
+    /// the plunge feed with the cutting feed. Did it look again?
+    pub(crate) fn follow_typed(&mut self) -> bool {
+        let again = self.op_ui.follow;
+        if again {
+            self.work_out_draft();
+        }
+        again
     }
 
     /// Put `tool` in the draft, with the numbers that it brings and those that

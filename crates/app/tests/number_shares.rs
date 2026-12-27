@@ -342,7 +342,8 @@ fn the_material_of_the_document_states_no_speed() {
 /// was a pocket with a higher one, and its plunge feed goes with it.
 #[test]
 fn another_kind_does_not_get_the_feed_of_the_one_before() {
-    let mut d = Doc::with(mill(10.0, 4, 5800.0, 3000.0), "2D Pocket");
+    let mut d = Doc::with(Tool { diameter: 10.0, ..shipped("BN-1000") }, "2D Pocket");
+    assert_eq!(d.feeds(), (1200.0, 300.0));
     d.machine("mill", None, None, Some(400.0));
     d.h.execute(&d.w, ChangeOperationKind::new(&d.w, "Op", ordinal("3D Finish")).expect("another kind"));
     assert_eq!(d.feeds(), (400.0, 100.0));

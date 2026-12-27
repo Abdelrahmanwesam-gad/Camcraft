@@ -15,7 +15,8 @@ use flecs_ecs::prelude::World;
 use super::{Changed, fit_steps, line, said, tool_named};
 use crate::operation::OpParams;
 use crate::operation::numbers::{self, Cut, SPEED, Stood};
-use crate::operation::origins::{self, Number, NumberOrigins};
+use crate::operation::cut_feeds::hold_to_share;
+use crate::operation::origins::{self, Number, NumberOrigins, Origin};
 use crate::schema::Operation;
 use crate::tools::Tool;
 
@@ -119,6 +120,7 @@ pub fn on_page(world: &World, stored: &Operation, typed: &Typed, page: &Operatio
     };
     let mut out = numbers::at(&op, spindle, &to, (follows, other_tool), &stood);
     out.speed = moved;
+    hold_to_share(&mut out.params, |n| op.origins.of(n) == Origin::Given);
     let kept = if other_tool { line(&said(world, stored, &out, &to, gave_way)) } else { None };
     Changed { params: out.params, spindle_rpm: out.spindle_rpm, origins: out.origins, kept }
 }

@@ -86,6 +86,10 @@ pub(super) fn operation_page(ui: &mut Ui, state: &mut State, name: &str, pal: &T
     super::issues_card::refusal_field::pump(ui.ctx(), state, name); // #6442: a Show field click
     keys::mark(ui.ctx(), state, name);
     draw_page(ui, state, name, pal);
+    // The numbers that nobody typed go with the one that was typed: draw them too.
+    if state.follow_typed() {
+        ui.ctx().request_repaint();
+    }
     keys::note(ui, state, pane);
 }
 

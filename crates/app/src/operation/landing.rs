@@ -132,7 +132,6 @@ pub(crate) fn at<'a>(op: &Operation, spindle: Option<f64>, to: &Cut<'_>, follow:
             *f = m.now;
         }
     });
-    hold_to_share(&mut out.params, |n| op.origins.of(n) == Origin::Given);
     out
 }
 

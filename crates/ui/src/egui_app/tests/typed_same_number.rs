@@ -201,3 +201,26 @@ fn a_typed_surface_speed_is_rounded_down() {
     let op = model::find_by_name(&st.world, "Op").and_then(|e| model::operation_of(&st.world, &e)).expect("op");
     assert_eq!(op.spindle_rpm, Some(4774.0), "what the post writes");
 }
+
+/// A feed that is typed by key: the plunge feed that nobody typed shows its quarter of it
+/// before Apply, in its own field, and a Drill shows one feed.
+#[test]
+fn the_field_of_the_plunge_feed_follows_the_typed_feed() {
+    for (kind, tool, row) in [("2D Pocket", "EM-0600-4FL", "Feed"), ("2D Contour", "EM-0600-4FL", "Feed"), ("Face", "EM-0600-4FL", "Feed"), ("3D Finish", "BN-0600", "Feed"), ("Trochoidal slot", "EM-0600-4FL", "Cutting feed")] {
+        let mut h = section(kind, tool, SEC_FEEDS);
+        let field = h.get_by_role_and_label(Role::SpinButton, row);
+        field.focus();
+        field.type_text("203");
+        h.key_press(Key::Enter);
+        h.run();
+        let shows = |h: &Harness<'static, State>, row: &str| h.get_by_role_and_label(Role::SpinButton, row).value().unwrap_or_default();
+        assert!(shows(&h, "Plunge feed").starts_with("50"), "{kind}: {}", shows(&h, "Plunge feed"));
+        if kind == "Trochoidal slot" {
+            assert!(shows(&h, "Return feed").starts_with("406"), "{}", shows(&h, "Return feed"));
+        }
+        let shown = h.state().op_ui.params.clone();
+        apply(&mut h);
+        let op = model::find_by_name(&h.state().world, "Op").and_then(|e| model::operation_of(&h.state().world, &e)).expect("op");
+        assert_eq!((op.params, op.origins.of(Number::Plunge)), (shown, Origin::Given), "{kind}");
+    }
+}

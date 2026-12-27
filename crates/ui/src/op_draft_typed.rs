@@ -127,6 +127,7 @@ impl OpUi {
         for what in names {
             self.typed.give(what, page, stored, &self.stored_marks);
             self.marks.state(what);
+            self.follow = true;
         }
     }
 

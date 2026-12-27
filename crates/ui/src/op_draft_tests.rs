@@ -345,6 +345,7 @@ fn review_s12_undo_delete_restores_pending_values() {
     if let OpParams::Pocket { feed, .. } = &mut *state.op_ui.by_user() {
         *feed = 137.0;
     }
+    state.sync_ops_ui(); // the plunge feed goes with it
     let pending = state.op_ui.params.clone();
     assert_ne!(initial, pending);
     run(&mut state, CommandKind::DeleteOperation("Rough".into()));
