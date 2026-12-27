@@ -7,8 +7,10 @@
 use std::collections::BTreeMap;
 
 use camcraft_gcode::{DReading, Dialect, ParseOptions, ReferencePositions, SpindleDir};
-use camcraft_sim::cl::Move;
+use camcraft_sim::cl::{Move, MoveKind};
 use camcraft_sim::geometry::Point3;
+
+use super::height::Heights;
 
 /// One section of the program: one tool, one work offset.
 #[derive(Clone, Debug)]
@@ -26,6 +28,9 @@ pub struct Section {
     /// A move whose start or end this run cannot know: a G28, G30 or
     /// G53 move in an offset with no `--wcs`, and the move after it.
     pub skip: Vec<bool>,
+    /// A feed that can go along Z from a height that this run cannot know
+    /// (#7967, `height`): the entry check names it as not judged.
+    pub blind: Vec<bool>,
     /// The A index (degrees) of an indexed 4th axis while the section ran (#5091), when it
     /// is not 0. Its moves are then in the part frame, each with its tool axis (`Move::axis`):
     /// the stock and limit checks judge them (#5120), the fixture and model checks leave the
@@ -35,6 +40,23 @@ pub struct Section {
     /// `Off` is the state before the first spindle word, after `M5` and after a tool
     /// change `M6` until the next `M3` or `M4` (RS-274/NGC §3.7.3).
     pub spindle_dir: SpindleDir,
+    /// The whole length of the tool, mm (#9060): the gauge line is this far over the tip.
+    /// `None` where it is not stated; [`super::gauge::settle`] gives it.
+    pub length: Option<f64>,
+    /// For each move, whether the Z of its start and of its end is a place of the gauge line
+    /// (`G28`, `G30`, `G53`; `ParsedSection::machine_z`), not of the tip.
+    pub gauge: Vec<[bool; 2]>,
+}
+
+impl Section {
+    /// How far the gauge line is over the points of the moves (#9060): the length of the tool.
+    /// With no known length it is zero where each judged move only states the gauge line, and
+    /// `None` elsewhere.
+    #[must_use]
+    pub fn lift(&self) -> Option<f64> {
+        let only_gauge = || self.gauge.iter().zip(&self.skip).all(|(g, skip)| *skip || *g == [true, true]);
+        self.length.or_else(|| only_gauge().then_some(0.0))
+    }
 }
 
 /// The parsed program.
@@ -74,7 +96,7 @@ impl Program {
 }
 
 /// The text of one NC line in capitals, comments removed.
-fn code(line: &str) -> String {
+pub(super) fn code(line: &str) -> String {
     let mut text = String::new();
     let mut depth = 0usize;
     for c in line.chars() {
@@ -90,7 +112,7 @@ fn code(line: &str) -> String {
 }
 
 /// The G words of one NC line, comments removed.
-fn g_words(line: &str) -> Vec<f64> {
+pub(super) fn g_words(line: &str) -> Vec<f64> {
     let text = code(line);
     let mut out = Vec::new();
     let mut rest = text.as_str();
@@ -137,7 +159,7 @@ pub fn read_with(
     let cutter_radii = comp.map(|(reading, tools)| reading.radii(tools)).unwrap_or_default();
     // The parse below gets the caller's passive M codes and indexed A axis.
     let parse_with = |text: &str, options: &ParseOptions| {
-        camcraft_gcode::parse_with(text, &ParseOptions { passive_m: passive_m.to_vec(), indexed_a, cutter_radii: cutter_radii.clone(), ..options.clone() })
+        camcraft_gcode::parse_with(text, &ParseOptions { passive_m: passive_m.to_vec(), indexed_a, cutter_radii: cutter_radii.clone(), keep_nose_moves: true, ..options.clone() })
     };
     let mut references = ReferencePositions {
         g28: Some(Point3::ZERO),
@@ -167,6 +189,7 @@ pub fn read_with(
     // The end of the last move is a point that this run cannot know.
     let mut end_unknown = false;
     let mut last_frame: Option<(u8, Option<[f64; 3]>)> = None;
+    let mut heights = Heights::new(&source);
     for s in parsed.sections {
         let offset = s.work_offset.number();
         // The origin that the parser used: `--wcs` or a program G10 L2.
@@ -178,10 +201,13 @@ pub fn read_with(
         }
         last_frame = Some((offset, origin));
         let mut skip = Vec::with_capacity(s.toolpath.moves.len());
-        for line in &s.move_lines {
+        let mut blind = Vec::with_capacity(s.toolpath.moves.len());
+        for (k, line) in s.move_lines.iter().enumerate() {
             let reference = words_at(*line).iter().any(|g| [28.0, 30.0, 53.0].contains(g));
             let here = origin.is_none() && reference;
             skip.push(here || end_unknown);
+            let feed = s.toolpath.moves.get(k).is_none_or(|mv| mv.kind != MoveKind::Rapid && mv.arc.is_none());
+            blind.push(heights.take(*line, feed, end_unknown, here));
             end_unknown = here;
         }
         sections.push(Section {
@@ -191,8 +217,11 @@ pub fn read_with(
             moves: s.toolpath.moves,
             lines: s.move_lines,
             skip,
+            blind,
             index_a: s.index_a,
             spindle_dir: s.spindle_dir,
+            length: None,
+            gauge: s.machine_z,
         });
     }
     // The first move starts where the machine stands. Only `--start` says
@@ -202,14 +231,15 @@ pub fn read_with(
     // `--start` is in the work frame: it cannot start a part-frame move (#5091).
     let first = sections.iter_mut().find_map(|s| {
         let at = (s.lines.first().copied()?, s.skip.first().copied().unwrap_or(true) || s.index_a.is_some());
-        s.moves.first_mut().map(|m| (m, at))
+        s.moves.first_mut().zip(s.blind.first_mut()).zip(s.gauge.first_mut()).map(|m| (m, at))
     });
-    if let Some((mv, (line, skip))) = first {
+    if let Some((((mv, blind), gauge), (line, skip))) = first {
         let why = if start.is_none() { Some(NO_START) } else { start_refusal(&source, line, mv, skip) };
         match (start, why) {
-            (Some(at), None) => mv.from = Point3::new(at[0], at[1], at[2]),
+            // `--start` states the height that the first move starts from.
+            (Some(at), None) => (mv.from, *blind, gauge[0]) = (Point3::new(at[0], at[1], at[2]), false, false),
             (_, why) => {
-                mv.from = mv.to;
+                (mv.from, gauge[0]) = (mv.to, gauge[1]);
                 mv.arc = None;
                 first_sweep = Some((line, why.unwrap_or(NO_START)));
             }
@@ -222,7 +252,7 @@ pub fn read_with(
 const NO_START: &str = "no --start is given";
 
 /// Whether `text` (from [`code`]) has the axis word `letter` with a value.
-fn has_axis(text: &str, letter: char) -> bool {
+pub(super) fn has_axis(text: &str, letter: char) -> bool {
     text.char_indices().any(|(i, c)| {
         c == letter && text[i + c.len_utf8()..].trim_start().starts_with(|d: char| d.is_ascii_digit() || matches!(d, '-' | '+' | '.'))
     })

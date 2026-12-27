@@ -67,6 +67,7 @@ pub fn op_hits_at(
     let neck = crate::tool_cutter::neck_of(world, &tool_entity, &tool);
     let (tool, body) =
         crate::tool_body::judged(world, &tool_entity, tool).map_err(|e| format!("tool {}: {e}", op.tool))?;
+    let tool = operation::planned_tool(tool, &op.params); // #8826
     let neck = camcraft_tools::neck::shank_with_body(&stored, body.as_ref(), neck);
     // `boxes_for` already folds in the machine-derived table, so empty
     // lists mean no steel this op could strike at all.
@@ -101,6 +102,11 @@ pub fn op_hits_at(
     let geom = crate::undercut::fixture_geom(&tool);
     let mut hits = padded_hits(path, (&geom, &holder), &wh, spindle, meshes, (operation::GOUGE_TOL, swell));
     for w in operation::picked_tool_steel_hits(world, op, path, &tool, (turning, fixed))? {
+        if !hits.contains(&w) { hits.push(w); }
+    }
+    // #8352: the turning tool's cutting footprint on every move - the
+    // nose below its centre, the steel that turns with the part revolved.
+    for w in operation::lathe_footprint_steel_hits(world, op, path, &tool, (turning, fixed)).map_err(|e| format!("tool {}: {e}", op.tool))? {
         if !hits.contains(&w) { hits.push(w); }
     }
     // #1037: a lathe holder body against the same steel - the chuck
@@ -200,7 +206,8 @@ pub(crate) fn live_messages(
         .zip(names.into_iter().zip(saw_move))
         .map(|(hit, (names, saw_move))| match hit {
             Warning::FixtureHit { at, .. } => {
-                let message = hit_message(hit, &names, can_be_joint, saw_move);
+                let hole = crate::verify::clearance::hole_for_move(path, *at);
+                let message = hit_message(hit, &names, can_be_joint, saw_move, hole);
                 match picks.as_ref().and_then(|links| links.role(*at)) {
                     Some(role) => format!("{} {} point: {message}", op.params.kind().info().label, role.word()),
                     None => message,
@@ -211,13 +218,17 @@ pub(crate) fn live_messages(
         .collect()
 }
 
-fn hit_message(hit: &Warning, names: &[String], can_be_joint: bool, saw_move: bool) -> String {
+fn hit_message(hit: &Warning, names: &[String], can_be_joint: bool, saw_move: bool, hole: Option<usize>) -> String {
+    let suffix = match hole {
+        Some(h) => format!(", hole {h}"),
+        None => String::new(),
+    };
     if !names.is_empty() {
-        format!("{hit} ({})", names.join(", "))
+        format!("{hit} ({}{suffix})", names.join(", "))
     } else if can_be_joint && !saw_move {
-        format!("{hit} (joint hit from two or more fixtures)")
+        format!("{hit} (joint hit from two or more fixtures{suffix})")
     } else {
-        format!("{hit} (fixture unknown)")
+        format!("{hit} (fixture unknown{suffix})")
     }
 }
 
@@ -360,8 +371,8 @@ mod tests {
     #[test]
     fn only_a_complete_replay_without_a_singleton_hit_can_report_joint_attribution() {
         let hit = Warning::FixtureHit { at: 3, fixture_part: FixturePart::Holder };
-        assert!(hit_message(&hit, &[], true, false).ends_with("(joint hit from two or more fixtures)"));
-        assert!(hit_message(&hit, &[], false, false).ends_with("(fixture unknown)"));
-        assert!(hit_message(&hit, &[], true, true).ends_with("(fixture unknown)"));
+        assert!(hit_message(&hit, &[], true, false, None).ends_with("(joint hit from two or more fixtures)"));
+        assert!(hit_message(&hit, &[], false, false, None).ends_with("(fixture unknown)"));
+        assert!(hit_message(&hit, &[], true, true, None).ends_with("(fixture unknown)"));
     }
 }

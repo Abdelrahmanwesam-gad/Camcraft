@@ -64,6 +64,8 @@ mod f0_plunge_rest_rough;
 mod f0_pocket3d_air_band;
 #[path = "../pocket3d_air_thin_stock.rs"]
 mod f0_pocket3d_air_thin_stock;
+#[path = "../pocket3d_helix_island.rs"]
+mod f0_pocket3d_helix_island;
 #[path = "../pocket3d_open_side.rs"]
 mod f0_pocket3d_open_side;
 #[path = "../pocket3d_pass_start.rs"]
@@ -100,6 +102,8 @@ mod f0_post_serves_plasma;
 mod f0_post_source;
 #[path = "../post_spindle_rule_all.rs"]
 mod f0_post_spindle_rule_all;
+#[path = "../pattern_ahead.rs"]
+mod f0_pattern_ahead;
 #[path = "../post_unit_word.rs"]
 mod f0_post_unit_word;
 #[path = "../posting.rs"]

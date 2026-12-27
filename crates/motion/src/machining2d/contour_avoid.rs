@@ -107,9 +107,9 @@ fn contour_impl_avoid(
     let lad = match part {
         None => Ladder::uniform(&flat, band.loops.len()),
         Some((f, bodies, true)) => {
-            ladder_picked(&band.plan, f, bodies, &flat, p.top_z, r, p.stock_to_leave, &mut sink.lead_notes)
+            ladder_picked(&band.plan, f, bodies, &flat, p.top_z, r, p.stock_to_leave, &mut sink.lead_notes)?
         }
-        Some((f, bodies, false)) => ladder(&band.plan, f, bodies, &flat, p.top_z, r, p.stock_to_leave, &mut sink.lead_notes),
+        Some((f, bodies, false)) => ladder(&band.plan, f, bodies, &flat, p.top_z, r, p.stock_to_leave, &mut sink.lead_notes)?,
     };
     match part {
         Some((f, _, true)) => picked_law(&band.plan, f, &flat, &lad, d, p.side)?,
@@ -122,6 +122,7 @@ fn contour_impl_avoid(
             sink.lead_notes.join("; ")
         )));
     }
+    super::contour_part_gap::say_part_gaps(&mut sink.lead_notes, std::slice::from_ref(region), p);
     let mut b = PathBuilder::approached(Point3::new(0.0, 0.0, p.clearance_z));
     emit_band_avoid(&mut b, &band, p, &lad, pick, exit, avoid, &mut sink)?;
     let cur = b.at();

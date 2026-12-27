@@ -20,6 +20,8 @@ mod f0_update_check;
 mod f0_update_model_stock_copies;
 #[path = "../v_carve_op.rs"]
 mod f0_v_carve_op;
+#[path = "../vault_auto_depth.rs"]
+mod f0_vault_auto_depth;
 #[path = "../vendor_tool_body.rs"]
 mod f0_vendor_tool_body;
 #[path = "../verify.rs"]
@@ -112,6 +114,8 @@ mod f0_wire_taper;
 mod f0_wire_taper_angle;
 #[path = "../wire_taper_chord.rs"]
 mod f0_wire_taper_chord;
+#[path = "../wire_thread_outside.rs"]
+mod f0_wire_thread_outside;
 #[path = "../wire_tool.rs"]
 mod f0_wire_tool;
 #[path = "../wire_verify.rs"]
