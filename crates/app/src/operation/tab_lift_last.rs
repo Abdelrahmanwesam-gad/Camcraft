@@ -14,7 +14,7 @@
 use camcraft_tools::holder_profile::HolderStack;
 
 use crate::cl::{Move, TiltedFrame, Toolpath};
-use crate::fixture::{FixtureBox, MeshedFixture};
+use crate::fixture::MeshedFixture;
 use crate::geometry::Point3;
 use crate::machine::AxisLimits;
 use crate::machining2d::{ARC_FIT_TOL, TabLift};
@@ -45,12 +45,12 @@ pub(super) struct Judge<'a> {
     pub swell: f64,
 }
 
-/// Can the steel round a path of `params` not be read here? A fixture without a
-/// solid, and a posed path on nested rotaries: these turn the steel, and only the
-/// post reads it that way (#1973).
-pub(super) fn unread(params: &OpParams, rotaries: Option<&(String, Vec<AxisLimits>)>, steel: &[FixtureBox], unread: &[String]) -> bool {
-    let nested = rotaries.is_some_and(|(_, axes)| axes.iter().filter(|a| a.turns_part != Some(false)).count() > 1);
-    !unread.is_empty() || nested && !steel.is_empty() && turns_work(params)
+/// Does an axis of the machine turn the work of a path of `params`? The steel that
+/// stands is then not where the frame of the part has it, and no law reads a single
+/// such axis that way (#1973 reads a nested pair, in the post only). So no rapid of
+/// such a path rises, also with no steel yet: a fixture is no part of the stamp.
+pub(super) fn turned(params: &OpParams, axes: &[AxisLimits]) -> bool {
+    turns_work(params) && axes.iter().any(|a| a.rotary && a.turns_part != Some(false))
 }
 
 /// The protected items as a raised rapid must clear them.
@@ -121,25 +121,18 @@ mod tests {
     use super::*;
     use crate::operation::{OpType, Tilt, seed_params};
 
-    /// Nested rotaries turn the steel of a posed path only, and with no steel there
-    /// is nothing to read.
+    /// An axis that turns the work, alone or not, and a posed path.
     #[test]
-    fn a_posed_path_on_nested_rotaries_is_not_read() {
+    fn a_posed_path_on_an_axis_that_turns_the_work_is_not_read() {
         let flat = seed_params(OpType::Contour.ordinal());
         let mut posed = flat.clone();
         if let OpParams::Contour { tilt, .. } = &mut posed {
             *tilt = Some(Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [0.0; 3] });
         }
-        let axis = |turns| AxisLimits { rotary: true, turns_part: turns, ..Default::default() };
-        let (two, one) = (("m".to_owned(), vec![axis(Some(true)), axis(None)]), ("m".to_owned(), vec![axis(Some(true)), axis(Some(false))]));
-        let p = Point3::new(0.0, 0.0, 0.0);
-        let steel = [FixtureBox { min: p, max: p }];
-        let none: [String; 0] = [];
-        assert!(unread(&posed, Some(&two), &steel, &none));
-        assert!(!unread(&posed, Some(&one), &steel, &none));
-        assert!(!unread(&posed, Some(&two), &[], &none));
-        assert!(!unread(&flat, Some(&two), &steel, &none));
-        assert!(!unread(&posed, None, &steel, &none));
-        assert!(unread(&flat, None, &[], &["Clamp".to_owned()]));
+        let axis = |rotary, turns| AxisLimits { rotary, turns_part: turns, ..Default::default() };
+        for (axes, turns) in [(vec![axis(true, Some(true))], true), (vec![axis(true, None)], true), (vec![axis(false, None), axis(true, Some(false))], false), (vec![], false)] {
+            assert_eq!(turned(&posed, &axes), turns, "{axes:?}");
+            assert!(!turned(&flat, &axes));
+        }
     }
 }

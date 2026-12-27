@@ -11,17 +11,37 @@
 
 use std::hash::Hasher;
 
-use super::OpParams;
+use flecs_ecs::prelude::World;
+
+use super::{OpParams, Operation};
 
 /// Whether this op is a 2D Contour with tabs.
 pub(super) fn applies(params: &OpParams) -> bool {
     matches!(params, OpParams::Contour { tab_count, .. } if *tab_count > 0)
 }
 
-/// Write the #8648 salt into `h` where [`applies`] holds.
-pub(in crate::operation) fn write(params: &OpParams, h: &mut std::hash::DefaultHasher) {
+/// Write the #8648 salt into `h` where [`applies`] holds, and if an axis of the
+/// machine turns the work of the path: no rapid rises then.
+pub(in crate::operation) fn write(world: &World, setup: Option<&str>, params: &OpParams, h: &mut std::hash::DefaultHasher) {
     if applies(params) && !skip_salt() {
         h.write(b"contour-tabbed-carried-traverse-8648");
+        if crate::machine::of_setup(world, setup).1.is_some_and(|m| super::tab_lift_last::turned(params, &m.axes)) {
+            h.write(b"turned-by-the-machine");
+        }
+    }
+}
+
+/// The spindle housing, for a path that [`applies`] and that has protected items:
+/// a rapid rises only where the housing clears them, and no check of the post reads
+/// the housing against them. Each other path keeps its stamp when a machine is
+/// loaded (#1241).
+pub(in crate::operation) fn write_housing(world: &World, op: &Operation, h: &mut std::hash::DefaultHasher) {
+    if applies(&op.params)
+        && let Some((radius, len)) = crate::fixture_struck::housing_of(crate::machine::of_setup(world, op.setup.as_deref()).1.as_ref())
+    {
+        h.write(b"housing-over-items-8648");
+        h.write_u64(radius.to_bits());
+        h.write_u64(len.to_bits());
     }
 }
 
@@ -95,6 +115,25 @@ mod tests {
         }
     }
 
+    /// A machine that turns the work moves the stamp of a posed path with tabs, and no other.
+    #[test]
+    fn an_axis_that_turns_the_work_moves_the_stamp_of_a_posed_path() {
+        use crate::machine::{AxisLimits, Machine};
+        let part = SrcRef::Entity("part".into());
+        for (tabs, posed, turns, moves) in [(2, true, true, true), (2, true, false, false), (2, false, true, false), (0, true, true, false)] {
+            let (world, _) = world();
+            let mut params = contour(tabs);
+            if let OpParams::Contour { tilt, .. } = &mut params {
+                *tilt = posed.then_some(crate::operation::Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [0.0; 3] });
+            }
+            let stamp = || current_stamp(&world, TOOL, &part, &params, "C", None).expect("digest");
+            let before = stamp();
+            let a = AxisLimits { name: "A".into(), rotary: true, turns_part: Some(turns), ..Default::default() };
+            crate::machine::set(&world, "a.mch", Some(&Machine { axes: vec![a], ..Default::default() }));
+            assert_eq!(stamp() != before, moves, "tabs {tabs}, posed {posed}, turns {turns}");
+        }
+    }
+
     #[test]
     fn a_tabbed_contour_cache_saved_before_8648_loads_stale_and_refuses_to_post() {
         let (world, mut h) = world();
@@ -134,6 +173,6 @@ mod tests {
     #[test]
     fn the_stamp_writes_the_salt() {
         let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/operation/stamp.rs")).expect("stamp.rs");
-        assert!(src.contains("stamp_8648::write(params, &mut h)"), "stamp_full must call the #8648 salt");
+        assert!(src.contains("stamp_8648::write(world, setup, params, &mut h)"), "stamp_full must call the #8648 salt");
     }
 }

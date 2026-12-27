@@ -27,6 +27,9 @@ use camcraft_app::tools::catalog;
 use camcraft_app::world::new_world;
 use flecs_ecs::prelude::World;
 
+#[path = "contour_tab_lift_last/machine.rs"]
+mod machine_rows;
+
 const OP: &str = "Contour1";
 const TOOL: &str = "EM-0400-2FL";
 
