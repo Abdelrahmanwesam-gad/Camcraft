@@ -53,8 +53,11 @@ fn a_rib_with_no_centre_in_it_is_read_at_its_height() {
     assert_eq!(only(&along_y(&rib, &[])), [(5, 20.0)]);
     let over_the_line = block([-5.0, 4.9, 0.0], [15.0, 5.1, 20.0]);
     assert_eq!(only(&along_y(&over_the_line, &[])), [(4, 20.0), (5, 20.0)]);
-    let of = |facets: &[Triangle]| DeclaredGaps::of(&lattice(), facets, &block([-5.0, -5.0, -5.0], [15.0, 15.0, 0.0])).expect("readable");
-    assert!(of(&rib).is_none(), "the reading at the centres does not see it");
+    // On a base, as in the issue: the bounds of the rib alone would move the centres into it.
+    let base = block([-5.0, -5.0, -5.0], [15.0, 15.0, 0.0]);
+    let part = [base.clone(), rib].concat();
+    assert_eq!(only(&along_y(&part, &base)), [(5, 20.0)]);
+    assert!(DeclaredGaps::of(&lattice(), &part, &base).expect("readable").is_none(), "the reading at the centres does not see it");
 }
 
 #[test]

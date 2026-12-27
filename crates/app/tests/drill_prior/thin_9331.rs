@@ -2,6 +2,8 @@
 //! wide for the 6 mm drill, and the raw stock was read at the middle of each one.
 //! Provenance: our own synthetic fixtures, from the jobs of the issue.
 
+use camcraft_app::commands::SetStockSourceOnly;
+
 use super::*;
 
 /// `outline` in (Y, Z), counterclockwise and cut into `caps`, from X-50 to X50.
@@ -28,7 +30,17 @@ fn rib(base: f64) -> Doc {
     let w = &d.world;
     d.history.execute(w, ImportModel::from_mesh("blank", mesh));
     d.history.execute(w, SetStock::new(w, StockShape::FromModel { source: "blank".into() }, Location::default()).expect("stock"));
+    from_a_blank(&mut d);
     d
+}
+
+/// The model of the active stock is raw stock and not the part. The part is a low bar in it that no cut here meets.
+fn from_a_blank(d: &mut Doc) {
+    let w = &d.world;
+    d.history.execute(w, SetStockSourceOnly::new(w, true).expect("raw stock"));
+    d.history.execute(w, DeleteEntity::new(w, "part").expect("delete"));
+    let low = camcraft_app::geometry::cube(Point3::new(-50.0, -2.0, 0.0), Point3::new(50.0, 2.0, 1.0));
+    d.history.execute(w, ImportModel::from_mesh("part", low));
 }
 
 /// The drill at X-30 and X30 with two copies, the second one `by` along Y-.
@@ -104,12 +116,10 @@ fn forked() -> Doc {
     let caps = [&arms[..], &web, &[[3, 4, 5], [3, 5, 6]]].concat();
     let mut d = Doc::carrying(Some(along_x(&outline, &caps)), StockShape::FromModel { source: "blank".into() }, Location::default());
     let w = &d.world;
-    d.history.execute(w, DeleteEntity::new(w, "part").expect("delete"));
-    let low = camcraft_app::geometry::cube(Point3::new(-50.0, -2.0, 0.0), Point3::new(50.0, 2.0, 6.0));
-    d.history.execute(w, ImportModel::from_mesh("part", low));
     let long = Tool { flute_len: 60.0, shank_d: 6.0, ..catalog_tool("DR-0600") };
     d.history.execute(w, AddTool::new(w, "LongDrill", long).expect("tool"));
     d.activate("Setup1");
+    from_a_blank(&mut d);
     let mut room = disc_at(0.0, -1.5);
     if let OpParams::Circular { top_z, bottom_z, retract_z, .. } = &mut room {
         (*top_z, *bottom_z, *retract_z) = (Height::fixed(30.0), Height::fixed(26.0), Some(Height::fixed(40.0)));
@@ -129,16 +139,22 @@ fn a_part_that_fits_into_the_first_one_is_read() {
     assert_eq!(at(-28.0, 15.0), (0, 0), "one part, and in front of it");
 }
 
-/// Row H: Setup1 cut Y5 to Y20 away through the whole height, and the drill goes down there at each copy along X.
+/// Row H: Setup1 cut Y5 to Y20 away through the whole height, and the drill goes down there at each copy along X. The post holds a rapid
+/// under the uncut top there in no folder too, and the copies add nothing to that.
 #[test]
-fn a_drill_in_the_room_that_an_earlier_setup_cut_posts() {
+fn a_drill_in_the_room_that_an_earlier_setup_cut_is_read_as_in_no_folder() {
     for y in [12.0, 16.0] {
         let mut d = super::super::cut_carry::trimmed(true);
         let w = &d.world;
         let long = Tool { flute_len: 60.0, shank_d: 6.0, ..catalog_tool("DR-0600") };
         d.history.execute(w, AddTool::new(w, "LongDrill", long).expect("tool"));
         d.add("Op", "LongDrill", part(), holes(20.0, y, 31.0));
+        let read = |d: &Doc| {
+            let tp = model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Op").expect("op")).expect("path");
+            (tp.warnings.clone(), tp.path.notes.clone(), posting::post_setup_unwritten(&d.world).map(|_| ()).map_err(|e| format!("{e:?}")))
+        };
+        let alone = read(&d);
         put_in_folder(&mut d, &["Op"], ([1.0, 0.0, 0.0], 2, 15.0), PatternOrder::ByTool, &[]);
-        assert_eq!(named(&d, "Op"), (0, 0), "at Y{y}");
+        assert_eq!(read(&d), alone, "at Y{y}");
     }
 }
