@@ -170,7 +170,7 @@ textual conflict in `shadow.rs` (a new file of this branch), so
 generation kept calling `collect_walk`: `job.alone` stayed `None`,
 `run_job` skipped the #9212 alone pass, and the carried-stock refusals
 of a folder member (drill_prior cut_carry) never ran. The post was not
-blocked (worker-3 proved it, coor seq 202464; the pre-read of mkinney,
+blocked (the reviewer proved it, coor seq 202464; an outside pre-read,
 comment 8109888854, traced the path). `collect_job` is the drop-in: its
 main job is `collect_one`, which is `collect_walk(..., None)`, the call
 `shadow.rs` made before. The two pins that read the alone pass turn
