@@ -7,6 +7,7 @@
 use super::drills::{Drilled, drilled, through};
 use super::places::{change, circular, core, folder, touch};
 use super::*;
+use camcraft_app::cl::Toolpath;
 use camcraft_app::commands::{ActivateSetup, CreateSetup, EditOperationParams, ReorderOperation, SetSetupStockSource};
 use camcraft_app::operation::OpStatus;
 use camcraft_app::schema::PatternKind;
@@ -208,4 +209,25 @@ fn a_carried_cut_before_a_probe_lowers_no_stock() {
     assert_eq!(status(&world), OpStatus::Stale, "the cut of Setup1 is suppressed");
     let (feed, arc) = starts(generated(&world, &mut h, true), "suppressed in Setup1");
     assert!(feed >= 26.0 && arc >= 20.9, "the cut of Setup1 is suppressed: Z{feed}, Z{arc}");
+}
+
+/// A drill whose moves get a rotary angle, with the same points: it opens nothing for an upright hole, and the path is out of date.
+#[test]
+fn the_stamp_has_the_poses_of_a_drill_ahead() {
+    let status = |world: &World| operation::status_of(world, &model::find_by_name(world, OP).expect("op"));
+    let f = Fix { edit: helical, ..Fix::one(EM10, 30.0, 20.0, 0.0) }.with(|f| f.stock = [300.0, 300.0, 20.0]);
+    let (world, mut h) = base(&f);
+    drilled(&world, &mut h, &f, "D1", through(12.0));
+    add(&world, &mut h, &f);
+    path_of(generated(&world, &mut h, true), "an upright drill");
+    assert_eq!(status(&world), OpStatus::Ok);
+    let e = model::find_by_name(&world, "D1").expect("D1");
+    let old = model::toolpath_of(&world, &e).expect("path");
+    let mut path: Toolpath = old.path.clone();
+    path.moves.iter_mut().for_each(|m| m.rotary = Some(90.0));
+    let new = camcraft_app::schema::Toolpath::new(path, Vec::new());
+    assert_eq!((new.path_sig(), new.pose_sig() == old.pose_sig()), (old.path_sig(), false));
+    e.entity_view(&world).set(new);
+    assert_eq!(status(&world), OpStatus::Stale, "the drill has a rotary angle");
+    core(generated(&world, &mut h, true), "the drill has a rotary angle");
 }

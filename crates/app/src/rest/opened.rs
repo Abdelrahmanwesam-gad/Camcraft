@@ -18,6 +18,7 @@ use flecs_ecs::prelude::World;
 use super::across::chain_of;
 use super::ahead::{Ahead, ahead_of, all_ahead, digest_of};
 use super::copies::{Placing, V, near};
+use super::one_part::path_of;
 use super::pilots::{DrillAhead, drills_at_each_place};
 use crate::geometry::Point3;
 use crate::model;
@@ -108,8 +109,8 @@ impl Opened {
     }
 }
 
-/// All of [`Inputs`] into the stamp. The digest of an operation ahead has the signature of its path, which is its
-/// moves; one that cut nothing gives nothing to the answer but its share in `raw`.
+/// All of [`Inputs`] into the stamp. The digest of an operation ahead has the signature of its path, which is the
+/// points of its moves, and their poses go in beside it; one that cut nothing gives nothing to the answer but its share in `raw`.
 pub(crate) fn write(world: &World, name: &str, setup: Option<&str>, h: &mut std::hash::DefaultHasher) {
     let read = Inputs::of(world, name, setup, false);
     let put = |places: &[V], h: &mut std::hash::DefaultHasher| {
@@ -122,6 +123,7 @@ pub(crate) fn write(world: &World, name: &str, setup: Option<&str>, h: &mut std:
     }
     for (a, before) in read.ahead.iter().filter(|(a, _)| a.cut) {
         h.write_u64(digest_of(std::slice::from_ref(a)));
+        h.write_u64(path_of(world, &a.name).1);
         h.write_u8(u8::from(a.suppressed) + 2 * u8::from(*before));
         if let Some(p) = &read.placing {
             h.write_u8(u8::from(p.with(a)));
