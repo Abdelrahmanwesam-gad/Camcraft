@@ -208,8 +208,11 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let up = to - floor;
     let side = gaps(jaws, on);
     let loose: Vec<&Shim> = shims.iter().filter(|t| t.over.abs() > TOL || t.across()).collect();
+    // #9447: a pair whose bar stands in a jaw steel cannot carry the part
+    // where it is. It is a hold, and the text names the pair.
+    let in_jaw: Vec<(&Shim, f64)> = shims.iter().filter(|t| t.jaw > TOL).map(|t| (t, t.jaw)).collect();
     let tol = s.held.tol;
-    if up.abs() <= tol && touches(side, tol) && loose.is_empty() {
+    if up.abs() <= tol && touches(side, tol) && loose.is_empty() && in_jaw.is_empty() {
         let lip = matches!(&p.style, ViseStyle::SelfCentering(sc) if sc.lip_height > 0.0);
         // The flanks slope away from a lip: that can be its grip, or a floor.
         let thin = on_an_edge(s, &plan, (to, to + reach), wide, on).map(|what| if lip { format!("{what}. {DOVETAIL}") } else { what });
@@ -232,6 +235,9 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
             t.off_the_floor()
         });
     }
+    for (t, deep) in &in_jaw {
+        what.push(format!("the parallels '{}' stand {deep:.3} mm in a jaw", t.steel.name));
+    }
     let (off, into) = (side.0.max(side.1), -side.0.min(side.1));
     if off > tol {
         what.push(format!("a jaw stands {off:.3} mm off the stock"));
@@ -245,7 +251,9 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     // The word that the part hangs: a gap under it, and jaws that touch it
     // where they stand now.
     let now = s.held.faces(&plan, (floor, floor + reach), wide).ok().flatten();
-    if up > tol && loose.is_empty() && let Some(now) = now.filter(|n| touches(gaps(jaws, *n), tol)) {
+    // A pair in a jaw is never covered by the word that the part hangs: the
+    // hold on the pair stands whatever the user says of the height (#9447).
+    if up > tol && loose.is_empty() && in_jaw.is_empty() && let Some(now) = now.filter(|n| touches(gaps(jaws, *n), tol)) {
         let mut key = vec![now.0, now.1, reach, p.opening, p.jaw_width, under];
         key.extend(shims.iter().flat_map(Shim::sizes));
         let steel: Vec<&Steel> = std::iter::once(v).chain(shims.iter().map(|t| t.steel)).collect();
@@ -315,12 +323,16 @@ fn steps(f: &mut Finding, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[Shim]
     for t in shims {
         let mut pose = t.steel.at;
         pose.pos.z = to.0;
-        if let Kind::Bars { rails: Rails { thickness, length, along }, spacing, .. } = t.kind
-            && !to.1
-        {
-            (pose.pos.x, pose.pos.y) = plan.world(along, 0.5 * (on.0 + on.1));
-            // A pair that stood against both jaws does so again.
-            if (spacing + 2.0 * thickness - p.opening).abs() <= TOL {
+        if let Kind::Bars { rails: Rails { thickness, length, along }, spacing, .. } = t.kind {
+            // The seat moves the pair to the middle of the jaws, also when they
+            // touch the stock already: a pair that stood in a jaw must leave it
+            // (#9447), else the seat button does not end the hold.
+            let jaws = vise_grip::jaws(p);
+            let mid = if to.1 { 0.5 * (jaws.0 + jaws.1) } else { 0.5 * (on.0 + on.1) };
+            (pose.pos.x, pose.pos.y) = plan.world(along, mid);
+            // A pair that spans the opening stands against both jaws again; one
+            // wider than the opening is made to fit it, so the seat ends the hold.
+            if spacing + 2.0 * thickness > p.opening + TOL || (!to.1 && (spacing + 2.0 * thickness - p.opening).abs() <= TOL) {
                 let pair = Accessory::Parallels { height: t.height, thickness, length, spacing: closed.opening - 2.0 * thickness };
                 if let Err(why) = pair.check() {
                     f.refusal = Some(why);

@@ -14,9 +14,9 @@ use flecs_ecs::prelude::World;
 
 use camcraft_app::accessory::Accessory;
 use camcraft_app::commands::{
-    AccessoryPlacement, ActivateSetup, AddTool, AlignPartToSetup, CreateOperation, CreateSetup, EditOperationParams,
-    GenerateOperation, History, ImportModel, InsertAccessory, InsertPlate, InsertVise, PlaceModVisePair, PlatePlacement,
-    SeatFixture, SetStock, SetVise, TagFixture, VisePlacement,
+    AccessoryPlacement, ActivateSetup, AddTool, AlignPartToSetup, CreateOperation, CreateSetup, DeleteFixture, EditOperationParams,
+    GenerateOperation, History, ImportModel, InsertAccessory, InsertPlate, InsertVise, PlaceModVisePair, PlatePlacement, SeatFixture,
+    SetStock, SetVise, TagFixture, VisePlacement,
 };
 use camcraft_app::geometry::{Mesh, Point3, Triangle, cube};
 use camcraft_app::links::Links;
@@ -371,4 +371,39 @@ fn parallels_close_the_jaws_on_the_band_that_they_leave_between_them() {
     assert!(seat_check::findings(&world).is_empty(), "{:?}", seat_check::findings(&world));
     assert!(h.undo(&world));
     assert!(near(opening(&world, &vise), 53.72), "one undo opens them again");
+}
+
+/// #9447 row R3: the pair whose bar stands in a jaw holds a setup that takes
+/// over the faced stock, not only the setup's own stock. The old place of a
+/// self-centring vise is its jaw face; one micron inside reads as inside.
+#[test]
+fn r3_a_pair_in_a_jaw_holds_a_setup_that_takes_over_the_faced_stock() {
+    let (world, mut h) = job(false, Some(AlignPreset::FlipX));
+    let mut p = vise::size("125 mm self-centering").expect("125 mm self-centering").half_open();
+    p.jaw_height = 25.0;
+    p.housing_height = p.housing_height.min(25.0);
+    let cmd = InsertVise::new(&world, &p, Some("Setup2"), VisePlacement::FitStock).expect("vise");
+    let vise = cmd.name().to_owned();
+    h.execute(&world, cmd);
+    let par = Accessory::default_of("parallels").expect("parallels");
+    let place = AccessoryPlacement::UnderStockInVise { vise: vise.clone(), above: 8.0 };
+    let cmd = InsertAccessory::new(&world, &par, Some("Setup2"), place).expect("fits");
+    let pair = cmd.name().to_owned();
+    h.execute(&world, cmd);
+    let e = model::find_by_name(&world, &pair).expect("pair");
+    let def = fixture::def_of(&world, &e).expect("fixture").accessory.expect("parallels");
+    let at = model::transform_of(&world, &e).unwrap_or_default();
+    // Half the opening off the middle of a self-centring vise is its jaw face,
+    // one micron inside here (row R2 of the scope).
+    let old = Location { pos: Point3::new(at.pos.x, at.pos.y - 0.5 * opening(&world, &vise) + 0.001, at.pos.z), rot: at.rot };
+    h.execute(&world, DeleteFixture::new(&world, &pair).expect("delete"));
+    let cmd = InsertAccessory::new(&world, &def, Some("Setup2"), AccessoryPlacement::At(old)).expect("as it was saved");
+    let name = cmd.name().to_owned();
+    h.execute(&world, cmd);
+    let holds: Vec<String> = seat_check::findings(&world)
+        .into_iter()
+        .filter(|f| f.level == Level::Hold && f.what.contains("in a jaw"))
+        .map(|f| f.what)
+        .collect();
+    assert!(holds.iter().any(|w| w.contains(&name)), "R3: {holds:?}");
 }
