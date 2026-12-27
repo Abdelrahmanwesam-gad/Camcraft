@@ -48,6 +48,13 @@ fn held(w: &World, cuts: u32, hit: u32, deep: f64) {
     assert!(said <= deep + 0.011 && said > 0.7 * deep, "{said} of {deep}: {why}");
 }
 
+/// The refusal in one plate: copy 2 is in metal of the drawn part that is not there at copy 1.
+fn held_in_plate(w: &World, what: &str) {
+    let why = post(w).err().unwrap_or_else(|| panic!("{what}: posted"));
+    assert!(why.contains(&format!("{OP} copy 2 (Pattern1): the tool cuts metal of the part 'part' at copy 1")), "{what}: {why}");
+    assert!(why.contains("that is not there at copy 1 - make the spacing that of the model"), "{what}: {why}");
+}
+
 /// The plate of the smallest job: 80 x 40, with a boss of 20 x 20 x 2 in the middle.
 fn bossed() -> Mesh {
     height_field(&[-40.0, -10.0, 10.0, 40.0], &[-20.0, -10.0, 10.0, 20.0], |i, j| if (i, j) == (1, 1) { 10.0 } else { 8.0 })
@@ -60,8 +67,8 @@ fn a_copy_nearer_than_the_cutter_is_held_and_one_cutter_of_gap_posts() {
     let o = round("EM-1000-4FL", (10.0, 8.0), None);
     for order in [PatternOrder::ByTool, PatternOrder::ByPart] {
         let (w, _) = in_folder(WIDE, bossed(), &o, &row(2, 26.0), order);
-        // 4 mm into the wall, 2 mm under the top of the boss: the least way out of the metal is said.
-        held(&w, 2, 1, 2.0);
+        // 4 mm into the wall, 2 mm under the top of the boss.
+        held_in_plate(&w, "spacing 26");
         let (w, _) = in_folder(WIDE, bossed(), &o, &row(2, 30.0), order);
         post(&w).expect("the gap is the cutter");
     }
@@ -133,7 +140,7 @@ fn a_row_of_rooms_in_one_plate_posts_where_the_model_has_each_room() {
     post(&w).expect("each room is in the model");
     // The model shows solid metal where copy 2 cuts.
     let (w, _) = in_folder(PLATE, plate(&[1]), &o, &ROW, PatternOrder::ByTool);
-    held(&w, 2, 1, 2.0);
+    held_in_plate(&w, "no second room");
 }
 
 /// A chamfer round the outside of the edge at Z10.
@@ -176,9 +183,7 @@ fn bosses(count: u32, pitch: f64, wide: f64, spacing: f64) -> World {
 fn a_chamfer_beside_the_boss_of_its_copy_is_held() {
     for wide in [0.5, 1.0, 2.0] {
         for spacing in [35.0, 39.4, 39.8, 40.02, 40.05, 40.2, 40.6, 41.2, 42.0, 45.0, 50.0, 55.0] {
-            let why = post(&bosses(2, 40.0, wide, spacing)).err().unwrap_or_else(|| panic!("width {wide}, spacing {spacing}: posted"));
-            assert!(why.contains(&format!("{OP} copy 2 (Pattern1): the tool cuts metal of the part 'part'")), "{wide}, {spacing}: {why}");
-            assert!(why.contains("that is not there at copy 1"), "{wide}, {spacing}: {why}");
+            held_in_plate(&bosses(2, 40.0, wide, spacing), &format!("width {wide}, spacing {spacing}"));
         }
     }
 }
