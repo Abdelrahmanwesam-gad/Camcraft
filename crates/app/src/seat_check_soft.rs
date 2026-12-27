@@ -10,7 +10,7 @@
 //! Provenance: our own geometry over `accessory::nest` and the vise frame;
 //! soft jaws bored to the part are plain shop practice.
 
-use super::shims::{self, Shim};
+use super::shims::{self, Kind, Shim};
 use super::{Finding, Scene, Steel, Step, carriers};
 use crate::accessory::Accessory;
 use crate::accessory::nest::{Nest, NestShape};
@@ -87,6 +87,10 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[
         what.push(t.off_the_floor());
         f.refusal = Some(format!("set the {} on its floor", t.word()));
     }
+    for why in shims.iter().filter_map(|t| out_of_place(t, p, plan, soft)) {
+        what.push(why);
+        f.refusal = Some("stand the parallels between the jaws, along them".into());
+    }
     let mut touch = true;
     // Each side of the grip, with the vise `up` higher than it stands.
     let sides = |up: f64| {
@@ -153,6 +157,38 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[
         f.hang = Some(s.hang(key.chain(soft.iter().flat_map(|j| [j.width, j.height, j.thickness])).collect(), &steel));
     }
     s.unless_said(f, v)
+}
+
+/// Why a pair of parallels cannot stand where it is drawn (#9470): it runs
+/// across the jaws, or it reaches past the clamping face of a soft jaw that
+/// it meets in height and along the jaws, or past the vise's own jaw. A cut
+/// that clears the drawn bar can go into the real one.
+///
+/// The jaw counts as a full block: a bar on the vise floor meets the steel
+/// under a nest. One in a nest that is cut through is held too, the safe side.
+fn out_of_place(t: &Shim, p: &ViseParams, plan: &Plan, soft: &[Soft]) -> Option<String> {
+    let Kind::Bars { rails, spacing, .. } = &t.kind else { return None };
+    let name = &t.steel.name;
+    if t.across() {
+        return Some(format!("the parallels '{name}' do not run along its jaws"));
+    }
+    let (at, own) = (t.steel.at.pos, vise_grip::jaws(p));
+    let pair = around(plan.local(at.x, at.y).1, spacing + 2.0 * rails.thickness);
+    let meet = |a: Range, b: Range| a.1.min(b.1) - a.0.max(b.0) > TOL;
+    // How far it reaches past a face, and whose face that is.
+    let mut deep = ((own.0 - pair.0).max(pair.1 - own.1), "a jaw".to_owned());
+    for j in soft {
+        let foot = j.steel.at.pos;
+        let (along, face) = plan.local(foot.x, foot.y);
+        let beside = meet(around(rails.along, rails.length), around(along, j.width));
+        if beside && meet((at.z, at.z + t.height), (foot.z, foot.z + j.height)) {
+            let past = if j.fixed_side { pair.1 - face } else { face - pair.0 };
+            if past > deep.0 {
+                deep = (past, format!("the soft jaw '{}'", j.steel.name));
+            }
+        }
+    }
+    (deep.0 > TOL).then(|| format!("the parallels '{name}' stand {:.3} mm in {}", deep.0, deep.1))
 }
 
 /// How far the jaw on one side stands off the faces `on`.
