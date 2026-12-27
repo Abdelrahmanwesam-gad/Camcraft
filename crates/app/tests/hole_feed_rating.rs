@@ -257,12 +257,11 @@ fn setting_a_new_tool_takes_its_feed_and_undo_restores_the_old_one() {
     assert!(out["kept"].as_str().is_some_and(|k| k.contains("the tool gives") && k.contains("feed 420")), "{out}");
     c.ok("undo", json!({}));
     assert_eq!(c.feeds("D"), before);
-    // A typed feed does not go up by itself. The Ø3 drill turns 1.6
-    // times as fast as the Ø6.
+    // The same for typed feeds: the speed stays that of the Ø6 drill, and the feeds stay.
     c.ok("edit_operation", json!({ "name": "D", "params": { "feed": 90.0, "plunge_feed": 80.0 } }));
     let out = c.ok("set_tool", json!({ "operation": "D", "tool": "DR-0300" }));
     assert_eq!(c.feeds("D"), (90.0, 80.0), "{out}");
-    assert!(out["kept"].as_str().is_some_and(|k| k.contains("F80 kept, not raised to F128")), "{out}");
+    assert!(out["kept"].as_str().is_some_and(|k| k.contains("the tool gives") && k.contains("feed 420")), "{out}");
     c.ok("undo", json!({}));
     assert_eq!(c.feeds("D"), (90.0, 80.0), "undo restores the hand-set feeds");
     let _ = std::fs::remove_dir_all(&dir);

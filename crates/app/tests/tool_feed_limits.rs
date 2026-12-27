@@ -221,7 +221,7 @@ fn a_stated_speed_is_not_held_twice() {
     let e = EditOperationParams::with_params_and_spindle_rpm(&w, "Op", op(&w).params, Some(4500.0), false).expect("speed");
     h.execute(&w, e);
     assert_eq!(pocket(&w), (2000.0, 400.0));
-    assert_eq!(words(&w).as_deref(), Some("tool feed 2250 mm/min held to the machine's 2000; tool plunge feed 562 mm/min held to the machine's 400"));
+    assert_eq!(words(&w).as_deref(), Some("tool feed 2250 mm/min held to the machine's 2000; tool plunge feed 562 mm/min held to the machine's 400; the tool gives 10000 rpm (type it or use the suggestion)"));
 }
 
 /// A typed feed goes to a tool whose speed is above the spindle: its feed per
