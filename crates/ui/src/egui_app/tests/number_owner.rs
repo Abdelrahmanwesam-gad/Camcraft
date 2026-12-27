@@ -86,7 +86,7 @@ fn never_lands(h: &mut H, label: &str, window: bool, owner: &str, way: &str, go:
     h.run_steps(4);
     // An operation page takes the number before it is left (`op_draft`): it
     // lands where it was typed. Each other page says that it was dropped.
-    let said = [format!("{owner}: {LEFT}"), format!("{owner}: 1 edit applied")];
+    let said = [format!("{owner}: {LEFT}"), format!("{owner}: 1 edit applied"), format!("{owner}: 2 edits applied")]; // 2: a feed and its plunge feed
     assert!(said.iter().any(|w| status(h).contains(w)), "{way}, {label}: {}", status(h));
     press(h, egui::pos2(3.0, 1397.0));
     let on: Vec<_> = fields(h, window).into_iter().filter(|(.., v)| v.contains(TYPED)).collect();
