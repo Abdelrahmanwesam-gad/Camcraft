@@ -107,7 +107,10 @@ fn the_seat_refuses_two_pairs_that_would_stand_in_one_place() {
         holds[0]
     );
     let vise = j.vise.clone();
-    let why = SeatFixture::new(&j.world, &vise).expect_err("the refusal row: the seat went through with two pairs in one place").to_string();
+    let why = SeatFixture::new(&j.world, &vise)
+        .err()
+        .expect("the refusal row: the seat went through with two pairs in one place")
+        .to_string();
     assert!(why.contains("one place"), "the refusal row: {why}");
     let post = j.through_hole((0.0, 0.0), 0.0).expect_err("the refusal row: the post went through with two pairs in a jaw");
     assert!(post.contains("in a jaw"), "the refusal row: {post}");
@@ -131,7 +134,10 @@ fn the_hang_word_does_not_cover_a_pair_in_a_jaw() {
         "the hang pin: a hang word stands on a pair in a jaw"
     );
     let vise = j.vise.clone();
-    let why = ConfirmHang::new(&j.world, &vise).expect_err("the hang pin: the word covered a pair in a jaw").to_string();
+    let why = ConfirmHang::new(&j.world, &vise)
+        .err()
+        .expect("the hang pin: the word covered a pair in a jaw")
+        .to_string();
     assert!(why.contains("gap"), "the hang pin: {why}");
     let post = j.through_hole((0.0, 0.0), 0.0).expect_err("the hang pin: the post went through with a pair in a jaw");
     assert!(post.contains("in a jaw"), "the hang pin: {post}");
