@@ -104,3 +104,57 @@ fn the_plane_and_the_stock_are_the_stated_ones() {
     assert_eq!(of(ap, 0), None);
     assert_eq!(TabLift::new((25.0, f64::NAN), (0.0, f64::NAN), (2, 2.0), 100.0, &ap), None);
 }
+
+/// A run after the cuts of the closed loops has no tab, also under their top.
+#[test]
+fn a_rapid_between_open_runs_stays() {
+    let base = link(-9.0, 2.0, -9.0);
+    for (cuts, plane) in [(0, 2.0), (1, 5.0), (4, 5.0)] {
+        let mut t = base.clone();
+        assert_eq!(lift(None).with_ring_cuts(cuts).raise(&mut t, NONE), usize::from(plane > 2.0));
+        assert_eq!(planes(&t), [plane], "{cuts} cuts of closed loops");
+    }
+}
+
+/// A rapid that hits something at its own plane is not taken off it.
+#[test]
+fn a_rapid_that_hits_something_now_stays() {
+    let base = link(-9.0, 2.0, -9.0);
+    let mut t = base.clone();
+    assert_eq!(lift(None).raise(&mut t, |moves| moves.len() == 1), 0);
+    assert_eq!(t.moves, base.moves);
+    assert_eq!(t.notes, [TAB_LIFT_LEFT]);
+}
+
+#[test]
+fn the_added_plunge_takes_the_slower_feed() {
+    for (entry, feed) in [(0.0, 100.0), (60.0, 60.0), (300.0, 100.0)] {
+        let ap = Approach { material_top: Some(4.0), plunge_height: 5.0, plunge_feed: entry, ..Approach::DEFAULT };
+        let lift = TabLift::new((25.0, 2.0), (0.0, -9.0), (2, 2.0), 100.0, &ap).unwrap();
+        let mut t = link(-9.0, 2.0, -9.0);
+        lift.raise(&mut t, NONE);
+        assert_eq!(t.moves[5].feed, Some(feed), "entry {entry}");
+    }
+}
+
+/// Two rapids across with no cut between them are one link.
+#[test]
+fn a_link_of_two_rapids_across_rises_whole() {
+    let feed = Some(500.0);
+    let mut t = Toolpath::new(vec![
+        Move::new(MoveKind::Feed, at(0.0, -9.0), at(0.0, 2.0), feed),
+        Move::new(MoveKind::Rapid, at(0.0, 2.0), at(10.0, 2.0), None),
+        Move::new(MoveKind::Rapid, at(10.0, 2.0), at(20.0, 2.0), None),
+        Move::new(MoveKind::Plunge, at(20.0, 2.0), at(20.0, -3.0), feed),
+    ]);
+    assert_eq!(lift(None).raise(&mut t, NONE), 2);
+    assert_eq!(planes(&t), [5.0, 5.0]);
+}
+
+/// Stock that stands between the cuts counts, also where the levels read less.
+#[test]
+fn the_stock_in_the_box_of_the_path_counts() {
+    let ap = Approach { stock_top: Some(-4.0), plunge_height: 5.0, tab_lift_held: Some((3, Some(8.0))), ..Approach::DEFAULT };
+    let lift = TabLift::new((25.0, 2.0), (0.0, -9.0), (2, 2.0), 100.0, &ap).unwrap();
+    assert_eq!((lift.plane, lift.stock), (13.0, 8.0));
+}

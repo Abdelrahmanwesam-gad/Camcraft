@@ -171,7 +171,7 @@ fn open_piece_on_tabbed_level_lifts_next_traverse_over_carried_stock() {
     };
     let lead = Lead::Linear { length: 1.4691890338832125 };
 
-    // Repro of flaming-rev-8657 BLOCKER: KeepDown + Retract + Arc transition + 3 tabs.
+    // An open piece on a tabbed level: KeepDown + Retract + Arc transition + 3 tabs.
     let p_tabs = base_params(Side::Outside, Link::KeepDown, Link::Retract, lead, Some(Entry3D::Arc), 3);
     let t_tabs = contour_avoid(&reg, &p_tabs, &spec).expect("tabbed contour_avoid two squares");
     assert_clean_carried(&t_tabs, &reg, &p_tabs, "open-piece repro (3 tabs)");

@@ -1,7 +1,7 @@
 //! Public entry points for closed-region 2D Contour with "Do not touch" protection (#3344).
 //! Provenance: clean-room avoid-aware contour orchestration reusing `contour` and `contour_depth`; no vendor material consulted.
 
-use camcraft_sim::verify::{AVOID_VERIFY_TOL, AvoidSpec};
+use camcraft_sim::verify::{AVOID_PAD, AVOID_VERIFY_TOL, AvoidSpec};
 
 use crate::cl::{MoveKind, PathBuilder, Toolpath};
 use crate::geo2d::{Loop, Region};
@@ -38,7 +38,8 @@ pub(super) fn finish_avoid_contour(
     let mut path = finalize_avoid(path, avoid)?;
     // #8648: after the links over the items and their refusals, never before.
     if let Some(lift) = super::tab_lift::TabLift::of(p) {
-        lift.raise(&mut path, |legs| avoid.hits_named(&Toolpath::new(legs.to_vec()), AVOID_VERIFY_TOL).map_or(true, |hits| !hits.is_empty()));
+        let padded = AvoidSpec { clearance: avoid.clearance + AVOID_PAD, ..avoid.clone() };
+        lift.raise(&mut path, |legs| padded.hits_named(&Toolpath::new(legs.to_vec()), AVOID_VERIFY_TOL).map_or(true, |hits| !hits.is_empty()));
     }
     Ok(path)
 }

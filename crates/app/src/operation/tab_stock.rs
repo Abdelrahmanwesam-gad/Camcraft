@@ -45,17 +45,22 @@ pub(super) fn under(tab_count: u32, tab_height: f64, bottom_z: f64, stock_bottom
     if tab_count > 0 && tab_height > 0.0 && gap.is_finite() && gap > Z_TOL { gap } else { 0.0 }
 }
 
-/// The lift of the rapids beside the tabbed levels of an upright 2D Contour
-/// (#8648), from the heights and the links of its last plan. `None` where the
-/// kernel raised them, or where the path cuts no tab ([`none_cut`]).
-pub(super) fn lift_of(path: &Toolpath, params: &OpParams, hl: &ResolvedHeights, lk: &Links, stock: Option<(Point3, Point3)>) -> Option<TabLift> {
+/// #8648: only a 2D Contour with tabs asks for its path without the lift
+/// (`Approach::tab_lift_held`, no cut of a closed loop yet). Each other kind
+/// keeps its links as they are.
+pub(super) fn held(params: &OpParams) -> Option<(usize, Option<f64>)> {
+    matches!(params, OpParams::Contour { tab_count, .. } if *tab_count > 0).then_some((0, None))
+}
+
+/// The lift of the rapids beside the tabbed levels of a 2D Contour (#8648), from
+/// the heights and the links of its last plan. `None` where the path cuts no tab.
+/// `stock`: the box of the stock, in the frame of the heights.
+pub(super) fn lift_of(params: &OpParams, hl: &ResolvedHeights, lk: &Links, stock: Option<(Point3, Point3)>) -> Option<TabLift> {
     let OpParams::Contour { tab_count, tab_height, plunge_feed, .. } = params else { return None };
-    if !lk.approach.tab_lift_held || none_cut(*tab_count, *tab_height).is_some_and(|n| path.notes.contains(&n)) {
-        return None;
-    }
+    let (cuts, _) = lk.approach.tab_lift_held.filter(|&(cuts, _)| cuts > 0)?;
     let (top, bottom) = (hl.top?, hl.bottom?);
     let height = tab_height + under(*tab_count, *tab_height, bottom, stock.map(|(lo, _)| lo.z));
-    TabLift::new((hl.clearance, hl.retract?), (top, bottom), (*tab_count, height), *plunge_feed, &lk.approach)
+    TabLift::new((hl.clearance, hl.retract?), (top, bottom), (*tab_count, height), *plunge_feed, &lk.approach).map(|lift| lift.with_ring_cuts(cuts))
 }
 
 /// The note a contour carries where [`under`] raised its tabs: both
@@ -73,16 +78,18 @@ pub(super) fn note(under: f64, tab_height: f64, bottom_z: f64, unit: Unit) -> Op
     })
 }
 
-/// Whether `path` carries tabs: a cut along a level the contour kernel
+/// How many cuts `path` has where it carries tabs, and 0 where it carries none:
+/// a cut along a level the contour kernel
 /// tabs, under `bottom_z + tab_height` (its `is_tabbed`; `cp` carries the
 /// height [`under`] raised), or a loop the kernel holds whole at those
 /// levels ([`TABS_HELD_NOTE`]). Read on a contour's closed loops alone,
 /// before any open run joins them.
-pub(super) fn cuts_tabs(path: &Toolpath, cp: &ContourParams) -> bool {
+pub(super) fn cuts_tabs(path: &Toolpath, cp: &ContourParams) -> usize {
     let top = cp.bottom_z + cp.tab_height;
-    cp.tab_count > 0
+    let tabs = cp.tab_count > 0
         && (path.moves.iter().any(|m| m.kind == MoveKind::Feed && m.from.z.max(m.to.z) < top - Z_TOL)
-            || path.notes.iter().any(|n| n.ends_with(TABS_HELD_NOTE)))
+            || path.notes.iter().any(|n| n.ends_with(TABS_HELD_NOTE)));
+    if tabs { path.moves.iter().filter(|m| m.kind != MoveKind::Rapid).count().max(1) } else { 0 }
 }
 
 /// The note of a contour that was asked for tabs and cuts none: no closed
@@ -127,22 +134,25 @@ mod tests {
     }
 
     /// #8648: the tabs count from the stock's bottom, as the kernel cut them. A
-    /// path that cuts no tab, or that the kernel raised, is not raised here.
+    /// path that cuts no tab is not raised, and no other kind asks for the lift.
     #[test]
     fn the_lift_reads_the_tabs_that_the_kernel_cut() {
-        let mut params = crate::operation::seed_params(crate::operation::OpType::Contour.ordinal());
+        use crate::operation::{OpType, seed_params};
+        let mut params = seed_params(OpType::Contour.ordinal());
+        assert_eq!(held(&params), None, "no tabs");
         let OpParams::Contour { tab_count, tab_height, plunge_feed, .. } = &mut params else { return };
         (*tab_count, *tab_height, *plunge_feed) = (2, 1.5, 300.0);
         let hl = ResolvedHeights { clearance: 25.0, top: Some(0.0), bottom: Some(-10.0), face_top: None, retract: Some(2.0) };
         let stock = Some((Point3::new(0.0, 0.0, -8.0), Point3::new(9.0, 9.0, 0.0)));
         let mut lk = params.generation_links();
-        let mut path = Toolpath::new(Vec::new());
-        assert_eq!(lift_of(&path, &params, &hl, &lk, stock), None, "the kernel raised it");
-        lk.approach.tab_lift_held = true;
-        let want = TabLift::new((25.0, 2.0), (0.0, -10.0), (2, 3.5), 300.0, &lk.approach);
+        lk.approach.tab_lift_held = held(&params);
+        assert_eq!(lift_of(&params, &hl, &lk, stock), None, "no tab is cut");
+        lk.approach.tab_lift_held = Some((7, None));
+        let want = TabLift::new((25.0, 2.0), (0.0, -10.0), (2, 3.5), 300.0, &lk.approach).map(|l| l.with_ring_cuts(7));
         assert!(want.is_some());
-        assert_eq!(lift_of(&path, &params, &hl, &lk, stock), want);
-        path.notes.extend(none_cut(2, 1.5));
-        assert_eq!(lift_of(&path, &params, &hl, &lk, stock), None, "no tab is cut");
+        assert_eq!(lift_of(&params, &hl, &lk, stock), want);
+        for kind in [OpType::Slot, OpType::Pocket, OpType::Face] {
+            assert_eq!(held(&seed_params(kind.ordinal())), None, "{kind:?} keeps its links");
+        }
     }
 }

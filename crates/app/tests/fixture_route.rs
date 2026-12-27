@@ -18,16 +18,16 @@ use camcraft_app::fixture::FixtureBox;
 use camcraft_app::geometry::{cube, Mesh, Point3, Triangle};
 use camcraft_app::links::{Approach, Links};
 use camcraft_app::machine::{self, AxisLimits, Machine};
-use camcraft_app::machining2d::{Lead, Side, TabLift, TAB_LIFT_LEFT};
+use camcraft_app::machining2d::{Lead, Side};
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::model;
-use camcraft_app::operation::fixture_route::{plan_lifted, plan_links, LinkSteel, ROUTE_GAP};
+use camcraft_app::operation::fixture_route::{plan_links, LinkSteel, ROUTE_GAP};
 use camcraft_app::operation::{Height, OpParams, SrcRef};
 use camcraft_app::posting;
 use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
-use camcraft_app::verify::{bands_vs_fixtures, rapids_vs_fixtures, AvoidItem, AvoidSpec, Cutter, FixturePart, SteelBand, ToolGeom, Warning};
+use camcraft_app::verify::{bands_vs_fixtures, rapids_vs_fixtures, FixturePart, SteelBand, ToolGeom, Warning};
 use camcraft_app::world::new_world;
 use flecs_ecs::prelude::World;
 
@@ -370,31 +370,4 @@ fn a_ceiling_under_the_steel_refuses_and_over_it_caps_the_rise() {
     let steel = LinkSteel { boxes: &boxes, stack: &stack, ceiling: Some(32.0) };
     let t = plan_links(stay_down(), &steel, |q| gate(q, steel.boxes)).expect("capped");
     assert!(t.moves.iter().map(|m| m.to.z).fold(f64::MIN, f64::max) == 32.0, "{:?}", t.moves);
-}
-
-/// #8648: a beam, as steel or as a "Do not touch" item, that only the raised
-/// holder meets keeps the rapid low, and the path says so.
-#[test]
-fn a_raised_rapid_that_meets_a_beam_stays_at_its_own_plane() {
-    let ap = Approach { plunge_height: 5.0, ..Approach::DEFAULT };
-    let lift = TabLift::new((60.0, 10.0), (8.0, 0.0), (2, 11.0), 300.0, &ap).expect("a contour with tabs");
-    let mut raised = stay_down();
-    lift.raise(&mut raised, |_| false);
-    assert!(raised.moves.iter().any(|m| m.from.z == 13.0 && m.to.z == 13.0), "{:?}", raised.moves);
-    // The holder ends 90 mm over the tip: at Z 100 now, at Z 103 when raised.
-    let beam = |x: f64| FixtureBox { min: p(x - 1.0, -40.0, 101.5), max: p(x + 1.0, 40.0, 110.0) };
-    let block = |x: f64| AvoidSpec {
-        items: vec![AvoidItem { label: "beam".into(), tris: cube(beam(x).min, beam(x).max).facets.to_vec(), edges: vec![] }],
-        cutter: Cutter::flat(&geom()),
-        clearance: 0.5,
-    };
-    let stack = stack();
-    for (fixture, item, low) in [(0.0, 900.0, true), (900.0, 0.0, true), (900.0, 900.0, false)] {
-        let boxes = vec![("Beam".to_string(), beam(fixture))];
-        let steel = LinkSteel { boxes: &boxes, stack: &stack, ceiling: None };
-        let t = plan_lifted(stay_down(), Some(lift), Some(&block(item)), &steel, |q| gate(q, steel.boxes)).expect("no refusal");
-        let want = if low { stay_down().moves } else { raised.moves.clone() };
-        assert_eq!(t.moves, want, "fixture at {fixture}, item at {item}");
-        assert_eq!(t.notes.iter().any(|n| n == TAB_LIFT_LEFT), low, "{:?}", t.notes);
-    }
 }

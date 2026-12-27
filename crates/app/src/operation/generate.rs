@@ -458,7 +458,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // over Top Z the level law keeps a level at Top Z (the old ladder).
     lk.approach.stock_top = stock_top_in_frame(&material.facets, material.top, stock_aabb, frame.as_ref());
     // #4131: the stock cap stops a clipped rapid only in a tilted frame, not in an upright one.
-    lk.approach.tab_lift_held = frame.is_none(); // #8648: raised below, after the links over the fixtures
+    lk.approach.tab_lift_held = super::tab_stock::held(&params); // #8648: raised below, as the last change of the path
     lk.approach.rapid_at_stock_cap = frame.as_ref().is_some_and(|f| !f.is_upright());
     // #1559, #5641, #6555: the stock at the start of this op as the 2D
     // ladders read it - the carried top, the lowered top and the level
@@ -723,7 +723,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         st.lay(&mut cp.links.approach);
                         let mut carry = |reach: &Region, candidate: &Toolpath| ls.carry_need(reach, candidate, prior);
                         super::contour_sketch::generate_plan(plan.clone(), &cp, *side, *climb, a.clone(), d, comp_name, avoid_spec.as_ref(), &mut carry)
-                    }, |g| &g.1)? { Some(g) => { (got, refused) = (g, None); lk.approach.stock_top = cp.links.approach.stock_top; } None => cp.links.approach.stock_top = raw }
+                    }, |g| &g.1)? { Some(g) => { (got, refused) = (g, None); (lk.approach.stock_top, lk.approach.stay_down_top) = (cp.links.approach.stock_top, cp.links.approach.stay_down_top); } None => cp.links.approach.stock_top = raw }
                 }
                 if let Some(e) = refused { return Err(e); } // #9115: the stock is not proved lower.
                 let (reg, path, mat_top, cut_tabs) = got;
@@ -731,7 +731,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 lk.approach.material_top = mat_top;
                 (reg, path)
             } else if contour_open {
-                tabs_cut = false;
+                tabs_cut = 0;
                 // The open boundary replaces the selection's own path:
                 // the selection's area only says which side is Inside,
                 // and is what the verify keeps the tool out of.
@@ -1094,8 +1094,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     (region, path)
                 }
             } };
-            path.notes.extend(lv);
-            path.notes.extend(if tabs_cut {
+            path.notes.extend(lv); lk.approach.tab_lift_held = lk.approach.tab_lift_held.map(|_| (tabs_cut, ls.over_box(&path, &mut verify_prior)));
+            path.notes.extend(if tabs_cut > 0 {
                 super::tab_stock::note(tab_under, *tab_height, tab_bottom, unit)
             } else {
                 super::tab_stock::none_cut(*tab_count, *tab_height)
@@ -4781,21 +4781,21 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // a mill-turn (#3083): the post gate judges each of its links against
     // the steel (`fixture_struck::op_hits`) and refuses a struck one, so
     // no link posts unjudged; routing them would change its program.
-    let lift = super::tab_stock::lift_of(&path, &params, &hl, &lk, stock_aabb);
+    let wh = verify::Workholding { a_turn_short, turning: &workholding.0, fixed: &workholding.1, axis: rotary_axis , chain: None};
     let mut path = if frame.is_none() && rotary_axis.is_none() && is_mill && !lathe_tool {
         let named: Vec<_> = fixture_names.iter().cloned().zip(fixture_boxes.iter().copied()).collect();
         let stack = verify::steel_stack(&steel_geom, &holder, spindle);
         let steel = super::fixture_route::LinkSteel { boxes: &named, stack: &stack, ceiling: z_ceiling };
-        // The re-judge is the post gate's own per-op law over the same
-        // per-setup inputs (#482's `fixture_struck`), so a routed link
-        // posts exactly when the gate would pass it.
-        let wh = verify::Workholding { a_turn_short, turning: &workholding.0, fixed: &workholding.1, axis: rotary_axis , chain: None};
-        super::fixture_route::plan_lifted(path, lift, avoid_spec.as_ref(), &steel, |p| {
+        // Re-judged by the post gate's own per-op law (#482's `fixture_struck`): a routed link posts.
+        super::fixture_route::plan_links(path, &steel, |p| {
             !crate::fixture_struck::path_hits(p, (&steel_geom, &holder), &wh, spindle, mesh_steel).is_empty()
         })?
     } else {
-        super::fixture_route::raised(path, lift, avoid_spec.as_ref(), |_| false)
+        path
     };
+    if let Some(lift) = super::tab_stock::lift_of(&params, &hl, &lk, stock_aabb.filter(|_| frame.is_none())) {
+        path = super::tab_lift_last::last(path, lift, &super::tab_lift_last::Judge { tool: (&steel_geom, &holder), wh, spindle, meshes: mesh_steel, unread: &unread_steel, avoid: avoid_spec.as_ref(), frame: frame.as_ref(), places: stack_carried.shifts() }, z_ceiling);
+    }
     // Judge the final Trace, Finish3D, Slot or 2D Chamfer after fixture routing, in the same frame as
     // the protected geometry. All following laws see any elevated links.
     let kind = params.kind();

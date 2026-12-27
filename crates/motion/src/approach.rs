@@ -150,9 +150,11 @@ pub struct Approach {
     /// job (#2004); it must not move the rapid.
     pub rapid_at_stock_cap: bool,
     /// #8648: the caller raises the rapids beside the tabbed levels itself
-    /// (`machining2d::TabLift`), after its own links over the fixtures.
-    /// Generation sets it for an upright job. `false`: the kernel raises them.
-    pub tab_lift_held: bool,
+    /// (`machining2d::TabLift`), after its own links over the fixtures. The
+    /// number is how many cuts, from the first one, are of closed loops. The
+    /// height is the highest stock that can stand in the box round the path.
+    /// Generation sets it for a 2D Contour with tabs. `None`: the kernel raises.
+    pub tab_lift_held: Option<(usize, Option<f64>)>,
     /// The depth ladder's mode (#2012): `true` cuts the same number of
     /// levels in equal steps (`machining2d::equal_stepdown`); `false` -
     /// the default, every earlier file - steps by the full stepdown and

@@ -137,7 +137,7 @@ fn a_caller_can_raise_the_path_itself() {
     let mut p = plain();
     p.links.pass = Link::Retract;
     let whole = contour(&pair(50.0), &p).unwrap();
-    p.links.approach.tab_lift_held = true;
+    p.links.approach.tab_lift_held = Some((0, None));
     let mut held = contour(&pair(50.0), &p).unwrap();
     assert_ne!(held, whole, "no lift yet");
     let lift = TabLift::new((p.clearance_z, p.retract_z), (p.top_z, p.bottom_z), (p.tab_count, p.tab_height), p.plunge_feed, &p.links.approach).unwrap();
