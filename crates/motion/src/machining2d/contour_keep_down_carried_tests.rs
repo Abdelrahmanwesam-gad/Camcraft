@@ -225,12 +225,14 @@ fn a_lifted_link_crosses_over_stock_that_stock_top_alone_states() {
             let is = move |m: &&crate::cl::Move| m.kind == MoveKind::Rapid && ((m.from.x - m.to.x).abs() > 1e-6) == across;
             b.moves().iter().filter(is).map(|m| m.from.z.min(m.to.z)).fold(f64::INFINITY, f64::min)
         };
-        (of(true), of(false))
+        let fed = b.moves().iter().filter(|m| m.kind == MoveKind::Feed).map(|m| m.to.z).fold(f64::NEG_INFINITY, f64::max);
+        (of(true), of(false), fed)
     };
     // Plunge height 2: over the stock by that much. The rapid down ends under
     // the stock top, so the application reads the stock there (#1559).
-    let (across, down) = rapids(None);
+    let (across, down, _) = rapids(None);
     assert!((across - 7.0).abs() < 1e-9 && down < 5.0, "across at {across}, down to {down}");
-    // Both values: the hop of the ring dive, as before.
-    assert!((rapids(Some(5.0)).0 - 7.0).abs() < 1e-9);
+    // Both values: as before, a feed up to the retract plane and a rapid from there.
+    let (across, _, fed) = rapids(Some(5.0));
+    assert!((across - 7.0).abs() < 1e-9 && fed == 1.0, "across at {across}, fed up to {fed}");
 }
