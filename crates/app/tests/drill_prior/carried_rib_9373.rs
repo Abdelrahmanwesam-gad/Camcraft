@@ -151,11 +151,13 @@ impl Job {
             h.execute(&w, ActivateSetup::new(&w, Some("Setup3")).expect("activate"));
         }
         let mut params = drill(-30.0, z, 3.0);
-        let OpParams::Drill { holes, top_z, .. } = &mut params else { panic!("a drill") };
+        let OpParams::Drill { holes, top_z, clearance_z, .. } = &mut params else { panic!("a drill") };
         *top_z = Height::fixed(z);
         (holes[0].xy, holes[1].xy) = (a, b);
         if self.turn[0] != 0.0 {
-            // The part stands on its edge: the holes stay over it.
+            // The part stands on its edge, with its top at Z55: the holes stay over it, and
+            // the first rapid is over the stock (#9330).
+            *clearance_z = Height::fixed(60.0);
             holes.iter_mut().for_each(|h| (h.entry_z, h.floor_z) = (z - 1.0, z - 2.0));
         }
         h.execute(&w, CreateOperation::new(&w, "Drill1", "Drill", SrcRef::Entity("part".into()), params).expect("drill"));
