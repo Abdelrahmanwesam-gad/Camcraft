@@ -155,7 +155,7 @@ also belong here.
   "Do not touch" item trims the contour (#8472). An unnecessary level at Top is
   left out (#7370).
 - **Pocket, Circular, 2D Adaptive:** a Circular vault cuts at most one stepdown
-  at each ring (#9237, #9269; the open rest is #9310). Level dives through
+  at each ring (#9237, #9269, #9310). Level dives through
   stock above the retract plane are corrected (#8810). 2D Adaptive no
   longer reads a pick near the wall of a pocket as a narrow band (#8298).
 - **3D:** a 3D Pocket entry starts over the stock that stands and takes at most
@@ -304,9 +304,6 @@ others, examine the program before you cut.
 - #9331 Pattern folder: at a copy, a rapid goes through a very thin piece of
   stock and the program posts
   - Way round: R plane and Retract over the top of the stock, at each copy.
-- #9310 Circular, Vault, Pass start Outside, Helix entry with stock over Top
-  Z: one helix turn with the automatic pitch cuts up to 0.28 mm more than the
-  stepdown
 - #9266 The stock before a setup leaves out the cuts of the other copies of a
   pattern folder: 'Probe work offset' expects a face that is too high, and a
   clear job is refused
