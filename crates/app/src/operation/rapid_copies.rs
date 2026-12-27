@@ -63,12 +63,13 @@ impl Stock {
     pub(super) fn of(world: &flecs_ecs::prelude::World, op_name: &str, setup: Option<&str>, boxed: bool) -> Self {
         let first = TrueStock::of(world, op_name, setup, boxed);
         let places = crate::rest::numbered_places(world, op_name);
-        let mut others = crate::rest::places_of_others(world, op_name, setup).ok().filter(|o| o.len() <= MOST_OTHERS);
+        let mut others = crate::rest::places_of_others(world, op_name, setup).ok();
         if places.iter().all(|(_, c)| *c == [0.0; 3]) && others.as_ref().is_some_and(Vec::is_empty) {
             return Self { first, copies: Copies { places: Vec::new(), others, one_part: None, own_error: 0.0, cuts: None } };
         }
         let part = boxed.then(|| crate::rest::OnePart::of(world, op_name, setup)).filter(crate::rest::OnePart::is_cut);
-        if let (Some(part), Some(others)) = (&part, &mut others) {
+        // Too many of them stay whole: they are not read, but how high they stand is (`judge`).
+        if let (Some(part), Some(others)) = (&part, others.as_mut().filter(|o| o.len() <= MOST_OTHERS)) {
             others.retain(|c| !part.holds(*c, || false));
         }
         let one_part = part.map(|part| places.iter().map(|(_, c)| part.holds(*c, || false)).collect());
@@ -117,7 +118,7 @@ impl Copies {
         if self.places.len() > MOST_COPIES {
             return None;
         }
-        let blocks = self.blocks(self.others.as_ref()?, |v| true_shape && solids.iter().any(|a| solids.iter().any(|b| share_a_point(a, b, v))));
+        let blocks = self.blocks(self.others.as_ref().filter(|o| o.len() <= MOST_OTHERS)?,|v| true_shape && solids.iter().any(|a| solids.iter().any(|b| share_a_point(a, b, v))));
         let spans: Vec<Span> = solids.iter().map(|f| Span::of(f.iter().flat_map(|t| [t.a, t.b, t.c]))).collect();
         let (mut out, mut known, mut facets) = (AtCopies::default(), HashMap::new(), 0usize);
         for (_, c) in &self.places {
