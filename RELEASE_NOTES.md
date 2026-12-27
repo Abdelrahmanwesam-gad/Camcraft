@@ -232,7 +232,8 @@ also belong here.
 
 ## Known issues
 Each `P1` and `P2` issue that is open at the cut line (2026-12-27 18:16 UTC),
-and three `P1` issues that were found after it (#9536, #9539, #9540).
+and six `P1` issues that were found after it (#9499, #9505, #9536, #9539,
+#9540, #9556).
 Their fixes ship in a later minor.
 
 **Use only closed, clean meshes as stock, and look at the holder at each copy
@@ -241,6 +242,11 @@ of a pattern folder** (#9342, #9433, #9477).
 Issues where a program can cut wrong, or where a check can pass a wrong
 program (all `P1`). A way round is given only where the issue has one. For the
 others, examine the program before you cut.
+- #9556 Plasma Profile on a DXF with a broken outline (a gap, very short
+  pieces, a branch, a side that two plates share) posts a wrong program: the
+  outline is cut on its line, or it is left out, and the gate says ok
+  - Way round: Read the import summary. If it gives an open or a rejected
+    contour, repair the drawing before you cut (by reading, not run).
 - #9540 A rapid to the side goes through metal that an earlier setup left on a
   stock model, and the program posts: the axis of the tool is off the block,
   and the cutter reaches over its edge
@@ -254,6 +260,9 @@ others, examine the program before you cut.
   "Seat fixture" then stands the vise too low
   - Way round: Delete the spare pair before you use "Seat fixture" (by reading,
     not run).
+- #9505 Seat check: a very small rest of the stock gives no warning in the
+  height of the vise jaws, on a taken-over stock, or under a step or a round
+- #9499 A block that stands in a soft jaw gives no finding
 - #9477 A sheet in a stock model on a plate with one more closed body on the
   line reads as closed: a rapid goes into the block under its gap and posts
   - Way round: Use a box or a cylinder as the stock, or a closed, clean mesh.
@@ -321,15 +330,6 @@ others, examine the program before you cut.
 - #9266 The stock before a setup leaves out the cuts of the other copies of a
   pattern folder: 'Probe work offset' expects a face that is too high, and a
   clear job is refused
-- #9259 A holder rapids up to 0.2 mm into a round stock of 100 mm that is not
-  cut yet: the check of #9001 reads it without its mesh error, and the job
-  posts
-  - The reported case is fixed in this release (PR #9341). The issue is not
-    closed yet.
-- #9116 2D Contour, entry Arc, tool that is not centre-cutting: the dive to
-  the arc plunges 1.66 mm axially into thin carried stock over Top Z, with no
-  refusal
-  - Fixed in this release (PR #9128). The issue is not closed yet.
 - #9059 The rapid law for the holder does not read a boring bar with a nose
   radius, and refuses some clear hops
 - #9056 Verify passes a leaning rapid whose tip is over the stock top while
@@ -356,9 +356,6 @@ The other open `P1` issues:
   revision; manual doc_version bumps go
 - #6875 Everything is a command: every state change goes through a
   camcraft-app command (tracking)
-- #6696 Test every_link_style_posts_on_the_tormach_4th_axis fails on main:
-  rotary pivot not stated (#5455)
-  - The test is in this release. The issue is not closed yet.
 - #5153 Speed up cuts: shard the gate, run heavy lanes early, reuse results by
   tree, no freeze
 - #3934 Pass starts at Outside: every strategy clears in straight lines, not
@@ -378,10 +375,6 @@ All open `P2` issues:
 - #8844 The carried read and the sim stand on different blocks when the origin
   stock is grown: the sim carries the grown material through the clip, the
   carried walk-back stops at the stale copy of the last entered setup
-- #7613 Path kernel: the plan format gets a finish step and the converter
-  writes the fit arcs
-- #7372 Rotary Flow leaves a twisting strip uncut when both guides are closed
-  end loops (closing edge dropped)
 - #6545 A program-level gouge 'cuts below the model in 6 cells' at through
   holes under counterbores names no operation and blocks the post
 - #6112 post-merge: GitHub cancels a waiting report job when several runs
