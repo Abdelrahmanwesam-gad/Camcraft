@@ -23,10 +23,8 @@ use crate::{fixture, model, project};
 
 type World = flecs_ecs::prelude::World;
 
-#[path = "vise_claims_tests.rs"]
-mod claims;
-#[path = "vise_own_tests.rs"]
-mod own;
+#[path = "vise_claims_tests.rs"] mod claims;
+#[path = "vise_own_tests.rs"] mod own;
 
 fn at(x: f64, y: f64, z: f64) -> Location {
     Location { pos: Point3::new(x, y, z), ..Location::default() }
