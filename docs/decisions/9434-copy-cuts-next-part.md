@@ -17,7 +17,8 @@ into the drawn model by design, so no list of kinds is necessary.
 **Why.** The path is planned one time and the program simulation cuts copy 1 only. No check read a feed of copy 2.
 
 **The depth in the message** is the least distance that frees the tool, along the radius or along the axis. For the boss of the issue it
-is about 2 mm (the height of the boss), and not the 4 mm that the wall loses. The message says "or more".
+is about 2 mm (the height of the boss), and not the 4 mm that the wall loses. In solid metal it is about the
+radius of the cutter. The message says "or more".
 
 **Limits.**
 

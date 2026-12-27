@@ -36,7 +36,8 @@ fn in_folder(b: Block, part: Mesh, o: &Op, kind: &PatternKind, order: PatternOrd
     (w, h)
 }
 
-/// The refusal has both copies, the folder and the depth of the cut, which is no more than `deep`.
+/// The refusal has both copies, the folder and the depth of the cut: the least way out of the metal, which is no more than `deep`
+/// (in solid metal that is the radius of the cutter).
 fn held(w: &World, cuts: u32, hit: u32, deep: f64) {
     let why = post(w).expect_err("held");
     let line = format!("{OP} copy {cuts} (Pattern1): the tool goes ");
@@ -112,7 +113,7 @@ fn the_first_copy_that_cuts_into_the_second_part_is_held() {
     }
     let block = Block { long: 100.0, at: 22.0, top: TOP };
     let (w, _) = in_folder(block, part.clone(), &o, &row(2, 44.0), PatternOrder::ByTool);
-    held(&w, 1, 2, 4.0);
+    held(&w, 1, 2, 2.0);
     assert!(!post(&w).expect_err("held").contains("copy 2 (Pattern1): the tool goes"), "copy 2 cuts in its own part only");
     let (w, _) = in_folder(block, part, &o, &row(2, 50.0), PatternOrder::ByTool);
     post(&w).expect("the slot ends before the second part");
@@ -131,5 +132,20 @@ fn a_row_of_rooms_in_one_plate_posts_where_the_model_has_each_room() {
     post(&w).expect("each room is in the model");
     // The model shows solid metal where copy 2 cuts.
     let (w, _) = in_folder(PLATE, plate(&[1]), &o, &ROW, PatternOrder::ByTool);
-    held(&w, 2, 1, 4.0);
+    held(&w, 2, 1, 2.0);
+}
+
+/// A chamfer goes into the model by design, at each boss of the plate.
+#[test]
+fn a_chamfer_on_each_boss_of_one_plate_posts() {
+    let plate = height_field(&[-40.0, -10.0, 10.0, 30.0, 50.0, 80.0], &[-20.0, -10.0, 10.0, 20.0], |i, j| {
+        if j == 1 && (i == 1 || i == 3) { 10.0 } else { 6.0 }
+    });
+    let mut p = seed_params(OpType::Chamfer2D.ordinal());
+    if let OpParams::Chamfer2D { width, angle_deg, top_z, clearance_z, retract_z, side, .. } = &mut p {
+        (*width, *angle_deg, *side) = (1.0, 45.0, Side::Outside);
+        (*top_z, *clearance_z, *retract_z) = (Height::fixed(10.0), Height::fixed(35.0), Some(Height::fixed(12.0)));
+    }
+    let (w, _) = in_folder(Block { long: 120.0, at: 20.0, top: 10.0 }, plate, &op("CM-0600-90", p), &row(2, 40.0), PatternOrder::ByTool);
+    post(&w).expect("copy 2 goes as deep into its boss as copy 1 into its own");
 }
