@@ -35,11 +35,16 @@ fn grooved(cutter: Cutter, at: &[f64], z: f64, turn: [[f64; 3]; 3]) -> Body {
 
 /// The block with one cut along each of `lines`, on its edge.
 fn cut_along(cutter: Cutter, lines: &[(Point3, Point3)], turn: [[f64; 3]; 3]) -> Body {
+    cut_each(&lines.iter().map(|(from, to)| (cutter, *from, *to)).collect::<Vec<_>>(), turn)
+}
+
+/// The same with a cutter for each cut.
+fn cut_each(cuts: &[(Cutter, Point3, Point3)], turn: [[f64; 3]; 3]) -> Body {
     let block = Dexel::block(-HALF, -6.0, HALF, 6.0, TOP, CELL).expect("block");
     let mut stock = CarriedStock::Column(Body::on_floor(block, 0.0));
-    for (from, to) in lines {
+    for (cutter, from, to) in cuts {
         let moves = [Move::new(MoveKind::Feed, *from, *to, Some(600.0))];
-        let cone = if let Cutter::Cone(slope) = cutter { Some(slope) } else { None };
+        let cone = if let Cutter::Cone(slope) = cutter { Some(*slope) } else { None };
         let op = SimOp { moves: &moves, radius: 6.0, ball: matches!(cutter, Cutter::Ball), cone, corner: None };
         stock.simulate(&[op]).expect("groove");
     }
@@ -148,6 +153,27 @@ fn a_thin_rib_on_a_level_floor_is_held() {
                 let (lo, hi) = cut_along(Cutter::Flat, &lines, turn).side_reach().expect("a body with its record");
                 let side = if sign > 0.0 { hi.y } else { -lo.y };
                 assert!((side - rib).abs() < 0.006, "rib {wide} wide at {middle}: side {side}, metal to {rib}");
+            }
+        }
+    }
+}
+
+/// A tooth with one upright wall and one steep flank: the flank rises over all of the
+/// space between two reads, up to the wall (#9408, second pre-read).
+#[test]
+fn a_tooth_beside_one_upright_wall_is_held() {
+    let tip = 6.03;
+    let groove = |cutter: Cutter, x: f64, z: f64| (cutter, Point3::new(x, -20.0, z), Point3::new(x, 20.0, z));
+    let places = (0..8).map(|i| 0.013 + CELL * f64::from(i) / 8.0).chain([0.463, 0.707, 0.726, 0.744]);
+    for wall in places {
+        for (slope, under) in [(2.75, 0.2), (3.5, 0.2), (3.5, 0.5), (3.9, 0.2), (3.9, 0.5)] {
+            let mut cuts = vec![groove(Cutter::Cone(slope), wall - 1.5, tip - 1.5 * slope)];
+            cuts.extend([6.0, 11.0, 16.0].map(|far| groove(Cutter::Flat, wall + far, 1.0)));
+            cuts.extend([8.0, 13.0, 18.0].map(|far| groove(Cutter::Flat, wall - far, tip - under)));
+            for (turn, sign) in [(X_M90, 1.0), (X_P90, -1.0)] {
+                let (lo, hi) = cut_each(&cuts, turn).side_reach().expect("a body with its record");
+                let side = if sign > 0.0 { hi.y } else { -lo.y };
+                assert!(side >= tip - 1e-6 && side <= tip + 0.006, "slope {slope}, {under} under, wall {wall}: side {side}, metal to {tip}");
             }
         }
     }

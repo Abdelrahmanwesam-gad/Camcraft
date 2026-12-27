@@ -12,7 +12,9 @@
 //! A read that ends inside the last column goes on for one cell ([`Side::low`]):
 //! cut off at the column, three slopes there read as one level face. A rib with
 //! upright walls can stand between two places that agree. So there is one more read
-//! between two walls of the cuts that stand close together ([`Side::between_walls`]).
+//! between two walls of the cuts that stand close together, and one on each side of
+//! each wall ([`Side::at_walls`]). With an upright wall between two reads, a flank
+//! could rise over all of the space between them, and not over half of it.
 //! Metal thinner than [`Body::FILM`] along the ray is a film here too: where a ray
 //! crosses a sharp ridge, the last 0.01 mm times its slope do not count.
 //!
@@ -43,6 +45,9 @@ const SHORT: f64 = 0.4 * Body::FILM;
 const INSIDE: f64 = 2e-6;
 /// How close a level face is brought, mm.
 const FACE_EPS: f64 = 1e-6;
+/// How far beside an upright wall it is read, mm. What the two reads can miss there,
+/// `STEEP * BESIDE`, is less than [`CLOSE`].
+const BESIDE: f64 = 0.001;
 /// The most reads of one side. After them, the open gaps count as metal.
 const READS: usize = 20_000;
 
@@ -61,7 +66,8 @@ impl Gap {
     }
 
     /// The furthest that the metal between the two reads can stand; for a level one,
-    /// no more than the reads themselves.
+    /// no more than the reads themselves. It is right where no upright wall stands
+    /// between them: metal there has a flank on its two sides.
     fn most(&self) -> f64 {
         if self.level { f64::NEG_INFINITY } else { self.out.0.max(self.out.1) + 0.5 * STEEP * (self.at.1 - self.at.0) }
     }
@@ -119,10 +125,10 @@ impl Side<'_> {
         self.between(at, (metal, air), self.step * 1.001)
     }
 
-    /// A place between each two walls of the cuts that stand closer together than
-    /// the reads of a cell: a rib there can miss them all. Walls closer than a film
-    /// share a place.
-    fn between_walls(&self, (from, to): (f64, f64)) -> Vec<f64> {
+    /// A place on each side of each wall of the cuts. And a place between each two
+    /// walls that stand closer together than the reads of a cell: a rib there can miss
+    /// them all. Walls closer than a film share that place.
+    fn at_walls(&self, (from, to): (f64, f64)) -> Vec<f64> {
         let axis = if self.along_x { 2 } else { 0 };
         let mut walls: Vec<f64> = self.history.cuts.iter().map(Cut::reach).flat_map(|r| [r[axis], r[axis + 1]]).collect();
         walls.retain(|w| *w > from && *w < to);
@@ -136,6 +142,10 @@ impl Side<'_> {
                 places.push(w[1]);
             }
         }
+        places.extend(walls.iter().flat_map(|w| [w - BESIDE, w + BESIDE]).filter(|p| *p > from && *p < to));
+        places.sort_by(f64::total_cmp);
+        // Each level of a pocket gives the same wall again.
+        places.dedup_by(|b, a| *b - *a < 0.1 * BESIDE);
         places
     }
 
@@ -175,7 +185,7 @@ impl Side<'_> {
         for (i, gap) in open.iter_mut().enumerate() {
             gap.level = agree[i] && (i > 0 && agree[i - 1] || agree.get(i + 1) == Some(&true));
         }
-        open = self.split(open, &self.between_walls((from, to)), &mut reads);
+        open = self.split(open, &self.at_walls((from, to)), &mut reads);
         let mut best = reads.iter().map(|r| r.1).fold(self.inner, f64::max);
         let mut level_at = open.iter().filter(|g| g.level).map(|g| g.out.0).fold(f64::NEG_INFINITY, f64::max);
         // What can stand in the gaps that need no closer read.

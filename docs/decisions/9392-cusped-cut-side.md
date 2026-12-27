@@ -16,6 +16,11 @@ a cusp, a ridge or a slope can stand between two lines, so the box still ended u
 - There is one more read between two walls of the cuts that stand closer together than
   the reads of a cell. A rib with upright walls on a level floor can stand there. The
   places of the walls come from the reach of each cut (`Cut::reach`).
+- There is also one read on each side of each wall, 0.001 mm beside it. The bound for
+  the metal between two reads (half of their distance times the steepest flank) is for
+  metal with a flank on its two sides. A tooth with one upright wall has a flank that
+  rises over the full distance. Without these reads the side was up to 0.4 mm in such a
+  tooth. A wall that more than one level cut is read one time.
 - A level face keeps its exact place, so a rapid 0.05 mm clear of it still posts.
 - A side can move out by more than half a cell. A steep ridge between two lines can
   stand there. No side moves past the uncut stock.
