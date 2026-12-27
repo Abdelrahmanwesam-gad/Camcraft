@@ -135,19 +135,24 @@ fn a_row_of_rooms_in_one_plate_posts_where_the_model_has_each_room() {
     held(&w, 2, 1, 2.0);
 }
 
+/// A chamfer of 1 mm round the outside of the edge at Z10.
+fn chamfer() -> Op {
+    let mut p = seed_params(OpType::Chamfer2D.ordinal());
+    if let OpParams::Chamfer2D { width, angle_deg, top_z, clearance_z, retract_z, side, .. } = &mut p {
+        (*width, *angle_deg, *side) = (1.0, 45.0, Side::Outside);
+        (*top_z, *clearance_z, *retract_z) = (Height::fixed(10.0), Height::fixed(35.0), Some(Height::fixed(12.0)));
+    }
+    op("CM-0600-90", p)
+}
+
 /// A chamfer of 1 mm round each boss of one plate: `count` bosses at a pitch of 40, and a folder with a spacing of its own.
 fn bosses(count: u32, spacing: f64) -> World {
     let n = f64::from(count);
     let walls = (0..count).map(f64::from).flat_map(|k| [40.0 * k - 10.0, 40.0 * k + 10.0]);
     let xs: Vec<f64> = std::iter::once(-20.0).chain(walls).chain([40.0 * n - 20.0]).collect();
     let plate = height_field(&xs, &[-20.0, -10.0, 10.0, 20.0], |i, j| if i % 2 == 1 && j == 1 { 10.0 } else { 6.0 });
-    let mut p = seed_params(OpType::Chamfer2D.ordinal());
-    if let OpParams::Chamfer2D { width, angle_deg, top_z, clearance_z, retract_z, side, .. } = &mut p {
-        (*width, *angle_deg, *side) = (1.0, 45.0, Side::Outside);
-        (*top_z, *clearance_z, *retract_z) = (Height::fixed(10.0), Height::fixed(35.0), Some(Height::fixed(12.0)));
-    }
     let block = Block { long: 40.0 * n + 40.0, at: 20.0 * (n - 1.0), top: 10.0 };
-    in_folder(block, plate, &op("CM-0600-90", p), &row(count, spacing), PatternOrder::ByTool).0
+    in_folder(block, plate, &chamfer(), &row(count, spacing), PatternOrder::ByTool).0
 }
 
 /// A chamfer goes into the model by design, at each boss of the plate. The copy may go as deep as copy 1, and no deeper: a spacing
@@ -169,4 +174,23 @@ fn a_row_of_40_chamfered_bosses_posts() {
     let start = std::time::Instant::now();
     post(&w).expect("each boss is in the model");
     println!("one post of 40 copies: {:?}", start.elapsed());
+}
+
+/// The second part is a body of its own. It is the part of copy 2 only if it stands exactly there; a different part is not to be cut.
+#[test]
+fn a_different_part_where_the_copy_lands_is_not_cut_and_an_equal_one_is_chamfered() {
+    let body = |x: f64, y: f64| camcraft_app::geometry::cube(Point3::new(x - 10.0, -10.0, 0.0), Point3::new(x + 10.0, y, 10.0));
+    let two = |y: f64| {
+        let (w, mut h) = world(Block { long: 120.0, at: 20.0, top: 10.0 }, body(0.0, 10.0));
+        h.execute(&w, ImportModel::from_mesh("other", body(40.0, y)));
+        add(&w, &mut h, OP, &chamfer()).expect("the path");
+        post(&w).expect("the job without a folder posts");
+        folder(&w, &mut h, &row(2, 40.0), &[OP]);
+        generate(&w, &mut h, OP).expect("the path in the folder");
+        w
+    };
+    post(&two(10.0)).expect("the second part is the part of copy 2");
+    // One mm narrower: no edge is cut deeper than at copy 1, but it is a different part.
+    let why = post(&two(9.0)).expect_err("held");
+    assert!(why.contains(&format!("{OP} copy 2 (Pattern1): the tool goes")) && why.contains("into the part 'other'"), "{why}");
 }

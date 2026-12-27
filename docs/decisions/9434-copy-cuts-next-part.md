@@ -16,6 +16,12 @@ into the drawn model by design, so no list of kinds is necessary. The depth of e
 (`solid_hits_each`, one allowance for each move). The copy may go that deep plus the tolerance of the law, and no more. A folder spacing
 that is 0.2 mm wrong is thus held at a chamfer.
 
+A second finished part in the document gets that grant only where its box is the box of the copy's part, to 0.01 mm: then it is the part
+of that copy. In each other part, each cut deeper than the tolerance is a gouge.
+
+**Slack that is left.** In one plate, a copy can go deeper than copy 1 by the tolerance (0.01 mm, or the larger floor that the file
+tolerance of the model gives) plus 0.001 mm for the reading of the depth. It does not grow with the depth.
+
 **Why.** The path is planned one time and the program simulation cuts copy 1 only. No check read a feed of copy 2.
 
 **The depth in the message** is the least distance that frees the tool, along the radius or along the axis. For the boss of the issue it

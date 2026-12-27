@@ -85,6 +85,10 @@ impl Bounds {
         Self([0, 1, 2].map(|k| self.0[k] + by[k]), [0, 1, 2].map(|k| self.1[k] + by[k]))
     }
 
+    fn same(self, o: Self) -> bool {
+        (0..3).all(|k| (self.0[k] - o.0[k]).abs() <= GOUGE_TOL && (self.1[k] - o.1[k]).abs() <= GOUGE_TOL)
+    }
+
     /// Whether the two share more than `slack` on each of the first `axes`.
     fn shares(self, o: Self, axes: usize, slack: f64) -> bool {
         (0..axes).all(|k| self.1[k].min(o.1[k]) - self.0[k].max(o.0[k]) > slack)
@@ -324,10 +328,12 @@ pub(crate) fn copy_part_problems(
         let shifts: Vec<Shift> = enabled_offsets(def)
             .into_iter()
             .filter(|(_, by)| *by != [0.0; 3] && reach.moved(*by).shares(part.bounds, 3, 0.0))
-            .filter(|(_, by)| if on_plate(*by) { !plate_read } else { copy_one_on || !part.own })
+            .filter(|(_, by)| !part.own || if on_plate(*by) { !plate_read } else { copy_one_on })
             .collect();
+        // A part of its own counts as the plate only where it stands exactly as the copy's part would.
+        let stands_in = |by: [f64; 3]| parts.iter().any(|p| p.own && p.bounds.moved(by).same(part.bounds));
         let near: Vec<Shift> = shifts.iter().map(|(n, by)| (*n, turn(*by))).collect();
-        let plated = |copy: u32| shifts.iter().any(|(n, by)| *n == copy && on_plate(*by));
+        let plated = |copy: u32| shifts.iter().any(|(n, by)| *n == copy && if part.own { on_plate(*by) } else { stands_in(*by) });
         let plain = judge.plain();
         // In the plate, only what goes deeper than the same move at its own place.
         let found = judge.enter(&part.facets, &near, &plain).and_then(|found| {
