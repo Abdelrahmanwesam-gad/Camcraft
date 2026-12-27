@@ -301,18 +301,17 @@ fn an_auto_vault_cuts_one_stepdown() {
 /// The helix from the floor above would cut more than 2.1 mm in these jobs. The
 /// one from the plunge height crosses the helix of a neighbor ring. A tool that
 /// is not centre-cutting flies it in place of the arc, so its rings are read for
-/// crossings too. At stepover 3 one stepdown a turn passes the neighbor; at
-/// stepover 2 the job is refused by name.
+/// crossings too. One stepdown a turn passes the neighbor in the two jobs.
 #[test]
 fn a_crossing_helix_in_place_of_an_arc_is_not_flown_from_the_floor() {
-    for (stepover, planned) in [(3.0, true), (2.0, false)] {
+    for stepover in [3.0, 2.0] {
         let mut p = report(0.0, 0.0, true, false);
         p.entry = Entry3D::Arc;
         p.helix_radius = 2.0;
         p.stepover = stepover;
         p.links.approach.center_cutting = false;
         p.links.approach.plunge_height = 2.0;
-        assert_eq!(safe(&format!("stepover {stepover}"), &p), planned, "stepover {stepover}: planned");
+        assert!(safe(&format!("stepover {stepover}"), &p), "stepover {stepover}: planned");
     }
 }
 

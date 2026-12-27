@@ -116,11 +116,15 @@ fn each_vault_helix_about_a_center_off_the_lattice_cuts_one_stepdown() {
     let y = Point2::new(0.0, 10.0 / 3.0);
     let both_off = Point2::new(1.0 / 3.0, 1.0 / 7.0);
     // Two more were refused before #9269: (3, 2, -12) of the first list and
-    // (3, 3, -12) of the last one. They cut one stepdown now.
+    // (3, 3, -12) of the last one. They cut one stepdown now. The limit of one
+    // stepdown a turn over a steeper turn also moves the depth at which two
+    // rings meet: (3, 3, -18) of the first list and (4, 2, -12), (4, 3, -12) of
+    // the second one are planned now. (3, 4, -18) and (4, 2, -12) of the first
+    // list are refused now.
     let got = [refused(y, PassStart::Outside), refused(y, PassStart::Inside), refused(both_off, PassStart::Outside)];
     let want = [
-        vec![(3.0, 3.0, -18.0), (4.0, 3.0, -12.0), (4.0, 3.0, -18.0)],
-        vec![(3.0, 3.0, -12.0), (3.0, 3.0, -18.0), (4.0, 2.0, -12.0), (4.0, 3.0, -12.0), (4.0, 4.0, -18.0)],
+        vec![(3.0, 4.0, -18.0), (4.0, 2.0, -12.0), (4.0, 3.0, -12.0), (4.0, 3.0, -18.0)],
+        vec![(3.0, 3.0, -12.0), (3.0, 3.0, -18.0), (4.0, 4.0, -18.0)],
         vec![(2.5, 4.0, -18.0), (4.0, 2.0, -12.0)],
     ];
     assert_eq!(got, want);

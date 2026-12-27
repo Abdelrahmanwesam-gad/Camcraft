@@ -64,6 +64,13 @@ helix would refuse fewer jobs, but it is a larger change.
 about Y 10/3, and helix radius 3 with stepdown 3 about (1/3, 1/7), were refused.
 Each cuts one stepdown now.
 
+**The cost of points 7 and 8 in that test.** A different count of turns moves the
+depth at which two rings meet. As (helix radius, stepdown, Bottom Z) about Y 10/3:
+(3, 3, -18) with Pass start Outside, and (4, 2, -12) and (4, 3, -12) with Pass
+start Inside, are planned now. (3, 4, -18) and (4, 2, -12) with Pass start Outside
+are refused by name now; each of them was safe before. The two refusals are
+accepted: a refusal is visible, and a smaller helix is the way round.
+
 **Limit.** With stock over Top Z, the levels at the top are not equal steps. A
 Helix entry with the automatic pitch can then cut more than one stepdown,
 because one turn drops more than that. No floor and no neighbor is part of it.
