@@ -471,6 +471,7 @@ pub(super) fn collect_one(world: &World, op: &Operation, op_name: &str) -> Resul
         stock_cover_carried = facets.filter(|_| matches!(op.params, OpParams::Contour { .. }));
     }
     let mut stack_carried = super::rapid_copies::Stock::of(world, op_name, setup, carried.stock.is_some());
+    let uncut = carried.stock.is_none();
     if let Some((facets, aabb)) = carried.stock {
         if matches!(op.src, SrcRef::Stock) {
             material.facets = facets.clone();
@@ -486,6 +487,9 @@ pub(super) fn collect_one(world: &World, op: &Operation, op_name: &str) -> Resul
     let facets = if matches!(op.src, SrcRef::Stock) { &material.facets[..] } else { stock_facets.as_deref().unwrap_or(&[]) };
     let face_stock = super::face_job::FaceStock { facets, aabb: stock_aabb, entered };
     super::face_job::floor_refusal(world, &op.params, &hs, &face_stock, frame.as_ref())?;
+    if uncut {
+        super::round_top::hold_carried(world, setup, &op.src, &mut material, &mut stock_aabb); // #9412
+    }
     let (carried_overhang, over_note) = (carried.overhang, carried.over_note);
     let prior_staged = match &op.params {
         OpParams::Pocket3D { .. } | OpParams::MultiAxisRough { .. } => {

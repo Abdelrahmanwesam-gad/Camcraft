@@ -99,6 +99,9 @@ mod lying_round_cutter_9335;
 // #9400: the first traverse over a round.
 #[path = "drill_prior/first_traverse_round_9400.rs"]
 mod first_traverse_round_9400;
+// #9412: an operation on the uncut round that the setup before leaves.
+#[path = "drill_prior/carried_round_source_9412.rs"]
+mod carried_round_source_9412;
 mod thread_support;
 
 use flecs_ecs::prelude::World;

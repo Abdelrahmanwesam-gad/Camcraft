@@ -129,6 +129,19 @@ impl RoundBar {
         self.start.z.max(self.start.z + self.axis.z * self.length) + self.radius * self.lying()
     }
 
+    /// The corners of the box that holds the bar: its two end discs, each out to
+    /// `radius * sqrt(1 - a^2)` along a direction where the axis has the part `a` (#9412).
+    #[must_use]
+    pub fn bounds(&self) -> (Point3, Point3) {
+        let end = along(self.start, self.axis, self.length);
+        let span = |s: f64, e: f64, a: f64| {
+            let out = self.radius * (1.0 - a * a).max(0.0).sqrt();
+            (s.min(e) - out, s.max(e) + out)
+        };
+        let (x, y, z) = (span(self.start.x, end.x, self.axis.x), span(self.start.y, end.y, self.axis.y), span(self.start.z, end.z, self.axis.z));
+        (Point3::new(x.0, y.0, z.0), Point3::new(x.1, y.1, z.1))
+    }
+
     /// The top of the bar over `q`; `None` where no metal is.
     pub(super) fn top_at(&self, q: Point2) -> Option<f64> {
         let (dx, dy) = (q.x - self.start.x, q.y - self.start.y);
