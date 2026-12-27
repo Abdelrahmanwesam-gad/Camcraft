@@ -181,10 +181,12 @@ struct Carriers<'a> {
 
 /// The one answer to "who carries the piece". `holders`: the vises, chucks and
 /// mod vises that have it; each keeps its own rule.
-fn who_carries<'a>(s: &'a Scene, holders: &[&'a Steel]) -> Carriers<'a> {
+fn who_carries<'a>(s: &'a Scene, holders: &[&'a Steel], said: &[String]) -> Carriers<'a> {
     let mut c = Carriers { proven: holders.to_vec(), perhaps: Vec::new(), tops: Vec::new(), tilted: Vec::new(), past: Vec::new() };
     let held = |t: &Steel| holders.iter().any(|h| h.name == t.name || in_vise(t, h));
-    for t in s.tagged.iter().filter(|t| !held(t) && under_the_piece(s, t)) {
+    // Steel that its own rule already judged keeps that judgment: one holder judgment
+    // for each piece of steel (#8459 review).
+    for t in s.tagged.iter().filter(|t| !held(t) && !said.contains(&t.name) && under_the_piece(s, t)) {
         match carry(&t.def) {
             Carry::Never => continue,
             Carry::Unknown => {
@@ -217,9 +219,10 @@ fn who_carries<'a>(s: &'a Scene, holders: &[&'a Steel]) -> Carriers<'a> {
     c
 }
 
-/// The findings on the fixtures under the piece.
-pub(super) fn judge(s: &Scene, holders: &[&Steel]) -> Vec<Finding> {
-    let c = who_carries(s, holders);
+/// The findings on the fixtures under the piece. `said`: the steel that its own rule
+/// already judged, which this question does not judge again.
+pub(super) fn judge(s: &Scene, holders: &[&Steel], said: &[String]) -> Vec<Finding> {
+    let c = who_carries(s, holders, said);
     // At an own stock a plate far under the part has other steel between: no word.
     let far = |gap: f64| s.held.is_own() && gap > LIFT;
     let low: Vec<String> = c

@@ -8,7 +8,7 @@ use super::own_stock::{Job, held_by, hold, holds, own, stock};
 use super::*;
 
 use camcraft_app::accessory::chuck::Grip;
-use camcraft_app::commands::SetStockSourceOnly;
+use camcraft_app::commands::{ConfirmHang, SetStockSourceOnly};
 
 fn bar(j: &mut Job, d: f64, long: f64, to: Location) {
     let shape = StockShape::Cylinder { diameter: d, height: long };
@@ -107,6 +107,37 @@ fn a_shoulder_that_cannot_go_into_the_bore_stands_on_its_seat() {
         }
         assert!(holds(&j.0).is_empty(), "{d} {up}: {:?}", holds(&j.0));
     }
+}
+
+/// #8459 review: the confirmed word stands for the measured shoulder. The stock mesh
+/// moves the shoulder and keeps its lowest point, so the word asks again.
+#[test]
+fn a_confirmed_hang_asks_again_when_the_shoulder_moves() {
+    let mut j = own(false);
+    // A 20 mm tail in the 40 mm bore, its lowest point at -45. A 60 mm shoulder at
+    // `shoulder`, and the top of the head at `top`.
+    let billet = |shoulder: f64, top: f64| {
+        turned(&[(0.0, -45.0), (10.0, -45.0), (10.0, shoulder), (30.0, shoulder), (30.0, top), (0.0, top)])
+    };
+    let fit = |j: &mut Job, mesh: Mesh, source: &str| {
+        j.1.execute(&j.0, ImportModel::from_mesh(source, mesh));
+        stock(j, StockShape::FromModel { source: source.to_owned() }, 0.0);
+        j.1.execute(&j.0, SetStockSourceOnly::new(&j.0, true).expect("raw stock"));
+    };
+    fit(&mut j, billet(2.0, 42.0), "billet");
+    chuck(&mut j, "three_jaw_chuck", 60.0, Grip::Outside);
+    op(&j.0, &mut j.1, "Top", SrcRef::Stock, face(41.0));
+    // The shoulder stands 2 mm over its seat: the hold offers the word, and it confirms.
+    let first = holds(&j.0);
+    assert!(first.len() == 1 && first[0].contains("2.000 mm over its seat"), "{first:?}");
+    let name = seat_check::findings(&j.0).into_iter().find(|f| f.level == Level::Hold).expect("a hold").fixture;
+    j.1.execute(&j.0, ConfirmHang::new(&j.0, &name).expect("the jaws hold it"));
+    assert!(holds(&j.0).is_empty(), "{:?}", holds(&j.0));
+    // The stock mesh moves: the tail still starts at -45, and the shoulder is 15 mm
+    // over the seat. The confirmed word does not stand for it.
+    fit(&mut j, billet(15.0, 55.0), "billet2");
+    j.1.execute(&j.0, GenerateOperation::new(&j.0, "Top").expect("again"));
+    held_by(&j, "15.000 mm over its seat");
 }
 
 #[test]

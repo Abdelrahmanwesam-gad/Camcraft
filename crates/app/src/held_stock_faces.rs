@@ -103,7 +103,10 @@ impl Held {
     /// # Errors
     /// No material is left, or the exact stock cannot be read.
     pub fn whole(&self) -> Result<Aabb, String> {
-        let gone = || format!("'{}' leaves no material", self.from);
+        // With no declared setup there is no name to say, so the text has no empty quotes.
+        let gone = || {
+            if self.from.is_empty() { "the setup leaves no material".to_owned() } else { format!("'{}' leaves no material", self.from) }
+        };
         let z = self.heights(&Plan::WORLD, (ALL, ALL)).ok_or_else(gone)?;
         self.section(z)?.map(|(x, y)| boxed(x, y, z)).ok_or_else(gone)
     }

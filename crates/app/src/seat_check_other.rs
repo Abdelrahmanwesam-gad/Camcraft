@@ -76,6 +76,9 @@ fn over_its_seat(s: &Scene, c: &Steel, a: &Accessory) -> f64 {
         return low - seat;
     }
     let r = 0.5 * bore + s.held.tol;
+    // The test is the box of the section in the square of the bore. For a round bar
+    // that is the fit itself; for other stock a corner can pass here and is judged at
+    // the jaws (grip_as_it_is), not here (#8459 review).
     let in_the_bore = |z: f64| match s.held.section((low, z)) {
         Ok(Some((x, y))) => (at.x - x.0).max(x.1 - at.x) <= r && (at.y - y.0).max(y.1 - at.y) <= r,
         Ok(None) => true,
@@ -212,7 +215,11 @@ pub(super) fn chuck(s: &Scene, c: &Steel, a: &Accessory) -> Vec<Finding> {
         worst_jaw(s, a, c.at.pos, c.at.rot, c.at.pos.z + chuck::seat_over_frame(a)).is_some_and(|gap| gap.abs() <= s.held.tol)
     };
     if closed && up > s.held.tol && holds_it() {
-        f.hang = Some(s.hang(vec![grip_of(a), chuck::seat_over_frame(a)], &[c]));
+        // The word carries every measured number it stands for: the shoulder over the
+        // seat, and the jaw gap where the jaws are now (#8459 review).
+        let gap = worst_jaw(s, a, c.at.pos, c.at.rot, c.at.pos.z + chuck::seat_over_frame(a));
+        let measured: Vec<f64> = std::iter::once(up).chain(gap).chain([grip_of(a), chuck::seat_over_frame(a)]).collect();
+        f.hang = Some(s.hang(measured, &[c]));
     }
     out.extend(s.unless_said(f, c));
     out
@@ -329,7 +336,13 @@ pub(super) fn mod_vise(s: &Scene, t: &Steel, def: &PlateDef, held: bool) -> Opti
     };
     if touch && up > s.held.tol && holds_it() {
         let steel: Vec<&Steel> = std::iter::once(t).chain(jaws.iter().map(|(o, _)| *o)).collect();
-        let key: Vec<f64> = std::iter::once(def.top_z).chain(jaws.iter().flat_map(|(_, j)| [j.jaw_height, j.face_y()])).collect();
+        // The word carries every measured number it stands for: the stock low over the
+        // plate top, and the gap of each block to the stock (#8459 review).
+        let key: Vec<f64> = std::iter::once(up)
+            .chain(jaws.iter().filter_map(|(o, j)| block_gap(s, j, &o.at)))
+            .chain(std::iter::once(def.top_z))
+            .chain(jaws.iter().flat_map(|(_, j)| [j.jaw_height, j.face_y()]))
+            .collect();
         f.hang = Some(s.hang(key, &steel));
     }
     s.unless_said(f, t)

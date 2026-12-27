@@ -28,6 +28,9 @@ pub(super) fn steel(s: &Scene, out: &mut Vec<Finding>) -> Vec<String> {
     let has = |t: &Steel| there(t) && !(s.held.is_own() && lost(t));
     // A chuck that is held for that: its words stay, and `beside` gives it no others.
     let mut named = Vec::new();
+    // A plate that its mod vise judged keeps that judgment alone: the carrier question
+    // does not judge the same steel again (#8459 review).
+    let mut said = Vec::new();
     let held = !holders.is_empty() || s.tagged.iter().any(|t| (chuck_of(t).is_some() || mod_vise(t)) && there(t) && !lost(t));
     for t in &s.tagged {
         if let Some(a) = chuck_of(t) {
@@ -45,6 +48,9 @@ pub(super) fn steel(s: &Scene, out: &mut Vec<Finding>) -> Vec<String> {
             }
         } else if let Some(plate) = t.def.plate.plate.as_ref().filter(|_| mod_vise(t)) {
             out.extend(other::mod_vise(s, t, plate, held));
+            if !has(t) {
+                said.push(t.name.clone());
+            }
         } else {
             continue;
         }
@@ -52,7 +58,7 @@ pub(super) fn steel(s: &Scene, out: &mut Vec<Finding>) -> Vec<String> {
             holders.push(t);
         }
     }
-    out.extend(carriers::judge(s, &holders));
+    out.extend(carriers::judge(s, &holders, &said));
     out.extend(carriers::stack(s));
     named.extend(holders.iter().map(|t| t.name.clone()));
     named

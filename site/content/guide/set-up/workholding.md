@@ -154,6 +154,7 @@ distance: fit the fixture to the stock again, or move it there. A chuck that
 cannot close on the new stock, as on a rectangular block, holds the post too:
 use a chuck or a stock that fits, or show the real jaws with an imported fixture. The seat
 of an imported or drawn fixture is not checked here: check it yourself.
+
 ## Fixtures that stand on each other
 
 On the machine a block or a vise stands on what is under it. When the model
