@@ -6,7 +6,8 @@
 //! cuts there before this copy and less the own cuts of the path.
 //!
 //! - A rapid straight up starts where the move before it ended. Of the feeds, only one straight down with a tool that does not cut
-//!   at its centre is read ([`super::plunge_copies`], #9347); the others are #3013.
+//!   at its centre is read ([`super::plunge_copies`], #9347); of the others the shank and
+//!   the holder are read ([`super::feed_copies`], #9342).
 //! - The traverse from one copy to the next is at the clearance plane. The first-traverse law holds a plane under the stock top.
 //! - A copy more never ends a finding: the blocks, the grid and the cuts of one copy do not depend on which others are on.
 //!
@@ -14,7 +15,7 @@
 
 use std::collections::HashMap;
 
-use crate::cl::Toolpath;
+use crate::cl::{Move, Toolpath};
 use crate::geometry::{Point3, Triangle};
 use crate::stock_sim::{Columns, DeclaredGaps, Dexel};
 use crate::verify::{self, Reads, StandingStock, VerifyContext, Warning};
@@ -155,19 +156,30 @@ fn covers(first: &[Triangle], area: Span) -> Option<(f64, f64)> {
     (boxed && x0 >= b.min.x && y0 >= b.min.y && x1 <= b.max.x && y1 <= b.max.y).then_some((b.min.z, b.max.z))
 }
 
-/// The area that the tool sweeps on the rapids `at` of `path`.
-fn swept(path: &Toolpath, cx: &VerifyContext, at: &[usize]) -> Span {
-    Span::of(at.iter().filter_map(|i| path.moves.get(*i)).flat_map(|m| [m.from, m.to])).grown(widest(cx) + 1.0)
+/// The points that hold `m` between them: an arc can go far past its two ends.
+fn held(m: &Move, tol: f64) -> Vec<Point3> {
+    if m.arc.is_none() { vec![m.from, m.to] } else { m.segments3(tol).into_iter().flat_map(|(a, b)| [a, b]).chain([m.from, m.to]).collect() }
 }
 
-/// The columns of `solids` that stand over the first block or beside it, near the rapids `at` of `path`, less what `cut` takes: the
+/// The area that the tool sweeps on the moves `at` of `path`.
+pub(super) fn swept(path: &Toolpath, cx: &VerifyContext, at: &[usize]) -> Span {
+    Span::of(at.iter().filter_map(|i| path.moves.get(*i)).flat_map(|m| held(m, cx.gouge_tol))).grown(widest(cx) + 1.0)
+}
+
+/// One side of a column for all copies: from the tool, and from the area of all the moves `at`.
+pub(super) fn side(path: &Toolpath, cx: &VerifyContext, at: &[usize]) -> f64 {
+    let [x0, y0, x1, y1] = swept(path, cx, at).0;
+    (cx.tool.radius / 8.0).clamp(0.05, 1.0).max((x1 - x0).max(y1 - y0) / 1000.0)
+}
+
+/// The columns of `solids` that stand over the first block or beside it, near the moves `at` of `path`, less what `cut` takes: the
 /// grid of the program ahead does not have them. `None` when there is no such one. The mesh error `cx.model_excess` grows the raw
 /// stock here and not the tool: what a cut took is known, so the cutter goes back into its own slot in a stock of a coarse mesh.
 /// The columns have the side `cell` and lie on one lattice for all copies.
 ///
 /// # Errors
 /// A solid or a lattice that cannot be read.
-fn past_the_first(path: &Toolpath, cx: &VerifyContext, (at, cell): (&[usize], f64), (solids, first): (&[&[Triangle]], &[Triangle]), cut: impl FnOnce(Dexel) -> Dexel) -> Result<Option<Dexel>, String> {
+pub(super) fn past_the_first(path: &Toolpath, cx: &VerifyContext, (at, cell): (&[usize], f64), (solids, first): (&[&[Triangle]], &[Triangle]), cut: impl FnOnce(Dexel) -> Dexel) -> Result<Option<Dexel>, String> {
     // A column at the edge of the window reads the ones round it.
     let more = cx.model_excess + 3.0 * cell;
     let stock = Span::of(solids.iter().copied().flatten().flat_map(|t| [t.a, t.b, t.c]));
@@ -226,7 +238,7 @@ fn widest(cx: &VerifyContext) -> f64 {
     verify::wide_bands(cx.tool, cx.cutter, cx.model_excess).iter().map(|(_, r)| *r).fold(cx.tool.radius + cx.model_excess.max(0.0), f64::max)
 }
 
-/// [`rapid_stack::judge`], and then each rapid of the whole tool, and each plunge, at each copy. A note names the first copy where
+/// [`rapid_stack::judge`], and then each rapid of the whole tool, each plunge, and the shank and the holder on each feed, at each copy. A note names the first copy where
 /// such a reading finds more.
 pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Range<usize>], raw: &RawStock<'_>, stock: &Stock, prior: Option<&mut PriorCell>, warns: &mut Vec<Warning>) -> Vec<String> {
     rapid_stack::judge(path, cx, bodies, raw, prior, warns);
@@ -243,12 +255,14 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
     let round = round.unwrap_or_default();
     let solids = if known { solids } else { round.iter().map(Vec::as_slice).collect() };
     let true_shape = known && (carried.is_some() || !raw.carried.boxed);
-    let reach = Span::of(path.moves.iter().flat_map(|m| [m.from, m.to])).grown(widest(cx) + 1.0);
+    let reach = Span::of(path.moves.iter().flat_map(|m| held(m, cx.gouge_tol))).grown(widest(cx) + 1.0);
     let near = copies.at_copies(&solids, true_shape, reach).filter(|_| bounded && cx.model_excess.is_finite());
     // Each copy has the box of the first place under it: nothing stands past that box.
     let all_in_it = |at: &[usize]| cx.model_excess.is_finite() && !raw.carried.boxed && copies.places.iter().all(|(_, c)| c[2] == 0.0) && covers(first, swept(path, cx, at)).is_some();
     let plunges = copies.plunges.then(|| super::plunge_copies::judge(path, cx, bodies, (&copies.places, copies.cuts.as_ref()), near.as_ref(), &all_in_it, warns)).flatten();
-    rapids(path, cx, bodies, (copies, first), near.as_ref(), &all_in_it, warns).into_iter().chain(plunges).collect()
+    let rapids = rapids(path, cx, bodies, (copies, first), near.as_ref(), &all_in_it, warns);
+    let feeds = super::feed_copies::judge(path, cx, bodies, (&copies.places, copies.cuts.as_ref(), first), near.as_ref(), &all_in_it, warns);
+    rapids.into_iter().chain(plunges).chain(feeds).collect()
 }
 
 /// Each rapid of the whole tool at each copy, against the solids `near`; `None` where they cannot be read.
@@ -267,9 +281,7 @@ fn rapids(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Range<usize>]
         }
         hit.push(verify::rapid_unproved(path, cx, std::slice::from_ref(s), 0.0, &low, Reads::Whole));
     }
-    // One side for all copies: from the tool, and from all the low rapids of the path.
-    let [x0, y0, x1, y1] = swept(path, cx, &low).0;
-    let cell = (cx.tool.radius / 8.0).clamp(0.05, 1.0).max((x1 - x0).max(y1 - y0) / 1000.0);
+    let cell = side(path, cx, &low);
     let exact = VerifyContext { model_excess: 0.0, stock_top_z: cx.stock_top_z + cx.model_excess, ..cx.clone() };
     let mut said = None;
     for ((n, at), mine) in copies.places.iter().zip(&near.of) {

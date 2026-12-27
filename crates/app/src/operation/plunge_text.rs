@@ -15,7 +15,14 @@ use super::{OpParams, Operation};
 /// index past the path's end names the tool only, for no move to read a
 /// place of (the ShankHit text's bare fallback, in prose).
 pub fn plunge_named(w: &Warning, op: &Operation, path: &Toolpath) -> String {
-    let Warning::CenterCutPlunge { at } = *w else { return String::new() };
+    let at = match *w {
+        Warning::CenterCutPlunge { at } => at,
+        // #9342: the note has the copy where the stock stands.
+        Warning::ShankHit { at, .. } if path.moves.get(at).is_some_and(|m| m.kind != crate::cl::MoveKind::Rapid) => {
+            return super::feed_copies::copy_said(&path.notes).map_or_else(String::new, |n| format!(" - {n}"));
+        }
+        _ => return String::new(),
+    };
     let named = match path.moves.get(at) {
         Some(m) => format!(" - tool {}, plunge at X{:.3} Y{:.3} Z{:.3}", op.tool, m.to.x, m.to.y, m.to.z),
         None => format!(" - tool {}", op.tool),

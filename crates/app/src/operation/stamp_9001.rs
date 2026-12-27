@@ -76,7 +76,8 @@ fn lowest_and_top(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpP
 fn write_copies(world: &World, op_name: &str, setup: Option<&str>, places: &[[f64; 3]], h: &mut std::hash::DefaultHasher) -> bool {
     let copies = places != [[0.0; 3]];
     if copies && !skip_salt() {
-        h.write(b"each-rapid-at-each-copy-9281");
+        // #9342 changed the text: a verdict from before did not read the shank and the holder on a feed.
+        h.write(b"each-rapid-and-feed-at-each-copy-9342");
         places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
         crate::rest::write_ahead(world, op_name, setup, h);
     }
