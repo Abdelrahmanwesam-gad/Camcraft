@@ -248,29 +248,30 @@ fn a_corner_that_a_cut_left_is_the_top_after_a_quarter_turn() {
     }
 }
 
-/// A casting of 40 x 40 with a ridge along Y at X0, 60 high. Its sides go down to
-/// Z30.
+/// A casting of 40 x 40 with a ridge along Y at X0, 60 high. The ridge has a flat
+/// 0.2 wide, which is less than a cell. Its sides go down to Z30.
 fn ridge() -> Mesh {
-    let ring = [(-20.0, 0.0), (20.0, 0.0), (20.0, 30.0), (0.0, 60.0), (-20.0, 30.0)];
-    let at = |i: usize, y: f64| Point3::new(ring[i % 5].0, y, ring[i % 5].1);
+    let ring = [(-20.0, 0.0), (20.0, 0.0), (20.0, 30.0), (0.1, 60.0), (-0.1, 60.0), (-20.0, 30.0)];
+    let at = |i: usize, y: f64| Point3::new(ring[i % 6].0, y, ring[i % 6].1);
     let mut facets = Vec::new();
-    for i in 0..5 {
+    for i in 0..6 {
         facets.push(Triangle::new(at(i, -20.0), at(i + 1, -20.0), at(i + 1, 20.0)));
         facets.push(Triangle::new(at(i, -20.0), at(i + 1, 20.0), at(i, 20.0)));
     }
-    for i in 1..4 {
+    for i in 1..5 {
         facets.push(Triangle::new(at(0, -20.0), at(i + 1, -20.0), at(i, -20.0)));
         facets.push(Triangle::new(at(0, 20.0), at(i, 20.0), at(i + 1, 20.0)));
     }
     Mesh::from_facets(facets)
 }
 
-/// A raw stock with a slope up, in a job that turns nothing: the ridge stands
-/// between two cells of the body, which reads lower. Only the shape of the stock
-/// says it, so the uncut block is judged.
+/// A raw stock with a slope up, in a job that turns nothing: the flat of the ridge
+/// stands between two rays of the body, which reads 0.038 lower. The rim of #9336 does not
+/// move a top that has a level facet. Only the shape of the stock says it, so the
+/// uncut block is judged.
 #[test]
 fn a_ridge_of_a_casting_that_no_setup_turns_is_read_uncut() {
-    for (z, held) in [(59.95, true), (60.0, true), (60.001, true), (60.01, false)] {
+    for (z, held) in [(59.97, true), (60.0, true), (60.001, true), (60.01, false)] {
         let (world, mut h) = (new_world(), History::default());
         add_tool(&world, &mut h, "EM-1200-2FL");
         add_tool(&world, &mut h, "DR-0400");
