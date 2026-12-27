@@ -11,6 +11,7 @@ use flecs_ecs::prelude::{EntityViewGet, World};
 use super::across::{Chain, chain_of};
 use super::ahead::Ahead;
 use super::copies::{Placing, V, near, turned, turns_after};
+use super::plate::in_one_block;
 use crate::stock_sim::CarryTurn;
 
 /// `a` is in the program with a path, so a block can stand at each of its places. `Ahead::cut` is less: it is false too for a tool that
@@ -42,13 +43,16 @@ pub(crate) fn places_of_others(world: &World, name: &str, setup: Option<&str>) -
     }
     let chain = chain_of(world, name, setup, false)?;
     let ahead = cut_ahead(&p, &chain, &turns_after(&chain), |a| shows(world, a));
-    Ok(elsewhere(&p, ahead.into_iter().map(|(v, _)| v).chain(shown_later(world, &p, name)).collect()))
+    Ok(elsewhere(&p, ahead.into_iter().map(|(v, _)| v).chain(shown_later(world, &p, name, &chain)).collect()))
 }
 
 /// The places where the operations after `name` in its setup cut, those of the other folders, and where `name` is not cut itself (#9299).
 /// A block stands from the start of the program, whatever operation shows it. Only the place counts: what a later one cuts is not gone
 /// yet. It needs no path: the folder has its places already, and a program is not posted while one of its operations has no path.
-pub(super) fn shown_later(world: &World, p: &Placing, name: &str) -> Vec<V> {
+///
+/// Where the stock is a box of the setup's own, a place on the first block is known and left out here, for each reader and each stamp:
+/// so a later folder on one plate makes no operation out of date. For each other stock the reader has the proof.
+pub(super) fn shown_later(world: &World, p: &Placing, name: &str, chain: &Chain) -> Vec<V> {
     if p.no_others() {
         return Vec::new();
     }
@@ -56,7 +60,10 @@ pub(super) fn shown_later(world: &World, p: &Placing, name: &str) -> Vec<V> {
     let setup_of = |op: &crate::schema::Operation| crate::setup::effective(world, op.setup.as_deref());
     let Some(own) = ops.next().and_then(|(_, e)| crate::model::operation_of(world, &e)).map(|op| setup_of(&op)) else { return Vec::new() };
     let here = ops.filter(|(_, e)| crate::model::operation_of(world, e).is_some_and(|op| !op.suppressed && setup_of(&op) == own));
-    elsewhere(p, here.flat_map(|(n, _)| p.places_in_others(&n).to_vec()).collect())
+    let own_box = Some(own.as_deref()).filter(|s| !chain.crosses() && !crate::setup_stock::uses_carried_stock(world, *s));
+    let plate = own_box.and_then(|s| crate::stock_sim::stock_box_xy(world, s)).map(|(x0, x1, y0, y1)| [x0, x1, y0, y1]);
+    let on_the_first = |v: &V| v[2] == 0.0 && plate.is_some_and(|b| in_one_block(*v, b));
+    elsewhere(p, here.flat_map(|(n, _)| p.places_in_others(&n).to_vec()).filter(|v| !on_the_first(v)).collect())
 }
 
 /// Each of `places` one time, less the ones where the operation itself is cut.

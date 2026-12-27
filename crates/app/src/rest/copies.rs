@@ -237,7 +237,7 @@ pub(super) fn credited(world: &World, name: &str, setup: Option<&str>, with_move
             load_moves(world, std::slice::from_mut(a));
         }
     }
-    let seen = seen_by_each(world, &p, &chain, &shown_later(world, &p, name))?;
+    let seen = seen_by_each(world, &p, &chain, &shown_later(world, &p, name, &chain))?;
     let turns = turns_after(&chain);
     for (s, t) in chain.segments.iter_mut().zip(&turns) {
         // A tilted one stays: a grid that cannot be read is refused, as for an operation in no folder.
@@ -380,7 +380,7 @@ pub(super) fn term(world: &World, name: &str, chain: &Chain) -> Option<u64> {
     if !shown.is_empty() {
         put(&mut shown.into_iter().map(|(v, _)| v), &mut h);
     }
-    let later = shown_later(world, &p, name);
+    let later = shown_later(world, &p, name, chain);
     if !later.is_empty() {
         h.write(b"blocks-of-later-folders-9299");
         put(&mut later.into_iter(), &mut h);

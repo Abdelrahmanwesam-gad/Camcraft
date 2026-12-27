@@ -5,7 +5,9 @@
 - Only the place counts. What a later operation cuts is not gone yet, so it gives no credit. A drill in no folder that hops where the slot of copy 3 comes later is held. With the slot ahead it posts.
 - A later operation counts without a path. Its folder has the places already. So the first Generate of a new program gives the final verdict, in each order of Generate. A program that has an operation with no path is not posted.
 - A suppressed operation, a suppressed folder and an operation in no folder show no place.
-- The stamp of an operation has the later places where it is not cut itself. A program with no such place keeps its stamps. A later folder with other places makes an earlier operation Stale one time, also when all of them are on the first block: the stamp does not read the solids.
+- The stamp of an operation has the later places where it is not cut itself. A program with no such place keeps its stamps.
+- Where the stock is a box of the setup's own, a later place that is shorter away than the box is wide is on the first block. It is left out of the list for all readers and stamps. So a usual later folder on one plate makes no operation out of date. For a round stock, a stock from a model and a carried stock the stamp has no such proof: a later folder makes the operations before it Stale one time.
+- `status_of` always reads the pattern folders (`rest::as_posted`). A member of a folder is planned first as if it were in no folder. A Pocket with rest machining asked in that state for the status of the operations ahead, and a fresh one read Stale. The status is the one of the path that the program posts.
 - The limit of 1024 places counts now the places that can have a block of their own. Before, a grid of 1,600 small pockets on one plate refused each low rapid past the edge. A later folder would have brought that refusal to operations that had none. The proof for a place on the first block is short. When the places and the facets of the stock are together more than 4,000,000, the old limit applies.
 
 **Why:** the Prime Directive. The drill went at rapid 18 mm deep into a block that a later slot shows, and the program posted.

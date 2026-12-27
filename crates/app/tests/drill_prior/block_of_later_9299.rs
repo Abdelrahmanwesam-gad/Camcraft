@@ -113,26 +113,38 @@ fn a_later_copy_that_is_switched_on_makes_the_drill_stale() {
     }
 }
 
-/// A later folder with 1,600 copies, each one on the first block. It is more than the places that are read one by one.
+/// A later folder on the plate of the operations ahead shows no block more, so it makes none of them out of date.
+#[test]
+fn a_later_folder_on_the_plate_leaves_the_program_ahead_fresh() {
+    let mut d = Between { faced: true, ..Between::on("Setup1", &[1, 2], &[1, 2]) }.run().0;
+    assert!(d.fresh("Face") && d.fresh("Slot") && d.fresh("Drill1"));
+    switch_of(&mut d, "Drill1", 3, true);
+    assert!(!d.fresh("Face") && !d.fresh("Slot"), "copy 3 of the drill has a block of its own");
+}
+
+/// A later folder with 1,600 copies, each one on the first block. It is more than the places that are read one by one. In Setup2 the
+/// stock is a carried one, and the reader has the proof.
 #[test]
 fn many_later_copies_on_the_first_block_refuse_no_drill() {
-    let mut d = alone("Setup1", &[1], -32.0).run().0;
-    assert!(!is_hit(&d));
-    let mut small = super::super::super::super::declared_over_9073::channel();
-    if let OpParams::Slot { a, b, .. } = &mut small {
-        (*a, *b) = (Point2::new(-45.0, 0.0), Point2::new(-20.0, 0.0));
+    for setup in ["Setup1", "Setup2"] {
+        let mut d = alone(setup, &[1], -32.0).run().0;
+        assert!(!is_hit(&d));
+        let mut small = super::super::super::super::declared_over_9073::channel();
+        if let OpParams::Slot { a, b, .. } = &mut small {
+            (*a, *b) = (Point2::new(-45.0, 0.0), Point2::new(-20.0, 0.0));
+        }
+        let w = &d.world;
+        d.history.execute(w, CreateOperation::new(w, "Small", "Mill", SrcRef::Stock, small).expect("slot"));
+        assert!(d.fresh("Drill1"), "an operation in no folder shows no place more");
+        let many = |spacing2| PatternKind::Grid { dir1: [1.0, 0.0, 0.0], count1: 40, spacing1: 1.0, dir2: [0.0, 1.0, 0.0], count2: 40, spacing2 };
+        d.history.execute(w, CreatePatternFolder::new(w, &many(0.4), Default::default(), &["Small".to_owned()]).expect("folder"));
+        d.generate("Drill1");
+        assert!(d.fresh("Drill1") && !is_hit(&d), "each copy is on the first block");
+        // The control: with 1,560 blocks of their own that is too much to read, and the hop is held.
+        let w = &d.world;
+        let key = folder_of_member(w, "Small").expect("a folder").0;
+        d.history.execute(w, EditPatternFolder::new(w, &key, &PatternEdit { kind: Some(many(50.0)), ..Default::default() }).expect("spacing"));
+        d.generate("Drill1");
+        assert!(is_hit(&d), "too many blocks");
     }
-    let w = &d.world;
-    d.history.execute(w, CreateOperation::new(w, "Small", "Mill", SrcRef::Stock, small).expect("slot"));
-    assert!(d.fresh("Drill1"), "an operation in no folder shows no place more");
-    let many = |spacing2| PatternKind::Grid { dir1: [1.0, 0.0, 0.0], count1: 40, spacing1: 1.0, dir2: [0.0, 1.0, 0.0], count2: 40, spacing2 };
-    d.history.execute(w, CreatePatternFolder::new(w, &many(0.4), Default::default(), &["Small".to_owned()]).expect("folder"));
-    d.generate("Drill1");
-    assert!(d.fresh("Drill1") && !is_hit(&d), "each copy is on the first block");
-    // The control: with 1,560 blocks of their own that is too much to read, and the hop is held.
-    let w = &d.world;
-    let key = folder_of_member(w, "Small").expect("a folder").0;
-    d.history.execute(w, EditPatternFolder::new(w, &key, &PatternEdit { kind: Some(many(50.0)), ..Default::default() }).expect("spacing"));
-    d.generate("Drill1");
-    assert!(is_hit(&d), "too many blocks");
 }
