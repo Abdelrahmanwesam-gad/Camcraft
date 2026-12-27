@@ -12,7 +12,7 @@ use camcraft_motion::geo2d::{Loop, Point2, Region};
 use camcraft_motion::links::{Link, Links};
 use camcraft_motion::machining2d::{contour, contour_avoid, pocket, ContourParams, Lead, PocketParams, PocketStrategy, Side};
 
-use super::contour_avoid_ring_start::{LEAD, issue_item, params as item_params, square};
+use super::contour_avoid_ring_start::{LEAD, item, params as item_params, square};
 
 const CLEAR: f64 = 5.0;
 const HOP: f64 = 2.0;
@@ -203,15 +203,16 @@ fn a_ramp_to_depth_after_another_entry_starts_over_the_top_and_not_on_the_floor_
     }
 }
 
-/// #9374: the same beside a "Do not touch" item, which has its own loop over
-/// the levels (0 to -4 and -8, plunge height 1 mm).
+/// #9374: the same with a "Do not touch" item in the pocket, which has its own
+/// loop over the levels (0 to -4 and -8, plunge height 1 mm). The item does not
+/// block the ring: where it does, the second level dives and has no ramp.
 #[test]
 fn a_ramp_to_depth_beside_an_item_does_not_start_on_the_floor_above() {
     for entry in [Entry3D::Helix, Entry3D::Plunge, Entry3D::Arc] {
         for level in LIFTS {
             let mut p = item_params(entry, LEAD, level);
             (p.links.transition, p.links.ramp_angle, p.links.approach.ramp_to_depth) = (Some(Entry3D::Ramp), 15.0, true);
-            let t = contour_avoid(&square(20.0), &p, &issue_item()).expect("the pocket and the item of issue #8529");
+            let t = contour_avoid(&square(20.0), &p, &item(-2.0, -2.0, 3.0)).expect("a pocket with an item in its middle");
             assert_eq!(transitions(&t).len(), 1, "{entry:?}, {level:?}: two levels: {:?}", t.notes);
             assert!(stops(&t).iter().all(|&z| z >= -3.0 - 1e-9), "{entry:?}, {level:?}: {:?}", stops(&t));
         }
