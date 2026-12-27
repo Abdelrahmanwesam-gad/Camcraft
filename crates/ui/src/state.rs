@@ -68,7 +68,7 @@ mod op_edits;
 #[path = "state_paste.rs"]
 mod paste;
 #[path = "state_selection.rs"] mod selection;
-#[path = "state_subject.rs"] mod subject;
+#[path = "state_subject.rs"] mod subject; #[path = "state_thing.rs"] pub(crate) mod thing;
 pub use model_group_ui::{ModelGroupAction, ModelGroupPicker, ModelGroupViewState};
 pub use documents_ui::{DocumentId, DocumentSummary, Documents};
 #[path = "state_stock_pose.rs"]
@@ -486,6 +486,7 @@ pub enum CommandKind {
     /// edge (`SetWcsAtCircleCentre`), at the pane's angles.
     SetWcsCircle { pick: GeoSel, roll_deg: f64, pitch_deg: f64, yaw_deg: f64 },
     PickedZero { on: crate::wcs_circle_pick::ZeroOf, place: Box<CommandKind> }, // a click of the Origin page
+    For { aim: thing::Aim, act: Box<CommandKind> }, // an action that holds its thing
     /// #1720: the active setup's WCS axis flips (X, Y, Z) as one undoable
     /// `SetWcsFlip`; the origin and rotation do not change.
     SetWcsFlip { flip: [bool; 3] },
@@ -1725,10 +1726,8 @@ pub struct State {
     pub(crate) follow: follow::Follow,
     pub(crate) op_page: crate::op_draft::PageState,
     tool_synced: (String, u64),
-    /// Which entity the docked context panes edit right now: view state, not a
-    /// command (AGENTS.md). [`State::pane_target`] validates it against the
-    /// world every frame, so a target that disappears under it (delete, undo)
-    /// falls back to the selection. Private (`subject` sets it with the picks).
+    /// What the context panes edit: view state (AGENTS.md); [`State::pane_target`]
+    /// validates it. Private: `subject` sets it with the picks.
     #[cfg(not(test))] ui_target: UiTarget,
     #[cfg(test)] pub ui_target: UiTarget,
     subject_seen: subject::Seen,
@@ -2176,6 +2175,7 @@ impl State {
             }
             CommandKind::SetWcsStockCell { cell, roll_deg, pitch_deg, yaw_deg } => self.dispatch_set_wcs_stock_cell(cell, [roll_deg, pitch_deg, yaw_deg]),
             CommandKind::PickedZero { on, place } => self.place_picked_zero(&on, *place),
+            CommandKind::For { aim, act } => self.run_for(&aim, *act),
             CommandKind::SetWcsCircle { pick, roll_deg, pitch_deg, yaw_deg } => {
                 self.dispatch_set_wcs_circle(&pick, [roll_deg, pitch_deg, yaw_deg]);
             }

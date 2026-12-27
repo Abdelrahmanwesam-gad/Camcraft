@@ -174,6 +174,6 @@ pub(super) fn pick(state: &mut State, target: &TreeMenuTarget, id: &str) {
         return;
     };
     if refused(state, &cmd).is_none() {
-        state.pending.push_back(cmd);
+        if matches!(cmd, CommandKind::DeleteByName(_)) { state.queue(cmd) } else { state.pending.push_back(cmd) }
     }
 }

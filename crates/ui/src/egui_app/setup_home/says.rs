@@ -60,7 +60,8 @@ pub(super) fn machine(_: &Ui, state: &mut State, ctx: Option<&str>) -> Vec<Line>
     let post = setup_mount::post_of(&state.world, ctx);
     let gone = matches!(&post, PostRef::Named(name) if !posting::BUILTINS.iter().any(|(n, _)| n == name));
     let gone = gone.then(|| format!("Post {}: this version does not have it. Choose another post.", posting::post_ref_label(&post)));
-    gone.into_iter().chain(checklist::post_misfit(state, ctx)).map(header).collect()
+    let rows = checklist::machine_issues(state, ctx);
+    once(gone.into_iter().chain(checklist::post_misfit(state, ctx)).map(header).chain(rows.iter().map(issue)))
 }
 
 /// The stock that nobody took yet, that does not hold the model, or that the setup before

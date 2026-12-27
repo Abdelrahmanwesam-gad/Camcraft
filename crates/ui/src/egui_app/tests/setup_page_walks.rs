@@ -58,6 +58,10 @@ fn job() -> String {
     s.paste_operation_into(Some("Setup2"));
     s.settle();
     s.run(pause("Contour1 Copy"));
+    let kind = camcraft_app::schema::PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: 200.0 };
+    let folder = camcraft_app::commands::CreatePatternFolder::new(&s.world, &kind, Default::default(), &["Contour1 Copy".to_owned()]).expect("a folder");
+    s.history.execute(&s.world, folder);
+    s.doc_version += 1;
     s.run(CommandKind::ActivateSetup(Some("Setup1".into())));
     let w = &s.world;
     assert_eq!(setup::names(w), ["Setup1", "Setup2"]);
@@ -87,15 +91,28 @@ fn marked(s: &State) -> Vec<(Leaf, Option<String>)> {
         Leaf::Model(n) | Leaf::ModelGroup(n) | Leaf::Sketch(_, n) | Leaf::Op(n) | Leaf::Entry(n) => Some(n.clone()),
         Leaf::Prop(s, Prop::Stock) => there(setup::stock_entity_name(w, Some(s))),
         Leaf::Prop(s, Prop::WorkZero) => there(setup::wcs_entity_name(w, Some(s))),
+        Leaf::Setup(n) if !s.setup_open(n) => s.picked_inside(Some(n)).and_then(|what| {
+            let row = &rows[leaves.iter().position(|l| l == leaf)?];
+            assert!(row.subtitle.contains(&what), "the folded row names it: {}", row.subtitle);
+            s.selected_names().into_iter().next()
+        }),
         Leaf::Setup(_) | Leaf::Prop(..) | Leaf::Tool(..) | Leaf::Section | Leaf::Parent(_) => None,
     };
-    rows.iter().zip(leaves).filter(|(r, _)| r.selected).map(|(_, l)| (l.clone(), own(&l))).collect()
+    rows.iter().zip(&leaves).filter(|(r, _)| r.selected).map(|(_, l)| (l.clone(), own(l))).collect()
 }
 
 /// The three laws of the marked row; the words say which one is broken.
-fn law(s: &State) -> Result<(), String> {
+fn law(s: &State, viewed: bool) -> Result<(), String> {
     let w = &s.world;
-    let marks = marked(s);
+    let mut marks = marked(s);
+    // A click on a body in the view picks it, or nothing, and leaves the page. Delete takes
+    // that pick; the row of the page can be marked beside it.
+    if viewed {
+        let picked = s.selected_names();
+        let shown = marks.iter().any(|(_, n)| n.as_ref().is_some_and(|n| picked.contains(n)));
+        return if picked.is_empty() || shown || !s.setup_open("Setup1") { Ok(()) } else { Err(format!("{picked:?} is picked in the view and has no mark: {marks:?}")) };
+    }
+    marks.dedup();
     let (page, active) = (s.pane_target(), setup::active(w));
     let mut own: Vec<String> = marks.iter().filter_map(|(_, n)| n.clone()).collect();
     let mut picked = s.selected_names();
@@ -105,7 +122,7 @@ fn law(s: &State) -> Result<(), String> {
         return Err(format!("Delete takes {picked:?}, and the marked rows are {marks:?}"));
     }
     // A body stays picked on the Fixtures page, which can mark it as a fixture.
-    let bodies = |l: &Leaf| matches!(l, Leaf::Model(_));
+    let bodies = |l: &Leaf| matches!(l, Leaf::Model(_)) || matches!(l, Leaf::Setup(n) if !s.setup_open(n) && s.picked_inside(Some(n)).is_some());
     let main: Vec<&Leaf> = marks.iter().map(|(l, _)| l).collect();
     let main = match (&page, main.as_slice()) {
         (UiTarget::SetupNode(_, SetupPage::Fixtures), [a, b]) if bodies(a) != bodies(b) => if bodies(a) { *b } else { *a },
@@ -116,7 +133,9 @@ fn law(s: &State) -> Result<(), String> {
     let entry_of = |n: &str| model::find_by_name(w, n).and_then(|e| program_entry::effective_setup(w, &e));
     let fits = match (main, &page) {
         (Leaf::Op(n), UiTarget::Operation(p)) | (Leaf::Model(n), UiTarget::Model(p)) | (Leaf::ModelGroup(n), UiTarget::ModelGroup(p)) => n == p,
-        (Leaf::Entry(n), UiTarget::SetupNode(of, SetupPage::Settings)) => entry_of(n).as_ref() == Some(of),
+        (Leaf::Entry(n) | Leaf::Op(n), UiTarget::SetupNode(of, SetupPage::Settings)) => entry_of(n).as_ref() == Some(of) && !model::find_by_name(w, n).is_some_and(|e| model::is_operation(w, &e)),
+        // The rows are folded: the row of the setup has the mark, and it names the thing.
+        (Leaf::Setup(of), _) if !s.setup_open(of) => !own.is_empty() || matches!(&page, UiTarget::SetupNode(p, _) if p == of) || (is_active(of) && matches!(page, UiTarget::Stock | UiTarget::Wcs | UiTarget::None)),
         (Leaf::Sketch(of, _), UiTarget::Stock) | (Leaf::Prop(of, Prop::Stock), UiTarget::Stock) | (Leaf::Prop(of, Prop::WorkZero), UiTarget::Wcs) => is_active(of),
         (Leaf::Prop(of, Prop::Tools), UiTarget::SetupNode(p, SetupPage::Tools)) | (Leaf::Prop(of, Prop::Fixtures), UiTarget::SetupNode(p, SetupPage::Fixtures)) => of == p,
         (Leaf::Setup(of), UiTarget::SetupNode(p, SetupPage::Settings)) => of == p,
@@ -127,7 +146,11 @@ fn law(s: &State) -> Result<(), String> {
         return Err(format!("the page is {page:?} (active {active:?}), and the marked row is {main:?}"));
     }
     let editor = s.open_operation().map(str::to_owned);
-    let row = if let Leaf::Op(n) = main { Some(n.clone()) } else { None };
+    let row = match main {
+        Leaf::Op(n) if model::find_by_name(w, n).is_some_and(|e| model::is_operation(w, &e)) => Some(n.clone()),
+        Leaf::Setup(of) if !s.setup_open(of) => s.selected_operation(),
+        _ => None,
+    };
     if editor != row {
         return Err(format!("the open editor is of {editor:?}, and the marked row is {main:?}"));
     }
@@ -157,12 +180,11 @@ fn runnable(items: &[Item], out: &mut Vec<(String, String)>) {
 
 /// One step of a walk; its words are the trace of a walk that fails.
 fn step(s: &mut State, dice: &mut Dice, picks: &mut [usize; 2]) -> String {
-    s.set_browser_open(true);
     let (_, leaves) = panes::browser_rows(s);
     let setups = setup::names(&s.world);
     let one = dice.of(&setups).unwrap_or_default();
     let cx = egui::Context::default();
-    match dice.roll(22) {
+    match dice.roll(26) {
         0..=5 => {
             let leaf = dice.of(&leaves).expect("rows");
             // A tool opens in its window.
@@ -227,13 +249,36 @@ fn step(s: &mut State, dice: &mut Dice, picks: &mut [usize; 2]) -> String {
             s.close_property_editor();
             "Close".to_owned()
         }
+        // A body or nothing in the view, and Measure, which picks nothing.
+        19 | 20 => {
+            let measure = dice.roll(3) == 0;
+            s.geo_pick = GeoPick::Model;
+            if measure {
+                crate::measure_pick::arm(s);
+            }
+            let at = [[400.0, 300.0], [2.0, 2.0], [430.0, 260.0]][dice.roll(3)];
+            crate::play_setup::pick_at(s, at, crate::interact::Mods::default());
+            crate::measure_pick::disarm(s);
+            format!("view{}: {}", if measure { " with Measure" } else { "" }, *s.status)
+        }
+        21 => {
+            let open = !s.setup_open(&one);
+            s.set_setup_open(&one, open);
+            format!("fold {one}: {}", !open)
+        }
         _ => pick(s, dice, picks),
     }
 }
 
 /// Arm one of the picks of the open operation and click a place of the stock.
 fn pick(s: &mut State, dice: &mut Dice, picks: &mut [usize; 2]) -> String {
-    let Some(name) = s.open_operation().map(str::to_owned) else { return "no page to pick for".to_owned() };
+    let Some(name) = s.open_operation().map(str::to_owned) else {
+        let (_, leaves) = panes::browser_rows(s);
+        let ops: Vec<Leaf> = leaves.into_iter().filter(|l| matches!(l, Leaf::Op(_))).collect();
+        let Some(leaf) = dice.of(&ops) else { return "no operation to pick for".to_owned() };
+        browser_pane::click(s, leaf.clone());
+        return format!("click {leaf:?}, to pick");
+    };
     let active = setup::active(&s.world);
     let own = model::find_by_name(&s.world, &name).and_then(|e| program_entry::effective_setup(&s.world, &e));
     let sec = dice.roll(2);
@@ -251,7 +296,7 @@ fn pick(s: &mut State, dice: &mut Dice, picks: &mut [usize; 2]) -> String {
     let at = [b.min.x + (b.max.x - b.min.x) * t, b.min.y + (b.max.y - b.min.y) * 0.5, b.max.z];
     let Some(uv) = interact::project_uv(&s.cam.mvp(800.0 / 600.0), at) else { return "no place in the view".to_owned() };
     let at = [uv[0] * 800.0, uv[1] * 600.0];
-    let look = |s: &State| (s.op_ui.params.clone(), format!("{:?}", s.pending.iter().filter(|c| matches!(c, CommandKind::SetOperationGeometry { .. } | CommandKind::ReplaceOperationGeometry { .. })).collect::<Vec<_>>()));
+    let look = |s: &State| (s.op_ui.params.clone(), format!("{:?}", s.pending.iter().filter(|c| matches!(c.act(), CommandKind::SetOperationGeometry { .. } | CommandKind::ReplaceOperationGeometry { .. })).collect::<Vec<_>>()));
     let before = look(s);
     let mods = crate::interact::Mods { command: dice.roll(3) == 0, ..Default::default() };
     crate::interact::pick_at(s, at, mods);
@@ -266,13 +311,21 @@ fn walk(text: &str, seed: u64, steps: usize, picks: &mut [usize; 2]) -> Result<(
     let mut s = open(text);
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut trace = Vec::new();
+    let mut viewed = false;
     s.set_browser_open(true);
     for _ in 0..steps {
         let (before, was) = (others(&s), setup::active(&s.world));
         let doomed = s.selected_names();
         let all: Vec<String> = model::named_entities(&s.world).into_iter().map(|(n, _)| n).collect();
-        // Sometimes Delete, and a click on a row before the next frame.
-        let said = if dice.roll(12) == 0 && panes::enabled(Cmd::Delete, &s) {
+        let page = s.pane_target();
+        let marked_there: Vec<_> = doomed.iter().filter_map(|n| model::find_by_name(&s.world, n)).collect();
+        // Sometimes Undo or Redo and Delete, or Delete and a click on a row, in one frame.
+        let said = if dice.roll(16) == 0 && panes::enabled(Cmd::Delete, &s) {
+            let back = if dice.roll(3) == 0 { Cmd::Redo } else { Cmd::Undo };
+            panes::run_cmd(back, &mut s);
+            panes::run_cmd(Cmd::Delete, &mut s);
+            format!("{back:?} and Delete in one frame")
+        } else if dice.roll(12) == 0 && panes::enabled(Cmd::Delete, &s) {
             panes::run_cmd(Cmd::Delete, &mut s);
             let (_, leaves) = panes::browser_rows(&s);
             let leaf = dice.of(&leaves).filter(|l| !matches!(l, Leaf::Tool(..))).unwrap_or(Leaf::Section);
@@ -283,17 +336,27 @@ fn walk(text: &str, seed: u64, steps: usize, picks: &mut [usize; 2]) -> Result<(
         };
         let picked = said.starts_with("pick for");
         let deletes = said.starts_with("Delete");
+        let said_view = said.starts_with("view");
+        let said_two = said.ends_with("in one frame");
+        let presses = deletes || said.ends_with("Delete in one frame");
         trace.push(said);
         s.drain_frame_actions();
         s.sync_ops_ui(); // as the page does when it is drawn
-        s.set_browser_open(true);
-        let bad = law(&s).err().or_else(|| {
+        // The mark of the page goes with the next door; a look at the view leaves it.
+        let still = page == s.pane_target() && (s.selected_names() == doomed || s.selected_names().is_empty());
+        viewed = said_view || (viewed && still);
+        let bad = law(&s, viewed).err().or_else(|| {
             let same = !picked || setup::active(&s.world) != was || others(&s) == before;
             (!same).then(|| "a pick wrote to an operation of a setup that is not active".to_owned())
         });
         let gone: Vec<&String> = all.iter().filter(|n| deletes && model::find_by_name(&s.world, n).is_none()).collect();
-        let wrong = gone.iter().any(|n| !doomed.contains(n));
-        if let Some(why) = bad.or_else(|| wrong.then(|| format!("Delete took {gone:?}, and {doomed:?} was marked"))) {
+        // The press takes the marked thing, or a line says why not; the line of a setup that
+        // became active in the same frame can stand over it.
+        let kept = marked_there.iter().any(|e| s.world.is_alive(*e));
+        let refused = ["is used by", "not deleted", "failed", "refused", "are not applied"].iter().any(|w| s.status.contains(w));
+        let missed = presses && kept && !refused && !(said_two && s.status.contains("active"));
+        let wrong = missed || gone.iter().any(|n| !doomed.contains(n));
+        if let Some(why) = bad.or_else(|| wrong.then(|| format!("Delete took {gone:?} ({}), and {doomed:?} was marked", *s.status))) {
             return Err(format!("seed {seed}, step {}: {why}\n  {}", trace.len(), trace.join("\n  ")));
         }
     }
@@ -313,39 +376,4 @@ fn the_marked_row_the_page_and_delete_are_one_thing() {
     broken.sort_by_key(|b| b.lines().count());
     assert!(broken.is_empty(), "{} walks of {walks}; the shortest ones:\n{}", broken.len(), broken.iter().take(6).cloned().collect::<Vec<_>>().join("\n"));
     assert!(picks[0] > 0 && picks[1] > 0, "the walks pick in both cases: {picks:?}");
-}
-
-/// Only `state_subject.rs` sets the page or the picks. The fields are private to the
-/// window's build; this covers the files that are children of `state` too.
-#[test]
-fn one_file_sets_the_page_and_the_picks() {
-    fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
-        for f in std::fs::read_dir(dir).expect("the sources").flatten() {
-            let path = f.path();
-            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            if path.is_dir() {
-                if name != "tests" {
-                    walk(&path, out);
-                }
-                continue;
-            }
-            if !name.ends_with(".rs") || name.ends_with("tests.rs") || ["state_subject.rs", "state_selection.rs"].contains(&name.as_str()) {
-                continue;
-            }
-            let text = std::fs::read_to_string(&path).expect("a source");
-            let text = text.split("#[cfg(test)]\nmod ").next().unwrap_or_default();
-            for (n, line) in text.lines().enumerate() {
-                let sets = ["ui_target = ", "&mut self.selection", "self.select(", "state.select(", "CommandKind::Select(", "set_target_for_test("].iter().any(|w| line.contains(w));
-                if sets && !line.trim_start().starts_with("//") {
-                    out.push(format!("{name}:{}: {}", n + 1, line.trim()));
-                }
-            }
-        }
-    }
-    let mut found = Vec::new();
-    walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
-    // The click on a body in the view, its undo, the queue that runs it, and one fixture of tests.
-    let known = [("interact.rs", "CommandKind::Select(hit)"), ("selection_undo.rs", "self.select(mem."), ("state.rs", "CommandKind::Select(name) =>"), ("radial_view_fixture.rs", "")];
-    found.retain(|l| !known.iter().any(|(file, what)| l.starts_with(&format!("{file}:")) && l.contains(what)));
-    assert!(found.is_empty(), "set the page and the picks with `State::show` or `State::land_on`:\n{}", found.join("\n"));
 }

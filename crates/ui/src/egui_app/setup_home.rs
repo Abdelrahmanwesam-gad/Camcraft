@@ -123,6 +123,7 @@ pub(super) fn page(ui: &mut Ui, state: &mut State, target: &UiTarget, pal: &Toke
     state.sync_setup_ui();
     let name = setup_of(state, target);
     let ctx = name.as_deref();
+    state.setup_groups.armed = crate::pick_collectors::current(state).and_then(crate::pick_collectors::Collector::group);
     let to = state.setup_groups.follow(target, ctx.unwrap_or_default());
     ask(state, target, ctx);
     menu::header(ui, state, ctx, pal);

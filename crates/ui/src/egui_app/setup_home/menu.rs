@@ -163,7 +163,7 @@ pub(in crate::egui_app) fn pick(egui: &egui::Context, state: &mut State, ctx: Op
         }
         DELETE_ZERO => {
             let zero = setup::wcs_entity_name(&state.world, ctx);
-            state.pending.push_back(CommandKind::DeleteByName(zero));
+            state.queue(CommandKind::DeleteByName(zero));
         }
         ACTIVATE => state.pending.push_back(CommandKind::ActivateSetup(ctx.map(str::to_owned))),
         NEW => state.pending.push_back(CommandKind::AddSetup { carry: false }),

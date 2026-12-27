@@ -327,6 +327,6 @@ fn delete_row(ui: &mut Ui, state: &mut State) {
     let active = setup::active(&state.world);
     if setup::stock_entity(&state.world, active.as_deref()).is_some() && super::layout::button(ui, "Delete stock").clicked() {
         let name = setup::stock_entity_name(&state.world, active.as_deref());
-        state.pending.push_back(CommandKind::DeleteByName(name));
+        state.queue(CommandKind::DeleteByName(name));
     }
 }

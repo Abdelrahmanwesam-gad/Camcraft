@@ -276,7 +276,7 @@ pub(super) fn act(ctx: &egui::Context, state: &mut State, target: &TreeMenuTarge
             MENU_COPY => actions::copy_operation(state, &name),
             MENU_SAVE_RECIPE => super::browser_pane::cut_recipe_dialog::open_save(ctx, &name),
             MENU_CLEAR => state.pending.push_back(CommandKind::ClearToolpath(name)),
-            MENU_DELETE => state.pending.push_back(CommandKind::DeleteOperation(name)),
+            MENU_DELETE => state.queue(CommandKind::DeleteOperation(name)),
             MENU_SUPPRESS => state.pending.push_back(CommandKind::SuppressOperation { name, suppressed: !o.suppressed }),
             MENU_AFTER => {
                 let all = operation::AfterOperation::ALL;

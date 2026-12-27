@@ -31,10 +31,19 @@ pub(in crate::egui_app) fn machine(state: &State, ctx: Option<&str>) -> (Check, 
     if mount.1.is_none() && mount.0.is_empty() {
         return (Check::Open, "Choose a machine".to_owned());
     }
-    let misfit = post_misfit(state, ctx).is_some();
+    let misfit = post_misfit(state, ctx).is_some() || !machine_issues(state, ctx).is_empty();
     let name = setup_mount::machine_label(&mount);
     let summary = if default_machine(state, ctx) { format!("default \u{b7} {name}") } else { name };
     (if misfit { Check::Issue } else { Check::Set }, summary)
+}
+
+/// The Issues rows about the machine of the setup: the trunnion mount and the figures of
+/// the index swing.
+pub(super) fn machine_issues(state: &State, ctx: Option<&str>) -> Vec<IssueRow> {
+    let mut rows = Vec::new();
+    setup_refusals::collect(state, &mut rows);
+    rows.retain(|r| matches!(&r.fix, Fix::ChooseMachine(n) if n == ctx.unwrap_or_default()));
+    rows
 }
 
 /// A post that is not the one that the machine names.

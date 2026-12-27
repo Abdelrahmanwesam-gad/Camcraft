@@ -18,10 +18,14 @@ impl State {
     /// stays: the status line names its user, and the reason with the way
     /// out is the "Delete" row of the Issues card.
     pub(crate) fn delete_selected_entities(&mut self) {
+        self.delete_things(&self.selected_names());
+    }
+
+    pub(crate) fn delete_things(&mut self, names: &[String]) {
         let mut done: Vec<String> = Vec::new();
         let mut kept = None;
         let mut lost = None;
-        for name in self.selected_names() {
+        for name in names.iter().cloned() {
             let loss = last_part_loss(&self.world, &name);
             match DeleteEntity::unreferenced(&self.world, &name) {
                 Ok(command) => {

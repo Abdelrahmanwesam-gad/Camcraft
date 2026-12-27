@@ -128,7 +128,7 @@ pub(crate) fn finish(state: &mut State, b: [[f32; 2]; 2]) {
         return;
     }
     *state.status = format!("{added} {what}(s) {how} the box added to {name}");
-    state.pending.push_back(CommandKind::SetOperationGeometry { name, items });
+    state.queue(CommandKind::SetOperationGeometry { name, items });
 }
 
 /// Paint the rubber band: a window box solid with a light veil, a

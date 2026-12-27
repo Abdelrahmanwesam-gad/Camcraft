@@ -40,7 +40,7 @@ fn the_menu_of_a_setup_acts_on_that_setup() {
     let (menu, leaves, ix) = items(state, &two);
     let paste = find(&find(&menu, "Add to the program").children, "Paste operation");
     browser_menu::pick(&egui::Context::default(), state, &leaves, ix, &paste.id);
-    let into = state.pending.iter().find_map(|c| match c { CommandKind::PasteOperation { operation, .. } => Some(operation.setup.clone()), _ => None });
+    let into = state.pending.iter().find_map(|c| match c.act() { CommandKind::PasteOperation { operation, .. } => Some(operation.setup.clone()), _ => None });
     assert_eq!(into, Some(Some(two)), "{:?}", state.pending);
 }
 
@@ -127,6 +127,9 @@ fn simulate_from_here_waits_for_the_new_path() {
 fn the_rows_of_one_tool_in_two_setups_have_their_own_ids() {
     let mut sh = ShellUi::seeded();
     let state = &mut sh.state;
+    // A tool that no operation uses is in the table of each setup without an operation.
+    let (_, spare) = camcraft_app::tools::catalog().into_iter().next().expect("a tool");
+    state.run(CommandKind::AddTool { name: "Spare".into(), tool: spare });
     for _ in 0..2 {
         state.run(CommandKind::AddSetup { carry: false });
     }

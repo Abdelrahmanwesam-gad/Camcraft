@@ -142,7 +142,7 @@ fn item_line(ui: &mut Ui, state: &mut State, name: &str, loc: &Location, def: Op
         // #561: put the part in this fixture by mates.
         Some("locate") => super::locate_form::arm_or_stop(state, name, None),
         Some("unmark") => state.pending.push_back(CommandKind::UntagFixture(name.to_owned())),
-        Some("delete") => state.pending.push_back(CommandKind::DeleteFixture(name.to_owned())),
+        Some("delete") => state.queue(CommandKind::DeleteFixture(name.to_owned())),
         _ => {}
     }
 }

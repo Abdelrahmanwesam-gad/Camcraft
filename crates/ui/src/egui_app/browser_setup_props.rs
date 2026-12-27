@@ -6,7 +6,7 @@
 //! Models. Amends slice 9's tree law.
 //! Provenance: our own tree layout (flow v1 2.3, its fallback D2; D39).
 
-use camcraft_app::{fixture, model, setup};
+use camcraft_app::{fixture, setup};
 
 use crate::state::{SetupPage, State, UiTarget};
 
@@ -104,16 +104,8 @@ pub(super) fn rows(state: &State, t: &UiTarget, name: &str, rows: &mut Vec<Row>,
     }
 }
 
-/// The tools the setup's operations use, in their order; the document's
-/// tools while none is used (a new job lists what it has).
+/// The tools of the table on the page: the ones that the setup's operations use, or the
+/// tools that no operation uses while it has none.
 fn tools(state: &State, ctx: Option<&str>) -> Vec<String> {
-    let used: Vec<String> = super::tool_list_page::tools_of(state, ctx).into_iter().map(|(t, _)| t).filter(|t| !t.is_empty()).collect();
-    if !used.is_empty() {
-        return used;
-    }
-    model::named_entities(&state.world)
-        .into_iter()
-        .filter(|(_, e)| model::is_tool(&state.world, e))
-        .map(|(n, _)| n)
-        .collect()
+    super::tool_list_page::table_rows(state, ctx).into_iter().map(|(t, _)| t).filter(|t| !t.is_empty()).collect()
 }

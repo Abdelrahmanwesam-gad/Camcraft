@@ -12,6 +12,7 @@
 use camcraft_app::selection::Selection;
 use camcraft_app::{model, program_entry, setup};
 
+use super::thing::{Kind, Thing};
 use super::{CommandKind, LayoutRequest, Panel, SetupPage, State, UiTarget};
 
 /// A page to open, with what it belongs to.
@@ -25,14 +26,28 @@ struct Subject {
 }
 
 /// What the subject was in step with: the page, the setup of a stock or a work zero,
-/// whether the page and the thing of the page were in the document, and the pick.
+/// whether the page was in the document, the thing of the page, and the pick.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen {
     target: Option<UiTarget>,
     seat: Option<String>,
     there: bool,
-    own: bool,
-    picked: Option<String>,
+    own: Option<Thing>,
+    picked: Option<Thing>,
+    /// The newest step of the document.
+    top: Option<u64>,
+    /// The thing of the page is not there: the step that it went or comes with.
+    lost: Lost,
+}
+
+/// How the thing of a page comes: it is there, a queued command makes it, or it comes
+/// back with the undo or the redo of the step that it went with.
+#[derive(Clone, Debug, Default, PartialEq)]
+enum Lost {
+    #[default]
+    No,
+    Made,
+    With { step: u64, done: bool },
 }
 
 /// The subject as it stood, for a step that is rolled back.
@@ -54,7 +69,11 @@ impl State {
 
     /// The user goes to `target`: its page opens, its row is marked, and Delete acts on
     /// its thing (for the page of a setup, its tools or its fixtures: on nothing).
-    pub(crate) fn show(&mut self, target: UiTarget) {
+    pub fn show(&mut self, target: UiTarget) {
+        // The folder of a pattern has no page of its own, as an entry.
+        if let UiTarget::Operation(n) = &target && self.thing(n).is_some_and(|t| t.kind == Kind::Folder) {
+            return self.show_entry(&n.clone());
+        }
         self.show_subject(Subject { target, setup: String::new(), pick: None });
     }
 
@@ -110,6 +129,8 @@ impl State {
             self.layout_request = Some(LayoutRequest::Show(Panel::Properties));
         }
         let seat = if to.setup.is_empty() { active } else { Some(to.setup) };
+        // The undo of a click in the view is over with the page that it was made for.
+        self.selection_undo = None;
         self.pending.extend(first.map(|s| CommandKind::ActivateSetup(Some(s))));
         self.put(to.target, to.pick, seat);
     }
@@ -124,6 +145,13 @@ impl State {
     /// It is picked when it is there (`follow_subject`).
     pub(crate) fn show_when_made(&mut self, name: String) {
         self.land_on(UiTarget::Operation(name));
+    }
+
+    /// Another document is in the window: nothing of the old one is open or picked.
+    pub(crate) fn forget_subject(&mut self) {
+        self.selection.clear();
+        self.selection_undo = None; // #6894: ids do not cross worlds
+        self.land_on(UiTarget::None);
     }
 
     /// The tool of the open page has a new name.
@@ -154,17 +182,22 @@ impl State {
             self.pick_own(own.as_deref());
         }
         self.subject_seen = self.look(seat);
+        // A door can open the page of an operation that the queue makes first.
+        if let UiTarget::Operation(n) = &self.ui_target
+            && self.pending.iter().any(|c| matches!(c, CommandKind::CreateOperation { name, .. } if name == n))
+        {
+            self.subject_seen.lost = Lost::Made;
+        }
     }
 
-    /// A Delete or a click in the view that waits in the queue was for what was picked
-    /// then: a key and a click can come in one frame.
+    /// A Delete that waits in the queue is for what is picked now, and a click in the view
+    /// that waits was before this one: a key and a click can come in one frame.
     fn settle_queue(&mut self, own: Option<&str>) {
-        let picked = self.selected_names();
-        for command in &mut self.pending {
-            match (&*command, picked.as_slice()) {
-                (CommandKind::DeleteSelected, [one]) => *command = CommandKind::DeleteByName(one.clone()),
-                (CommandKind::DeleteSelected, []) | (CommandKind::Select(_), _) => *command = CommandKind::Select(own.map(str::to_owned)),
-                _ => {}
+        for command in std::mem::take(&mut self.pending) {
+            match command.act() {
+                CommandKind::DeleteSelected if matches!(command, CommandKind::DeleteSelected) => self.queue_delete_of_picks(),
+                CommandKind::Select(_) => self.queue(CommandKind::Select(own.map(str::to_owned))),
+                _ => self.pending.push_back(command),
             }
         }
     }
@@ -188,19 +221,67 @@ impl State {
 
     fn look(&self, seat: Option<String>) -> Seen {
         let seat = seat.filter(|_| matches!(self.ui_target, UiTarget::Stock | UiTarget::Wcs));
-        let own = self.own_thing(&self.ui_target, seat.as_deref()).is_some_and(|n| model::find_by_name(&self.world, &n).is_some());
-        Seen { target: Some(self.ui_target.clone()), there: self.ui_target.resolves_in(&self.world), own, seat, picked: self.selection.first_name(&self.world) }
+        // A name can be on a thing of another kind.
+        let own = self.own_thing(&self.ui_target, seat.as_deref()).and_then(|n| self.thing(&n)).filter(|t| fits(&self.ui_target, t.kind));
+        Seen {
+            target: Some(self.ui_target.clone()),
+            there: self.ui_target.resolves_in(&self.world),
+            own,
+            seat,
+            picked: self.selection.first_name(&self.world).and_then(|n| self.thing(&n)),
+            top: self.history.top_id(),
+            lost: Lost::No,
+        }
     }
 
     /// The document changed, by whatever door (undo, redo, the radio, a new setup, an
     /// agent). The Stock and the Work zero page are of the active setup, so the pick goes
-    /// to its stock or zero; the page of a thing that came back has its thing again.
+    /// to its stock or zero. The thing of a page comes back with its own step only; a new
+    /// thing with its name is another thing.
     pub(crate) fn follow_subject(&mut self) {
-        let now = self.look(setup::active(&self.world));
+        let mut now = self.look(setup::active(&self.world));
+        now.lost = self.subject_seen.lost.clone();
+        if now.lost == Lost::Made && now.own.is_none() && self.pending.is_empty() {
+            now.lost = Lost::No; // it was refused
+        }
         if now == self.subject_seen {
             return;
         }
-        let was = std::mem::replace(&mut self.subject_seen, now.clone());
+        let was = self.subject_seen.clone();
+        if now.target != was.target {
+            now.lost = Lost::No;
+            self.subject_seen = now;
+            return;
+        }
+        let of_a_name = matches!(self.ui_target, UiTarget::Operation(_) | UiTarget::Model(_) | UiTarget::ModelGroup(_));
+        let done = |step: u64| self.history.done_entry_ids().contains(&step);
+        // The thing that the page is of now is not the one that it was of.
+        let came = now.own.is_some() && was.own.as_ref().map(|t| t.name_and_id()) != now.own.as_ref().map(|t| t.name_and_id());
+        let mine = match (&was.own, &was.lost) {
+            // Replaced between two looks by one step, or gone and back. An agent can take a
+            // thing away and make another one with its name before the next look.
+            (Some(_), _) => {
+                let ids = self.history.done_entry_ids();
+                match was.top.map(|top| ids.iter().position(|id| *id == top)) {
+                    Some(Some(at)) => ids.len() - at <= 2,
+                    Some(None) => now.top < was.top,
+                    None => ids.len() <= 1,
+                }
+            }
+            (None, Lost::Made) => true,
+            (None, Lost::With { step, done: then }) => done(*step) != *then,
+            (None, Lost::No) => false,
+        };
+        if of_a_name && came && !mine {
+            return self.land_on(UiTarget::None);
+        }
+        if now.own.is_some() {
+            now.lost = Lost::No;
+        } else if let Some(step) = was.own.as_ref().and(was.top) {
+            // An undo took it away with the step that was the newest, or a new step did.
+            now.lost = if done(step) { now.top.map_or(Lost::No, |step| Lost::With { step, done: true }) } else { Lost::With { step, done: false } };
+        }
+        self.subject_seen = now.clone();
         // The operation of the page is gone while another one is picked: that one is the
         // page now (`pane_target`), and it stays when the first comes back. (A tool that
         // is gone can have a new name.)
@@ -210,16 +291,16 @@ impl State {
         let moved = now.seat != was.seat;
         // A profile on the Stock page is deleted: the stock was not picked, so its row is not
         // the marked one, and a second Delete takes nothing. The page is of the setup now.
-        let gone = |n: &String| model::find_by_name(&self.world, n).is_none();
-        if now.target == was.target && !moved && now.own && was.own && now.picked.is_none() && was.picked.as_ref().is_some_and(gone) {
+        // Any other pick that goes, goes alone.
+        let profile = was.picked.as_ref().is_some_and(|t| t.kind == Kind::Profile && self.name_of_thing(t).is_none());
+        if self.ui_target == UiTarget::Stock && !moved && now.picked.is_none() && profile {
             let page = UiTarget::SetupNode(now.seat.unwrap_or_default(), SetupPage::Settings);
             return self.land_on(page);
         }
-        let came = (now.there && !was.there) || (now.own && !was.own);
-        if now.target != was.target || !(moved || came) || self.a_body_is_picked() || (!moved && self.an_entry_is_picked()) {
+        if !(moved || came) || self.a_body_is_picked() || (!moved && self.an_entry_is_picked()) {
             return;
         }
-        let own = self.own_thing(&now.target.unwrap_or(UiTarget::None), now.seat.as_deref());
+        let own = now.own.map(|t| t.name);
         self.pick_own(own.as_deref());
     }
 
@@ -236,16 +317,47 @@ impl State {
         self.picked_is(program_entry::is_entry)
     }
 
+    /// The picked thing that has its row under `setup` (`None`: the unnamed one), in the
+    /// words of that row: a folded setup says what Delete takes.
+    pub(crate) fn picked_inside(&self, setup: Option<&str>) -> Option<String> {
+        let w = &self.world;
+        let picked = self.selection.first_name(w).and_then(|n| self.thing(&n))?;
+        let e = model::find_by_name(w, &picked.name)?;
+        let here = match picked.kind {
+            Kind::Operation | Kind::Entry | Kind::Folder => setup.is_none() || program_entry::effective_setup(w, &e).as_deref() == setup,
+            Kind::Stock => picked.name == setup::stock_entity_name(w, setup),
+            Kind::Zero => picked.name == setup::wcs_entity_name(w, setup),
+            Kind::Body => camcraft_app::fixture::tagged(w, setup).iter().any(|(n, _)| *n == picked.name),
+            Kind::Profile | Kind::Group | Kind::Tool | Kind::Other => false,
+        };
+        here.then(|| match picked.kind {
+            Kind::Stock => "Stock".to_owned(),
+            Kind::Zero => "Work zero".to_owned(),
+            Kind::Operation => model::operation_label(w, &picked.name, &e),
+            _ => picked.name,
+        })
+    }
+
     /// Whether the row of a page has the mark: only while nothing else than its own
     /// thing `own` is picked, as the marked row is the one that Delete acts on.
     pub(crate) fn page_row_marked(&self, own: Option<&str>) -> bool {
         let picked = self.selected_names();
         picked.is_empty() || own.is_some_and(|own| picked == [own])
     }
+}
 
-    /// The tests of this folder outside the crate look at the page alone.
-    #[doc(hidden)]
-    pub fn set_target_for_test(&mut self, target: UiTarget) {
-        self.ui_target = target;
+/// Whether a thing of this kind has the page `target`.
+fn fits(target: &UiTarget, kind: Kind) -> bool {
+    match target {
+        UiTarget::Operation(_) => kind == Kind::Operation,
+        UiTarget::Model(_) => kind == Kind::Body,
+        UiTarget::ModelGroup(_) => kind == Kind::Group,
+        UiTarget::Stock => kind == Kind::Stock,
+        UiTarget::Wcs => kind == Kind::Zero,
+        UiTarget::None | UiTarget::Tool(_) | UiTarget::SetupNode(..) => false,
     }
 }
+
+#[cfg(test)]
+#[path = "state_target_tests.rs"]
+mod target_tests;
