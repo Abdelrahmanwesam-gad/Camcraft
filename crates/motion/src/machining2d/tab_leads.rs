@@ -4,9 +4,12 @@
 
 use std::collections::HashMap;
 
+use crate::cl::{MoveKind, PathBuilder};
 use crate::geo2d::Point2;
+use crate::geometry::Point3;
 
 use super::arcs::Seg;
+use super::contour_params::ContourParams;
 use super::contour_entry::say;
 use super::ring::dist;
 use super::tab_bridge::{KeepCut, SLACK, ride_leads};
@@ -71,12 +74,23 @@ impl CutLeads {
 /// #8648: the lowest plane of a traverse after a dropped tabbed-level lead or
 /// between two tab windows: the plunge height over the top of the stock, or a
 /// stated feed start where that is higher, held under `p.clearance_z`.
-pub(super) fn carried_safe_z(p: &super::contour::ContourParams) -> f64 {
+pub(super) fn carried_safe_z(p: &ContourParams) -> f64 {
     let ap = &p.links.approach;
     let top = p.entry_top();
     let h = if ap.plunge_height.is_finite() { ap.plunge_height.max(0.0) } else { 0.0 };
     let stated = ap.feed_start.rapid_stop(h, top, p.clearance_z).ok().flatten().filter(|z| z.is_finite());
     stated.map_or(top + h, |z| z.max(top + h)).min(p.clearance_z)
+}
+
+/// #8648: after a lifted traverse, down to the plane that the tool had without
+/// the lift, where no stock is stated over that plane. The dive then starts
+/// where it did, and the application finds stock that nobody stated by this
+/// rapid (`top_stock::dives_into`).
+pub(super) fn back_to_level(b: &mut PathBuilder, p: &ContourParams) {
+    let (at, hop) = (b.at(), p.level_hop());
+    if at.z > hop && p.entry_top() <= hop {
+        b.push(MoveKind::Rapid, Point3::new(at.x, at.y, hop), None);
+    }
 }
 
 /// #8648: `(lift_over_carried, link_hop_z)` when a preceding cut dropped its

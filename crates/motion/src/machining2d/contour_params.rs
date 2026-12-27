@@ -333,9 +333,7 @@ impl ContourParams {
     }
 
     /// The plane of a hop to a level with no lift (#8648): the retract plane
-    /// under clearance, never under the top of a tab. The rapid down to a cut
-    /// stops under it, also after a higher traverse: the application finds
-    /// the carried stock by that rapid (`top_stock::dives_into`).
+    /// under clearance, never under the top of a tab.
     pub(super) fn level_hop(&self) -> f64 {
         let tab_top = if self.tab_count > 0 { self.bottom_z + self.tab_height } else { f64::NEG_INFINITY };
         self.retract_z.min(self.clearance_z).max(tab_top)

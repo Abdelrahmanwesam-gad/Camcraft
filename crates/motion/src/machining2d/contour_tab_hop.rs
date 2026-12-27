@@ -100,12 +100,11 @@ pub(super) fn tab_window_dive(b: &mut PathBuilder, p: &ContourParams, e2: Point2
     let hop_z = if above_dive && chord_clear_at_low_hop(b, p, from, e2, low_hop, uncut) { low_hop } else { hop_z };
     b.push(MoveKind::Feed, Point3::new(cur.x, cur.y, hop_z), Some(p.feed));
     b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, hop_z), None);
-    // #8648: from a lifted hop down to the plane of the level, or to the top
-    // of the stock where that is higher. The feed down starts there, as it did
-    // without the lift, and the application finds the stock by this rapid.
-    let plain = hop_z.min(p.level_hop().max(p.entry_top()));
-    if plain < hop_z && p.links.approach.feed_start == FeedStart::Auto {
-        b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, plain), None);
+    // #8648: from a lifted hop to the plane of the level, or to the top of
+    // the stock that is stated over it: the feed down starts there.
+    super::tab_leads::back_to_level(b, p);
+    if p.entry_top() < b.at().z && p.entry_top() > p.level_hop() && p.links.approach.feed_start == FeedStart::Auto {
+        b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, p.entry_top()), None);
     }
     let hop_z = hop_z.min(p.level_hop());
     guard(b, p, e2, lead_top, p.entry_top(), "the dive past a tab");

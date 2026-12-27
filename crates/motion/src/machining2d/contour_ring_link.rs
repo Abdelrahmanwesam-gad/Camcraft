@@ -52,6 +52,9 @@ pub(super) fn ring_dive(
     let auto_stop = p.links.approach.plunge_height.is_finite() && p.links.approach.plunge_height > 0.0;
     if !(clear && (stated || auto_stop)) {
         b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, traverse_z), None);
+        if lifted > hop_z {
+            super::tab_leads::back_to_level(b, p);
+        }
     }
     let solid = p.over_stock(e2) && crate::plunge_law::into_solid(b, e2, z, p.entry_top(), p.tool_diameter * 0.5);
     // The guard runs first, always: the plunge law refuses a tool that is
