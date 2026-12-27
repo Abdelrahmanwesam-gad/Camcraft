@@ -92,7 +92,8 @@ impl<'c, 'a> FeedsThere<'c, 'a> {
     }
 
     /// The feeds of `suspects` whose shank or holder meets the stock of `there`: what the program ahead left at that place, air
-    /// past its columns. A section of the part that cannot be read proves nothing: each of them stays.
+    /// past its columns. A section of the part that cannot be read proves nothing: each of them stays. Over air no section is asked,
+    /// because what this path left there is no stock.
     #[must_use]
     pub fn hits(&self, suspects: &[usize], there: &Columns<'_>) -> Vec<usize> {
         let (cx, tol) = (self.cx, self.cx.gouge_tol);
@@ -106,13 +107,24 @@ impl<'c, 'a> FeedsThere<'c, 'a> {
         let ahead = Ahead::of(there, cx.z_tol);
         let meets = |i: usize| {
             let Some(m) = self.path.moves.get(i) else { return true };
-            let top = |q: Point2| {
-                let own = self.rest.surface_before(q, i);
-                column_ahead(there, q).map_or(own, |t| own.min(t))
+            // The grid comes first: it is a look at a few cells, and over air what this path cut says nothing.
+            let top = |q: Point2| match column_ahead(there, q) {
+                Some(f64::NEG_INFINITY) => f64::NEG_INFINITY,
+                Some(t) => self.rest.surface_before(q, i).min(t),
+                None => self.rest.surface_before(q, i),
             };
             buried(m, cx, &kerf, (tol, step), &top, &|_| true) || wide.as_ref().is_some_and(|law| law.meets(m, i, Some(&ahead)))
         };
-        let hit: Vec<usize> = suspects.iter().copied().filter(|&i| meets(i)).collect();
+        let mut hit = Vec::new();
+        for &i in suspects {
+            // One copy of a long path takes seconds. A scan that ends early proves nothing: each of them stays.
+            if crate::stop::requested() {
+                return suspects.to_vec();
+            }
+            if meets(i) {
+                hit.push(i);
+            }
+        }
         if self.rest.law_failed() { suspects.to_vec() } else { hit }
     }
 }

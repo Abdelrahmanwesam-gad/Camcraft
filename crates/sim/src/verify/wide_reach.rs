@@ -163,7 +163,11 @@ impl<'r, 'c, 'a> Law<'r, 'c, 'a> {
         }
         let r = self.cx.tool.radius;
         let lean = m.axis.filter(|a| !is_upright(a));
-        let top = |q: Point2| self.lower(q, self.rest.surface_before(q, i), ahead);
+        let top = |q: Point2| {
+            // Air at a copy: what this path cut there is not asked (#9342).
+            let air = self.there && self.lower(q, f64::INFINITY, ahead) == f64::NEG_INFINITY;
+            if air { f64::NEG_INFINITY } else { self.lower(q, self.rest.surface_before(q, i), ahead) }
+        };
         let in_stock = |q: Point2| self.in_stock(q);
         if lean.is_none() && buried(m, self.cx, &self.skin, (self.chord_tol, self.step), &top, &in_stock) {
             return true;
@@ -256,6 +260,10 @@ impl<'r, 'c, 'a> Law<'r, 'c, 'a> {
         rings(pc, inner, rad - self.tol, self.cx.tool.radius).any(|q| {
             let (dx, dy) = (q.x - p.x, q.y - p.y);
             if dx * dx + dy * dy < (kerf - 1e-7).powi(2) || !self.in_stock(q) {
+                return false;
+            }
+            // At a copy almost each point is over air, and the grid says it in one look (#9342).
+            if self.there && self.lower(q, f64::INFINITY, ahead) <= h0 {
                 return false;
             }
             let own = self.rest.surface_before(q, upto);

@@ -36,6 +36,35 @@ fn the_holder_is_named_only_where_the_solid_and_the_grid_have_stock() {
     });
 }
 
+/// A part with a hole in its side: no section of it can be read at Z8. Over air no section is asked, so the clear feed is not held.
+/// Over the block the section is asked, and then nothing is proved for any of them.
+#[test]
+fn a_section_that_cannot_be_read_holds_each_feed_only_when_stock_stands_there() {
+    let mut part = cube(Point3::new(40.0, 40.0, 0.0), Point3::new(60.0, 60.0, 10.0)).facets.to_vec();
+    let side = part.iter().position(|t| t.normal().z.abs() < 0.5).expect("a side");
+    part.remove(side);
+    with(|cx| {
+        let cx = &VerifyContext { model: Some(&part), ..cx.clone() };
+        let (clear, low) = (feed(Point3::new(0.0, 31.0, 8.0)), feed(Point3::new(0.0, 27.0, 8.0)));
+        let both = Toolpath::new([clear.moves.clone(), low.moves.clone()].concat());
+        let dex = grid();
+        let hits = |path: &Toolpath, at: &[usize]| FeedsThere::new(path, cx, &[]).hits(at, &Columns::of_grid(&dex));
+        assert!(hits(&clear, &[0]).is_empty(), "each point is over air");
+        assert_eq!(hits(&low, &[0]), vec![0]);
+        assert_eq!(hits(&both, &[0, 1]), vec![0, 1], "the section was asked for the second one");
+    });
+}
+
+#[test]
+fn a_stop_inside_a_copy_proves_nothing() {
+    let _scope = crate::stop::Scope::install(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)));
+    with(|cx| {
+        let (clear, dex) = (feed(Point3::new(0.0, 31.0, 8.0)), grid());
+        assert_eq!(FeedsThere::new(&clear, cx, &[]).hits(&[0], &Columns::of_grid(&dex)), vec![0]);
+        assert!(crate::stop::cut_short(), "the caller refuses the whole result");
+    });
+}
+
 #[test]
 fn a_stack_over_the_top_is_no_suspect_and_a_bad_number_is_one() {
     with(|cx| {
