@@ -34,7 +34,9 @@
    which reads as inside. It stands two float pads of the meshes short (1e-9
    of the largest coordinate each), at least 1e-6 mm and at most 1e-4 mm, so
    the same shim 0.001 mm in is refused. Past 50 m from the origin a
-   touching shim reads as inside again.
+   touching shim reads as inside again. Thus an overlap past the allowance
+   that is smaller than the tie (at most 1e-4 mm, about 6e-6 mm at 3 m)
+   reads as touching; a shim 2e-5 mm in at 3 m is refused (#9324).
    A built-in chuck gets no allowance. This check reads it with the flats of
    its bore on the circle, not inside it. A chuck that was fitted to a bar
    closed on the box of a polygon with 32 sides, up to 0.48 % smaller than

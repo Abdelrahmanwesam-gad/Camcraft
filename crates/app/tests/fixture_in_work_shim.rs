@@ -4,7 +4,9 @@
 //! 0.06 mm in, a shim wholly in the block, and the 0.05 mm shim itself when
 //! it goes 0.001 mm in (the tie margin `TIE_MM` breaks only the tie).
 //! The same holds 3 m from the origin, where the float pad of the meshes is
-//! larger than `TIE_MM` (#9324).
+//! larger than `TIE_MM` (#9324). A shim 2e-5 mm in, a few ties past the
+//! allowance, is refused there too: only overlaps smaller than the tie (at
+//! most 1e-4 mm) read as touching.
 //! Provenance: our own shims and straps over plain clamping practice
 //! (machine-tool handbooks); no vendor material consulted.
 //!
@@ -127,11 +129,19 @@ fn a_body_sunk_just_over_the_allowance_is_refused() {
 fn the_shim_of_the_allowance_a_micron_in_is_still_refused() {
     // The same 0.05 mm shim, 0.001 mm into the top: only the facet sample
     // sees it (a crossing needs more depth), and it reads as before #9137.
+    // And 2e-5 mm in: at `FAR` the tie is two stock pads, 2 x 3.05e-6 mm,
+    // so the sample stands 2e-5 - 6.1e-6 = 1.4e-5 mm in the block, more
+    // than four pads; the band that reads as touching ends well before it.
     let t = PENETRATION_MM;
-    let rows = [("shim 0.001 in", p(-7.0, -8.0, TOP - 0.001), p(9.0, 8.0, TOP - 0.001 + t))];
+    let s = 2e-5;
+    let rows = [
+        ("shim 0.001 in", p(-7.0, -8.0, TOP - 0.001), p(9.0, 8.0, TOP - 0.001 + t)),
+        ("shim 2e-5 in", p(-7.0, -8.0, TOP - s), p(9.0, 8.0, TOP - s + t)),
+    ];
     for (name, _, held) in read(&rows) {
-        // A margin that is not far under 0.001 mm, or a sample deeper than
-        // the allowance, makes this shim quiet.
+        // A margin that is not far under 0.001 mm (or, for the 2e-5 row, a
+        // tie past 2e-5 mm), or a sample deeper than the allowance, makes
+        // this shim quiet.
         assert_eq!(held.len(), 1, "{name}: {held:?}");
         assert!(held[0].contains("the stock '"), "{name}: {held:?}");
     }
