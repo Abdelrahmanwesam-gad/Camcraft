@@ -10,9 +10,11 @@
 //! Lane shape: all tests here run in seconds.
 
 use camcraft_app::commands::{AlignPartToSetup, CreatePatternFolder};
-use camcraft_app::operation::{Height, OpParams, SrcRef};
-use camcraft_app::rest;
+use camcraft_app::geometry::Point3;
+use camcraft_app::operation::{CARRIED_OUTSIDE_DECLARED, CARRIED_OUTSIDE_NOTED, Height, OpParams, SrcRef};
 use camcraft_app::schema::PatternKind;
+use camcraft_app::stock::StockShape;
+use camcraft_app::{model, rest};
 
 use super::declared_over_9073::{Doc, disc_at};
 
@@ -110,5 +112,31 @@ fn the_grid_of_the_program_ahead_reaches_the_edge() {
         let grid = plan.simulate().expect("a grid");
         let top = (0..grid.nx * grid.ny).map(|k| grid.top_at(k)).filter(|t| t.is_finite()).fold(f64::NEG_INFINITY, f64::max);
         assert!((z..z + 1.0).contains(&top), "an operation ahead {ahead}, a folder {folder}: the grid is {top} high, the edge {z}");
+    }
+}
+
+/// The block is turned by 30 degrees about Z, and Setup2 declares its true box, but
+/// 10 mm short on +X. A feed at the corner there reaches stock that is not declared.
+/// A feed at the corner on -X does not: the covering columns end past that side,
+/// and the stock does not.
+#[test]
+fn a_feed_at_a_side_that_is_declared_reaches_no_stock_outside() {
+    let (s, c) = f64::to_radians(30.0).sin_cos();
+    let (x, y) = (50.0 * c + 20.0 * s, 50.0 * s + 20.0 * c);
+    let corner = 50.0 * s - 20.0 * c;
+    for (side, reaches) in [(1.0, true), (-1.0, false)] {
+        let mut d = Doc::new(30.0, None);
+        let w = &d.world;
+        d.history.execute(w, AlignPartToSetup::angles(w, "Setup2", [0.0, 0.0, 30.0]).expect("turn"));
+        d.declare_at(StockShape::Box { dx: 2.0 * x - 10.0, dy: 2.0 * y, dz: 30.0 }, Point3::new(-5.0, 0.0, 0.0));
+        let mut p = disc_at(side * x, side * corner);
+        if let OpParams::Circular { retract_z, top_z, bottom_z, .. } = &mut p {
+            (*retract_z, *top_z, *bottom_z) = (Some(Height::fixed(40.0)), Height::fixed(31.0), Height::fixed(28.0));
+        }
+        d.add("Disc", "Mill", SrcRef::Stock, p);
+        let tp = model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Disc").expect("op")).expect("path");
+        let said = |head: &str| tp.path.notes.iter().any(|n| n.starts_with(head));
+        let got = (said(CARRIED_OUTSIDE_DECLARED), said(CARRIED_OUTSIDE_NOTED));
+        assert_eq!(got, (reaches, !reaches), "the corner at X{:.2}: {:?}", side * x, tp.path.notes);
     }
 }
