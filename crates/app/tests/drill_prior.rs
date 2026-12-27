@@ -65,6 +65,9 @@ mod carried_round_9336;
 // #9373: a low rapid through a rib of a carried model that no grid column shows.
 #[path = "drill_prior/carried_rib_9373.rs"]
 mod carried_rib_9373;
+// #9406, #9415: a strip that a cut leaves of a post, and a post with a sloped top.
+#[path = "drill_prior/carried_strip_9406.rs"]
+mod carried_strip_9406;
 // #7436: a drill on a stock-only setup reads the stock through an earlier Face.
 #[path = "drill_prior/r_plane_stock_source.rs"]
 mod r_plane_stock_source;

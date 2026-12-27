@@ -135,6 +135,9 @@ pub(super) fn write_salt(world: &World, chain: &Chain, h: &mut impl std::hash::H
     h.write(b"carried-round-rim-9336");
     if matches!(shape, StockShape::FromModel { .. }) && !skip_unseen_salt() {
         h.write(b"carried-model-unseen-9373");
+        if !skip_strip_salt() {
+            h.write(b"carried-model-strip-9406");
+        }
     }
 }
 
@@ -144,6 +147,8 @@ thread_local! {
     static SKIP_RIM_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The same for the salt of #9373 alone.
     static SKIP_UNSEEN_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The same for the salt of #9406 and #9415 alone.
+    static SKIP_STRIP_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]
@@ -163,6 +168,16 @@ fn skip_unseen_salt() -> bool {
 
 #[cfg(not(test))]
 const fn skip_unseen_salt() -> bool {
+    false
+}
+
+#[cfg(test)]
+fn skip_strip_salt() -> bool {
+    SKIP_STRIP_SALT.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+const fn skip_strip_salt() -> bool {
     false
 }
 
