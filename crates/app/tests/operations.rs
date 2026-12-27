@@ -60,6 +60,8 @@ mod contour_whole_stock_start;
 #[path = "operations/waterline_stepover.rs"] mod waterline_stepover;
 #[path = "operations/vcarve_stepover.rs"] mod vcarve_stepover;
 #[path = "operations/vcarve_whole_model.rs"] mod vcarve_whole_model; // #9097
+#[path = "operations/vcarve_stock_picks.rs"] mod vcarve_stock_picks; // #9193
+#[path = "operations/vcarve_stock_walls.rs"] mod vcarve_stock_walls; // #9229
 #[path = "operations/undercut_stepover.rs"] mod undercut_stepover; // #8136, #8134, #8135
 // #8540: the 2D Pocket's stepover reads the flat at the tip.
 #[path = "operations/pocket_stepover.rs"]
@@ -87,6 +89,8 @@ mod rotary_flow_exit;
 mod contour_dive_stock;
 #[path = "operations/contour_helix_floor.rs"]
 mod contour_helix_floor;
+#[path = "operations/circular_vault_helix.rs"]
+mod circular_vault_helix;
 #[path = "operations/contour_dive_carried.rs"]
 mod contour_dive_carried;
 #[path = "operations/carried_stock_depths.rs"]
