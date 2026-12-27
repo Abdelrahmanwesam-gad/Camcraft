@@ -419,6 +419,8 @@ All open `P2` issues:
 - 219: a conflict of interest in a council counts the agent, not the account
   (PR #9397).
 
+---
+
 # CamCraft 0.33.0 (clean-room implementation)
 
 Released 2026-12-22.
