@@ -4994,13 +4994,29 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 // tool that is not centre-cutting the whole footprint, a
                 // prism stock's included. A stock-source operation reads the
                 // stock entity itself: for it the material IS the stock
-                // (#7469, `material_of`).
+                // (#7469, `material_of`). #9441: with no declared stock and
+                // the model as the source, the part's own facets are the
+                // metal the law reads (missed: None - a rapid gains no new
+                // verdict and a centre-cutting tool returns early), so a
+                // feed plunge of a tool that is not centre-cutting into the
+                // part metal above Top of Part is refused by name instead
+                // of posting silently.
                 thin_stock: judged_stock
                     .or_else(|| matches!(src, SrcRef::Stock).then_some(&material.facets[..]))
                     .map(|facets| verify::ThinStock {
                         facets,
                         missed: thin_missed.as_ref(),
                         center_cutting: tool.center_cutting,
+                    })
+                    .or_else(|| {
+                        // #9441: no declared stock, model source - the
+                        // chain above is None exactly in that case.
+                        (!matches!(src, SrcRef::Stock))
+                            .then(|| verify::ThinStock {
+                                facets: &material.facets[..],
+                                missed: None,
+                                center_cutting: tool.center_cutting,
+                            })
                     }),
                 cap_solids: &[], // #4816: upright, the corner cap is the slab
             };
@@ -5434,7 +5450,31 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 plunge_stepdown: None,
                 max_ramp_deg: None, // #5447: world-Z descents too, silent here as above.
                 level_stepdown: None,
-                thin_stock: None,
+                // #9441: with no declared stock and the model as the
+                // source, the part's own facets in the plane's frame are
+                // the metal the law reads (missed: None - a rapid gains no
+                // new verdict and a centre-cutting tool returns early), so
+                // a feed plunge of a tool that is not centre-cutting into
+                // the part metal above Top of Part is refused by name
+                // instead of posting silently. The plane's verify runs no
+                // prior grid and no acquittal (the acquittals of
+                // prior_reread walk the upright branch), so a job with a
+                // cutting program or a proved hole ahead cannot be judged
+                // here - the part mesh still shows metal an operation
+                // ahead cut away. The reading therefore runs only when
+                // nothing is staged ahead: the mesh is the truth, and no
+                // refusal of a correct job can come from it. Such a job
+                // stays uncovered (the status quo); see
+                // docs/decisions/9441-no-stock-plunge.md.
+                thin_stock: (judged_stock.is_none()
+                    && !matches!(src, SrcRef::Stock)
+                    && !verify_prior.has_ahead()
+                    && proved_plunge_holes.is_empty())
+                    .then(|| verify::ThinStock {
+                        facets: &m_gen.facets[..],
+                        missed: None,
+                        center_cutting: tool.center_cutting,
+                    }),
                 // #5811: the open-centre-line stand-down is a 2D Contour
                 // reading; a tilted plane's re-verify never carries it.
                 open_centerline: false,
@@ -5484,6 +5524,22 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let mut path_world = path_world;
             path_world.notes.extend(clearance_note);
             path_world.notes.extend(table_note);
+            // #9441: the plane's thin-stock check could not judge this
+            // job: a cutting program or a proved hole stands ahead, and
+            // the plane's verify reads no prior grid to acquit a
+            // conviction against. The part mesh still shows metal an
+            // operation ahead cut away, so the check stays silent by
+            // design, and says so instead of passing without a verdict.
+            if judged_stock.is_none()
+                && !matches!(src, SrcRef::Stock)
+                && mode == crate::verify::Mode::Area
+                && !tool.center_cutting
+                && (verify_prior.has_ahead() || !proved_plunge_holes.is_empty())
+            {
+                path_world.notes.push(String::from(
+                    "the thin-stock plunge check did not run on this tilted plane: a cutting program or a proved hole stands ahead, and the plane reads no prior grid, so the part metal above Top of Part is not judged",
+                ));
+            }
             let mark_part = (depth_law == DepthLaw::Mark).then_some(&m_gen.facets).or(keep_local.as_ref().filter(|_| parts_marked));
             if let Some(part) = mark_part {
                 let marked = super::mark_law::mark_into(&mut warns, &path, part, &cutter, mark_budget, material.excess, material.file_tolerance);
