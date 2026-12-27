@@ -115,18 +115,21 @@ mod tests {
         }
     }
 
-    /// A machine that turns the work moves the stamp of a posed path with tabs, and no other.
+    /// A machine that turns the work moves this salt of a posed path with tabs, and of no other.
     #[test]
-    fn an_axis_that_turns_the_work_moves_the_stamp_of_a_posed_path() {
+    fn an_axis_that_turns_the_work_moves_the_salt_of_a_posed_path() {
         use crate::machine::{AxisLimits, Machine};
-        let part = SrcRef::Entity("part".into());
         for (tabs, posed, turns, moves) in [(2, true, true, true), (2, true, false, false), (2, false, true, false), (0, true, true, false)] {
             let (world, _) = world();
             let mut params = contour(tabs);
             if let OpParams::Contour { tilt, .. } = &mut params {
                 *tilt = posed.then_some(crate::operation::Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [0.0; 3] });
             }
-            let stamp = || current_stamp(&world, TOOL, &part, &params, "C", None).expect("digest");
+            let stamp = || {
+                let mut h = std::hash::DefaultHasher::new();
+                write(&world, None, &params, &mut h);
+                h.finish()
+            };
             let before = stamp();
             let a = AxisLimits { name: "A".into(), rotary: true, turns_part: Some(turns), ..Default::default() };
             crate::machine::set(&world, "a.mch", Some(&Machine { axes: vec![a], ..Default::default() }));
