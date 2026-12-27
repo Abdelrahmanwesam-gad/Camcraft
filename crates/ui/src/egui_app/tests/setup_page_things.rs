@@ -75,7 +75,7 @@ fn a_delete_does_not_go_to_a_project_that_opens() {
     let _ = std::fs::remove_file(&path);
 }
 
-fn agent(h: &mut H, act: impl FnOnce(&mut State)) {
+pub(super) fn agent(h: &mut H, act: impl FnOnce(&mut State)) {
     let s = st(h);
     act(s);
     s.doc_version += 1;
@@ -323,4 +323,19 @@ fn the_tools_row_lists_the_tools_of_its_page() {
     let (_, leaves) = panes::browser_rows(&h.state().state);
     let of = |setup: &str| leaves.iter().filter(|l| matches!(l, Leaf::Tool(s, _) if s == setup)).count();
     assert_eq!((of("Setup1"), of("Setup2")), (1, 0));
+}
+
+/// The same project in two tabs: its things have the same names, and can have the same
+/// entities. What waited for the first tab is dropped in the second one.
+#[test]
+fn a_waiting_action_stays_with_its_project() {
+    let text = camcraft_app::project::save_text(&ShellUi::seeded().state.world).expect("saved");
+    let mut s = ShellUi::fresh().state;
+    let open = |s: &mut State| s.adopt_loaded_document(camcraft_app::project::load_document_text(&text).expect("it opens"));
+    open(&mut s);
+    let delete = s.held(CommandKind::DeleteByName("Contour1".into()));
+    open(&mut s);
+    s.run(delete);
+    assert!(s.status.contains("Another project is open now"), "{}", *s.status);
+    assert!(model::find_by_name(&s.world, "Contour1").is_some() && !s.history.can_undo());
 }

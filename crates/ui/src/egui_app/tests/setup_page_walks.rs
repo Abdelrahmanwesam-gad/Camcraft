@@ -306,14 +306,29 @@ fn pick(s: &mut State, dice: &mut Dice, picks: &mut [usize; 2]) -> String {
     format!("pick for {name} of {own:?}: {}", *s.status)
 }
 
+/// What was there before the steps that are newer than `newest`: what an undo or a redo in
+/// the same frame took is not what the Delete took.
+fn names_before(s: &mut State, newest: u64) -> Vec<String> {
+    let mut back = 0;
+    while s.history.top_id().is_some_and(|id| id > newest) && s.history.undo(&s.world) {
+        back += 1;
+    }
+    let names = model::named_entities(&s.world).into_iter().map(|(n, _)| n).collect();
+    for _ in 0..back {
+        assert!(s.history.redo(&s.world), "the step comes back");
+    }
+    names
+}
+
 /// One walk, or the trace of the step that broke a law.
 fn walk(text: &str, seed: u64, steps: usize, picks: &mut [usize; 2]) -> Result<(), String> {
     let mut s = open(text);
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut trace = Vec::new();
-    let mut viewed = false;
+    let (mut viewed, mut newest) = (false, 0);
     s.set_browser_open(true);
     for _ in 0..steps {
+        newest = s.history.done_entry_ids().into_iter().fold(newest, u64::max);
         let (before, was) = (others(&s), setup::active(&s.world));
         let doomed = s.selected_names();
         let all: Vec<String> = model::named_entities(&s.world).into_iter().map(|(n, _)| n).collect();
@@ -349,7 +364,8 @@ fn walk(text: &str, seed: u64, steps: usize, picks: &mut [usize; 2]) -> Result<(
             let same = !picked || setup::active(&s.world) != was || others(&s) == before;
             (!same).then(|| "a pick wrote to an operation of a setup that is not active".to_owned())
         });
-        let gone: Vec<&String> = all.iter().filter(|n| deletes && model::find_by_name(&s.world, n).is_none()).collect();
+        let all = if presses && !deletes { names_before(&mut s, newest) } else { all };
+        let gone: Vec<&String> = all.iter().filter(|n| presses && model::find_by_name(&s.world, n).is_none()).collect();
         // The press takes the marked thing, or a line says why not; the line of a setup that
         // became active in the same frame can stand over it.
         let kept = marked_there.iter().any(|e| s.world.is_alive(*e));

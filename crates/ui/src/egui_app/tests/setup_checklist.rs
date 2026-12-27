@@ -20,6 +20,8 @@ mod rows;
 mod says;
 #[path = "setup_page_scan.rs"]
 mod scan;
+#[path = "setup_page_back.rs"]
+mod back;
 #[path = "setup_page_things.rs"]
 mod things;
 #[path = "setup_page_subject.rs"]
