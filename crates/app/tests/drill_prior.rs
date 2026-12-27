@@ -47,6 +47,9 @@ mod declared_under_9199;
 // #9214: the same block over the low side of a stepped model, turned side-on.
 #[path = "drill_prior/declared_step_9214.rs"]
 mod declared_step_9214;
+// #9245: a declared model whose shells overlap, over a carried channel.
+#[path = "drill_prior/declared_shells_9245.rs"]
+mod declared_shells_9245;
 // #9140: a block that a setup in the middle of the carry declares.
 #[path = "drill_prior/declared_between_9140.rs"]
 mod declared_between_9140;
@@ -84,6 +87,9 @@ mod tap_cycle_7453;
 // #9101: a wall that only the other copies of a pattern folder cut.
 #[path = "drill_prior/copy_one_off_9101.rs"]
 mod copy_one_off_9101;
+// #9289: the cutter on a low hop beside a round stock.
+#[path = "drill_prior/round_cutter_9289.rs"]
+mod round_cutter_9289;
 mod thread_support;
 
 use flecs_ecs::prelude::World;

@@ -50,12 +50,20 @@
 //!
 //! Refined (#9318): a rapid that this march passes is read once more by
 //! [`super::rapids_capsule`], which finds a core thinner than a ring spacing.
+//!
+//! A round stock (#9289): its mesh stands inside the true circle at the
+//! middle of each side, so a sample there is in stock too
+//! ([`super::round_stock`]). The nearest point of a circle is known, so the
+//! sampling bound above does not hold for it: each ring gets one more sample,
+//! toward the centre ([`RoundStock::toward`]), and the march one more station,
+//! the nearest to the centre. What remains is the gouge tolerance.
 use super::laws::xy;
 use super::midpose;
 use super::probe::Cutter;
 use super::rapids_posed::{self, PartIndex};
 use super::rapids_radial;
 use super::rest::Rest;
+use super::round_stock::RoundStock;
 use super::types::{Mode, VerifyContext, Warning};
 
 use crate::cl::{MoveKind, Toolpath};
@@ -103,6 +111,8 @@ pub(super) fn rapids_in_stock(
     if !matches!(cx.mode, Mode::Revolve | Mode::Rotary) {
         let poses = midpose::poses(path);
         let mut part = PartIndex::new();
+        let round = RoundStock::of(cx);
+        let in_stock = |q: Point2| rest.in_stock(q) || round.is_some_and(|r| r.in_sliver(q));
         for (i, m) in path.moves.iter().enumerate() {
             if m.kind != MoveKind::Rapid {
                 continue;
@@ -111,6 +121,7 @@ pub(super) fn rapids_in_stock(
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             // #904: the footprint gives a coarse model's excess back.
             let d = cx.tool.radius - cx.tightened(cx.gouge_tol);
+            let samples = |c: Point2| footprint(c, d).chain(round.into_iter().flat_map(move |r| r.toward(c, d)));
             if dx * dx + dy * dy <= cx.z_tol * cx.z_tol {
                 // Issue #96: do not judge an upward retract by a stock
                 // column. The finished-part sweep judges modeled
@@ -121,9 +132,9 @@ pub(super) fn rapids_in_stock(
                 // own earlier plunge, so it is acquitted by the cuts.
                 let down = m.to.z < m.from.z - cx.z_tol;
                 let under = |(q, rho): (Point2, f64)| {
-                    rest.in_stock(q) && m.to.z + cutter.lift_at(rho) < rest.surface_before(q, i) - cx.z_tol
+                    in_stock(q) && m.to.z + cutter.lift_at(rho) < rest.surface_before(q, i) - cx.z_tol
                 };
-                if down && footprint(a, d).any(under) {
+                if down && samples(a).any(under) {
                     warns.push(Warning::RapidInStock { at: i });
                 }
                 if rest.law_failed() {
@@ -149,10 +160,10 @@ pub(super) fn rapids_in_stock(
             // same verdict, far fewer samples. A NaN height still marches.
             let above = low >= cx.stock_top_z;
             let marched = !above
-                && stations(a, b, d).is_none_or(|mut it| {
-                    it.any(|c| {
-                        footprint(c, d)
-                            .any(|(q, rho)| rest.in_stock(q) && low + cutter.lift_at(rho) < rest.surface_before(q, i))
+                && stations(a, b, d).is_none_or(|it| {
+                    it.chain(round.map(|r| r.nearest_on(a, b))).any(|c| {
+                        samples(c)
+                            .any(|(q, rho)| in_stock(q) && low + cutter.lift_at(rho) < rest.surface_before(q, i))
                     })
                 });
             let bad = marched
@@ -180,7 +191,7 @@ pub(super) fn rapids_in_stock(
 const RIM: usize = 16;
 
 /// Rings of the footprint disc out to its rim (PR #138 review).
-const RINGS: usize = 8;
+pub(super) const RINGS: usize = 8;
 
 /// The tool footprint's sample points about `c`, each with the radius
 /// its lift is read at - the next ring INWARD's (see the module doc):
