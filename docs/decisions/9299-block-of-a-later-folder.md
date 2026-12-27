@@ -21,6 +21,7 @@
 
 - A block that only a folder of a later setup shows is not known. A run proved that such a job posts (#9356).
 - A feed is not read in such a block (#3013, #9342).
+- The first traverse, from an unknown X/Y to the start of a path, does not know a block that stands higher than the first one (#9377).
 - After an earlier setup that cut the stock, each place that is not proved to be on the first part counts for the limit of 1024.
 
 **Cost to change later:** one function and one part of the stamp. No stored field and no file format changes.
