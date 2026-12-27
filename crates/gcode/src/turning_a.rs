@@ -116,6 +116,7 @@ impl Interpreter<'_> {
         let to = if b.x.is_some() || b.y.is_some() || b.z.is_some() { self.target_point(b, self.require_unit(line)?)? } else { self.pos };
         let kind = if is_feed { MoveKind::Feed } else { MoveKind::Rapid };
         let turning = TurningLine { line, kind, from: self.pos, to, a: AAngles { from_deg: self.index_a, to_deg } };
+        self.note_z_word(b);
         self.lay_turning_line(b, &turning)?;
         self.pos = to;
         self.index_a = to_deg;
@@ -223,10 +224,10 @@ impl SectionBuilder {
         AAngles { from_deg: self.a_now, to_deg: self.a_now }
     }
 
-    /// Give each move after the first `before` its NC line and its A angles.
+    /// Give each move after the first `before` its NC line, its kind of Z and its A angles.
     pub(crate) fn record(&mut self, line: usize, before: usize, a: AAngles) {
         let new = self.builder.moves_len() - before;
-        self.move_lines.extend(std::iter::repeat_n(line, new));
+        self.log(line, before);
         if let Some(angles) = &mut self.a_angles {
             angles.extend(std::iter::repeat_n(a, new));
         }

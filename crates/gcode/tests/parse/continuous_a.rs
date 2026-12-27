@@ -281,3 +281,20 @@ fn the_option_opens_only_what_it_names() {
         assert_eq!(a.a_angles.len(), a.toolpath.moves.len());
     }
 }
+
+#[test]
+fn a_turn_keeps_the_kind_of_z_that_the_program_gave() {
+    // Work Z150 is machine Z0. The marks of #9060 are on the short lines of a turn too.
+    let nc = "G21 G90 G54\nG0 X0. Y0. Z20.\nG53 G0 Z0.\nG1 A3. F200.\nG0 Z150.\nG53 G0 Z0.\nG1 A0. Z10.\nG0 X6.\n";
+    let p = parse_in_time(nc, &ParseOptions { keep_nose_moves: true, ..turning(false) }).expect("read");
+    let [s] = &p.sections[..] else { panic!("one section: {}", p.sections.len()) };
+    assert_eq!((s.machine_z.len(), s.a_angles.len()), (s.toolpath.moves.len(), s.toolpath.moves.len()));
+    let of = |line: usize| -> Vec<[bool; 2]> { s.move_lines.iter().zip(&s.machine_z).filter(|(l, _)| **l == line).map(|(_, z)| *z).collect() };
+    assert!(of(4).len() > 1 && of(4).iter().all(|z| *z == [true, true]), "A alone leaves the slide there: {:?}", of(4));
+    assert_eq!((of(5), of(6)), (vec![[true, false]], vec![[false, true]]), "the same number is another place");
+    let down = of(7);
+    assert!(down[0] == [true, false] && down[1..].iter().all(|z| *z == [false, false]), "a Z word ends it: {down:?}");
+    assert_eq!(of(8), [[false, false]]);
+    // The slide moves with the axis that A holds, not with the axis of the last short line.
+    assert!(moves_of(&p, 5).iter().chain(&moves_of(&p, 6)).all(|(m, a)| (lean(m).abs() - 3.0).abs() < 1e-9 && a.to_deg == 3.0));
+}

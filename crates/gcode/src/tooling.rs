@@ -87,7 +87,7 @@ impl<'a> Interpreter<'a> {
         let origin = self.wcs_origin(self.modal.work_offset);
         let reversed = self.options.indexed_a.is_some_and(|a| a.reversed);
         if !self.current.has_moves() {
-            self.current = SectionBuilder::new(self.current.index, self.pos, &self.modal);
+            self.current = SectionBuilder::new(self.current.index, self.pos, &self.modal).after(&self.current);
             self.current.work_origin = origin;
             self.current.a_reversed = reversed;
             self.current.start_at_a(self.pos, self.index_a, self.options.continuous_a);
@@ -99,7 +99,7 @@ impl<'a> Interpreter<'a> {
             return;
         }
         let next_idx = self.sections.len() + 1;
-        let mut next = SectionBuilder::new(next_idx, self.pos, &self.modal);
+        let mut next = SectionBuilder::new(next_idx, self.pos, &self.modal).after(&self.current);
         next.work_origin = origin;
         next.a_reversed = reversed;
         next.start_at_a(self.pos, self.index_a, self.options.continuous_a);

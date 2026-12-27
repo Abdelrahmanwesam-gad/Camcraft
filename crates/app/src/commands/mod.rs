@@ -63,6 +63,7 @@ pub mod repair_model;
 pub mod ribbon_pins;
 pub mod select_entity;
 pub mod set_stock;
+pub mod wcs_follow_stock;
 pub mod stock_source_only;
 pub mod stock_material;
 pub mod setup;
@@ -180,7 +181,7 @@ pub use locate::{Locate, LocateFixture, LocatePart};
 pub use align_model::AlignModelToZPlane;
 pub use move_model::MoveModel;
 pub use operation::{
-    ApplyCutRecipe, ChangeOperationKind, ClearToolpath, CreateOperation, DeleteOperation, EditOperationLinks,
+    ApplyCutRecipe, EditOperationPage, PageEdit, ChangeOperationKind, ClearToolpath, CreateOperation, DeleteOperation, EditOperationLinks,
     EditOperationParams, FinishedRound, GenRead, GenerateOperation, MarkOperationReviewed, PasteOperation,
     record_refusal, RecordGenerationFailure, RegenerateAll, RegenerateBatch, RegenerateRound, RenameOperation, ReorderOperation,
     FinishedProgramRound, ProgramBatch, ProgramRound, RegenerateProgram,
