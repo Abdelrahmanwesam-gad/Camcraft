@@ -178,20 +178,24 @@ fn a_wall_that_no_cut_touched_gets_no_scrape() {
 }
 
 /// The rapid and the cut are read with the same excess, so it refuses no rapid
-/// back through the slot.
+/// back through the slot, and still one into its wall.
 #[test]
 fn the_model_excess_is_on_the_cut_too() {
     let ((solid, outline), t) = (bar(), tool(10.0));
-    let path = Toolpath::new(vec![
-        go(MoveKind::Feed, (-15.0, 0.0, 16.0), (10.0, 0.0, 16.0), lean(-30.0)),
-        go(MoveKind::Rapid, (10.0, 0.0, 16.0), (-15.0, 0.0, 16.0), lean(-30.0)),
-    ]);
     let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), prior: None };
-    for model_excess in [0.0, 0.0115, 0.0125, 0.015] {
+    for model_excess in [0.0, 0.0115, 0.0125, 0.015, 0.05, 0.1, 0.2] {
         let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, model_excess, ..Default::default() };
-        let mut w = Vec::new();
-        leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
-        assert_eq!(w, vec![], "excess {model_excess}");
+        let after = |to: P| {
+            let path = Toolpath::new(vec![
+                go(MoveKind::Feed, (-15.0, 0.0, 16.0), (10.0, 0.0, 16.0), lean(-30.0)),
+                go(MoveKind::Rapid, (10.0, 0.0, 16.0), to, lean(-30.0)),
+            ]);
+            let mut w = Vec::new();
+            leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
+            w
+        };
+        assert_eq!(after((-15.0, 0.0, 16.0)), vec![], "back through the slot, excess {model_excess}");
+        assert_eq!(after((10.0, 0.5, 16.0)), vec![Warning::RapidInStock { at: 1 }], "into its wall, excess {model_excess}");
     }
 }
 

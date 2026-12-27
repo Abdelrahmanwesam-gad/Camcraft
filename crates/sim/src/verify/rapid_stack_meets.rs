@@ -59,7 +59,8 @@ pub(super) fn meets(rest: &Rest, stock: &StandingStock<'_>, rapid: &Rapid<'_>, p
         }
         let ahead = carved.get_or_init(|| Carved::before(rapid, cx, l.plan()));
         // The same tool cut and goes back, so the excess is on neither side.
-        let metal = (stands, high.min(top).min(own));
+        // Metal that only the excess reaches is asked at the foot of the band.
+        let metal = (stands, high.min(top).min(own).max(stands));
         !ahead.as_ref().is_some_and(|c| (scrape && c.scrapes(q, metal)) || c.holds(q, metal, tol))
     };
     // NaN is stock up to the stock top.

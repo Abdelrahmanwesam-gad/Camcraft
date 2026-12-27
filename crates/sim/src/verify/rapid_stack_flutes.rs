@@ -212,7 +212,7 @@ impl Carved {
             }
             let new = |(lo, hi): (f64, f64)| {
                 let (lo, hi) = (tip.z + lo, tip.z + hi);
-                let read = lo.is_finite() && hi.is_finite() && hi >= low - tol && lo <= high;
+                let read = lo.is_finite() && hi.is_finite() && hi >= low - tol && lo <= high + tol;
                 (read && !cut.iter().any(|c| c.0 <= lo && c.1 >= hi)).then_some((lo, hi))
             };
             // The cylinder holds the flutes, and it is quick to read.
