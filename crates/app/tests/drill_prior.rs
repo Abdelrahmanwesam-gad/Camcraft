@@ -51,6 +51,9 @@ mod declared_step_9214;
 #[path = "drill_prior/declared_shells_9245.rs"]
 mod declared_shells_9245;
 // #9140: a block that a setup in the middle of the carry declares.
+#[path = "drill_prior/declared_open_9399.rs"]
+mod declared_open_9399;
+
 #[path = "drill_prior/declared_between_9140.rs"]
 mod declared_between_9140;
 // #9226: that block, where the simulation carries the stock past an old copy.
@@ -99,6 +102,9 @@ mod copy_one_off_9101;
 // #9289: the cutter on a low hop beside a round stock.
 #[path = "drill_prior/round_cutter_9289.rs"]
 mod round_cutter_9289;
+// #9335: the same beside a round that lies on its side.
+#[path = "drill_prior/lying_round_cutter_9335.rs"]
+mod lying_round_cutter_9335;
 mod thread_support;
 
 use flecs_ecs::prelude::World;
