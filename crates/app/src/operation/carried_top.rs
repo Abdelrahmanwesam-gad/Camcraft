@@ -83,7 +83,7 @@ impl Carried<'_> {
     pub(super) fn left(&self, uncut: &Uncut) -> Vec<Point3> {
         let Uncut::Block(block) = uncut else { return uncut.corners() };
         match crate::rest::carried_stock_body(self.world, self.op_name, self.setup, self.tool_r, *block) {
-            Ok(body) => body.map_or_else(Vec::new, |(bounds, _)| corners_of(bounds)),
+            Ok(body) => body.map_or_else(Vec::new, |(bounds, dex)| corners_of(with_sides(bounds, dex.cell * 0.5, *block))),
             Err(e) => {
                 tracing::warn!(op = %self.op_name, "the carried body is unreadable, its uncut block is judged: {e}");
                 uncut.corners()
@@ -101,6 +101,17 @@ fn is_upright_round(world: &World, setup: &str) -> bool {
     let rot = crate::model::transform_of(world, &e).unwrap_or_default().rot;
     let up = transform_point(Point3::new(0.0, 0.0, 1.0), Point3::new(0.0, 0.0, 0.0), rot);
     up.z.abs() >= 1.0 - 1e-12
+}
+
+/// `bounds` with its four sides moved out `by` half a cell, inside `block`. A
+/// wall that a cut left can stand anywhere between the last cell centre that
+/// holds stock and the next one, so up to half a cell past the box of the cells.
+/// A leaned plane and a rotary read the sides. The top is not moved.
+fn with_sides((lo, hi): Bounds, by: f64, (b0, b1): Bounds) -> Bounds {
+    (
+        Point3::new((lo.x - by).max(b0.x), (lo.y - by).max(b0.y), lo.z),
+        Point3::new((hi.x + by).min(b1.x), (hi.y + by).min(b1.y), hi.z),
+    )
 }
 
 fn corners_of((lo, hi): Bounds) -> Vec<Point3> {

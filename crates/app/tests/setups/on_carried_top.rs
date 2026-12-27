@@ -6,6 +6,7 @@
 use super::own_block_in_standing_stock::{Job, drill, face, generate, held_at, low_tops, post};
 use super::standing_stock_gaps::{next, no_cut};
 use super::{CreateOperation, CreateSetup, Height, History, OpParams, SrcRef, add_tool, box_stock, new_world};
+use camcraft_app::cl::TiltedFrame;
 use camcraft_app::commands::{ActivateSetup, AlignPartToSetup, DeleteOperation, ImportModel, SetSetupStockSource, SetStock};
 use camcraft_app::geometry::{Point3, cube};
 use camcraft_app::operation::Tilt;
@@ -19,11 +20,11 @@ const BLOCK: StockShape = StockShape::Box { dx: 60.0, dy: 60.0, dz: 60.0 };
 /// Setup1: a block of 60 x 60 x 60 with one drilled hole, and a face to 58 when
 /// `faced`. Setup2 takes what Setup1 leaves, and is active. The part is 50 high.
 fn carried(faced: bool) -> (World, History) {
-    carried_from(BLOCK, faced)
+    carried_from(BLOCK, faced.then_some(58.0))
 }
 
-/// The same with another stock in Setup1, 60 high.
-fn carried_from(stock: StockShape, faced: bool) -> (World, History) {
+/// The same with another stock in Setup1, 60 high, and the height of its face.
+fn carried_from(stock: StockShape, faced: Option<f64>) -> (World, History) {
     let (world, mut h) = (new_world(), History::default());
     add_tool(&world, &mut h, "EM-0400-2FL");
     add_tool(&world, &mut h, "DR-0400");
@@ -32,8 +33,8 @@ fn carried_from(stock: StockShape, faced: bool) -> (World, History) {
     h.execute(&world, SetStock::new(&world, stock, Default::default()).expect("the stock of Setup1"));
     h.execute(&world, CreateOperation::new(&world, "Drill1", "DR-0400", SrcRef::Stock, drill(10.0, 60.0)).expect("drill"));
     generate(&world, &mut h, "Drill1");
-    if faced {
-        face_in(&world, &mut h, "Face1", SrcRef::Stock, face(Height::fixed(85.0), 58.0));
+    if let Some(z) = faced {
+        face_in(&world, &mut h, "Face1", SrcRef::Stock, face(Height::fixed(85.0), z));
     }
     next(&world, &mut h, "Setup1", "Setup2", StockSource::FromPrevious);
     (world, h)
@@ -193,6 +194,28 @@ fn a_start_inside_a_faced_stock_after_a_tilted_turn_is_held() {
     assert!(post(&world).is_err(), "a start inside the stock posts");
 }
 
+/// Setup1 is faced to 58.1, which is between two cells of 0.25, and Setup2 has the
+/// part on its side. The faced top is then a side at Y-33.1, and the cells end at
+/// Y-33. A 3+2 plane that leans to it reads that side: the start on the real top is
+/// held, and so is one 0.05 inside. The other lean reads the uncut side.
+#[test]
+fn a_leaned_plane_reads_the_whole_side_that_a_cut_left() {
+    for a_deg in [45.0, -45.0] {
+        let f = TiltedFrame::from_angles(Point3::ZERO, a_deg, 0.0).expect("frame");
+        let top = [(-33.1, 55.0), (30.0, 55.0)].map(|(y, z)| f.z_local(Point3::new(0.0, y, z))).into_iter().fold(f64::NEG_INFINITY, f64::max);
+        for (over, held) in [(-0.05, true), (0.0, true), (0.05, false)] {
+            let (world, mut h) = carried_from(BLOCK, Some(58.1));
+            h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [90.0, 0.0, 0.0]).expect("on its side"));
+            let mut p = face(Height::fixed(top + over), 40.0);
+            let OpParams::Face { tilt, .. } = &mut p else { panic!("a face") };
+            *tilt = Some(Tilt { basis_version: 1, a_deg, b_deg: 0.0, origin: [0.0; 3] });
+            face_in(&world, &mut h, "Face2", part(), p);
+            let tops = low_tops(&world, "Face2");
+            assert_eq!(tops.len(), usize::from(held), "lean {a_deg}, {over} over {top}: {tops:?}");
+        }
+    }
+}
+
 /// A round bar on its side: its highest line is between two cells. On its end the
 /// top is flat, and the cut of Setup1 counts.
 #[test]
@@ -218,7 +241,7 @@ fn a_round_carried_stock_is_read_uncut_only_on_its_side() {
         assert_eq!(tops.len(), usize::from(held), "on its side, {over} over the top: {tops:?}");
     }
     for (z, held) in [(58.0, true), (58.01, false), (60.0, false)] {
-        let (world, mut h) = carried_from(round(), true);
+        let (world, mut h) = carried_from(round(), Some(58.0));
         face_in(&world, &mut h, "Face2", part(), face(Height::fixed(z), 49.0));
         let tops = low_tops(&world, "Face2");
         assert_eq!(tops.len(), usize::from(held), "on its end, clearance {z}: {tops:?}");
