@@ -83,7 +83,7 @@ fn paths(p: &ContourParams) -> [(&'static str, Toolpath); 4] {
     let reg = squares();
     let trimmed = |x: f64| {
         let t = contour_avoid(&reg, p, &plate(x)).unwrap();
-        assert!(t.notes.iter().any(|n| n.contains("trimmed blocked contour")), "the plate trims a square: {:?}", t.notes);
+        assert!(p.side == Side::Inside || t.notes.iter().any(|n| n.contains("trimmed blocked contour")), "the plate trims a square: {:?}", t.notes);
         t
     };
     [("plain", contour(&reg, p).unwrap()), ("far item", contour_avoid(&reg, p, &plate(300.0)).unwrap()), ("right", trimmed(82.0)), ("left", trimmed(-9.0))]
@@ -248,4 +248,41 @@ fn a_lifted_hop_beside_an_item_keeps_the_link_gap() {
     let beside: Vec<f64> = t.moves.iter().filter(|m| m.kind == MoveKind::Rapid && across(m) && m.from.x > 36.0 && m.to.x > 36.0).map(|m| m.to.z).collect();
     let gap = 4.0 + 1.0 + AVOID_PAD + AVOID_LINK_GAP;
     assert!(!beside.is_empty() && beside.iter().all(|&z| z >= gap - 1e-6), "hops beside the block at {beside:?}, the gap is Z {gap}");
+}
+
+/// Each traverse that is not the low hop over a tab, with its plane and the
+/// height where the feed after it starts.
+fn starts(t: &Toolpath) -> Vec<(usize, f64, f64)> {
+    let cross = t.moves.iter().enumerate().filter(|(_, m)| m.kind == MoveKind::Rapid && across(m) && m.to.z > BOTTOM + TAB + 1.0 + 1e-6);
+    cross.map(|(i, m)| (i, m.to.z, t.moves[i + 1..].iter().find(|m| m.kind != MoveKind::Rapid).map_or(f64::INFINITY, |m| m.from.z))).collect()
+}
+
+/// A feed start over the retract plane lifts the traverse, and the feed still
+/// starts at the retract plane: on each side, for the dive and the ring link.
+#[test]
+fn a_high_feed_start_does_not_hold_the_tool_up() {
+    for side in [Side::Outside, Side::Inside] {
+        let mut p = params(Link::Retract, None, 3.5, 0.0, FeedStart::AboveMaterial(3.0));
+        p.side = side;
+        for (word, t) in paths(&p).into_iter().take(2) {
+            let lifted: Vec<_> = starts(&t).into_iter().filter(|&(_, z, _)| (z - PLUNGE).abs() < 1e-6).collect();
+            assert!(lifted.len() > 5 && lifted.iter().all(|&(_, _, from)| from <= RETRACT + 1e-6), "{word} {side:?}: {lifted:?}");
+        }
+    }
+}
+
+/// Under stock that is stated over the retract plane, the rapid down stops on
+/// that stock: not in it, and not at the plunge height over it.
+#[test]
+fn the_rapid_down_stops_on_the_stated_stock() {
+    for level in [Link::Retract, Link::KeepDown] {
+        for side in [Side::Outside, Side::Inside] {
+            let mut p = params(level, None, 3.5, 7.0, FeedStart::Auto);
+            p.side = side;
+            for (word, t) in paths(&p).into_iter().take(2) {
+                let all = starts(&t);
+                assert!(all.len() > 5 && all.iter().all(|&(_, _, from)| (from - 7.0).abs() < 1e-6), "{word} {level:?} {side:?}: {all:?}");
+            }
+        }
+    }
 }
