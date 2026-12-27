@@ -29,7 +29,10 @@ line, or under it, stays clear, although the block is higher elsewhere.
   size. This change does not depend on #9358.
 
 **Cost to change later.** Small: one field of `VerifyContext`, one file and one
-stamp word. #9358 has its own test for a stock with one section
+stamp word. The stamps of three catalog operations are made new for the salt:
+"Tilted pocket" of `multiaxis/indexed`, "Bore finish" of `turning/bushing` and
+"Taper finish" of `turning/taper-finish`. Their paths and programs do not
+change. #9358 has its own test for a stock with one section
 (`prism_stock.rs`). When the two are on `main`, one of the two can go.
 
 **Known limits.**
