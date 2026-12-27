@@ -79,6 +79,7 @@ mod dist;
 mod finding;
 mod kerf;
 mod passes;
+mod prior;
 mod slug;
 mod undercut;
 #[cfg(test)]
@@ -95,13 +96,16 @@ mod taper_tests;
 mod tests;
 #[cfg(test)]
 mod tol_tests;
+#[cfg(test)]
+mod wide_opening_tests;
 
 use crate::cl::Toolpath;
 use crate::geo2d::{Point2, Region};
 
 pub use arcs::ARC_SAG;
 pub use finding::{slugs_said, WireFinding, WireUnder};
-pub use slug::{cut_stock, PriorCut, Slug};
+pub use prior::{cut_stock, PriorCut};
+pub use slug::Slug;
 
 use kerf::{polyline, Wire};
 use passes::Pass;
