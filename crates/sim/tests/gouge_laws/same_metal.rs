@@ -78,14 +78,28 @@ fn the_same_metal_in_other_triangles_passes_and_a_hole_at_copy_1_does_not() {
     assert!(!extra(&low, &fine, &mill(), &feed((37.0, 0.0, 8.9), (43.0, 0.0, 8.9)), [-40.0, 0.0, 0.0]), "less metal than at copy 1");
 }
 
-/// A tool wholly in metal at the copy, and wholly in air at copy 1.
+/// A block with its middle at `x`, so large that no part of the tool comes near a face of it.
+fn mass(x: f64) -> Vec<Triangle> {
+    cube(Point3::new(x - 50.0, -50.0, -100.0), Point3::new(x + 50.0, 50.0, 200.0)).facets.to_vec()
+}
+
+/// No facet is in the tool, at the copy or at copy 1: the metal at the copy, and the air at copy 1, are told by a point.
 #[test]
 fn a_tool_wholly_in_the_metal_is_held_where_copy_1_has_none() {
-    let tall = body(40.0, -100.0, 200.0);
-    let home = body(0.0, 0.0, 10.0);
+    let (there, home) = (mass(200.0), body(0.0, 0.0, 10.0));
     let path = feed((0.0, 0.0, 20.0), (1.0, 0.0, 20.0));
-    assert!(extra(&tall, &home, &mill(), &path, [40.0, 0.0, 0.0]));
-    assert!(!extra(&tall, &tall, &mill(), &feed((40.0, 0.0, 20.0), (41.0, 0.0, 20.0)), [0.5, 0.0, 0.0]));
+    assert!(extra(&there, &home, &mill(), &path, [200.0, 0.0, 0.0]));
+    assert!(!extra(&there, &mass(0.0), &mill(), &path, [200.0, 0.0, 0.0]), "wholly in metal at the two places");
+}
+
+/// Copy 1 has a room of 1 x 1 x 2 beside the axis of the tool, and the copy has metal there. No facet at the copy tells it.
+#[test]
+fn a_room_at_copy_1_that_is_metal_at_the_copy_is_held() {
+    let room = cube(Point3::new(1.0, -0.5, 25.0), Point3::new(2.0, 0.5, 27.0)).facets.iter().map(|t| Triangle { a: t.a, b: t.c, c: t.b }).collect();
+    let home: Vec<Triangle> = [mass(0.0), room].concat();
+    let path = feed((0.0, 0.0, 20.0), (0.2, 0.0, 20.0));
+    assert!(extra(&mass(200.0), &home, &mill(), &path, [200.0, 0.0, 0.0]));
+    assert!(!extra(&home, &mass(0.0), &mill(), &path, [0.0; 3]), "less metal than at copy 1");
 }
 
 #[test]
