@@ -110,6 +110,8 @@ mod dexel_tip;
 mod dexel_outline;
 mod declared_gaps;
 mod declared_layers;
+mod declared_shells;
+mod declared_walls;
 // #9331: the declared material that any part of a column touches.
 mod touched_gaps;
 mod deviate;
