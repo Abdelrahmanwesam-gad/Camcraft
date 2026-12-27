@@ -63,7 +63,7 @@ mod tests {
     const TOOL: &str = "EM-1000-4FL";
 
     /// Setup2 stands `deg` about X on Setup1 and takes `source`.
-    fn stale(deg: f64, source: StockSource, setup: &str) -> bool {
+    fn two_setups(deg: f64, source: StockSource) -> World {
         let world = crate::world::new_world();
         let mut h = History::default();
         let tool = crate::tools::catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog");
@@ -77,6 +77,11 @@ mod tests {
         if crate::setup_stock::effective(&world, "Setup2") != Some(source) {
             h.execute(&world, SetSetupStockSource::new(&world, "Setup2", source).expect("source"));
         }
+        world
+    }
+
+    fn stale(deg: f64, source: StockSource, setup: &str) -> bool {
+        let world = two_setups(deg, source);
         let digest = |before: bool| {
             SKIP_9351.set(before);
             let p = seed_params(OpType::Face.ordinal());
@@ -98,7 +103,7 @@ mod tests {
     /// An opened project can name a setup that it does not hold (#8206).
     #[test]
     fn a_setup_that_is_not_in_the_document_is_no_panic() {
-        assert!(!stale(30.0, StockSource::FromPrevious, "Gone"), "with other setups");
+        assert!(!applies(&two_setups(30.0, StockSource::FromPrevious), Some("Gone")), "with other setups");
         let bare = crate::world::new_world();
         assert!(!applies(&bare, Some("Gone")), "with no setup at all");
     }

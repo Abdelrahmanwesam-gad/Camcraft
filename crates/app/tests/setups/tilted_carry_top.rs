@@ -56,7 +56,9 @@ fn faced(angles: [f64; 2], clearance: f64) -> World {
 }
 
 /// Each start is 0.05 mm inside the stock. The display keeps the exact read,
-/// which is under the edge: this is what the laws read before.
+/// which is under the edge: this is what the laws read before. A law reads less
+/// than 1 mm over the edge, or the edge of the uncut block of 60: a skim of less
+/// than a cell reads as not cut (#9336).
 #[test]
 fn a_start_under_the_highest_edge_of_a_tilted_stock_does_not_post() {
     let mut bad = Vec::new();
@@ -65,8 +67,8 @@ fn a_start_under_the_highest_edge_of_a_tilted_stock_does_not_post() {
         let world = faced(angles, real - 0.05);
         let shown = incoming(&world, "Setup2").expect("the simulation").max[2];
         assert!(shown < real - 0.05 && shown > real - 0.9, "{angles:?}: the simulation shows {shown}, the edge is at {real}");
-        let tops = low_tops(&world, "Face2");
-        if tops.is_empty() || !tops.iter().all(|t| (real..real + 1.0).contains(t)) {
+        let (tops, uncut) = (low_tops(&world, "Face2"), top_of(60.0, angles));
+        if tops.is_empty() || !tops.iter().all(|t| (real..real + 1.0).contains(t) || (t - uncut).abs() < 1e-6) {
             bad.push(format!("{angles:?}: the edge is at {real}, the law has {tops:?}"));
         }
         match post(&world) {

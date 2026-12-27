@@ -104,15 +104,18 @@ fn seen(world: &World, chain: &Chain, min_r: f64, block: Bounds) -> Bounds {
 pub(super) fn bounds(world: &World, chain: &Chain, dex: &Dexel, held: Option<Bounds>, min_r: f64, block: Bounds) -> Option<Bounds> {
     let body = bounds_in(dex, block)?;
     let cell = Columns::of_grid(dex).cell();
-    let cut = |rim: Bounds| held.map(|h| cut_side::out(body, h, cell * 0.5, rim));
-    let Some(shape) = rimmed(world, chain) else { return Some(cut(block).unwrap_or(body)) };
+    let cut = |body: Bounds, rim: Bounds| held.map(|h| cut_side::out(body, h, cell * 0.5, rim));
+    let Some(shape) = rimmed(world, chain) else { return Some(cut(body, block).unwrap_or(body)) };
     let Some(facets) = facets(world, chain) else { return Some(block) };
     let rim = rim(world, chain, block);
+    // #9351: the covering read goes up to two cells past the metal, and no metal stands past the rim.
+    let (lo, hi) = cut_side::shared(body, rim);
+    let body = (Point3 { z: body.0.z, ..lo }, hi);
     let level = facets.iter().any(|t| t.iter().all(|p| (p.z - rim.1.z).abs() < LEVEL));
     // No corner of a round or a box is sharp: there the columns end less than a cell inside the rim.
     let seen = if matches!(shape, StockShape::FromModel { .. }) { seen(world, chain, min_r, block) } else { rim };
     let whole = to_rim(body, rim, seen, !level, cell);
-    Some(cut(rim).map_or(whole, |c| cut_side::both(whole, c)))
+    Some(cut(body, rim).map_or(whole, |c| cut_side::both(whole, c)))
 }
 
 /// Each side of `body` at `rim`, where it ends less than `cell` inside what the
