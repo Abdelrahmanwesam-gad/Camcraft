@@ -161,6 +161,9 @@ pub(super) fn op_shown_text(spindle_rpm: Option<f64>, as_vc: bool, d_mm: f64, u:
     }
 }
 
+/// The room that the unit and a whole field take in the row.
+const UNIT_ROOM: f32 = 120.0;
+
 /// Per-operation spindle speed override row (#5172), an edit of the page's
 /// draft: `op` is the drafted operation. Blank by default
 /// (posts the tool's speed), accepts rpm or surface speed following the
@@ -207,7 +210,11 @@ pub(super) fn op_row(ui: &mut Ui, state: &mut State, op_name: &str, op: &Operati
         {
             clear_clicked = true;
         }
-        ui.small(format!("({suffix})"));
+        // Beside "Clear" a narrow pane has no room for the unit: the field would be cut.
+        // The row above it and the help name the unit.
+        if ui.available_width() >= UNIT_ROOM {
+            ui.small(format!("({suffix})"));
+        }
         // #5962 slice 2: the kit's own text field, drawn last in the row so
         // it fills the room left in the control column.
         let size = egui::vec2(super::layout::field_width(ui, 84.0), solidcraft_ui_kit::row_height());
