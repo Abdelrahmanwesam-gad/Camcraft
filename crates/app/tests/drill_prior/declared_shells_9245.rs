@@ -192,7 +192,7 @@ fn a_holder_in_a_declared_model_that_is_not_closed_holds_the_post_by_name() {
         ("one, two-sided, with an edge of a closed box", [two_sided(&tube((-20.0, 15.0), (0.0, 25.0)), true), closed].concat()),
     ] {
         let d = job(facets);
-        refused(what, &d);
+        refused_for_the_holder(what, &d);
         let said = notes(&d);
         assert!(said.len() == 1 && said[0].contains("is not a closed mesh"), "{what}: {said:?}");
     }
