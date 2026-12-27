@@ -80,7 +80,7 @@ fn the_operation_menu_has_the_daily_actions_in_order() {
 }
 
 /// Pick `label` of the menu of `op` (also inside a submenu).
-fn pick_op(state: &mut State, op: &str, label: &str) {
+pub(super) fn pick_op(state: &mut State, op: &str, label: &str) {
     fn walk(items: &[solidcraft_ui_kit::menu::Item], label: &str) -> Option<String> {
         items.iter().find_map(|i| if i.label == label && i.children.is_empty() { Some(i.id.clone()) } else { walk(&i.children, label) })
     }

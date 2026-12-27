@@ -34,6 +34,7 @@ use super::theme::Tokens;
 mod bodies;
 pub(super) mod checklist;
 pub(super) mod menu;
+pub(super) mod says;
 #[cfg(test)]
 pub(super) use menu::MENU_NAME;
 
@@ -43,12 +44,17 @@ type Body = fn(&mut Ui, &mut State, Option<&str>);
 /// The mark and the summary of a group.
 type Fact = fn(&State, Option<&str>) -> (Check, String);
 
+/// What the page says about a group that no Issues row says: each line stands under
+/// the header, also while the group is folded.
+type Says = fn(&mut State, Option<&str>) -> Vec<says::Line>;
+
 /// One group: its place, its title, its line of the checklist, what a daily job needs, and what a job
 /// needs now and then, behind "Advanced".
 pub(super) struct Group {
     pub id: HomeGroup,
     pub title: &'static str,
     pub fact: Fact,
+    says: Says,
     body: Body,
     more: Option<Body>,
 }
@@ -56,11 +62,11 @@ pub(super) struct Group {
 /// The groups of a machine that cuts chips. The other kinds use them until
 /// they have their own (flow v2, 3.3).
 static CUTTING: [Group; 5] = [
-    Group { id: HomeGroup::Machine, title: "Machine", fact: checklist::machine, body: bodies::machine, more: Some(bodies::machine_more) },
-    Group { id: HomeGroup::Stock, title: "Stock", fact: checklist::stock, body: bodies::stock, more: Some(bodies::stock_more) },
-    Group { id: HomeGroup::WorkZero, title: "Work zero", fact: checklist::work_zero, body: bodies::work_zero, more: Some(bodies::work_zero_more) },
-    Group { id: HomeGroup::Tools, title: "Tools", fact: checklist::tools, body: bodies::tools, more: Some(bodies::tools_more) },
-    Group { id: HomeGroup::Workholding, title: "Workholding", fact: checklist::workholding, body: bodies::workholding, more: None },
+    Group { id: HomeGroup::Machine, title: "Machine", fact: checklist::machine, says: says::machine, body: bodies::machine, more: Some(bodies::machine_more) },
+    Group { id: HomeGroup::Stock, title: "Stock", fact: checklist::stock, says: says::stock, body: bodies::stock, more: Some(bodies::stock_more) },
+    Group { id: HomeGroup::WorkZero, title: "Work zero", fact: checklist::work_zero, says: says::work_zero, body: bodies::work_zero, more: Some(bodies::work_zero_more) },
+    Group { id: HomeGroup::Tools, title: "Tools", fact: checklist::tools, says: says::tools, body: bodies::tools, more: Some(bodies::tools_more) },
+    Group { id: HomeGroup::Workholding, title: "Workholding", fact: checklist::workholding, says: |_, _| Vec::new(), body: bodies::workholding, more: None },
 ];
 
 /// The five groups for a machine kind. A match without a rest arm: a new kind
@@ -116,7 +122,7 @@ pub(super) fn page(ui: &mut Ui, state: &mut State, target: &UiTarget, pal: &Toke
     state.sync_setup_ui();
     let name = setup_of(state, target);
     let ctx = name.as_deref();
-    let to = state.setup_groups.follow(target);
+    let to = state.setup_groups.follow(target, ctx.unwrap_or_default());
     ask(state, target, ctx);
     menu::header(ui, state, ctx, pal);
     ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -135,6 +141,8 @@ pub(super) fn page(ui: &mut Ui, state: &mut State, target: &UiTarget, pal: &Toke
             let top = ui.cursor().top();
             let open = state.setup_groups.is_open(group.id);
             let (check, summary) = (group.fact)(state, ctx);
+            let lines = (group.says)(state, ctx);
+            let check = if lines.is_empty() || check == Check::Issue { check } else { Check::Look };
             let r = groups::header(ui, pal, warn, group.title, &summary, &Marks { warn: None, field: false, check: Some(check) }, open);
             // The ribbon and the Browser have a "Stock" and a "Tools" too.
             let name = group_name(group.title);
@@ -148,7 +156,9 @@ pub(super) fn page(ui: &mut Ui, state: &mut State, target: &UiTarget, pal: &Toke
             if r.clicked() {
                 state.setup_groups.set_open(group.id, !open);
             }
-            if state.setup_groups.is_open(group.id) {
+            let open = state.setup_groups.is_open(group.id);
+            say(ui, lines, open && state.setup_groups.more_open(group.id), warn);
+            if open {
                 ui.push_id(group.title, |ui| body(ui, state, ctx, group));
                 ui.add_space(6.0);
                 spans.push((group.id, top..ui.cursor().top()));
@@ -159,6 +169,24 @@ pub(super) fn page(ui: &mut Ui, state: &mut State, target: &UiTarget, pal: &Toke
     // A number in a window over the page is the window's: it ends it itself.
     let on_page = ui.memory(egui::Memory::focused).is_some_and(|id| super::fields::typed_first::on_page(ui, pane, id));
     state.op_page.typing = on_page && super::op_page::keys::typing(ui, pane);
+}
+
+/// The lines of a group under its header.
+fn say(ui: &mut Ui, lines: Vec<says::Line>, more_drawn: bool, ink: egui::Color32) {
+    for line in lines.into_iter().filter_map(|l| l.under_header(more_drawn)) {
+        super::error_text::error_rich(ui, egui::RichText::new(&line).small().color(ink), &line, false);
+    }
+}
+
+/// Tests that draw the body of one group: its lines, as the page has them.
+#[cfg(test)]
+pub(super) fn said(ui: &mut Ui, state: &mut State, id: HomeGroup) {
+    let ctx = setup::active(&state.world);
+    let warn = super::colorvision::text_inks(ui, &state.session_prefs).warn;
+    for group in CUTTING.iter().filter(|g| g.id == id) {
+        let lines = (group.says)(state, ctx.as_deref());
+        say(ui, lines, true, warn);
+    }
 }
 
 fn body(ui: &mut Ui, state: &mut State, ctx: Option<&str>, group: &Group) {

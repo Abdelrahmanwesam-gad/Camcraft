@@ -19,6 +19,7 @@ use crate::state::{CommandKind, SetupPage, State, UiTarget};
 use crate::viewport::ProjectionMode;
 
 use super::browser_kit::{self, Act};
+use super::browser_setup_props::Prop;
 use super::browser_tree::{Leaf, browser_rows};
 use super::icons::IconSet;
 use super::layout::{
@@ -267,12 +268,23 @@ pub(super) fn eye(state: &mut State, leaf: &Leaf) {
 
 /// Open the Stock group of `setup`'s page with its block selected.
 pub(super) fn open_stock(state: &mut State, setup: &str) {
+    open_prop(state, setup, Prop::Stock);
+}
+
+/// Open the group `p` of `setup`'s page. The row that is marked is what Delete acts
+/// on: the stock or the work zero of the setup, and for a row with no thing of its own
+/// nothing, so the operation or the pause that was selected before is let go.
+fn open_prop(state: &mut State, setup: &str, p: Prop) {
     focus(state, setup);
-    actions::target(state, UiTarget::Stock);
-    let name = setup::stock_entity_name(&state.world, Some(setup).filter(|n| !n.is_empty()));
-    if model::find_by_name(&state.world, &name).is_some() {
-        state.pending.push_back(CommandKind::Select(Some(name)));
-    }
+    actions::target(state, p.target(setup));
+    let ctx = Some(setup).filter(|n| !n.is_empty());
+    let own = match p {
+        Prop::Stock => Some(setup::stock_entity_name(&state.world, ctx)),
+        Prop::WorkZero => Some(setup::wcs_entity_name(&state.world, ctx)),
+        Prop::Tools | Prop::Fixtures => None,
+    };
+    let own = own.filter(|name| model::find_by_name(&state.world, name).is_some());
+    state.pending.push_back(CommandKind::Select(own));
 }
 
 pub(super) fn click(state: &mut State, leaf: Leaf) {
@@ -282,6 +294,8 @@ pub(super) fn click(state: &mut State, leaf: Leaf) {
         Leaf::Setup(name) => {
             focus(state, &name);
             actions::target(state, UiTarget::SetupNode(name, SetupPage::Settings));
+            // The setup has its delete in its menu: Del acts on nothing here.
+            state.pending.push_back(CommandKind::Select(None));
         }
         Leaf::Model(n) => {
             actions::target(state, UiTarget::Model(n.clone()));
@@ -307,10 +321,7 @@ pub(super) fn click(state: &mut State, leaf: Leaf) {
             state.pending.push_back(CommandKind::Select(Some(n)));
         }
         // D2 fallback: a setup's row opens the matching group of its page.
-        Leaf::Prop(setup, p) => {
-            focus(state, &setup);
-            actions::target(state, p.target(&setup));
-        }
+        Leaf::Prop(setup, p) => open_prop(state, &setup, p),
         Leaf::Tool(_, n) => super::tool_library_dialog::leave::open_tool(state, &n),
     }
 }

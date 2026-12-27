@@ -2,7 +2,19 @@
 //! page, never a command and never saved.
 //! Provenance: our own page law; no vendor material.
 
-use crate::state::{SetupPage, UiTarget};
+use crate::state::{SetupPage, State, UiTarget};
+
+/// The setup whose page Properties shows (`Some(None)`: the unnamed one), and
+/// `None` while another page is there. The rows of the Browser only open a group of
+/// that page, so whatever the page promises holds for each of these targets.
+#[must_use]
+pub fn page_setup(state: &State) -> Option<Option<String>> {
+    match state.pane_target() {
+        UiTarget::SetupNode(name, _) => Some(Some(name).filter(|n| !n.is_empty())),
+        UiTarget::None | UiTarget::Stock | UiTarget::Wcs => Some(camcraft_app::setup::active(&state.world)),
+        _ => None,
+    }
+}
 
 /// The five groups of the Setup home, in the order of the work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -40,7 +52,9 @@ pub struct SetupGroups {
     open: Vec<HomeGroup>,
     /// The groups whose "Advanced" part is open.
     more: Vec<HomeGroup>,
-    seen: UiTarget,
+    /// The target that was followed last and the setup of its page: the Work zero
+    /// of another setup is another thing to open.
+    seen: Option<(UiTarget, String)>,
     /// The questions that opened their group by themselves: the setup, and the
     /// group. Each one is asked once, so a fold by the user stands, also after
     /// a look at another setup.
@@ -62,7 +76,7 @@ impl Default for SetupGroups {
         Self {
             open: vec![HomeGroup::WorkZero, HomeGroup::Stock],
             more: Vec::new(),
-            seen: UiTarget::None,
+            seen: None,
             asked: Vec::new(),
             held: None,
             reveal: None,
@@ -113,7 +127,7 @@ impl SetupGroups {
     #[must_use]
     pub fn more_open(&self, group: HomeGroup) -> bool {
         #[cfg(test)]
-        if self.all_more && self.seen != UiTarget::None {
+        if self.all_more && self.seen.as_ref().is_some_and(|(t, _)| *t != UiTarget::None) {
             return true;
         }
         self.more.contains(&group)
@@ -170,13 +184,20 @@ impl SetupGroups {
         }
     }
 
-    /// Follow the target: a new one that asks for a group opens that group and
-    /// folds the others, and gives it back so the page scrolls to it.
-    pub fn follow(&mut self, target: &UiTarget) -> Option<HomeGroup> {
-        if self.seen == *target {
+    /// The user goes to a target: its group opens, also when it is the one that was
+    /// opened last and folded since.
+    pub fn go(&mut self) {
+        self.seen = None;
+    }
+
+    /// Follow the target on the page of `setup`: a new one that asks for a group
+    /// opens that group and folds the others, and gives it back so the page
+    /// scrolls to it.
+    pub fn follow(&mut self, target: &UiTarget, setup: &str) -> Option<HomeGroup> {
+        if self.seen.as_ref().is_some_and(|(t, s)| t == target && s == setup) {
             return None;
         }
-        self.seen = target.clone();
+        self.seen = Some((target.clone(), setup.to_owned()));
         let group = asked(target)?;
         self.open = vec![group];
         Some(group)
@@ -264,13 +285,18 @@ mod tests {
     #[test]
     fn a_target_opens_its_group_once() {
         let mut g = SetupGroups::default();
-        assert_eq!(g.follow(&UiTarget::SetupNode("Setup1".into(), SetupPage::Settings)), None, "the setup row opens the page as it was left");
+        assert_eq!(g.follow(&UiTarget::SetupNode("Setup1".into(), SetupPage::Settings), "Setup1"), None, "the setup row opens the page as it was left");
         assert!(g.is_open(HomeGroup::Stock) && g.is_open(HomeGroup::WorkZero));
-        assert_eq!(g.follow(&UiTarget::Wcs), Some(HomeGroup::WorkZero));
+        assert_eq!(g.follow(&UiTarget::Wcs, "Setup1"), Some(HomeGroup::WorkZero));
         assert!(!g.is_open(HomeGroup::Stock));
         g.set_open(HomeGroup::WorkZero, false);
-        assert_eq!(g.follow(&UiTarget::Wcs), None, "a fold by the user stands");
+        assert_eq!(g.follow(&UiTarget::Wcs, "Setup1"), None, "a fold by the user stands");
         assert!(!g.is_open(HomeGroup::WorkZero));
-        assert_eq!(g.follow(&UiTarget::Stock), Some(HomeGroup::Stock));
+        // The same row of another setup, and a second click on the row.
+        assert_eq!(g.follow(&UiTarget::Wcs, "Setup2"), Some(HomeGroup::WorkZero));
+        g.set_open(HomeGroup::WorkZero, false);
+        g.go();
+        assert_eq!(g.follow(&UiTarget::Wcs, "Setup2"), Some(HomeGroup::WorkZero));
+        assert_eq!(g.follow(&UiTarget::Stock, "Setup1"), Some(HomeGroup::Stock));
     }
 }

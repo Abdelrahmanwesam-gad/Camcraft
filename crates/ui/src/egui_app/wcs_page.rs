@@ -18,7 +18,7 @@ use camcraft_app::commands::from_euler_degrees;
 use camcraft_app::geometry::{quat_from_axis_angle, quat_mul, quat_to_euler};
 use camcraft_app::machine::{Kind, kind_of};
 use camcraft_app::units::{self, Unit};
-use camcraft_app::{model, setup, setup_wcs_tilt};
+use camcraft_app::{model, setup};
 
 use crate::interact;
 use crate::state::{CommandKind, ErrorScope, State, quat_yaw_deg};
@@ -45,21 +45,11 @@ pub(super) const FLIPS: [&str; 3] = ["Flip X", "Flip Y", "Flip Z"];
 const MILL_TILT_HINT: &str =
     "Milling cuts along machine Z. Use Part alignment on the Setup page to turn the part.";
 
-/// The point that the zero sits on, and what is wrong with the zero.
+/// The point that the zero sits on. What is wrong with the zero stands under the
+/// header of its group (`setup_home::says`).
 pub(super) fn zero_body(ui: &mut Ui, state: &mut State) {
     let u = state.units();
     let active = setup::active(&state.world);
-    let tilted_mill = setup_wcs_tilt::setup_problem(&state.world, active.as_deref()).is_some();
-    if tilted_mill {
-        ui.label(
-            RichText::new(
-                "This milling WCS is tilted off machine Z and generation will refuse it. Click Level, then turn the part with Part alignment on the Setup page.",
-            )
-            .small()
-            .color(ui.visuals().warn_fg_color),
-        );
-    }
-    super::wcs_footer::bake_yaw_warning(ui, state, active.as_deref());
     super::wcs_lathe_zero::proposal_row(ui, state, u, active.as_deref());
     anchor_section(ui, state);
 }
@@ -183,21 +173,10 @@ fn flip_row(ui: &mut Ui, state: &mut State, size: Vec2) {
         }
         state.pending.push_back(CommandKind::SetWcsFlip { flip: next });
     }
-    // #2497: name the same refusal as the status, without loading a post
-    // again on an unchanged frame. This cache is display-only.
-    let note = if let Some(why) = state.wcs_flip_refusal() {
-        ui.label(RichText::new(format!("The post refuses this flip: {why}")).small().color(ui.visuals().warn_fg_color));
-        None
-    } else if flip.iter().any(|f| *f) {
-        Some(
-            "The posted program is mirrored: the machine control must run the flipped axis reversed. \
-             Toolpaths do not change. Probing does not post in a flipped setup.",
-        )
-    } else {
-        None
-    };
-    if let Some(text) = note {
-        ui.label(RichText::new(text).small().weak());
+    // What the post makes of the flip stands beside its buttons too.
+    let ink = ui.visuals().warn_fg_color;
+    if let Some(line) = super::setup_home::says::flip(state, active.as_deref()) {
+        ui.label(RichText::new(line).small().color(ink));
     }
 }
 

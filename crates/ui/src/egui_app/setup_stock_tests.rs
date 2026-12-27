@@ -171,8 +171,9 @@ fn a_refused_carry_disables_the_option_with_its_reason() {
     h.run();
     assert_eq!(setup_stock::stored(&h.state().world, "Setup2"), Some(StockSource::Own), "a new block can still be picked");
     assert!(h.query_by_label_contains("Cannot take what Setup1 leaves behind - see Issues").is_some());
-    // An own-stock setup keeps its reason as a Note while its Settings page is open.
-    assert!(collect(h.state()).iter().all(|r| r.fix != Fix::ShowStockSource("Setup2".into())), "closed page: no note");
+    // An own-stock setup keeps its reason as a Note while its page is open.
+    crate::actions::target(h.state_mut(), UiTarget::SetupNode("Setup1".into(), SetupPage::Settings));
+    assert!(collect(h.state()).iter().all(|r| r.fix != Fix::ShowStockSource("Setup2".into())), "the page of another setup: no note");
     crate::actions::target(h.state_mut(), UiTarget::SetupNode("Setup2".into(), SetupPage::Settings));
     let rows = collect(h.state());
     let note = rows.iter().find(|r| r.fix == Fix::ShowStockSource("Setup2".into())).expect("the note");

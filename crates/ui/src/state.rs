@@ -2288,12 +2288,7 @@ impl State {
                     self.doc_version += 1;
                     *self.status = format!("operation {name} created");
                 }
-                Err(err) => {
-                    self.refuse(
-                        ErrorScope::Operation,
-                        format!("operation not created: {err}"),
-                    );
-                }
+                Err(err) => self.refuse(ErrorScope::Operation, format!("operation not created: {err}")),
             },
             CommandKind::CreateHoleOperations { doc_version, plans } => {
                 self.run_create_hole_operations(doc_version, plans)

@@ -14,6 +14,10 @@ use crate::state::SetupPage;
 mod doors;
 #[path = "setup_page_look.rs"]
 mod look;
+#[path = "setup_page_rows.rs"]
+mod rows;
+#[path = "setup_page_says.rs"]
+mod says;
 
 type H = Harness<'static, ShellUi>;
 

@@ -40,9 +40,9 @@ Click the row for the setup's page. It has five groups that open and fold:
   from the fixture library. See [Workholding and fixtures](@/guide/set-up/workholding.md).
 
 The header of each group is a checklist: a tick for what is set, a ring for
-what is not set yet, "!" where a row of the Issues card needs a look, and a
-dash for workholding when there is none. A tick says that a value is set, not
-that a check passed. A machine that you did not choose reads "default".
+what is not set yet, "!" where a row of the Issues card or a line under the
+header needs a look, and a dash for workholding when there is none. A tick
+says that a value is set, not that a check passed. A machine that you did not choose reads "default".
 
 The menu of the setup opens with a right-click on its row, or with the button
 at the top right of its page. It makes and deletes setups, regenerates, posts,

@@ -18,7 +18,7 @@ use camcraft_app::model;
 use camcraft_app::tools::ToolKind;
 use camcraft_app::{setup, setup_mount};
 
-use crate::state::{State, UiTarget};
+use crate::state::{SetupPage, State, UiTarget};
 
 use super::icons::Icon;
 use super::op_icons::op_icon;
@@ -201,13 +201,16 @@ fn mark_held(state: &State, rows: &mut [tree_rows::Row], leaves: &[Leaf]) {
 fn setup_rows(state: &State, t: &UiTarget, name: &str, radio: Option<bool>, rows: &mut Vec<tree_rows::Row>, leaves: &mut Vec<Leaf>) {
     let w = &state.world;
     let ctx = (!name.is_empty()).then_some(name);
-    // The page of the active setup is also the page for no selection.
+    let open = state.setup_open(name);
+    // The page of the active setup is also the page for no selection. A row under the
+    // setup that is marked is the one mark; the setup has it while it is folded.
     let selected = match t {
+        UiTarget::SetupNode(n, SetupPage::Tools | SetupPage::Fixtures) => n == name && !open,
         UiTarget::SetupNode(n, _) => n == name,
-        UiTarget::None | UiTarget::Stock | UiTarget::Wcs => radio != Some(false),
+        UiTarget::None => radio != Some(false),
+        UiTarget::Stock | UiTarget::Wcs => radio != Some(false) && !open,
         _ => false,
     };
-    let open = state.setup_open(name);
     let label = if name.is_empty() { "Setup" } else { name };
     let hidden = ctx.is_some_and(|n| !state.setup_displayed(n));
     let ops = setup_ops(state, ctx);
@@ -359,7 +362,9 @@ fn op_row(
         state_col.glyph = None; // the kit's warning mark says it
     }
     let hidden = state.hidden_paths.iter().any(|p| p == name);
-    let selected = matches!(t, UiTarget::Operation(n) if n == name);
+    // Also while a page of the setup is open from the ribbon or from Issues: the
+    // marked row is the one that Delete acts on.
+    let selected = matches!(t, UiTarget::Operation(n) if n == name) || state.selection.is_selected(w, entity);
     let label = model::operation_label(w, name, entity);
     push_row(rows, leaves, label, suffix, tree_rows::Kind::Op, Some(icon), selected, hidden, depth, Leaf::Op(name.to_owned()));
     if let Some(row) = rows.last_mut() {

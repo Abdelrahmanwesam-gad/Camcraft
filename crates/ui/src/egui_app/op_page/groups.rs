@@ -24,6 +24,9 @@ pub(in crate::egui_app) enum Check {
     Open,
     /// An Issues row points here.
     Issue,
+    /// The page says something about the group that is no Issues row: a warning, a
+    /// refusal of the post, a note.
+    Look,
     /// Optional, and empty.
     None,
 }
@@ -35,6 +38,7 @@ impl Check {
             Check::Set => "set",
             Check::Open => "not set yet",
             Check::Issue => "see Issues",
+            Check::Look => "needs a look",
             Check::None => "none, optional",
         }
     }
@@ -53,7 +57,7 @@ fn paint_check(painter: &egui::Painter, center: egui::Pos2, check: Check, pal: &
         Check::Open => {
             painter.circle_stroke(center, r, egui::Stroke::new(1.5, pal.text_dim));
         }
-        Check::Issue => {
+        Check::Issue | Check::Look => {
             painter.text(center, Align2::CENTER_CENTER, "!", FontId::proportional(t.font_subtitle), warn);
         }
         Check::None => {
@@ -108,11 +112,14 @@ pub(in crate::egui_app) fn header(ui: &mut Ui, pal: &Tokens, warn_ink: egui::Col
         solidcraft_ui_kit::attention_mark(&painter, target, None);
         left = dot.x + 10.0;
     }
+    let mut cut = None;
     if !summary.is_empty() {
         let room = (rect.right() - 4.0 - left).max(0.0);
         let mut job = egui::text::LayoutJob::single_section(summary.to_owned(), egui::TextFormat::simple(FontId::proportional(SUMMARY_PT), pal.text_dim));
         job.wrap = egui::text::TextWrapping::truncate_at_width(room);
         let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
+        // The end of a long line is on the hover.
+        cut = galley.elided.then(|| format!("{summary}\n"));
         let pos = egui::pos2(rect.right() - 4.0 - galley.size().x, rect.center().y - galley.size().y * 0.5);
         painter.galley(pos, galley, pal.text_dim);
     }
@@ -126,8 +133,9 @@ pub(in crate::egui_app) fn header(ui: &mut Ui, pal: &Tokens, warn_ink: egui::Col
         b.set_description(summary);
     });
     let verb = if open { "fold" } else { "open" };
+    let cut = cut.unwrap_or_default();
     resp.on_hover_text(match marks.check {
-        Some(check) => format!("{title}: {} - {verb}", check.words()),
-        None => format!("{verb} {title}"),
+        Some(check) => format!("{cut}{title}: {} - {verb}", check.words()),
+        None => format!("{cut}{verb} {title}"),
     })
 }

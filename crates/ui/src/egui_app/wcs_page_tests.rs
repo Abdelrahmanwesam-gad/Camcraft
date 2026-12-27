@@ -21,6 +21,7 @@ use crate::state::{CommandKind, State};
 fn frame(ui: &mut egui::Ui, st: &mut State) {
     st.drain_actions();
     st.sync_setup_ui();
+    super::setup_home::said(ui, st, crate::setup_groups::HomeGroup::WorkZero);
     super::wcs_page::zero_body(ui, st);
     super::wcs_page::zero_more(ui, st);
 }

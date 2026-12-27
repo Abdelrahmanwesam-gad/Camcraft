@@ -20,13 +20,16 @@ pub(super) const ORIENT_HELP: &str = "How the part sits in this setup; each way 
 /// A machine or post name as a row shows it: no bracketed control, and not
 /// the `maker` that a name starts with ("Fehlmann Picomax 55" reads "Picomax
 /// 55"; "TURNING CENTER 2-AXIS" and "no post yet" keep each word). A file of
-/// the user reads as its file name.
+/// the user reads as its file name. A post that is gone keeps its "missing".
 fn short_name(words: &str, maker: &str) -> String {
     let path = std::path::Path::new(words);
     if path.is_absolute()
         && let Some(file) = path.file_name()
     {
         return file.to_string_lossy().into_owned();
+    }
+    if words.ends_with("missing)") {
+        return words.to_owned();
     }
     let base = words.split(" (").next().unwrap_or(words).trim();
     match base.split_once(' ') {
@@ -65,6 +68,8 @@ fn a_short_name_drops_the_maker_only() {
     assert_eq!(short_name("Fehlmann Picomax 55 (iTNC 530)", "Fehlmann"), "Picomax 55");
     assert_eq!(short_name("TURNING CENTER 2-AXIS", ""), "TURNING CENTER 2-AXIS");
     assert_eq!(short_name("no post yet", ""), "no post yet");
+    assert_eq!(short_name("Haas (built-in)", ""), "Haas");
+    assert_eq!(short_name("Old (built-in, missing)", ""), "Old (built-in, missing)");
     let file = std::env::temp_dir().join("Haas copy (2).cps");
     assert_eq!(short_name(&file.display().to_string(), ""), "Haas copy (2).cps");
 }

@@ -43,14 +43,3 @@ pub(super) fn pending(state: &State) -> bool {
     let turned = dot.abs().partial_cmp(&(1.0 - 1e-14)).is_none_or(|o| o.is_lt());
     moved || turned
 }
-
-/// Non-blocking Bake-mode warning when the active setup's WCS is turned about Z (#6771).
-pub(super) fn bake_yaw_warning(ui: &mut Ui, state: &State, active: Option<&str>) {
-    let _span = crate::frame_cost::span("ui/properties.wcs.bake_warning");
-    if let Some(msg) =
-        camcraft_app::posting::bake_yaw_setup_warning(&state.world, active, None, None, None)
-    {
-        let warn = super::colorvision::text_inks(ui, &state.session_prefs).warn;
-        ui.label(RichText::new(msg).small().color(warn));
-    }
-}

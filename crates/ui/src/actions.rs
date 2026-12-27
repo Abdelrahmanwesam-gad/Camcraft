@@ -326,6 +326,7 @@ pub(crate) fn target(state: &mut State, t: UiTarget) {
     if matches!(&t, UiTarget::ModelGroup(_)) {
         state.layout_request = Some(LayoutRequest::Show(Panel::Properties));
     }
+    state.setup_groups.go();
     state.ui_target = t;
 }
 
