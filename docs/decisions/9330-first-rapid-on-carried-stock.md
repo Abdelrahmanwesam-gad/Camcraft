@@ -33,6 +33,12 @@ an earlier setup left, and the operation does not show it.
   half a cell over the stock. A 3+2 plane does not need this: on a turned part it is
   refused at Generate, and with no turn a column that is cut through still counts,
   so the box keeps its uncut sides.
+- After a quarter turn the top and the bottom of the body are sides that Setup1 can
+  have cut. A corner between two such walls is then a ridge that stands between two
+  rays: a square on its corner had no finding at its exact top, with a mill of 12 mm
+  and 44 cells (found in the pre-read of `uma-tbacon`). So after such a turn the top
+  and the bottom are those of the uncut block. The price: where Setup1 cut the whole
+  side that is now up, a clear start is held up to the old top.
 - A body that cannot be read keeps its uncut block: too much stock is the safe side.
 - The rest chain does not stop in a setup that only a probe runs in. The block of
   that setup stands uncut, so it is read as it is. When no operation runs in an
@@ -49,12 +55,12 @@ an earlier setup left, and the operation does not show it.
 - The law reads the stock as the setup is entered. After a face in Setup2, a later
   operation of Setup2 that starts at the old top is held. The law for a start under
   that top does the same.
-- Where the uncut block is judged (above), a start over a stock that an earlier setup
-  faced is held up to the old top. That is the safe side.
+- Where the uncut block or its top is judged (above), a start over a stock that an
+  earlier setup cut there is held up to the old top. That is the safe side.
 - A slope or a round side that a *cut* of an earlier setup made is still read at the
-  middle of the cells, also with no turn. The top can then read too low, for this
-  law and for the one of a start under the top. #9351 is about the readers of that
-  body.
+  middle of the cells where the part is not turned. The top can then read too low,
+  for this law and for the one of a start under the top. #9351 is about the readers
+  of that body.
 - Half a cell is enough for a wall along an axis. Where two cuts leave a corner that
   is sharp in the plan view, the cells can end more than half a cell before its tip,
   so a rotary kind can still read that tip too short.

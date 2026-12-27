@@ -7,7 +7,7 @@ use super::own_block_in_standing_stock::{Job, drill, face, generate, held_at, lo
 use super::standing_stock_gaps::{next, no_cut};
 use super::{CreateOperation, CreateSetup, Height, History, OpParams, SrcRef, add_tool, box_stock, new_world};
 use camcraft_app::commands::{ActivateSetup, AlignPartToSetup, DeleteOperation, ImportModel, SetSetupStockSource, SetStock};
-use camcraft_app::geometry::{Point3, cube};
+use camcraft_app::geometry::{Mesh, Point3, Triangle, cube};
 use camcraft_app::operation::Tilt;
 use camcraft_app::setup_align::AlignPreset;
 use camcraft_app::setup_stock::StockSource;
@@ -191,6 +191,61 @@ fn a_start_inside_a_faced_stock_after_a_tilted_turn_is_held() {
     let (tops, world) = turned(true, [30.0, 0.0, 0.0], &part(), z);
     assert_eq!(tops.len(), 1, "{tops:?}");
     assert!(post(&world).is_err(), "a start inside the stock posts");
+}
+
+/// A square of 32 across its corners, 10 high: the corners are at X-16, X16, Y-16
+/// and Y16.
+fn on_its_corner() -> Mesh {
+    let ring = [(16.0, 0.0), (0.0, 16.0), (-16.0, 0.0), (0.0, -16.0)];
+    let at = |i: usize, z: f64| Point3::new(ring[i % 4].0, ring[i % 4].1, z);
+    let mut facets = Vec::new();
+    for i in 0..4 {
+        facets.push(Triangle::new(at(i, 0.0), at(i + 1, 0.0), at(i + 1, 10.0)));
+        facets.push(Triangle::new(at(i, 0.0), at(i + 1, 10.0), at(i, 10.0)));
+    }
+    for (a, b, c) in [(0, 1, 2), (0, 2, 3)] {
+        facets.push(Triangle::new(at(a, 10.0), at(b, 10.0), at(c, 10.0)));
+        facets.push(Triangle::new(at(a, 0.0), at(c, 0.0), at(b, 0.0)));
+    }
+    Mesh::from_facets(facets)
+}
+
+fn contour_through() -> OpParams {
+    OpParams::Contour {
+        floor_stock: 0.0, stock_to_leave: 0.0, clearance_z: Height::fixed(30.0), retract_z: Height::fixed(15.0),
+        top_z: Height::fixed(10.0), bottom_z: Height::fixed(0.0), stepdown: 5.0, feed: 800.0, plunge_feed: 200.0, climb: true,
+        side: camcraft_app::machining2d::Side::Auto, lead: camcraft_app::machining2d::Lead::None, tolerance: 0.01,
+        tab_count: 0, tab_width: 0.0, tab_height: 0.0, entry: camcraft_app::machining3d::Entry3D::Plunge, helix_radius: 1.0,
+        blend_turns: false, blend_radius: None, links: camcraft_app::links::Links::PLANAR, tilt: None,
+        chain_overrides: Vec::new(), finish: None, finish_feed: None, picks: Default::default(),
+    }
+}
+
+/// Setup1 cuts the walls of a square that stands on its corner. After a quarter
+/// turn that corner is the top. It is a line between two rays of the body, which
+/// reads lower. The corner is 16 from the middle of the part (Z5): at Z21. The mill
+/// of 12 leaves nothing of the corners of the block, which are as high. The block is
+/// 33 wide: 44 cells of 0.75, so no ray goes through the corner.
+#[test]
+fn a_corner_that_a_cut_left_is_the_top_after_a_quarter_turn() {
+    for (over, held) in [(-0.01, true), (0.0, true), (0.001, true), (0.01, false)] {
+        let (world, mut h) = (new_world(), History::default());
+        add_tool(&world, &mut h, "EM-1200-2FL");
+        h.execute(&world, ImportModel::from_mesh("part", on_its_corner()));
+        h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
+        box_stock(&world, &mut h, 33.0, 32.0, 10.0);
+        h.execute(&world, CreateOperation::new(&world, "Contour1", "EM-1200-2FL", part(), contour_through()).expect("a contour"));
+        generate(&world, &mut h, "Contour1");
+        next(&world, &mut h, "Setup1", "Setup2", StockSource::FromPrevious);
+        h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [90.0, 0.0, 0.0]).expect("on its side"));
+        let face2 = face(Height::fixed(21.0 + over), 20.0);
+        h.execute(&world, CreateOperation::new(&world, "Face2", "EM-1200-2FL", part(), face2).expect("a face"));
+        generate(&world, &mut h, "Face2");
+        let tops = low_tops(&world, "Face2");
+        assert_eq!(tops.len(), usize::from(held), "{over} over the corner: {tops:?}");
+        assert!(tops.iter().all(|t| (t - 21.0).abs() < 1e-6), "{over} over the corner: {tops:?}");
+        assert!(!held || post(&world).is_err(), "{over} over the corner: posts");
+    }
 }
 
 /// A round bar on its side: its highest line is between two cells. On its end the

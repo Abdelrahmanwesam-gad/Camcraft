@@ -6,6 +6,8 @@
 //! The body is a grid that is read at the middle of each cell. After a tilted
 //! turn, and where the uncut stock has a slope or a round side up, the real stock
 //! stands over that reading. The uncut block is then the only one that is judged.
+//! After a quarter turn the top can be a corner between two walls that a cut left,
+//! so the top and the bottom of the uncut block stay.
 //!
 //! The declared stock of the setup is not in it: a start on the setup's own
 //! block is the choice of the user.
@@ -78,12 +80,24 @@ impl Carried<'_> {
         super::standing_top::upright_box(self.world, origin).is_none() && !(stays_up && is_upright_round(self.world, origin))
     }
 
+    /// Does the body take a turn after which its columns are read again? Its top
+    /// and its bottom are then sides that a cut of an earlier setup can have made,
+    /// and a corner between two of them stands between two rays.
+    fn is_on_its_side(&self) -> bool {
+        crate::rest::carried_turns(self.world, self.op_name, self.setup).map_or(true, |turns| turns.iter().any(CarryTurn::re_read))
+    }
+
     /// The corners of the stock that really comes in. A body that cannot be
     /// read keeps its uncut block: too much stock is the safe side.
     pub(super) fn left(&self, uncut: &Uncut) -> Vec<Point3> {
         let Uncut::Block(block) = uncut else { return uncut.corners() };
         match crate::rest::carried_stock_body(self.world, self.op_name, self.setup, self.tool_r, *block) {
-            Ok(body) => body.map_or_else(Vec::new, |(bounds, dex)| corners_of(with_sides(bounds, dex.cell * 0.5, *block))),
+            Ok(body) => body.map_or_else(Vec::new, |(mut bounds, dex)| {
+                if self.is_on_its_side() {
+                    (bounds.0.z, bounds.1.z) = (block.0.z, block.1.z);
+                }
+                corners_of(with_sides(bounds, dex.cell * 0.5, *block))
+            }),
             Err(e) => {
                 tracing::warn!(op = %self.op_name, "the carried body is unreadable, its uncut block is judged: {e}");
                 uncut.corners()

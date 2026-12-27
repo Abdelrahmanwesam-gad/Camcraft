@@ -35,7 +35,7 @@ mod upright;
 pub use upright::entered_upright_body;
 #[path = "steps.rs"]
 mod steps;
-pub use steps::{suppressed_cuts_ahead, suppressed_cuts_carried_in};
+pub use steps::{carried_turns, suppressed_cuts_ahead, suppressed_cuts_carried_in};
 use steps::{all_segments, passed, skip_before, steps_of};
 
 use super::ahead::{all_ahead, Ahead};
@@ -376,14 +376,6 @@ fn entered_by(world: &World, chain: &Chain, tool_r: f64) -> Result<Option<(Strin
 #[must_use]
 pub fn cuts_ahead(world: &World, name: &str, setup: Option<&str>) -> bool {
     chain_of(world, name, setup, false).map_or(true, |c| c.ops().any(|a| a.cut))
-}
-
-/// #9330: the turns that the body takes on its way into the setup of `name`.
-///
-/// # Errors
-/// A refused carry.
-pub fn carried_turns(world: &World, name: &str, setup: Option<&str>) -> Result<Vec<CarryTurn>, String> {
-    Ok(chain_of(world, name, setup, false)?.segments.iter().filter_map(|s| s.turn).collect())
 }
 
 /// #6387: does the chain ahead of `name` cross a carried boundary, or does
