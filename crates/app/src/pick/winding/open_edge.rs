@@ -141,11 +141,7 @@ fn read(tris: &[Triangle], tol: f64) -> Option<Point3> {
     if gap.is_some() || edges.values().all(|e| e.facets <= 2) {
         return gap;
     }
-    let shared = |t: &Triangle| {
-        let [a, b, c] = [t.a, t.b, t.c].map(key);
-        [(a, b), (b, c), (c, a)].iter().any(|(p, q)| edges.get(&(*p.min(q), *p.max(q))).is_some_and(|e| e.facets > 2))
-    };
-    sheet::free_on_both_sides(facets, shared, tol)
+    sheet::free_on_both_sides(facets, tol)
 }
 
 /// A zero has one key: -0.0 and 0.0 are one place.

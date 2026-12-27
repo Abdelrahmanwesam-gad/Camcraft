@@ -64,6 +64,37 @@ fn a_sheet_between_closed_blocks_is_open() {
     }
 }
 
+/// Closed blocks on the rim leave a small hole over the sheet, and its two sides
+/// have different facets in the floor. Only the facets in the middle of the
+/// floor are free, and none of them is on an edge with more than two facets.
+#[test]
+fn a_sheet_that_is_free_only_in_its_middle_is_open() {
+    // An inner rectangle, and two facets from each side of the floor to it.
+    let floor = |lo: [f64; 2], hi: [f64; 2]| -> Vec<Triangle> {
+        let ring = |lo: [f64; 2], hi: [f64; 2]| [[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]].map(|[x, y]| Point3::new(x, y, 0.0));
+        let (out, mid) = (ring([0.0; 2], [10.0; 2]), ring(lo, hi));
+        let side = |k: usize| {
+            let n = (k + 1) % 4;
+            [Triangle::new(out[k], out[n], mid[n]), Triangle::new(out[k], mid[n], mid[k])]
+        };
+        let inner = [Triangle::new(mid[0], mid[1], mid[2]), Triangle::new(mid[0], mid[2], mid[3])];
+        (0..4).flat_map(side).chain(inner).collect()
+    };
+    let walls: Vec<Triangle> = cup().into_iter().filter(|f| [f.a, f.b, f.c].iter().any(|p| p.z != 0.0)).collect();
+    let lid = [([0.0, 0.0], [4.0, 10.0]), ([6.0, 0.0], [10.0, 10.0]), ([4.0, 0.0], [6.0, 4.0]), ([4.0, 6.0], [6.0, 10.0])]
+        .iter()
+        .flat_map(|(lo, hi)| block([lo[0], lo[1], 10.0], [hi[0], hi[1], 12.0]))
+        .collect::<Vec<_>>();
+    let one = floor([3.0, 3.0], [7.0, 7.0]);
+    let two = floor([3.7, 4.1], [6.3, 6.6]);
+    let facets = [around(), lid, walls.clone(), turned(&walls), one, turned(&two)].concat();
+    let at = open_at(&facets, TOL).expect("open");
+    assert!(at.x > 4.0 && at.x < 6.0 && at.y > 4.0 && at.y < 6.0 && at.z == 0.0, "{at:?}");
+    for i in 1..12 {
+        assert!(open_at(&posed(&facets, f64::from(i) * 0.51), TOL).is_some(), "turn {i}");
+    }
+}
+
 /// The place is on the sheet, under the gap.
 #[test]
 fn the_place_of_the_sheet_is_given() {
@@ -124,7 +155,7 @@ fn no_heap_of_closed_blocks_has_a_sheet() {
             }
         }
         let far = posed(&facets, f64::from(heap) * 0.37);
-        assert_eq!(super::free_on_both_sides(facets, |_| true, TOL), None, "heap {heap}");
-        assert_eq!(super::free_on_both_sides(far, |_| true, TOL), None, "heap {heap}, turned");
+        assert_eq!(super::free_on_both_sides(facets, TOL), None, "heap {heap}");
+        assert_eq!(super::free_on_both_sides(far, TOL), None, "heap {heap}, turned");
     }
 }

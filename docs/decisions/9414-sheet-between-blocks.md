@@ -1,8 +1,8 @@
 ## #9414 - A sheet between closed blocks is an open mesh
 
 **Decided.** `pick::winding::open_at` has one more test. When no edge shows a gap,
-and an edge has more than two facets, each facet on such an edge is asked: is
-there a free straight way to the outside from each of its two sides? If yes, the
+and an edge has more than two facets, each facet of the mesh is asked: is there a
+free straight way to the outside from each of its two sides? If yes, the
 facet is a sheet with no solid behind it, and the mesh is open
 (`pick/winding/sheet.rs`). The ways are the normal of the facet, the six axes and
 four flat ways.
@@ -27,11 +27,15 @@ corners of an STL, finds no sheet.
 - To join the sides of the facets about each edge, and to look for a facet with one
   space on its two sides. It is exact for a mesh whose facets share whole edges.
   Two closed blocks that share a part of a face do not, and it called them open.
+- To ask only the facets on an edge with more than two facets. Where closed
+  blocks cover the rim, and the two sides have different facets, only the middle
+  of the floor is free, and it touches no such edge (found by a pre-read of the PR).
 - To cast ways for each facet of each mesh. A mesh with two facets on each edge
   has its answer from the edges, so it pays nothing.
 
-**Time.** A usual mesh pays nothing. The worst case is a closed mesh that is there
-two times, because each facet is asked. In a debug build on a busy host, a ball of
+**Time.** A mesh with two facets on each edge pays nothing. If one edge has more,
+each facet of the mesh is asked. The worst case is a closed mesh that is there
+two times. In a debug build on a busy host, a ball of
 79 600 facets takes 0.5 s, and the same ball with two sides (159 200 facets) takes
 20 s. The answer is kept for each mesh content.
 

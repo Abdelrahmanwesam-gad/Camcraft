@@ -24,12 +24,13 @@ use crate::pick::ray_index;
 const AWAY: f64 = 0.2;
 
 /// The middle of a facet of `tris` with a free way to the outside from its two
-/// sides. Only the facets `asked` are read. The lowest place is given.
-pub(super) fn free_on_both_sides(tris: Vec<Triangle>, asked: impl Fn(&Triangle) -> bool, tol: f64) -> Option<Point3> {
+/// sides. Each facet is read: the free ones can lie away from the edges of the
+/// closed bodies. The lowest place is given.
+pub(super) fn free_on_both_sides(tris: Vec<Triangle>, tol: f64) -> Option<Point3> {
     let tris: Arc<[Triangle]> = tris.into();
     let mut from: Vec<(Point3, Point3)> = tris
         .iter()
-        .filter(|t| asked(t) && !is_needle(t, tol))
+        .filter(|t| !is_needle(t, tol))
         .map(|t| (middle(t), t.normal()))
         .filter(|(_, n)| n.dot(*n) > 0.0)
         .collect();
