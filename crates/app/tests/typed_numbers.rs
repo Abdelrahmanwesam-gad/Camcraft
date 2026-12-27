@@ -87,7 +87,7 @@ fn a_typed_feed_stays_when_the_material_changes() {
         }
         let (feed, plunge, _) = numbers(&op(&w, "Op"));
         assert_eq!(feed, 1200.0, "the typed feed stays (document: {document})");
-        assert_eq!(plunge, 450.0, "and the plunge feed that nobody typed does not go up (document: {document})");
+        assert_eq!(plunge, 300.0, "and the plunge feed that nobody typed does not go up (document: {document})");
     }
 }
 
@@ -115,7 +115,7 @@ fn a_typed_feed_goes_with_an_edit_of_its_tool_and_counts_from_the_first_one() {
     typed(&w, &mut h, |f, _, _| *f = 1200.0);
     let slower = Tool { cutting: vec![row(STEEL, 4500.0, 900.0)], ..tool(&w, "T") };
     h.execute(&w, camcraft_app::commands::ChangeTool::new(&w, "T", slower).expect("edit"));
-    assert_eq!(numbers(&op(&w, "Op")), (600.0, 225.0, 3.0), "half the speed");
+    assert_eq!(numbers(&op(&w, "Op")), (600.0, 150.0, 3.0), "half the speed");
     h.execute(&w, SetStockMaterial::new(&w, None).expect("no material"));
     assert_eq!(numbers(&op(&w, "Op")).0, 600.0, "typed for S9000, and S4500 runs");
 }
@@ -304,7 +304,7 @@ fn a_typed_drill_speed_takes_the_feed_per_revolution_of_the_new_material() {
     };
     assert_eq!(feeds(&w), (150.0, 150.0), "0.1 per revolution is F200 at S2000, and the steel row states 150");
     let cmd = SetStockMaterial::new(&w, alu).expect("aluminium");
-    assert_eq!(cmd.kept()[0].1, "the tool gives 6000 rpm, feed 1200 mm/min (type it or use the suggestion)");
+    assert_eq!(cmd.kept()[0].1, "the tool gives 6000 rpm, feed 1200 mm/min (type it)");
     h.execute(&w, cmd);
     assert_eq!(feeds(&w), (150.0, 150.0), "it does not go up");
     // One that is made in aluminium goes down in steel.

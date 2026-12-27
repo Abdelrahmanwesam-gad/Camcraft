@@ -171,7 +171,7 @@ fn a_move_and_a_paste_take_the_numbers_of_the_material_there() {
         d.stock();
         d.material(Some(STEEL));
         let before = d.op();
-        assert_eq!(feeds(&before), if typed { (2900.0, 750.0) } else { (3000.0, 750.0) }, "the first setup has no material");
+        assert_eq!(feeds(&before), if typed { (2900.0, 725.0) } else { (3000.0, 750.0) }, "the first setup has no material");
         // F2900 at S5800 with four flutes is 0.125 mm per tooth: F750 at S1500.
         let there = if typed { (750.0, 30.0) } else { (120.0, 30.0) };
         let mut copy = remember(&d.w, &before);
@@ -375,7 +375,7 @@ fn a_typed_feed_stays_between_tools_that_are_faster_than_the_spindle() {
 }
 
 /// The plunge feed of a Face follows also where the typed feed is the number of
-/// the new row: a quarter of the feed of the tool at the speed that runs.
+/// the new row: a quarter of the typed feed that runs, F31 at S1500.
 #[test]
 fn the_plunge_feed_of_a_face_follows_beside_a_typed_feed() {
     for typed in [120.0, 121.0] {
@@ -386,7 +386,7 @@ fn the_plunge_feed_of_a_face_follows_beside_a_typed_feed() {
         assert_eq!(d.feeds().1, 18.0, "typed F{typed}, another tool at the S5800 that stands");
         d.h.undo(&d.w);
         d.material(Some(STEEL));
-        assert_eq!(d.feeds().1, 30.0, "typed F{typed}, steel");
+        assert_eq!(d.feeds(), (31.0, 7.0), "typed F{typed}, steel");
     }
 }
 

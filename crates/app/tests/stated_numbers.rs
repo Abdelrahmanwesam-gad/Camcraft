@@ -140,7 +140,7 @@ fn the_number_of_before_that_is_typed_again_is_typed() {
 fn a_feed_of_the_program_is_never_over_the_maximum_chip_load_of_the_tool() {
     let mut d = Doc::new(&[("T", Tool { max_chip_load: Some(0.04), ..mill(10.0, 4, 5800.0, 3000.0) })]);
     d.add("2D Pocket", "T");
-    assert_eq!(d.feeds(), (928.0, 750.0));
+    assert_eq!(d.feeds(), (928.0, 232.0));
     let held = |feed: f64| Tool { max_chip_load: Some(0.04), ..mill(10.0, 4, 10000.0, feed) };
     let row = |t: Tool| Tool { cutting: vec![CuttingRow::plain(Some(STEEL), 5000.0, 2000.0)], ..t };
     let start = |tool: &str| {
@@ -259,14 +259,14 @@ fn a_machine_between_two_generates_changes_no_number() {
     d.machine(None, Some(1200.0));
     d.add("2D Pocket", "T");
     d.patch(json!({ "top_z": { "reference": "top_of_stock", "offset": 0.0 }, "bottom_z": { "reference": "top_of_stock", "offset": -5.0 } }));
-    assert_eq!(d.feeds(), (1200.0, 750.0), "held to the machine");
+    assert_eq!(d.feeds(), (1200.0, 300.0), "held to the machine");
     let run = |d: &mut Doc| d.h.execute(&d.w, GenerateOperation::new(&d.w, "Op").expect("path"));
     run(&mut d);
     d.machine(None, Some(9000.0));
     let words = camcraft_app::operation::feed_hold::words(&d.w, &d.op(), &d.tool("T"));
-    assert_eq!(words.as_deref(), Some("the tool gives feed 3000 mm/min (type it or use the suggestion)"));
+    assert_eq!(words.as_deref(), Some("the tool gives feed 3000, plunge feed 750 mm/min (type it)"));
     run(&mut d);
-    assert_eq!(d.feeds(), (1200.0, 750.0));
+    assert_eq!(d.feeds(), (1200.0, 300.0));
     let e = model::find_by_name(&d.w, "Op").expect("op");
     let top = model::toolpath_of(&d.w, &e).expect("path").path.moves.iter().filter_map(|m| m.feed).fold(0.0, f64::max);
     assert_eq!(top, 1200.0, "the path runs what the page shows");

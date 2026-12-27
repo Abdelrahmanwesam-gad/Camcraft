@@ -110,15 +110,15 @@ fn the_table_of_a_tool_change() {
         // Twice the diameter and more per tooth: the small tool does not get it.
         Row { old: mill(10.0, 4, 5800.0, 3000.0), ..row("speed typed, a small tool", &mill(6.0, 4, 9500.0, 1800.0), Some(4000.0), None, None, (4000.0, 757.0, 189.0), Some("S4000 kept, not raised to 6666 (Vc 126) · 0.047 mm/tooth of NEW: F757")) },
         Row { old: mill(10.0, 4, 5800.0, 3000.0), ..row("speed typed, the plunge feed too", &mill(6.0, 4, 9500.0, 1800.0), Some(4000.0), Some((3000.0, Some(400.0))), None, (4000.0, 757.0, 400.0), Some("S4000 kept, not raised to 6666 (Vc 126) · 0.047 mm/tooth of NEW: F757")) },
-        // The tool's own S8000; the typed F600 at S5000 is 0.03; the plunge is the new tool's.
-        row("feed typed", &d6, None, Some((600.0, None)), None, (8000.0, 480.0, 200.0), Some("0.030 mm/tooth kept: F480")),
+        // The tool's own S8000; the typed F600 at S5000 is 0.03; the plunge is a quarter of what runs.
+        row("feed typed", &d6, None, Some((600.0, None)), None, (8000.0, 480.0, 120.0), Some("0.030 mm/tooth kept: F480")),
         // The machine is faster than the typed speed: it holds nothing.
         row("over the spindle", &d6, Some(3820.0), Some((764.0, Some(191.0))), Some(5000.0), (3820.0, 382.0, 95.0), Some("S3820 kept, not raised to 6366 (Vc 120) · 0.050 mm/tooth kept: F382")),
         // The same diameter: the speed stays without a word, the flutes count.
         row("more flutes", &mill(10.0, 6, 5000.0, 1500.0), Some(3820.0), Some((764.0, Some(191.0))), None, (3820.0, 764.0, 191.0), Some("F764 kept, not raised to F1146 (0.050 mm/tooth)")),
         row("the same size", &mill(10.0, 4, 4000.0, 900.0), Some(3820.0), Some((764.0, Some(191.0))), None, (3820.0, 764.0, 191.0), None),
         // A tool that states no flutes: per revolution.
-        row("no flutes stated", &Tool { flutes: None, ..d6.clone() }, None, Some((600.0, None)), None, (8000.0, 600.0, 200.0), Some("F600 kept, not raised to F960 (0.120 mm/rev)")),
+        row("no flutes stated", &Tool { flutes: None, ..d6.clone() }, None, Some((600.0, None)), None, (8000.0, 600.0, 150.0), Some("F600 kept, not raised to F960 (0.120 mm/rev)")),
         // Drills: per revolution, and the feed that posts is the plunge feed.
         Row { what: "drill", kind: "Drill", old: drill(6.0, 3000.0, 450.0), new: drill(10.0, 2000.0, 400.0), speed: Some(2650.0), feed: Some((318.0, Some(318.0))), max: None, out: (1590.0, 190.0, 190.0), says: Some("Vc 50 kept: 1590 rpm · 0.120 mm/rev kept: F190") },
         Row { what: "drill, nothing typed", kind: "Drill", old: drill(6.0, 3000.0, 450.0), new: drill(10.0, 2000.0, 400.0), speed: None, feed: None, max: None, out: (2000.0, 400.0, 400.0), says: None },
@@ -306,7 +306,7 @@ fn a_typed_feed_never_goes_up_by_itself() {
     // The smaller, faster tool: both typed feeds stay, and the speed.
     let (got, words) = run(None, 2900.0, 700.0, &[10.0, 6.0], false);
     assert_eq!(got, (5800.0, 2900.0, 700.0), "{words}");
-    assert_eq!(words, "the tool gives 9500 rpm (type it or use the suggestion)");
+    assert_eq!(words, "the tool gives 9500 rpm (type it)");
     // The larger, slower one: down, with the feed per tooth.
     assert_eq!(run(None, 2900.0, 700.0, &[10.0, 16.0], false).0, (3000.0, 1500.0, 362.0));
     assert_eq!(run(None, 500.0, 100.0, &[10.0, 6.0], false).0, (5800.0, 500.0, 100.0));

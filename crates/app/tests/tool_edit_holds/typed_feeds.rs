@@ -60,7 +60,7 @@ fn each_typed_feed_goes_down_with_a_speed_that_the_program_lowers() {
     assert_eq!((typed(&d), d.tool("T").rpm), (half, 6000.0), "the hold of the tool");
     let op = d.op();
     let words = camcraft_app::operation::feed_hold::words(&d.w, &op, &d.tool("T")).expect("the page says it");
-    assert_eq!(words, "the tool gives feed 600, plunge feed 150 mm/min (type it or use the suggestion)");
+    assert_eq!(words, "the tool gives feed 600, plunge feed 150 mm/min (type it)");
     d.edit("T", |t| t.shank_len += 1.0);
     assert_eq!(typed(&d), half, "nothing goes down twice");
     d.h.undo(&d.w);

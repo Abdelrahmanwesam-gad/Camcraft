@@ -234,7 +234,7 @@ fn a_kept_feed_is_made_for_the_speed_that_the_machine_runs() {
     add(&w, &mut h, "2D Pocket", "OLD", &old);
     type_feed(&w, &mut h, 700.0);
     h.execute(&w, EditOperationLinks::new(&w, "Op", Some("NEW"), None).expect("tool"));
-    assert_eq!((pocket(&w), op(&w).spindle_rpm), ((700.0, 200.0), Some(4000.0)), "the speed and the feeds that stand; the tool has S10000");
+    assert_eq!((pocket(&w), op(&w).spindle_rpm), ((700.0, 175.0), Some(4000.0)), "the speed and the feeds that stand; the tool has S10000");
 }
 
 #[test]
@@ -244,9 +244,9 @@ fn the_page_says_a_held_feed_until_another_one_is_typed() {
     add(&w, &mut h, "2D Pocket", "T", &t);
     assert_eq!(words(&w).as_deref(), Some("tool feed 3000 mm/min held to the machine's 2000; tool plunge feed 750 mm/min held to the machine's 400"));
     type_feed(&w, &mut h, 1500.0);
-    assert_eq!(words(&w).as_deref(), Some("tool plunge feed 750 mm/min held to the machine's 400; the tool gives feed 2000 mm/min (type it or use the suggestion)"));
+    assert_eq!(words(&w).as_deref(), Some("the tool gives feed 2000, plunge feed 400 mm/min (type it)"));
     type_feed(&w, &mut h, 2000.0);
-    assert_eq!(words(&w).as_deref(), Some("tool plunge feed 750 mm/min held to the machine's 400"), "the same number, typed");
+    assert_eq!(words(&w).as_deref(), Some("the tool gives plunge feed 400 mm/min (type it)"), "the same number, typed: the plunge feed of F1500 stays");
     let slow = mill(900.0, &[]);
     let (w, mut h) = doc(&[("T", slow.clone())]);
     add(&w, &mut h, "2D Pocket", "T", &slow);
