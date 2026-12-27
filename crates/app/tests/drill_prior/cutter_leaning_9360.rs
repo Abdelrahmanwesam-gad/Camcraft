@@ -25,8 +25,8 @@ fn on_edge(setup: &str) -> Doc {
 }
 
 /// A hop at Z`tip` along the front of a stock that ends at Y`edge`, with the cutter `deep` mm in it. The holes are past the box
-/// round each stock here, the turned one too (X64.5). Of the tool only the
-/// holder is wider than the cutter, and it is 20 mm wide from 12 mm over the tip, or `slim`: as wide as the cutter.
+/// round each stock here, the turned one too (X64.5). Of the tool only the holder is wider than the cutter, and it is 20 mm wide
+/// from 12 mm over the tip, or `slim`: as wide as the cutter.
 fn hop(d: &mut Doc, (edge, tip, deep): (f64, f64, f64), slim: bool) -> (Vec<Warning>, usize, Result<(), String>) {
     let w = &d.world;
     let holder_d = if slim { 6.0 } else { 20.0 };
@@ -72,19 +72,40 @@ fn a_hop_over_the_widest_line_still_posts() {
     clear("over the metal", hop(&mut on_edge("Setup1"), (EDGE, 28.0, 1.0), false));
 }
 
-/// A block that also is turned about Z: no edge of it is along a slice or along an axis.
+/// The front of the stock in `setup`: the corner of its widest line.
+fn front(d: &Doc, setup: &str) -> f64 {
+    let stock = camcraft_app::setup_stock::effective_stock_facets(&d.world, Some(setup)).expect("stock");
+    stock.iter().flat_map(|t| [t.a.y, t.b.y, t.c.y]).fold(f64::NEG_INFINITY, f64::max)
+}
+
+/// A block on its edge that also is turned by 30 degrees about Z: no edge of it is along an axis.
 #[test]
 fn a_block_that_leans_two_ways_holds_the_post() {
+    let turned = |deep: f64| {
+        let ((sx, cx), (sz, cz)) = (22.5_f64.to_radians().sin_cos(), 15.0_f64.to_radians().sin_cos());
+        let (half, (s, c)) = (EDGE * 0.5, 30.0_f64.to_radians().sin_cos());
+        let at = Location { pos: Point3::new(-half * s, half * c, 26.0 - half), rot: [cz * sx, sz * sx, sz * cx, cz * cx] };
+        let mut d = Doc::carrying(None, full(100.0, 60.0, 60.0), at);
+        d.activate("Setup1");
+        let edge = front(&d, "Setup1");
+        assert!((edge - (50.0 * s + EDGE * c)).abs() < 1e-6, "the corner is at Y{edge}");
+        hop(&mut d, (edge, HOP, deep), true)
+    };
+    held("1 mm in the corner", turned(1.0));
+    clear("0.3 mm clear", turned(-0.3));
+}
+
+/// The block in a setup that is turned by 30 degrees. This hop was held before #9360 too.
+#[test]
+fn a_block_in_a_turned_setup_stays_held() {
     let turned = |deep: f64| {
         let mut d = on_edge("Setup2");
         let w = &d.world;
         d.history.execute(w, AlignPartToSetup::angles(w, "Setup2", [0.0, 0.0, 30.0]).expect("turn"));
-        // The corner of the widest line at the front: X-50 Y`EDGE`, turned by 30 degrees one way or the other.
-        let stock = camcraft_app::setup_stock::effective_stock_facets(&d.world, Some("Setup2")).expect("stock");
-        let front = stock.iter().flat_map(|t| [t.a.y, t.b.y, t.c.y]).fold(f64::NEG_INFINITY, f64::max);
-        hop(&mut d, (front, HOP, deep), true)
+        let edge = front(&d, "Setup2");
+        hop(&mut d, (edge, HOP, deep), true)
     };
-    held("1 mm in the corner", turned(1.0));
+    held("0.1 mm in the corner", turned(0.1));
     clear("0.3 mm clear", turned(-0.3));
 }
 
