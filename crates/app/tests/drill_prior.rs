@@ -71,6 +71,9 @@ mod faced_side_9365;
 // #9373: a low rapid through a rib of a carried model that no grid column shows.
 #[path = "drill_prior/carried_rib_9373.rs"]
 mod carried_rib_9373;
+// #9539: a lateral rapid at copy 3 through a wall of a carried model stock.
+#[path = "drill_prior/lateral_wall_copies_9539.rs"]
+mod lateral_wall_copies_9539;
 // #7436: a drill on a stock-only setup reads the stock through an earlier Face.
 #[path = "drill_prior/r_plane_stock_source.rs"]
 mod r_plane_stock_source;

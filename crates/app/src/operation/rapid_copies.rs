@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 use crate::cl::Toolpath;
 use crate::geometry::{Point3, Triangle};
-use crate::stock_sim::{Columns, DeclaredGaps, Dexel};
+use crate::stock_sim::{Columns, Dexel, thin_gaps_onto};
 use crate::verify::{self, Reads, StandingStock, VerifyContext, Warning};
 
 use super::drill_prior::PriorCell;
@@ -198,7 +198,7 @@ fn swept(path: &Toolpath, cx: &VerifyContext, at: &[usize]) -> Span {
 ///
 /// # Errors
 /// A solid or a lattice that cannot be read.
-fn past_the_first(path: &Toolpath, cx: &VerifyContext, (at, cell): (&[usize], f64), (solids, first): (&[&[Triangle]], &[Triangle]), cut: impl FnOnce(Dexel) -> Dexel) -> Result<Option<Dexel>, String> {
+fn past_the_first(path: &Toolpath, cx: &VerifyContext, (at, cell): (&[usize], f64), (solids, first): (&[&[Triangle]], &[Triangle]), cuts: Option<(&crate::rest::CutsThere, [f64; 3])>) -> Result<Option<Dexel>, String> {
     // A column at the edge of the window reads the ones round it.
     let more = cx.model_excess + 3.0 * cell;
     let stock = Span::of(solids.iter().copied().flatten().flat_map(|t| [t.a, t.b, t.c]));
@@ -207,24 +207,40 @@ fn past_the_first(path: &Toolpath, cx: &VerifyContext, (at, cell): (&[usize], f6
     if x1 <= x0 || y1 <= y0 {
         return Ok(None);
     }
-    if let Some((bottom, top)) = covers(first, area.meet(stock))
+    if cuts.is_none()
+        && let Some((bottom, top)) = covers(first, area.meet(stock))
         && solids.iter().copied().flatten().flat_map(|t| [t.a.z, t.b.z, t.c.z]).all(|z| z >= bottom - SAME && z <= top + SAME)
     {
         return Ok(None);
     }
     let (low, high) = (|v: f64| (v / cell).floor() * cell, |v: f64| (v / cell).ceil() * cell);
     let lattice = Dexel::block(low(x0), low(y0), high(x1), high(y1), cx.stock_top_z, cell).map_err(|e| e.to_string())?;
-    let mut all: Option<DeclaredGaps> = None;
+    let first_top = first.iter().flat_map(|t| [t.a.z, t.b.z, t.c.z]).fold(cx.stock_top_z, f64::max);
+    let first_cut = cuts.map(|(c, _)| (c.cut([0.0; 3], lattice.with_tops(&vec![first_top; lattice.nx * lattice.ny])), first_top));
+    let air = lattice.with_tops(&vec![f64::NEG_INFINITY; lattice.nx * lattice.ny]);
+    let mut tops = vec![f64::NEG_INFINITY; lattice.nx * lattice.ny];
+    let mut any = false;
     for solid in solids {
         camcraft_motion::cancel::check_inner().map_err(|e| e.to_string())?;
-        all = match (all, crate::rest::gaps_between(&lattice, solid, first)?) {
-            (Some(all), Some(here)) => Some(all.and(&here)?),
-            (all, here) => all.or(here),
-        };
+        if let Some(here) = crate::rest::gaps_between(&lattice, solid, first)? {
+            let dex = here.fill(&air, Ok)?;
+            for (k, dst) in tops.iter_mut().enumerate() {
+                *dst = dst.max(dex.top_at(k));
+            }
+            any = true;
+        }
+        if thin_gaps_onto(&mut tops, &lattice, solid, first, first_cut.as_ref(), SAME) {
+            any = true;
+        }
     }
-    let Some(gaps) = all else { return Ok(None) };
-    let air = lattice.with_tops(&vec![f64::NEG_INFINITY; lattice.nx * lattice.ny]);
-    Ok(Some(cut(grown(&gaps.fill(&air, Ok)?, cx.model_excess)?)))
+    if !any {
+        return Ok(None);
+    }
+    let dex = grown(&lattice.with_tops(&tops), cx.model_excess)?;
+    Ok(Some(match cuts {
+        Some((c, place)) => c.cut(place, dex),
+        None => dex,
+    }))
 }
 
 /// `dex` with each column as high as the highest one within `by` of it, plus `by`.
@@ -277,6 +293,9 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
     let round = round.unwrap_or_default();
     let solids = if known { solids } else { round.iter().map(Vec::as_slice).collect() };
     let true_shape = known && (carried.is_some() || !raw.carried.boxed);
+    // Carried bodies can sit lower than the bounding box in `raw.solid` (#9539).
+    let carried_first: Vec<Triangle> = carried.map(|_| solids.iter().copied().flatten().copied().collect()).unwrap_or_default();
+    let first = if carried.is_some() { carried_first.as_slice() } else { first };
     let reach = Span::of(path.moves.iter().flat_map(|m| [m.from, m.to])).grown(widest(cx) + 1.0);
     let near = copies.at_copies(&solids, true_shape, reach).filter(|_| bounded && cx.model_excess.is_finite());
     // Each copy has the box of the first place under it: nothing stands past that box, when no block of another folder is higher (#9280).
@@ -317,10 +336,7 @@ fn rapids(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Range<usize>]
         }
         let solids: Vec<&[Triangle]> = met().map(|k| near.solids[*k].as_slice()).collect();
         let before = warns.len();
-        match past_the_first(path, cx, (&struck, cell), (&solids, first), |dex| match &copies.cuts {
-            Some(cuts) => cuts.cut(*at, dex),
-            None => dex,
-        }) {
+        match past_the_first(path, cx, (&struck, cell), (&solids, first), copies.cuts.as_ref().map(|c| (c, *at))) {
             Ok(None) => {}
             Ok(Some(grid)) => {
                 let standing = StandingStock { solid: None, outline: None, facets: None, prior: Some(&Columns::of_grid(&grid)) };
