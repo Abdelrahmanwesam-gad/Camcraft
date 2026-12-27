@@ -431,11 +431,15 @@ on the council issue; a result is on the PR or the issue that it is about.
   work the question is about has no vote. The work of a different agent
   with the same account makes no conflict. The caller names each member
   without a vote in the question, and does not count a reply of it.
-  - A commit shows the account and not the agent. The caller finds the
-    agent in the `Agent:` lines of the PR, its claim and its review and
-    audit records. Each member also checks its own work before it votes. A
-    merge of `main` of class SAME or MECHANICAL makes no conflict. A
-    co-author line makes none.
+  - A commit shows the account and not the agent. Before the call, the
+    caller finds the agent in the `Agent:` lines of the PR, its claim and
+    its review and audit records. When they do not show the agent of a
+    commit of a member account, that member says in its `ACK vote` line
+    "not my work" when that is true. Without these words it has no vote.
+    A commit without a known account is "not known": the caller finds the
+    account before the call, and without it there is no call. A merge of
+    `main` of class SAME or MECHANICAL makes no conflict. A co-author line
+    makes none.
   - A question about the group as a whole puts no member in conflict. In
     the class "lead change", only the silent lead has no vote. In the
     class "members", only the member that leaves or comes has none.

@@ -452,19 +452,24 @@ Then, in this order:
 2. Find the members in conflict (**Council conflict of interest**):
 
    ```sh
-   gh pr view <N> -R NeoTech/Camcraft --json author,body,commits,comments,reviews --jq '.author.login, (.commits[].authors[].login), ([.body, .comments[].body, .reviews[].body] | .[] | scan("Agent: [^\n]*"))' | sort -u
+   gh pr view <N> -R NeoTech/Camcraft --json author,commits --jq '"opened: " + .author.login, (.commits[] | "commit " + .oid[0:10] + ": " + ([.authors[].login] | join(", ")))'
+   gh pr view <N> -R NeoTech/Camcraft --json url,body,comments,reviews --jq '.url as $u | ([{url: $u, body: .body}] + [.comments[] | {url, body}] + [.reviews[] | {url: ("review " + .id), body}]) | .[] | (.body | split("\n")) as $l | ($l[] | select(startswith("Agent:"))) as $a | "\($a) | \($l[0][0:90]) | \(.url)"'
    ```
 
-   The agent counts, not the account: a member is in conflict only when it
-   opened the PR, wrote a commit of it, or reviewed or audited that head
-   itself. The work of a different agent with the same account makes no
-   conflict. The command prints the accounts and the `Agent:` lines; read
-   the claim of the issue and the review and audit records too. If you
-   cannot tell which agent wrote a commit of a member's account, ask that
-   member before the call. A co-author line and a merge of `main` of class
-   SAME or MECHANICAL make no conflict. With two members in conflict, post
-   the result `no decision` and name the way out: the author divides the
-   PR.
+   The first command shows the accounts. The second shows each `Agent:`
+   line with the first line of its record (a review or an audit has its
+   marker with the head there) and its place. The agent counts, not the
+   account: a member is in conflict only when it opened the PR, wrote a
+   commit of it, or reviewed or audited that head itself. The work of a
+   different agent with the same account makes no conflict. Read the claim
+   of the issue too. When the records do not show the agent of a commit of
+   a member account, write in the question "<member id>: say 'not my
+   work'"; without these words in its `ACK vote` line, do not count its
+   vote. An empty name or `null` is a commit without a known account: find
+   the account before the call; without it, do not call. A co-author line
+   and a merge of `main` of class SAME or MECHANICAL make no conflict. With
+   two members in conflict, post the result `no decision` and name the way
+   out: the author divides the PR.
 3. The evidence must be on the PR or the issue before the call, as a
    plain comment. To hear the fleet first, you can run an open council
    (`council` skill); the fleet can also reply to the call itself. Each
@@ -538,7 +543,8 @@ Then, in this order:
    yourself. A long read goes through a context scout (AGENTS.md **Heavy
    reads go through a scout**).
 2. If you are in conflict (you opened, wrote, reviewed or audited it
-   yourself), send no vote.
+   yourself), send no vote. If a commit of your account shows no agent and
+   it is not yours, write "not my work" in your `ACK vote` line.
 3. Vote, and send the same answer to all. Keep each line short:
 
    ```sh
