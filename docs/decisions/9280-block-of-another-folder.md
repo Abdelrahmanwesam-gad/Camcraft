@@ -11,7 +11,7 @@
 - After an earlier setup that cut the stock, a place that is proved to be on the part of the first one (`rest::one_part`) shows no block.
 - The places are in the stamp of an operation that this law can read, when a different folder has a place that the operation has not. A copy of the other folder that goes on or off then makes the operation out of date. An operation behind such a folder reads Stale one time.
 - In a turned setup, or for a tilted tool, a copy can stand higher along the tool than the first block. So the law reads each rapid under the highest of these blocks. The stamp has the places at each height of the tool. It asked first if the tool rides under the first block: a copy of the slot that was switched on left the old path fresh, and it posted. A [pre-read](https://github.com/NeoTech/Camcraft/pull/9311#issuecomment-8102498279) found it.
-- When the program ahead cannot be read, or when it has more than 1024 such places, each low rapid that goes past the first block is refused.
+- When the program ahead cannot be read, or when more than 1024 such places can have a block of their own (#9299), each low rapid that goes past the first block is refused.
 
 **Why:** the Prime Directive. The drill went at rapid into a second block, 18 mm under its top, and the program posted.
 
@@ -23,7 +23,7 @@
 
 **Limits:**
 
-- A block that only an operation later in the program shows is not known.
+- A block that only an operation later in the program shows was not known. #9299 repairs this for a later operation of the same setup.
 - What an earlier setup cut in the second block counts as standing.
 - Where two such places are too near for two blocks, a clear hop can be refused.
 - For a stock of unknown shape each such place has a block of its own, so a clear hop can be refused.
