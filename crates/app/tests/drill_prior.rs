@@ -65,6 +65,9 @@ mod carried_round_9336;
 // #9365: a side of the carried stock that an earlier setup faced.
 #[path = "drill_prior/faced_side_9365.rs"]
 mod faced_side_9365;
+// #9392: the same, where cusps or a slope stand at that side.
+#[path = "drill_prior/cusped_side_9392.rs"]
+mod cusped_side_9392;
 // #7436: a drill on a stock-only setup reads the stock through an earlier Face.
 #[path = "drill_prior/r_plane_stock_source.rs"]
 mod r_plane_stock_source;

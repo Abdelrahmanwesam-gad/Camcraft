@@ -20,7 +20,7 @@ use crate::geometry::Point3;
 /// to the column hull on it, as on [`super::carry_exact::READ_BUDGET`].
 pub(super) const RAY_SPENT: &str = "exact side-on carry exhausted its ray budget";
 
-pub(super) use super::carry_cut::{Cut, Shape};
+pub(super) use super::carry_cut::{Cut, RAY_EPS, Shape};
 
 /// A stock mesh is read along an axis only (`steel_on_axis_line`): a
 /// slanted line is refused by name, and the tilted carry takes the
@@ -184,13 +184,24 @@ impl History {
     }
 
     pub(super) fn spans(&self, x: f64, y: f64) -> Result<Vec<Span>, String> {
-        super::cut_reach_index::spans_reaching(self, x, y)
+        super::cut_reach_index::spans_reaching(self, x, y, RAY_EPS)
+    }
+
+    /// [`History::spans`] with intervals of `eps` at the least (#9392): what a
+    /// shorter one leaves open stays material, so no end is short.
+    pub(super) fn coarse_spans(&self, x: f64, y: f64, eps: f64) -> Result<Vec<Span>, String> {
+        super::cut_reach_index::spans_reaching(self, x, y, eps.max(RAY_EPS))
     }
 
     /// `spans` over `among` only: cut indices in their order, with every
     /// cut's reach ([`Cut::reach`]). A cut whose reach misses the column
     /// is skipped: it removes nothing from it.
     pub(super) fn spans_among(&self, x: f64, y: f64, among: Option<(&[usize], &[[f64; 4]])>) -> Result<Vec<Span>, String> {
+        self.spans_to(x, y, among, RAY_EPS)
+    }
+
+    /// `spans_among` down to intervals of `eps` ([`Cut::keep`]).
+    pub(super) fn spans_to(&self, x: f64, y: f64, among: Option<(&[usize], &[[f64; 4]])>, eps: f64) -> Result<Vec<Span>, String> {
         let Some((mut lo, mut hi)) = box_span(self.frame, self.lo, self.hi, x, y) else {
             return Ok(Vec::new());
         };
@@ -238,7 +249,7 @@ impl History {
             budget -= 1;
             let mut kept = Vec::new();
             for span in spans {
-                cut.keep(x, y, span, &mut budget, &mut kept)?;
+                cut.keep(x, y, span, eps, &mut budget, &mut kept)?;
             }
             Ok(joined(kept))
         };

@@ -11,7 +11,7 @@ use super::carry_spans::minus;
 use super::field_sweep::Sweep;
 use crate::geometry::Point3;
 
-const RAY_EPS: f64 = 0.0001;
+pub(super) const RAY_EPS: f64 = 0.0001;
 
 #[derive(Clone)]
 pub(super) enum Shape {
@@ -91,7 +91,9 @@ impl Cut {
 
     /// Only an interval proven wholly inside the swept tool is removed.
     /// Ambiguous surface intervals remain material, including sub-cell skins.
-    pub(super) fn keep(&self, x: f64, y: f64, span: Span, budget: &mut usize, out: &mut Vec<Span>) -> Result<(), String> {
+    /// `eps`: the shortest interval that is read. A read coarser than
+    /// [`RAY_EPS`] also ends early beside a convex solid (#9392).
+    pub(super) fn keep(&self, x: f64, y: f64, span: Span, eps: f64, budget: &mut usize, out: &mut Vec<Span>) -> Result<(), String> {
         let (p, direction) = self.frame.ray(x, y);
         // Along the cutter's own axis: its floor. A slanted ray (#5435)
         // takes the subdivision below, a level one the flat span.
@@ -151,11 +153,18 @@ impl Cut {
                 if a <= 0.0 && b <= 0.0 {
                     continue;
                 }
+                // The distance to a convex solid is convex along the ray, so
+                // the middle and the ends bound it from below: a ray beside a
+                // groove, in parallel with it, is settled at once.
+                if eps > RAY_EPS && d.min(2.0 * d - a.max(b)) > residual {
+                    out.push((lo, hi));
+                    continue;
+                }
             }
             if d + half < -1e-9 {
                 continue;
             }
-            if d - residual > half || hi - lo <= RAY_EPS || mid == lo || mid == hi {
+            if d - residual > half || hi - lo <= eps || mid == lo || mid == hi {
                 out.push((lo, hi));
             } else {
                 pending.push((mid, hi));

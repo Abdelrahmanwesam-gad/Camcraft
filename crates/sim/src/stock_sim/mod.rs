@@ -77,6 +77,7 @@ mod carry;
 mod carry_boundary;
 mod carry_bounds;
 mod carry_boundary_prune;
+mod side_reach;
 mod carry_verdict;
 mod carry_exact;
 mod carry_history;

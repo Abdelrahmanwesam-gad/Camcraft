@@ -1,0 +1,58 @@
+## #9392 - The box over a carried stock holds the cusps of a side
+
+**What was decided.** #9365 moves each side of the box over a carried stock out to
+the face that an earlier setup cut. It read each grid line at its centre. The top of
+a cusp, a ridge or a slope can stand between two lines, so the box still ended up to
+0.2 mm in the metal behind a 12 mm ball. Now `Body::side_reach`
+(`camcraft_sim::stock_sim`) finds the side.
+
+- It reads the exact record of the cuts at three places in each cell. The places do
+  not repeat with the grid.
+- Where two places beside each other do not agree, it reads closer between them. It
+  stops when no metal between two reads can stand more than 0.005 mm past the side.
+- A level face keeps its exact place, so a rapid 0.05 mm clear of it still posts.
+- A side can move out by more than half a cell. A steep ridge between two lines can
+  stand there. No side moves past the uncut stock.
+- The rays of these reads run along the grooves that they come near to. An exact ray
+  there cuts itself into very small pieces, spends its budget and is slow (16 to 68
+  seconds for one body in a debug build). So `Cut::keep` takes the shortest piece as a
+  value, and a read coarser than the exact one ends early beside a convex solid: the
+  distance to it is convex along the ray, so three values bound it from below. What is
+  not proven to be cut stays metal. The exact reads (`RAY_EPS`) do not change. The same
+  bodies now take 17 and 71 milliseconds.
+- Without a record of the cuts, the side moves by half a cell, as before.
+
+**What was dropped.**
+
+- The half cell on each side. It refuses a clear rapid, and it does not hold each
+  ridge: the metal can stand further out.
+- The half cell only where the lines beside each other differ. Cusps with a pitch of
+  one or two cells give the same height on each line.
+- A change of `Body::holding_bounds`. The size of a stock "From previous" and the
+  setup sheet read it also, and this issue is about the rapid law.
+
+**What it costs.**
+
+- Each stored path in a setup with such a chain reads out of date one time. The salt
+  is a second one beside that of #9365, because a path from between the two repairs
+  has the first one.
+- About four reads for each cell of a side, and more near the tops of cusps. In a debug
+  build, a body of 24 mm took 0.02 to 0.2 seconds with ball grooves and up to 2 seconds
+  with cone grooves. A limit of 20,000 reads for each side applies. After it, the places that are
+  still open count as metal.
+
+**What it does not cover.**
+
+- A hop that is clear of the cusps by less than a cell can still be refused. The grid of
+  the body can keep a column past the tops (0.2 mm in one row of the tests), and no side
+  moves in from its columns (#9365). That is a safe refusal, and it was there before.
+- A flank steeper than 4 mm on 1 mm (76 degrees), and a rib that is thinner than a
+  third of a cell and stands between all the reads.
+- Cusps with a pitch under a quarter of a cell.
+- A body without a record of its cuts: a ridge between two lines can stand past the
+  half cell there.
+- The top of a face that a turn leans (#9351).
+- `Body::holding_bounds` itself. It is short at cusps in the same way. What its other
+  callers do with that size was not looked at here.
+
+**To change it later.** `rest::across::round_rim::cut_side::held` is the one caller.

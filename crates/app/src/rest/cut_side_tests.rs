@@ -151,7 +151,7 @@ fn the_faced_side_is_read_in_a_pattern_folder() {
 
 /// Out to the face, by the half cell where no face is known, and not past the block.
 #[test]
-fn a_side_moves_out_by_half_a_cell_at_most() {
+fn a_side_moves_out_to_the_metal() {
     let at = |v: f64| (Point3::new(-v, -v, 0.0), Point3::new(v, v, 9.0));
     let side = |held: f64, block: f64| {
         let (lo, hi) = out(at(10.0), at(held), 0.5, at(block));
@@ -163,8 +163,10 @@ fn a_side_moves_out_by_half_a_cell_at_most() {
     assert_eq!(side(10.25, 10.125), 10.125);
     // The uncut stock ends in the last cell of the columns.
     assert_eq!((side(9.75, 20.0), side(9.75, 9.75)), (10.0, 9.75));
-    // Past the half cell, a film inside, no limit, no number.
-    for held in [11.0, 9.5, 9.0, f64::INFINITY, f64::NAN] {
+    // A ridge between two lines stands more than the half cell out (#9392).
+    assert_eq!((side(10.75, 20.0), side(10.75, 10.625)), (10.75, 10.625));
+    // A film inside, no limit, no number.
+    for held in [9.5, 9.0, f64::INFINITY, f64::NAN] {
         assert_eq!(side(held, 20.0), 10.5, "{held}");
     }
 }
@@ -193,13 +195,23 @@ fn only_a_chain_with_a_cut_side_has_the_salt() {
 /// A path that was stored before the repair is out of date.
 #[test]
 fn a_path_stored_before_the_repair_reads_stale() {
+    stored_before(&SKIP_SIDE_SALT);
+}
+
+/// The same for a path from between the two repairs (#9392).
+#[test]
+fn a_path_stored_before_the_cusp_repair_reads_stale() {
+    stored_before(&SKIP_CUSP_SALT);
+}
+
+fn stored_before(salt: &'static std::thread::LocalKey<std::cell::Cell<bool>>) {
     let (w, _) = faced(plate(), 12.0, Some(28.0), &[EDGE]);
     let mut h = History::default();
     let status = || status_of(&w, &crate::model::find_by_name(&w, "Reader").expect("op"));
-    SKIP_SIDE_SALT.with(|c| c.set(true));
+    salt.with(|c| c.set(true));
     h.execute(&w, GenerateOperation::new(&w, "Reader").expect("old path"));
     let before = status();
-    SKIP_SIDE_SALT.with(|c| c.set(false));
+    salt.with(|c| c.set(false));
     assert!(before == OpStatus::Ok && status() == OpStatus::Stale);
     let why = format!("{:?}", crate::posting::post_setup_unwritten(&w).expect_err("refused"));
     assert!(why.contains("regenerate before posting"), "{why}");
