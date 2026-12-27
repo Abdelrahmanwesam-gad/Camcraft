@@ -19,7 +19,7 @@
 
 **Limits:**
 
-- A block that only a folder of a later setup shows is not known. A run proved that such a job posts. It has an issue of its own.
+- A block that only a folder of a later setup shows is not known. A run proved that such a job posts (#9356).
 - A feed is not read in such a block (#3013, #9342).
 - After an earlier setup that cut the stock, each place that is not proved to be on the first part counts for the limit of 1024.
 
