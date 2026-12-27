@@ -11,7 +11,7 @@
 
 **Why:** The Prime Directive. A tap with a copy 26 away, and a drill at the first place only, went into solid at copy 2, and the program posted.
 
-**What is out of date:** A path in a folder after an earlier setup that cut, once. The mark in its stamp is new there, with the state of each operation ahead. No other stamp moves.
+**What is out of date:** Each member of a folder that is posted at more than its own place, once, as #9281 says. The operations that the proof reads are in its stamp, so a member is made again when one of them changes.
 
 **Considered and dropped:**
 
