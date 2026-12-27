@@ -4,7 +4,7 @@
 
 The longer shift is a factor on the shift (`rest::plate::stretch_of`), from the shortest pitch of all the pattern folders that are not suppressed. A folder with no member and a direction with one copy have no pitch. A factor is the same in each frame, so the rule is the same for a tilted tool. Each reader that takes a short shift as the proof of one block has the same factor:
 
-- `in_one_block` in `rest/plate.rs`: the stock that a copy inside the edge sees, and the places of a later folder;
+- `in_one_block` in `rest/plate.rs`: the stock that a copy inside the edge sees, and the places of a folder that the program ahead does not have (`rest::others::shown_outside`). A folder of a turned later setup can go along the height of the block, so the height has the factor too: two pitches of 0.5905 in are 30 mm;
 - `share_a_point` in `operation/rapid_stack.rs`: the law of the shank and the holder, and the rapids of the whole tool at each copy. It needs a point that is in the two solids with the shift as it is, and one with the longer shift.
 
 So 1.5748 in and 1.574803 in for 40 mm are two blocks, and 39.9 mm is one plate as before.
@@ -17,7 +17,7 @@ The proof after a cut in an earlier setup (`Solid::meets_itself`) does not chang
 
 **Stamp:** a path gets one word more, with the factor, where the factor can change its verdict:
 
-- an upright path (`write_ahead`): where two of its places are on one block with the shift as it is, and on two with the longer one. Only a box of the setup's own has that proof. On a round stock, a stock from a model or a carried stock, each operation that a pattern folder concerns reads Stale one time, and again when the shortest pitch changes;
+- an upright path (`write_ahead`): where two of its places are on one block with the shift as it is, and on two with the longer one. Only a box of the setup's own has that proof. On a round stock, a stock from a model or a carried stock, each operation that a pattern folder concerns reads Stale one time, and again when the shortest pitch changes. The stamp does not ask the height, so an operation beside a block that stands along the height of the first one reads Stale one time too, at each pitch;
 - a path of a tilted tool beside a copy or beside a block of another folder (`stamp_9001::write_shown`): always.
 
 The digest of the program ahead (`rest::prior_digest`) has the first of the two words too, for the stock that a copy reads depends on the factor.
