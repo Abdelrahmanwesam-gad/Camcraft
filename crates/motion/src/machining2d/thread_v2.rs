@@ -12,6 +12,7 @@
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 use super::super::face::GenError;
+use super::super::thread_depth_law::{short_note, tip_floor};
 use super::super::v2_shared::refused;
 use super::{ThreadHole, ThreadParams};
 use crate::cl::{MoveKind, PathBuilder, Toolpath, lattice};
@@ -217,7 +218,7 @@ pub fn thread_v2(p: &ThreadParams) -> Result<Toolpath, GenError> {
         crate::cancel::check_inner()?;
         let passes = passes(p, x)?;
         let Some(first) = passes.first() else { return Err(refuse("is refused: a thread has no pass")) };
-        let floor = if x.through { x.floor_z - p.through_run.unwrap_or(p.pitch) } else { x.floor_z };
+        let floor = tip_floor(p, x);
         // Each pass joins the helix at one height, so that each one deepens
         // the groove of the pass before it.
         let lead_z = passes.iter().map(|q| p.lead() * lead_reach(p, q.rho) / TAU).fold(0.0, f64::max);
@@ -270,6 +271,8 @@ pub fn thread_v2(p: &ThreadParams) -> Result<Toolpath, GenError> {
         "{V2_THREAD}: measured {cut:.1} deg of tool contact in the cut and {entry:.1} deg on the arc in; a Thread has no engagement limit, its load is set by the infeed ({} mm)",
         p.infeed
     ));
+    // #9122: a thread with less than one whole turn says so.
+    path.notes.extend(short_note(p));
     Ok(path)
 }
 

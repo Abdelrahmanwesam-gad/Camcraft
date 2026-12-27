@@ -33,6 +33,11 @@
   cut and on the arc in is a note of the path.
 - The arm of the operation is shared: the parameters, the picks, and the judges
   of the R plane, the open hole and the wall run for the two planners.
+- **The depth rules are shared.** The run past the exit of a through hole
+  (#9142), the least depth and the note on a thread of less than one turn
+  (#9122) are those of the old planner. Beside a boss the V2 arc climbs a little
+  less than that rule reads, so there the note states a little less thread than
+  the path cuts.
 
 **Dropped.**
 

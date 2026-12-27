@@ -7,7 +7,7 @@
 use std::f64::consts::PI;
 
 use super::super::super::thread_tests::params;
-use super::super::{ThreadHole, ThreadParams, thread_mill};
+use super::super::{MAX_THREAD_STARTS, ThreadHole, ThreadParams, thread_mill};
 use super::{V2_THREAD, check, thread_v2};
 use crate::cl::{Move, MoveKind, ThreadHand, Toolpath};
 use crate::geo2d::Point2;
@@ -250,4 +250,30 @@ fn what_cannot_be_cut_is_refused_by_name() {
     assert!(e.contains("more turns than the planner makes"), "{e}");
     let wide = ThreadParams { tool_diameter: 10.0, ..base };
     assert!(format!("{:?}", thread_v2(&wide).expect_err("no air")).contains("has no air to enter"));
+}
+
+/// #9142: the tip runs past the exit of a through hole as far as in the old
+/// planner, so the helix starts at the exit or under it for each start count.
+/// #9122: the note on a thread shorter than one turn is the same one.
+#[test]
+fn a_through_hole_is_cut_to_its_exit_for_each_start_count() {
+    for starts in 1..=MAX_THREAD_STARTS {
+        for hand in ThreadHand::ALL {
+            let mut p = params(1, false, hand, true);
+            (p.passes.starts, p.clearance_z, p.holes[0].through) = (starts, 200.0, true);
+            let path = thread_v2(&p).unwrap_or_else(|e| panic!("{starts} {hand:?}: {e:?}"));
+            let low = path.moves.iter().map(|m| m.to.z).fold(f64::MAX, f64::min);
+            assert!((low - (floor(&p) - p.run_past())).abs() < 1e-5, "{starts} {hand:?}: the tip is at {low}");
+            let c = p.holes[0].xy;
+            let round = |m: &&Move| m.arc.is_some_and(|a| (a.center.x - c.x).hypot(a.center.y - c.y) < 1e-9) && m.from.z != m.to.z;
+            let start = path.moves.iter().filter(round).map(|m| m.from.z.min(m.to.z)).fold(f64::MAX, f64::min);
+            assert!(start < floor(&p) + 1e-5, "{starts} {hand:?}: the helix starts at {start}, above the exit");
+            let short = |path: &Toolpath| path.notes.iter().find(|n| n.contains("of one turn")).cloned();
+            assert_eq!(short(&path), short(&thread_mill(&p).expect("the old planner")), "{starts} {hand:?}");
+        }
+    }
+    let mut thin = params(1, false, ThreadHand::Right, true);
+    thin.holes[0].floor_z = thin.holes[0].top_z - thin.pitch;
+    let note = thread_v2(&thin).expect("a short thread").notes;
+    assert!(note.iter().any(|n| n.contains("of one turn")), "{note:?}");
 }
