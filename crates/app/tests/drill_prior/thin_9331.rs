@@ -25,7 +25,11 @@ fn along_x(outline: &[(f64, f64)], caps: &[[usize; 3]]) -> Mesh {
 /// A base of 100 x 40 up to `base`, and a rib of 0.2 mm on it, about Y0 and up to Z30.
 fn rib(base: f64) -> Doc {
     let outline = [(-20.0, 0.0), (20.0, 0.0), (20.0, base), (0.1, base), (0.1, 30.0), (-0.1, 30.0), (-0.1, base), (-20.0, base)];
-    let mesh = along_x(&outline, &[[0, 1, 2], [0, 2, 3], [0, 3, 6], [0, 6, 7], [3, 4, 5], [3, 5, 6]]);
+    blank(along_x(&outline, &[[0, 1, 2], [0, 2, 3], [0, 3, 6], [0, 6, 7], [3, 4, 5], [3, 5, 6]]))
+}
+
+/// The raw stock `mesh`, with the part in it.
+fn blank(mesh: Mesh) -> Doc {
     let mut d = block_in("Setup1");
     let w = &d.world;
     d.history.execute(w, ImportModel::from_mesh("blank", mesh));
@@ -86,6 +90,45 @@ fn a_rib_of_a_block_that_only_another_folder_shows_is_held() {
         let said = tp.path.notes.iter().any(|n| n.starts_with("a copy of another pattern folder shows a block here: "));
         assert_eq!(said, hits > 0, "Y{y}: {:?}", tp.path.notes);
         assert_eq!(posting::post_setup_unwritten(&d.world).is_err(), hits > 0, "Y{y}");
+    }
+}
+
+/// The same when the folder comes later in the program than the drill (#9299): the thin block of that later folder is read too.
+#[test]
+fn a_rib_of_a_block_that_only_a_later_folder_shows_is_held() {
+    for (y, hits) in [(-60.0, 2), (-63.2, 0)] {
+        let mut d = rib(2.0);
+        d.add("Alone", "LongDrill", part(), holes(10.0, y, 31.0));
+        let d = drilled(d, "LongDrill", holes(30.0, 63.2, 31.0), 60.0, &[]);
+        assert!(d.fresh("Alone"), "made again after the folder");
+        let tp = model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Alone").expect("op")).expect("path");
+        assert_eq!(tp.warnings.iter().filter(|w| matches!(w, Warning::RapidInStock { .. })).count(), hits, "Y{y}: {:?}", tp.warnings);
+        assert_eq!(posting::post_setup_unwritten(&d.world).is_err(), hits > 0, "Y{y}");
+    }
+}
+
+/// Two meshes that are not surely closed, and so read as their outer box in each of the two readings: a block with no top, which is no
+/// closed shell, and a closed shell with a cut in its front that is 0.0005 mm wide at its mouth, so its two edges there are one edge. The post
+/// refuses a mesh with a missing facet at each place, so the row reads the findings.
+#[test]
+fn a_mesh_that_is_not_surely_closed_is_held_just_in_its_edge() {
+    let open = || {
+        let mut facets = camcraft_app::geometry::cube(Point3::new(-50.0, -20.0, 0.0), Point3::new(50.0, 20.0, 30.0)).facets.to_vec();
+        facets.retain(|t| [t.a, t.b, t.c].iter().any(|p| p.z < 30.0));
+        blank(Mesh::from_facets(facets))
+    };
+    let pinched = || {
+        let outline = [(-20.0, 0.0), (20.0, 0.0), (20.0, 30.0), (-20.0, 30.0), (-20.0, 15.0005), (-10.0, 20.0), (-10.0, 10.0), (-20.0, 15.0)];
+        blank(along_x(&outline, &[[0, 1, 6], [0, 6, 7], [1, 2, 5], [1, 5, 6], [2, 3, 5], [3, 4, 5]]))
+    };
+    for (what, d) in [("no top", &open as &dyn Fn() -> Doc), ("pinched", &pinched)] {
+        for (y, hits) in [(23.05, 2), (23.15, 0)] {
+            let d = drilled(d(), "LongDrill", holes(30.0, y, 31.0), 0.1, &[]);
+            let tp = model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Op").expect("op")).expect("path");
+            let rapids = tp.warnings.iter().filter(|w| matches!(w, Warning::RapidInStock { .. } | Warning::ShankHit { .. })).count();
+            assert_eq!(rapids, hits, "{what}, Y{y}: {:?}", tp.warnings);
+            assert!(hits == 0 || posting::post_setup_unwritten(&d.world).is_err(), "{what}, Y{y}");
+        }
     }
 }
 

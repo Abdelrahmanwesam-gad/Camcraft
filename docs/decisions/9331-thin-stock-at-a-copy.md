@@ -6,13 +6,14 @@
 - The solid is still read first. A tool that is clear of the stock needs no grid, so a drill 0.1 mm beside a thin rib posts.
 - Beside a rib where a cut ahead took the stock, a rapid nearer than about one column can be held. A column is an eighth of the tool radius, 0.375 mm for a 6 mm drill.
 - In a column with too many facets to compare, all that the stock has there counts. A first block that is no closed shell takes nothing away.
+- The two readings of a column take one shape. A stock that is not surely closed is its solid outer box in the two, as #9293 decided for the reading at the middle. This is stricter than the check for a closed shell: two walls that are less than 0.001 mm apart are one wall there.
 - The proof that two copies stand on one part, after a cut of an earlier setup, now reads up to three layers of material in a column, and only what is in the uncut mesh too (`stock_sim::carry_overlap`). Two parts with hollows that fit into each other are two parts. Before, the space between two arms counted as solid, and the second part was not read.
 - After a turn that tips the part, on its side or by an angle, a body that has only the hull of its columns proves nothing. Each turn by an angle leaves such a body. A turn about Z, by each angle, hides no hollow, so the proof stands there.
 - The note at a copy names the height that was read, with the mesh error of the stock.
 
 **Why:** The Prime Directive. A drill went 18 mm deep at rapid through a rib of 0.2 mm, and into the edge of a block, and the program posted.
 
-**What is out of date:** Each path in a folder that is posted at more than its own place, one time after the update. The same for each path beside a block that only another folder shows, ahead (#9280), later in the setup (#9299) or in a later setup (#9356): the thin stock of that block is read too. No test here has a thin block that only a later folder shows; a probe of the review held it in the rib and posted beside it. No other stamp moves.
+**What is out of date:** Each path in a folder that is posted at more than its own place, one time after the update. The same for each path beside a block that only another folder shows, ahead (#9280), later in the setup (#9299) or in a later setup (#9356): the thin stock of that block is read too. No other stamp moves.
 
 **Considered and dropped:**
 
