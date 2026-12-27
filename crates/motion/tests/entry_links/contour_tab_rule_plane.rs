@@ -130,15 +130,15 @@ fn sweep(mut each: impl FnMut(&str, &ContourParams, &str, &Toolpath)) {
     }
 }
 
-/// Also where the stock is lower than the retract plane, and where a stated
-/// feed start is lower than the plunge height.
+/// Also where the stock is lower than the retract plane, where `stock_top`
+/// alone states it, and where a feed start is lower than the plunge height.
 #[test]
 fn a_traverse_after_a_dropped_lead_keeps_the_plunge_height_over_the_stock() {
     let mut read = std::collections::BTreeMap::new();
     let mut bad = Vec::new();
     sweep(|label, p, word, t| {
         assert!(t.notes.iter().any(|n| n == TAB_LEAD_OUT), "{label}: a lead-out is dropped");
-        let rule = (p.links.approach.material_top.unwrap_or(p.top_z) + PLUNGE).min(CLEAR);
+        let rule = (p.links.approach.stock_top.unwrap_or(p.top_z) + PLUNGE).min(CLEAR);
         for (i, z) in planes_after_tabs(word, t) {
             *read.entry(word.to_string()).or_insert(0) += 1;
             if z < rule - 1e-6 {
