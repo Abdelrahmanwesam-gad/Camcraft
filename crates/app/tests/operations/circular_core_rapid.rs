@@ -309,6 +309,44 @@ fn a_notch_at_the_rim_of_a_round_bar_posts() {
     assert!(posting::post_setup_unwritten(&world).is_ok(), "it posts: {:?}", tp.warnings);
 }
 
+/// #9338 review, a whole job: a Face, then a long Slot with its Retract between
+/// the faced top and the raw top. Each level goes back over its own slot, and the
+/// rim of that rapid is as wide as the slot. It was held from 500 mm.
+#[test]
+fn a_long_slot_with_a_retract_under_the_raw_top_posts() {
+    for (length, level) in [(400.0, Link::Retract), (500.0, Link::Retract), (600.0, Link::KeepDown), (900.0, Link::Retract)] {
+        let world = new_world();
+        let mut h = History::default();
+        h.execute(&world, SetStock::new(&world, StockShape::Box { dx: length + 60.0, dy: 160.0, dz: 13.0 }, Location::default()).expect("stock"));
+        for name in [FACE_TOOL, CIRC_TOOL] {
+            let tool = Tool { flute_len: 25.0, center_cutting: true, ..tool_from_catalog(name) };
+            h.execute(&world, AddTool::new(&world, name, tool).expect("tool"));
+        }
+        let mut face = operation::seed_params(OpType::Face.ordinal());
+        if let OpParams::Face { clearance_z, cut_z, .. } = &mut face {
+            (*clearance_z, *cut_z) = (Height::fixed(40.0), Height::fixed(12.5));
+        }
+        h.execute(&world, CreateOperation::new(&world, "F1", FACE_TOOL, SrcRef::Stock, face).expect("create face"));
+        h.execute(&world, GenerateOperation::new(&world, "F1").expect("generate face"));
+        let mut slot = operation::seed_params(OpType::Slot.ordinal());
+        if let OpParams::Slot { a, b, width, stock_to_leave, clearance_z, retract_z, top_z, bottom_z, stepdown, links, .. } = &mut slot {
+            (*a, *b) = (Point2::new(-length / 2.0, 0.0), Point2::new(length / 2.0, 0.0));
+            (*width, *stock_to_leave, *stepdown) = (6.0, 0.0, 2.0);
+            (*clearance_z, *retract_z) = (Height::fixed(25.0), Some(Height::fixed(12.8)));
+            (*top_z, *bottom_z) = (Height::fixed(12.5), Height::fixed(6.5));
+            links.level = level;
+        }
+        h.execute(&world, CreateOperation::new(&world, "S1", CIRC_TOOL, SrcRef::Stock, slot).expect("create slot"));
+        h.execute(&world, GenerateOperation::new(&world, "S1").expect("generate slot"));
+        let e = model::find_by_name(&world, "S1").expect("operation");
+        let tp = model::toolpath_of(&world, &e).expect("cached path");
+        let low = |m: &camcraft_app::cl::Move| m.kind == MoveKind::Rapid && m.from.z.max(m.to.z) < 13.0 && (m.from.x - m.to.x).abs() > length - 10.0;
+        assert!(tp.path.moves.iter().any(low), "{length} mm: the job has a rapid back over the slot under the raw top");
+        assert!(!tp.warnings.iter().any(|w| matches!(w, Warning::RapidInStock { .. })), "{length} mm: {:?}", tp.warnings);
+        assert!(posting::post_setup_unwritten(&world).is_ok(), "{length} mm: it posts: {:?}", tp.warnings);
+    }
+}
+
 /// Case 1 on a modeled plate in the same stock. The later re-reads of the rapid
 /// law then run: against the solid of the stock, and against what the Face
 /// ahead left. None of them clears the thin core. A Retract between the faced top

@@ -17,8 +17,17 @@ repair in the law finds it for each operation, not for `Circular` only.
   passes that touch can read as a hair of stock between them. A cut counts as one
   gouge tolerance wider in this read only. At a tolerance of 0.01 mm a core has to
   be wider than about 0.05 mm to be found. The march does not change.
-- **Limit of work.** A rapid that needs more than 262,144 squares is held. A
-  read that did not end proves nothing, so it must not pass.
+- **Rim.** The tool is 0.02 mm narrower than its own cut in this read. So a square
+  over the rim of the rapid was dropped only at almost the smallest size, and a
+  clean rapid back through its own slot of 500 mm was held at the limit of work.
+  Only the part of the square that the tool sweeps counts. A cut whose centre
+  line runs along that piece of the rapid clears it at each size of the square.
+  Such a rapid now needs one square for a slot cut in one feed, at each length.
+- **Limit of work.** A rapid that needs too many squares is held. A read that did
+  not end proves nothing, so it must not pass. The limit is 262,144 squares and
+  2,048 more for each millimetre of the rapid, and never more than 4,194,304. A
+  seam between two passes and a wall of the part at the rim need small squares
+  along their whole length: about 300 to 700 for each millimetre in the tests.
 - **Open air.** The stock can be a round bar, a ring or a casting with a bay. A
   square outside the stock with no edge of its outline in it is air and is
   dropped. A rapid that starts in air and meets no edge is clean at once. Without
@@ -73,6 +82,8 @@ the cut. The generation time did not change by more than 0.05 s.
   the user set, and other operations have thin ribs too.
 - No slack. Two passes that touch then read as a core, and correct jobs are held.
 - A pass at the limit of work. It is a silent answer that nobody proved.
+- Only a higher limit of work for the long slot. The work then rises with the
+  length for the most usual rapid of all, and the next length is held again.
 - A new stamp for each operation. It makes work stale that has no such rapid.
 - A stamp for operations with Retract or Clearance under the stock top only. It
   misses the sideways rapids that go under the two planes.

@@ -18,8 +18,16 @@
 //! Air: a square with no edge of the stock outline in it is all stock or all
 //! air, so the open air beside a round, hollow or bent stock is dropped at once.
 //!
-//! Bounded: a rapid that needs more than [`MAX_SQUARES`] squares fails closed
-//! and is convicted, as one with too many stations is. The generation job's
+//! Rim: the tool is only some hundredths of a millimetre narrower than its own
+//! cut, so a square over the rim of the rapid is inside a cut as a whole only
+//! when it is almost the smallest one. But only its part inside the capsule
+//! counts: a cut whose centre line runs along that piece of the rapid clears it
+//! ([`along_cut`]). A rapid back through its own slot thus needs few squares.
+//!
+//! Bounded: a rapid that needs more than [`max_squares`] squares fails closed
+//! and is convicted, as one with too many stations is. A seam between two
+//! passes, or a wall of the part at the rim, needs small squares along its whole
+//! length, so the limit grows with the rapid up to a fixed top. The generation job's
 //! stop flag ([`crate::stop`]) ends the read early; the job is then refused as
 //! a whole, so the silent answer is never used as a verdict.
 //!
@@ -40,9 +48,21 @@ use crate::geo2d::{Point2, Region};
 /// any core wider than `2 * MIN_HALF` while capping work on tangent seams.
 const MIN_HALF: f64 = 0.01;
 
-/// The most squares that one rapid may need. A clean floor link needs some
-/// hundreds; past this the answer is a refusal, never a silent pass.
-const MAX_SQUARES: usize = 1 << 18;
+/// The squares that each rapid may need, whatever its length.
+const BASE_SQUARES: usize = 1 << 18;
+
+/// The squares that each millimetre of the rapid may need on top of that.
+const SQUARES_PER_MM: f64 = 2048.0;
+
+/// The most squares for a rapid of any length: this bounds the time.
+const TOP_SQUARES: usize = 1 << 22;
+
+/// The most squares that a rapid of `len` mm may need. Past this the answer is a
+/// refusal, never a silent pass.
+fn max_squares(len: f64) -> usize {
+    // The cast saturates, and a NaN gives 0.
+    BASE_SQUARES.saturating_add((len * SQUARES_PER_MM) as usize).min(TOP_SQUARES)
+}
 
 /// The stop flag is read once for this many squares.
 const STOP_EVERY: usize = 256;
@@ -127,13 +147,14 @@ pub(super) fn uncut_in_capsule(
     };
     let mut stack = vec![(root_cx, root_cy, root_half, local, walls)];
 
+    let limit = max_squares((b.x - a.x).hypot(b.y - a.y));
     let mut squares = 0_usize;
     while let Some((px, py, half, chords, walls)) = stack.pop() {
         if squares.is_multiple_of(STOP_EVERY) && crate::stop::requested() {
             return false;
         }
         squares += 1;
-        if squares > MAX_SQUARES {
+        if squares > limit {
             return true;
         }
         let p = Point2::new(px, py);
@@ -171,21 +192,19 @@ pub(super) fn uncut_in_capsule(
         if half <= min_half {
             continue; // the smallest square: its centre decided
         }
-        let min_rho =(d_seg - hd).max(0.0);
+        let min_rho = (d_seg - hd).max(0.0);
         let min_tip = low + cutter.lift_at(min_rho);
         if min_tip >= cx.stock_top_z {
             continue;
         }
-        if r > hd {
-            let cover_r = r - hd;
-            let covered = highest(cuts, &chords, p, min_tip, cover_r * cover_r)
-                .is_some_and(|c| clear_of_island(rest, c, p, hd, cap_box, &mut islands));
-            if rest.law_failed() {
-                return false;
-            }
-            if covered {
-                continue;
-            }
+        let whole = if r > hd { highest(cuts, &chords, p, min_tip, (r - hd) * (r - hd)) } else { None };
+        let cover = whole.or_else(|| along_cut(cuts, &chords, min_tip, piece_near(a, b, p, hd), r - d));
+        let covered = cover.is_some_and(|c| clear_of_island(rest, c, p, hd, cap_box, &mut islands));
+        if rest.law_failed() {
+            return false;
+        }
+        if covered {
+            continue;
         }
 
         let child_half = half * 0.5;
@@ -241,6 +260,32 @@ fn walls_near(walls: &[Wall], c: Point2, reach: f64) -> Vec<Wall> {
 /// own for almost each chord, and this reads one of them for each square.
 fn highest<'r>(cuts: &'r [Cut], chords: &[usize], p: Point2, tip: f64, reach2: f64) -> Option<&'r Cut> {
     chords.iter().rev().filter_map(|&k| cuts.get(k)).find(|c| c.2 <= tip && dist2_seg(p, c.0, c.1) <= reach2)
+}
+
+/// The piece of `a -> b` that holds the nearest point of each `q` with
+/// `dist(q, p) <= hd`: the nearest point on a segment moves no more than `q`.
+fn piece_near(a: Point2, b: Point2, p: Point2, hd: f64) -> (Point2, Point2) {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let len = dx.hypot(dy);
+    if len <= 0.0 {
+        return (a, b);
+    }
+    let (ux, uy) = (dx / len, dy / len);
+    let s = ((p.x - a.x) * ux + (p.y - a.y) * uy).clamp(0.0, len);
+    let on = |s: f64| Point2::new(a.x + ux * s, a.y + uy * s);
+    (on((s - hd).max(0.0)), on((s + hd).min(len)))
+}
+
+/// The highest cut at or under `tip` whose centre line stays within `margin` of
+/// the whole `piece` of the rapid. The distance to a segment is convex, so the
+/// two ends decide. A point within `d` of the piece is then within `d + margin`
+/// of the cut: with `margin = r - d` the cut clears it.
+fn along_cut<'r>(cuts: &'r [Cut], chords: &[usize], tip: f64, piece: (Point2, Point2), margin: f64) -> Option<&'r Cut> {
+    if margin <= 0.0 {
+        return None;
+    }
+    let near = |c: &Cut, q: Point2| dist2_seg(q, c.0, c.1) <= margin * margin;
+    chords.iter().rev().filter_map(|&k| cuts.get(k)).find(|c| c.2 <= tip && near(c, piece.0) && near(c, piece.1))
 }
 
 /// True when no part island at `c.2` intersects the disc of radius `hd` about `p`.
