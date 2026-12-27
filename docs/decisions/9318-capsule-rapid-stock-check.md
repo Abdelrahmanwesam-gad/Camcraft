@@ -29,12 +29,14 @@ repair in the law finds it for each operation, not for `Circular` only.
 - **Stamp.** A path from before this change can have a clean verdict in its
   cache, and the post reads that verdict. `operation/stamp_9318.rs` makes such an
   operation stale one time. A drill whose rapids stay at or over the stock top
-  keeps its stamp, and so do the radial, rotary and revolve modes. Each other
+  keeps its stamp, and so do the radial, rotary and revolve modes. The kinds with
+  a law of their own (probe, plasma, waterjet, laser, center punch, wire, sinker)
+  keep it too: they never reach this law. Each other
   operation that cuts under the stock top is stale. Clearance and Retract are no
   lower limit for a sideways rapid: a hop past a tab, the start of a helix and a
   3D link go under them. If a height or the stock can not be read, the operation
   is stale.
-- **Saved examples.** 45 stamps in 19 example projects are renewed. For each one,
+- **Saved examples.** 42 stamps in 18 example projects are renewed. For each one,
   the old stamp is the digest without this salt, so nothing else changed. The
   paths and the programs are the same, and each example generates again with no
   new finding. Five pinned stamps in three tests are renewed too.

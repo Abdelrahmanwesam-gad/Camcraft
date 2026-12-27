@@ -7,7 +7,8 @@
 //! hop past a tab, a start of a helix and a 3D link travel sideways under them.
 //! An op whose height is at or over the top of the stock never had such a rapid
 //! in question, and it keeps its stamp. So do the modes that the law does not
-//! read. An op whose heights or stock can not be read is salted.
+//! read, and the kinds with a law of their own ([`own_law`]). An op whose
+//! heights or stock can not be read is salted.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #9001
 //! pattern); no vendor material.
 
@@ -18,9 +19,25 @@ use flecs_ecs::prelude::World;
 use super::{OpParams, SrcRef};
 use crate::verify::Mode;
 
+/// The kinds that `generate` judges by a law of their own. They return before
+/// the milling verifier, so #9318 can not change their verdict.
+fn own_law(params: &OpParams) -> bool {
+    matches!(
+        params,
+        OpParams::Probe { .. }
+            | OpParams::PlasmaProfile(_)
+            | OpParams::WaterjetProfile(_)
+            | OpParams::LaserProfile(_)
+            | OpParams::CenterPunch(_)
+            | OpParams::WireContour(_)
+            | OpParams::SinkerBurn(_)
+            | OpParams::SinkerSideBurn(_)
+    )
+}
+
 /// Whether this op can hold a rapid that #9318 judges anew.
 fn applies(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> bool {
-    if matches!(params.kind().info().mode, Mode::Radial | Mode::Rotary | Mode::Revolve) {
+    if matches!(params.kind().info().mode, Mode::Radial | Mode::Rotary | Mode::Revolve) || own_law(params) {
         return false;
     }
     let excess = super::material::judged_excess(world, setup, src).max(0.0);
@@ -104,6 +121,23 @@ mod tests {
         assert!(salted(&w, &circular()), "a pocket in the stock: stale");
         assert!(salted(&w, &drill(12.0)), "a hop in the stock: stale");
         assert!(!salted(&w, &drill(13.0)), "a hop at the top: kept");
+    }
+
+    #[test]
+    fn a_kind_with_a_law_of_its_own_keeps_its_stamp() {
+        let w = world(&mut History::default());
+        for kind in [
+            OpType::Probe,
+            OpType::PlasmaProfile,
+            OpType::WaterjetProfile,
+            OpType::LaserProfile,
+            OpType::CenterPunch,
+            OpType::WireContour,
+            OpType::SinkerBurn,
+            OpType::SinkerSideBurn,
+        ] {
+            assert!(!applies(&w, None, &SrcRef::Stock, &seed_params(kind.ordinal())), "{kind:?}");
+        }
     }
 
     /// A project saved before the change posts nothing until it is generated
