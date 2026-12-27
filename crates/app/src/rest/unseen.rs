@@ -25,6 +25,7 @@
 //! no vendor material consulted.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::hash::Hasher;
 use std::sync::Arc;
 
@@ -185,46 +186,45 @@ pub(super) fn reach(world: &World, chain: &Chain, seen: &[Seen], min_r: f64, fac
     let top = |f: &[Point3; 3]| f.iter().map(|p| p.z).fold(f64::NEG_INFINITY, f64::max);
     let mut order: Vec<&[Point3; 3]> = facets.iter().collect();
     order.sort_by(|a, b| top(b).total_cmp(&top(a)));
-    for facet in order {
-        if !facet.iter().any(|p| out(now, *p)) {
+    // A part over a cell is halved at once, and a smaller one waits for its turn at the back:
+    // all facets come to one size before any goes on, so one top with no proof (a cutter that
+    // is not flat) does not use up the small parts of the others.
+    let mut todo: VecDeque<Vec<Point3>> = order.into_iter().filter(|f| f.iter().any(|p| out(now, *p))).map(|f| f.map(back).to_vec()).collect();
+    while let Some(part) = todo.pop_front() {
+        // A long read can be cancelled, also in one large facet. It gives the uncut block
+        // then, and that is not kept.
+        if camcraft_motion::cancel::check_inner().is_err() {
+            return block;
+        }
+        let rect = rect(&part);
+        let stays = |now: Bounds| part.iter().any(|p| out(now, record.here(*p)));
+        if is_edge_on(&part, rect) || !stays(now) || record.is_air(rect, now) {
             continue;
         }
-        let mut todo = vec![facet.map(back).to_vec()];
-        while let Some(part) = todo.pop() {
-            // A long read can be cancelled, also in one large facet. It gives the uncut block
-            // then, and that is not kept.
-            if camcraft_motion::cancel::check_inner().is_err() {
-                return block;
-            }
-            let rect = rect(&part);
-            let stays = |now: Bounds| part.iter().any(|p| out(now, record.here(*p)));
-            if is_edge_on(&part, rect) || !stays(now) || record.is_air(rect, now) {
+        let long = (rect[1] - rect[0]).max(rect[3] - rect[2]);
+        let middle = middle(&part);
+        for corner in part.iter().chain([&middle]) {
+            if !out(now, record.here(*corner)) {
                 continue;
             }
-            let middle = middle(&part);
-            for corner in part.iter().chain([&middle]) {
-                if !out(now, record.here(*corner)) {
-                    continue;
-                }
-                let p = mix(*corner, middle, INSIDE);
-                let Some((under, over)) = record.standing(p) else { continue };
-                now = [over, under].iter().fold(now, |now, z| grown(now, record.here(Point3::new(p.x, p.y, *z))));
-                // The facet itself is not cut there: its corner stands too.
-                if (over - p.z).abs() < SAME || (under - p.z).abs() < SAME {
-                    now = grown(now, record.here(*corner));
-                }
+            let p = mix(*corner, middle, INSIDE);
+            let Some((under, over)) = record.standing(p) else { continue };
+            now = [over, under].iter().fold(now, |now, z| grown(now, record.here(Point3::new(p.x, p.y, *z))));
+            // The facet itself is not cut there: its corner stands too. Not in a large part:
+            // `p` is far from its corner, and a cut can end between the two.
+            if long <= cell && ((over - p.z).abs() < SAME || (under - p.z).abs() < SAME) {
+                now = grown(now, record.here(*corner));
             }
-            let long = (rect[1] - rect[0]).max(rect[3] - rect[2]);
-            if !stays(now) || long <= cell * LEAST {
-                continue;
-            }
-            if long <= cell {
-                if fine == 0 {
-                    continue;
-                }
-                fine -= 1;
-            }
-            todo.extend(halves(&part, rect));
+        }
+        if !stays(now) || long <= cell * LEAST {
+            continue;
+        }
+        let two = halves(&part, rect);
+        if long > cell {
+            two.into_iter().for_each(|half| todo.push_front(half));
+        } else if fine > 0 {
+            fine -= 1;
+            todo.extend(two);
         }
     }
     if let Some(k) = key {

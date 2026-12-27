@@ -10,6 +10,7 @@
 //! Lane shape: all tests here run in seconds.
 
 use camcraft_app::geo2d::Point2;
+use camcraft_app::geometry::{Point3, Triangle};
 
 use super::carried_rib_9373::{HELD, Job, LAND, On, POSTS, pin_to};
 
@@ -93,6 +94,47 @@ fn a_post_with_a_sloped_top_is_held() {
         let sloped = Job { shell: pin_to(at, [30.0, 30.0, 28.2]), ..Job::new(CUTTER, &[boss]) };
         assert_eq!(sloped.across(30.05), POSTS, "over a post at {at:?}");
     }
+}
+
+/// A higher top that a bull mill took away has no proof of air. Its parts are asked with
+/// those of the wall, not before them: they do not use up the small parts of the read.
+#[test]
+fn a_thin_wall_is_held_beside_a_top_that_a_bull_mill_took_away() {
+    let gone: On = [16.0, 24.0, 5.0, 13.0, 32.0];
+    for step in 0..4 {
+        let x = 0.19 * f64::from(step);
+        // The wall is at a new place of its boss each time: the whole cells miss some of them.
+        let left = |wall: f64| Job { bull: 1, ..job(&[[x - 4.3 + 0.7 * x, x + 5.0, -30.25, -29.75, 30.0], gone], &[(20.0, CUTTER, LAND), up_to(x), from(x + wall)]) };
+        for wall in [0.05, 0.1] {
+            assert_eq!(left(wall).across(29.0), HELD, "a wall of {wall} mm at {x}");
+        }
+        assert_eq!(left(0.2).across(30.05), POSTS, "over the wall at {x}");
+        assert_eq!(left(0.0).across(29.0), POSTS, "no wall at {x}");
+    }
+}
+
+/// A long slope to Z34 at X30. Setup1 takes its last 0.5 mm away, so Z33.95 is left: the
+/// raw corner, 0.5 mm behind the cut, does not come back into the box.
+#[test]
+fn a_peak_that_was_cut_off_is_not_in_the_box() {
+    let p = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+    let side = [(-30.0, 27.0), (30.0, 27.0), (30.0, 34.0), (-30.0, 28.0)];
+    let mut slope = Vec::new();
+    for i in 1..3 {
+        let [a, b, c] = [side[0], side[i], side[i + 1]];
+        slope.push(Triangle::new(p(a.0, -35.0, a.1), p(b.0, -35.0, b.1), p(c.0, -35.0, c.1)));
+        slope.push(Triangle::new(p(a.0, -25.0, a.1), p(c.0, -25.0, c.1), p(b.0, -25.0, b.1)));
+    }
+    for i in 0..4 {
+        let (a, b) = (side[i], side[(i + 1) % 4]);
+        slope.push(Triangle::new(p(a.0, -35.0, a.1), p(a.0, -25.0, a.1), p(b.0, -25.0, b.1)));
+        slope.push(Triangle::new(p(a.0, -35.0, a.1), p(b.0, -25.0, b.1), p(b.0, -35.0, b.1)));
+    }
+    // The boss gives the slot its top, and the slot takes all of it.
+    let cut = Job { shell: slope, ..job(&[[32.0, 36.0, -35.0, -25.0, 34.0]], &[from(29.5)]) };
+    let hop = |z: f64| cut.hop(z, Point2::new(-38.0, -30.0), Point2::new(38.0, -30.0));
+    assert_eq!(hop(33.93), HELD, "through what is left");
+    assert_eq!(hop(33.97), POSTS, "over what is left");
 }
 
 /// In a pattern folder, and after a turn that is no quarter turn.

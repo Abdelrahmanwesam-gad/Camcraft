@@ -9,6 +9,13 @@ that stands out of the box is halved until each part
 - has a point that stands, which puts it in the box, or
 - is 1/16 of a grid cell wide.
 
+The parts smaller than a cell of all facets are halved in turn, one size after the
+other. So a higher top with no proof (a bull mill took it away) does not use up the
+small parts of the other facets: an 8 x 8 mm top did, and a wall of 0.05 mm posted.
+The raw corner of a part is used only for a part of one cell or less. In a large part
+the point that is asked is up to some millimetres from that corner, and a peak that a
+cut took off came back into the box.
+
 One path does this for level and sloped facets, with and without a turn, and in a
 pattern folder. No part is left out because a column covers it.
 
@@ -25,10 +32,11 @@ pattern folder. No part is left out because a column covers it.
 **Limits.**
 
 - A strip under about 1/32 of a grid cell (0.02 mm for a 12 mm cutter) can be missed.
-- One read asks at most 20,000 parts that are smaller than a cell. After that it asks
-  whole cells only: the corners and the middle of each. That can occur where many
-  parts have no proof, for example a large top that a ball mill cut away. A thin strip
-  there can be missed.
+- One read halves at most 20,000 parts that are smaller than a cell. After that it asks
+  only the corners and the middle of the parts that it has. That occurs where many
+  parts have no proof: a top of more than about 50 mm2 that a bull or ball mill took
+  away with 12 mm cutters (by arithmetic). The larger that top is, the wider is the strip that can be
+  missed, up to the points of whole cells for a very large one.
 - The limits of #9373 on a turn that is no quarter turn and on an open mesh stay.
 
 **What it costs.** Debug build, one read: 0.3 s for a flat top of 108,536 facets that

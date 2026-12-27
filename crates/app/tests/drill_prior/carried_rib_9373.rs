@@ -20,7 +20,7 @@ use camcraft_app::operation::{Height, OpParams, SrcRef};
 use camcraft_app::schema::{Location, PatternKind};
 use camcraft_app::setup_stock::StockSource;
 use camcraft_app::stock::StockShape;
-use camcraft_app::tools::Tool;
+use camcraft_app::tools::{Tool, ToolKind};
 use camcraft_app::verify::Warning;
 use camcraft_app::{model, posting};
 
@@ -104,11 +104,13 @@ pub(super) struct Job {
     /// Setup2 cuts the boss at X15 to X25, Y0 to Y20 away, and the drill is in a Setup3
     /// that takes that stock.
     pub(super) third: bool,
+    /// So many of the first `cuts` run with a bull mill: no cut of it is a proof of air.
+    pub(super) bull: usize,
 }
 
 impl Job {
     pub(super) fn new(cutter: f64, on: &[On]) -> Self {
-        Job { on: on.to_vec(), cuts: vec![(20.0, cutter, 10.0)], cutter, turn: [0.0; 3], copies: 1, pin: None, shell: Vec::new(), third: false }
+        Job { on: on.to_vec(), cuts: vec![(20.0, cutter, 10.0)], cutter, turn: [0.0; 3], copies: 1, pin: None, shell: Vec::new(), third: false, bull: 0 }
     }
 
     /// A drill that hops at `z` from `a` to `b` in Setup2: is the hop named as a rapid
@@ -122,7 +124,8 @@ impl Job {
         h.execute(&w, SetStockSourceOnly::new(&w, true).expect("raw stock only"));
         let d = self.cutter;
         let thin = Tool { diameter: d, flute_len: 30.0, shank_d: d, shank_len: 30.0, holder_d: d, holder_len: 25.0, ..catalog_tool("DR-0600") };
-        for (name, tool) in [("Drill", thin), ("Mill", Tool { diameter: d, shank_d: d, ..long_mill() })] {
+        let mill = Tool { diameter: d, shank_d: d, ..long_mill() };
+        for (name, tool) in [("Drill", thin), ("Bull", Tool { kind: ToolKind::BullNose, corner_r: 1.0, ..mill.clone() }), ("Mill", mill)] {
             h.execute(&w, AddTool::new(&w, name, tool).expect("tool"));
         }
         h.execute(&w, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 6.0))));
@@ -136,7 +139,7 @@ impl Job {
                 (a.y, b.y) = (-50.0, 50.0);
             }
             let name = format!("Slot{}", i + 1);
-            h.execute(&w, CreateOperation::new(&w, &name, "Mill", SrcRef::Stock, p).expect("slot"));
+            h.execute(&w, CreateOperation::new(&w, &name, if i < self.bull { "Bull" } else { "Mill" }, SrcRef::Stock, p).expect("slot"));
             h.execute(&w, GenerateOperation::new(&w, &name).expect("slot path"));
         }
         h.execute(&w, CreateSetup::new(&w, Some("Setup2"), Some("Setup1")).expect("Setup2"));
