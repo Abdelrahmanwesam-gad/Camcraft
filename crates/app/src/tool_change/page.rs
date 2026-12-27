@@ -15,8 +15,7 @@ use flecs_ecs::prelude::World;
 use super::{Changed, fit_steps, line, said, tool_named};
 use crate::operation::OpParams;
 use crate::operation::numbers::{self, Cut, SPEED, Stood};
-use crate::operation::cut_feeds::hold_to_share;
-use crate::operation::origins::{self, Number, NumberOrigins, Origin};
+use crate::operation::origins::{self, Number, NumberOrigins};
 use crate::schema::Operation;
 use crate::tools::Tool;
 
@@ -94,9 +93,6 @@ pub fn on_page(world: &World, stored: &Operation, typed: &Typed, page: &Operatio
     let follows = other_tool || speed.is_some() || typed_feed;
     let new = tool_named(world, &page.tool).filter(|_| follows || typed.0.values().any(|g| g.tool != page.tool));
     let Some(new) = new else {
-        if typed_feed {
-            hold_to_share(&mut op.params, |n| op.origins.of(n) == Origin::Given);
-        }
         return Changed { params: op.params, spindle_rpm: speed.map_or(stored.spindle_rpm, |g| g.spindle_rpm), origins: op.origins, kept: None };
     };
     let setup = stored.setup.as_deref();

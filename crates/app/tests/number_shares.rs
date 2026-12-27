@@ -111,6 +111,13 @@ impl Doc {
     }
 }
 
+/// The marks of `op`, each number given by its tool.
+fn made_by_tool(op: &Operation) -> camcraft_app::operation::origins::NumberOrigins {
+    let mut o = op.origins.clone();
+    [Number::Feed, Number::Plunge, Number::Return].into_iter().for_each(|n| o.set(n, Origin::Given));
+    o
+}
+
 /// The cutting feed, and the feed straight down.
 fn both(p: &OpParams) -> (f64, f64) {
     let feed = if let OpParams::Drill { feed, .. } = p { Some(*feed) } else { feed_of(p) };
@@ -206,6 +213,18 @@ fn the_return_feed_of_a_trochoidal_slot_follows_down() {
     d.patch(json!({ "feed": 100.0 }));
     assert_eq!(back(&d), 2000.0, "typed");
     assert_eq!(back(&Doc::with(mill(6.0, 4, 9500.0, 300.0), "Trochoidal slot")), 600.0);
+    let mut d = Doc::new(&[("T", mill(6.0, 4, 9500.0, 1800.0)), ("U", mill(6.0, 4, 9500.0, 1000.0))]);
+    d.machine("mill", None, Some(1500.0), None);
+    d.add("Trochoidal slot", None).expect("made");
+    assert_eq!((d.feeds().0, back(&d)), (1500.0, 1500.0), "held to the axes");
+    // On the open page it goes up again with another tool, as each number that nobody typed.
+    d.patch(json!({ "feed": 100.0 }));
+    assert_eq!(back(&d), 200.0);
+    let op = d.op();
+    d.machine("mill", None, None, None);
+    let tried = on_page(&d.w, &Operation { origins: made_by_tool(&op), ..op.clone() }, &Default::default(), &Operation { tool: "U".into(), ..op.clone() });
+    let OpParams::TrochoidalSlot { feed, return_feed, .. } = tried.params else { panic!("a Trochoidal slot") };
+    assert_eq!((feed, return_feed), (1000.0, 2000.0));
 }
 
 /// A Drill runs one feed, and a tap its pitch: the cutting feed gives no share of it.
@@ -221,12 +240,18 @@ fn a_drill_and_a_tap_keep_their_own_feeds() {
     }
 }
 
-/// A plunge feed over MCP: a quarter of the stated feed, and F300 at most, as before.
+/// The numbers of an agent that states a feed alone: a quick op on a profile, and Face to size,
+/// which starts at F300 down at most, as before.
 #[test]
-fn face_to_size_starts_with_a_plunge_feed_under_its_feed() {
+fn an_agent_that_states_a_feed_gets_its_plunge_feed() {
     let mut s = camcraft_app::mcp::Server::new();
     let mut call = |name: &str, args: Value| s.handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } })).expect("a response")["result"].clone();
     call("add_tool", json!({ "catalog": "EM-1000-4FL" }));
+    call("set_stock", json!({ "box": { "dx": 60.0, "dy": 60.0, "dz": 20.0 } }));
+    let quick = call("add_quick_op", json!({ "tool": "EM-1000-4FL", "recipe": { "shape": "rectangle", "width": 30.0, "height": 20.0 }, "params": { "feed": 200.0 } }));
+    assert_ne!(quick["isError"], json!(true), "{quick}");
+    let job = call("get_job", json!({}))["structuredContent"].to_string();
+    assert!(job.contains("\"plunge_feed\":50.0") && !job.contains("\"plunge_feed\":580.0"), "{job}");
     for (feed, want) in [(Some(200.0), 50.0), (None, 300.0), (Some(4000.0), 300.0)] {
         let mut args = json!({ "tool": "EM-1000-4FL", "stock": { "dx": 50.0, "dy": 50.0, "dz": 20.0 }, "top_z": 0.0, "final_z": -1.0, "stepdown": 0.5, "stepover": 5.0 });
         if let Some(f) = feed {

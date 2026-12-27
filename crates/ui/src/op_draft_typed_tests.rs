@@ -279,8 +279,9 @@ fn the_plunge_feed_follows_the_typed_feed_on_the_page() {
     assert_eq!(feeds(&state.op_ui.params), (1000.0, 250.0));
     state.discard_page_edits();
     assert_eq!(feeds(&state.op_ui.params), (203.0, 50.0));
-    let OpParams::Pocket { plunge_feed, .. } = &mut *state.op_ui.by_user() else { panic!("a pocket") };
-    *plunge_feed = 600.0;
+    if let OpParams::Pocket { plunge_feed, .. } = &mut *state.op_ui.by_user() {
+        *plunge_feed = 600.0;
+    }
     type_in(&mut state, "Feed", 100.0);
     state.sync_ops_ui();
     assert_eq!(feeds(&apply(&mut state).params), (100.0, 600.0), "typed");
@@ -337,4 +338,20 @@ fn the_line_on_a_material_does_not_say_what_the_tool_gives_more() {
     assert!(state.kept_words().is_none_or(|w| !w.contains("the tool gives")), "{:?}", state.kept_words());
     let op = live(&state, "Op");
     assert!(state.feed_notes("Op", &op).iter().any(|w| w.contains("the tool gives 6000 rpm")));
+}
+
+/// The return feed of a Trochoidal slot follows a speed and a feed that are typed on the page.
+#[test]
+fn the_return_feed_follows_on_the_page() {
+    let mut state = page(OpType::TrochoidalSlot, &[("T", mill(6.0, 4, 9500.0, 1800.0))]);
+    let numbers = |state: &State| if let OpParams::TrochoidalSlot { feed, plunge_feed, return_feed, .. } = &state.op_ui.params { (*feed, *plunge_feed, *return_feed) } else { panic!("a Trochoidal slot") };
+    for (speed, want) in [(2000.0, (378.0, 94.0, 756.0)), (9500.0, (1800.0, 450.0, 2400.0)), (1000.0, (189.0, 47.0, 378.0))] {
+        state.put_speed_in_draft(Some(speed));
+        assert_eq!(numbers(&state), want, "S{speed}");
+    }
+    if let OpParams::TrochoidalSlot { feed, .. } = &mut *state.op_ui.by_user() {
+        *feed = 80.0;
+    }
+    state.sync_ops_ui();
+    assert_eq!(numbers(&state), (80.0, 20.0, 160.0));
 }

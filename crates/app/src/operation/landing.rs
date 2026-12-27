@@ -201,8 +201,7 @@ pub(crate) fn follow(was: &Operation, now: &Operation, from: &Cut<'_>, to: &Cut<
     }
     origins::copy(&mut out.params, &now.params, Some(&given));
     // A lower cutting feed that the change states takes the feeds that are made from it down.
-    let made = |n: Number| now.origins.of(n) == Origin::Given && !given.iter().any(|w| w == n.name());
-    hold_to_share(&mut out.params, made);
+    hold_to_share(&mut out.params, |n| now.origins.of(n) == Origin::Given);
     out
 }
 

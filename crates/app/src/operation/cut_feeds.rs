@@ -9,12 +9,12 @@ use super::tool_seed::{PLUNGE_SHARE, RETURN_SHARE};
 /// feeds that nobody typed need no line here, because no number of them is stored: a ramp
 /// and a finish or a boundary pass run at the cutting feed, an entry plunge at the plunge
 /// feed, and a lead-in at a percentage of the cutting feed.
-pub(crate) const SHARES: [(Number, f64); 2] = [(Number::Plunge, PLUNGE_SHARE), (Number::Return, RETURN_SHARE)];
+const SHARES: [(Number, f64); 2] = [(Number::Plunge, PLUNGE_SHARE), (Number::Return, RETURN_SHARE)];
 
 /// No number of `p` that is `made` from the cutting feed is over its share of the cutting
 /// feed that `p` runs, rounded down. It only goes down. A Drill runs one feed, and a
 /// Thread the one that its tool states.
-pub(crate) fn hold_to_share(p: &mut OpParams, made: impl Fn(Number) -> bool) {
+pub(super) fn hold_to_share(p: &mut OpParams, made: impl Fn(Number) -> bool) {
     if matches!(p, OpParams::Drill { .. } | OpParams::Thread { .. }) {
         return;
     }
