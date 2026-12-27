@@ -270,13 +270,17 @@ mod probe;
 #[cfg(test)]
 mod probe_meridian_tests;
 mod rapids;
+mod rapids_capsule;
 // #9001: the shank and the holder on a lateral rapid.
-mod rapid_stack;
+mod rapid_shadow; mod rapid_stack;
 mod rapids_posed;
 mod rapids_radial;
 // #9289: the true circle of a round stock.
 mod round_stock;
 pub use round_stock::RoundStock;
+// #9335: the true round of a bar that lies on its side.
+mod round_bar;
+pub use round_bar::RoundBar;
 mod reach;
 // #4696: the points law (c) reads along a straight move.
 mod reach_points;
@@ -355,8 +359,8 @@ mod undercut;
 // #3679: the feed plunge depth law (d3).
 mod plunge_depth;
 // #5681: law (d4), descents into thin stock the prism footprint misses.
-mod thin_stock;
-pub use thin_stock::ThinStock;
+mod thin_stock; mod plunge_there;
+pub use {thin_stock::ThinStock, plunge_there::{PlungesThere, StockThere, feeds_straight_down}};
 // #5447: the ramp limit law (d5).
 mod ramp_limit;
 mod upright;

@@ -35,9 +35,9 @@ mod upright;
 pub use upright::entered_upright_body;
 #[path = "steps.rs"]
 mod steps;
+pub use steps::{carried_turns, suppressed_cuts_ahead, suppressed_cuts_carried_in};
 #[path = "round_rim.rs"]
 pub(super) mod round_rim;
-pub use steps::{suppressed_cuts_ahead, suppressed_cuts_carried_in};
 use steps::{all_segments, passed, skip_before, steps_of};
 
 use super::ahead::{all_ahead, Ahead};
@@ -269,7 +269,7 @@ pub(super) fn carried_body_bounds(
 ) -> Result<Option<(Bounds, Dexel)>, String> {
     let body = carried_body(world, chain, min_r, false)?;
     let held = round_rim::cut_side::applies(chain).then(|| round_rim::cut_side::held(&body)); // #9365
-    Ok(round_rim::bounds(world, chain, &body.dex, held, min_r, block).map(|b| (b, body.dex.clone())))
+    Ok(round_rim::bounds(world, chain, &[], &body.dex, held, min_r, block).map(|b| (b, body.dex.clone())))
 }
 
 /// The cells of `dex` that hold material, boxed and clamped to `block`.
@@ -338,7 +338,7 @@ pub fn carried_stock_body(
     // #9212: the body as each copy of a pattern folder has it.
     let chain = match super::copies::credited(world, name, setup, true)? {
         Credited::Whole(chain) => chain,
-        Credited::Copies(common, seen) => return Ok(body_of_copies(world, &common, &seen, tool_r)?.and_then(|(dex, held, min_r)| round_rim::bounds(world, &common, &dex, held, min_r, block).map(|b| (b, dex)))),
+        Credited::Copies(common, seen) => return Ok(body_of_copies(world, &common, &seen, tool_r)?.and_then(|(dex, held, min_r)| round_rim::bounds(world, &common, &seen, &dex, held, min_r, block).map(|b| (b, dex)))),
     };
     if !chain.crosses() {
         return Ok(None);
