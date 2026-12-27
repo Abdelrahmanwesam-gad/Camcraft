@@ -20,13 +20,29 @@ pub fn stock_grid(
     use crate::stock::StockShape;
     use crate::model;
 
-    let stock_name = crate::setup::stock_entity_name(world, setup);
-    let stock_e = model::find_by_name(world, &stock_name)
-        .ok_or_else(|| format!("no stock '{stock_name}' - the program sim judges material, not air"))?;
+    // #8681: an old copy is not the stock on the machine. Read the block this
+    // setup takes over, placed in this setup's frame. A copy that still matches
+    // stays on its own entity, so an unchanged document builds the same grid.
+    let (stock_e, at) = if super::route::copy_is_old(world, setup)
+        && let Some((origin, _, turn)) = crate::setup_stock::carried_origin_stock(world, setup)
+        && let Some(e) = crate::setup::stock_entity(world, Some(&origin))
+    {
+        let at = model::transform_of(world, &e).unwrap_or_default();
+        let placed = crate::schema::Location {
+            pos: transform_point(at.pos, turn.pos, turn.rot),
+            rot: crate::geometry::quat_mul(turn.rot, at.rot),
+        };
+        (e, placed)
+    } else {
+        let stock_name = crate::setup::stock_entity_name(world, setup);
+        let stock_e = model::find_by_name(world, &stock_name)
+            .ok_or_else(|| format!("no stock '{stock_name}' - the program sim judges material, not air"))?;
+        (stock_e, model::transform_of(world, &stock_e).unwrap_or_default())
+    };
     let shape = model::stock_def_of(world, &stock_e)
         .ok_or("the stock entity lost its shape")?;
     // #2177: a square-turned stock is its unturned twin; oblique refused.
-    let (shape, loc) = crate::stock_follow::sim_frame(&shape, model::transform_of(world, &stock_e).unwrap_or_default())?;
+    let (shape, loc) = crate::stock_follow::sim_frame(&shape, at)?;
     let axis = transform_point(crate::geometry::Point3::new(0.0, 0.0, 1.0), crate::geometry::Point3::ZERO, loc.rot);
     let laid = matches!(shape, StockShape::Cylinder { .. }) && axis.z.abs() < 0.5;
     let along_x = axis.x.abs() > 0.5;
@@ -113,6 +129,16 @@ pub fn stock_bounds(
     use crate::geometry::{Point3, transform_point};
     use crate::model;
     use crate::stock::StockShape;
+    // The same block `stock_grid` builds when the saved copy is old (#8681):
+    // the taken-over stock, in this setup's frame, not the copy.
+    if super::route::copy_is_old(world, setup)
+        && let Some((_, b, _)) = crate::setup_stock::carried_origin_stock(world, setup)
+    {
+        let finite = |q: Point3| q.x.is_finite() && q.y.is_finite() && q.z.is_finite();
+        if finite(b.min) && finite(b.max) && b.min.x <= b.max.x && b.min.y <= b.max.y && b.min.z <= b.max.z {
+            return Some((b.min, b.max));
+        }
+    }
     let stock_e = model::find_by_name(world, &crate::setup::stock_entity_name(world, setup))?;
     let shape = model::stock_def_of(world, &stock_e)?;
     let (shape, loc) = crate::stock_follow::sim_frame(&shape, model::transform_of(world, &stock_e).unwrap_or_default()).ok()?;

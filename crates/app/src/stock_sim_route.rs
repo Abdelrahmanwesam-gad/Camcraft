@@ -67,6 +67,12 @@ pub(crate) fn blocks_differ(world: &World, from: Option<&str>, to: Option<&str>)
     from.zip(to).is_some_and(|(from, to)| !old_copy::model_inside(world, from, to) && old_copy::differs(world, from, to))
 }
 
+/// Whether `setup` takes its stock over and the block it saved is not that
+/// stock now (#8681). The grid then reads the real block, in this setup's frame.
+pub(crate) fn copy_is_old(world: &World, setup: Option<&str>) -> bool {
+    old_copy::is_old(world, setup)
+}
+
 fn from_the_start(world: &World, name: &str) -> Option<Vec<String>> {
     if !old_copy::is_old(world, Some(name)) {
         return None;
