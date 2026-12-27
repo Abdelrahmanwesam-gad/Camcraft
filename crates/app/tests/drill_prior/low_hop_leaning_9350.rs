@@ -2,6 +2,7 @@
 //! can be between two of the slices that its outline is joined from, so a holder under that line went through metal and posted.
 //! Provenance: our own synthetic fixtures; the job of the issue.
 
+use camcraft_app::geometry::{Mesh, Triangle, cube};
 use camcraft_app::schema::Location;
 
 use super::*;
@@ -22,15 +23,35 @@ fn on_edge() -> Doc {
     leaning(full(100.0, 60.0, 60.0), 45.0, Point3::new(0.0, half * 0.5, 26.0 - half * 0.5))
 }
 
+/// A round of 100 mm length that lies along X. A corner of its mesh is at the front, so the mesh and the true round end there.
+fn lying(r: f64) -> Doc {
+    // Its own Z is along X, and its own X is along Y.
+    let at = Location { pos: Point3::new(-50.0, 0.0, 26.0), rot: [0.5; 4] };
+    let mut d = Doc::carrying(None, StockShape::Cylinder { diameter: 2.0 * r, height: 100.0 }, at);
+    d.activate("Setup1");
+    d
+}
+
+/// With a shallow cut along the top edge at Z`top`, far from the hop.
+fn ahead(mut d: Doc, top: f64) -> Doc {
+    let mut far = super::super::declared_over_9073::channel();
+    if let OpParams::Slot { a, b, width, clearance_z, top_z, bottom_z, .. } = &mut far {
+        (*a, *b, *width) = (Point2::new(-20.0, 0.0), Point2::new(20.0, 0.0), 8.0);
+        (*clearance_z, *top_z, *bottom_z) = (Height::fixed(OVER), Height::fixed(top), Height::fixed(top - 3.0));
+    }
+    d.add("Ahead", "Mill", SrcRef::Stock, far);
+    d
+}
+
 /// Over each stock here: a first rapid under the top has its own finding.
 const OVER: f64 = 200.0;
 
 fn refused(what: &str, mut d: Doc, holes: [Hole; 2]) {
-    is_refused(what, hop_from(&mut d, holes, OVER));
+    is_refused(what, hop_from(&mut d, holes, 12.0, OVER));
 }
 
 fn posts(what: &str, mut d: Doc, holes: [Hole; 2]) {
-    let (warns, _, posted) = hop_from(&mut d, holes, OVER);
+    let (warns, _, posted) = hop_from(&mut d, holes, 12.0, OVER);
     assert_eq!(warns, vec![], "{what}");
     assert!(posted.is_ok(), "{what}: {posted:?}");
 }
@@ -64,41 +85,90 @@ fn a_leaning_block_from_an_earlier_setup_is_read_in_the_same_way() {
     posts("0.3 mm clear", taken(), along(EDGE, -0.3));
 }
 
-/// A round of 100 mm length that lies along X. A corner of its mesh is at the front, so the mesh and the true round end there.
 #[test]
 fn a_holder_in_a_round_that_lies_holds_the_post() {
     for r in [20.0, 150.0] {
-        let lying = || {
-            // Its own Z is along X, and its own X is along Y.
-            let at = Location { pos: Point3::new(-50.0, 0.0, 26.0), rot: [0.5; 4] };
-            let mut d = Doc::carrying(None, StockShape::Cylinder { diameter: 2.0 * r, height: 100.0 }, at);
-            d.activate("Setup1");
-            d
-        };
         for deep in [0.1, 0.5] {
-            refused(&format!("radius {r}, {deep}"), lying(), along(r, deep));
+            refused(&format!("radius {r}, {deep}"), lying(r), along(r, deep));
         }
-        posts(&format!("radius {r}, 0.3 mm clear"), lying(), along(r, -0.3));
+        posts(&format!("radius {r}, 0.3 mm clear"), lying(r), along(r, -0.3));
     }
 }
 
-/// A shallow cut ahead along the top edge, far from the hop, changes neither answer.
+/// A cut ahead changes neither answer.
 #[test]
 fn an_operation_ahead_hides_no_strike_in_a_leaning_block() {
-    let cut = || {
-        let mut d = on_edge();
-        let mut far = super::super::declared_over_9073::channel();
-        if let OpParams::Slot { a, b, width, clearance_z, top_z, bottom_z, .. } = &mut far {
-            (*a, *b, *width) = (Point2::new(-20.0, 0.0), Point2::new(20.0, 0.0), 8.0);
-            (*clearance_z, *top_z, *bottom_z) = (Height::fixed(OVER), Height::fixed(69.0), Height::fixed(66.0));
+    for deep in [0.1, 2.5] {
+        refused(&format!("{deep}"), ahead(on_edge(), 69.0), along(EDGE, deep));
+    }
+    posts("0.3 mm clear", ahead(on_edge(), 69.0), along(EDGE, -0.3));
+}
+
+#[test]
+fn an_operation_ahead_hides_no_strike_in_a_round_that_lies() {
+    for r in [20.0, 150.0] {
+        for deep in [0.1, 0.5] {
+            refused(&format!("radius {r}, {deep}"), ahead(lying(r), 26.0 + r), along(r, deep));
         }
-        d.add("Ahead", "Mill", SrcRef::Stock, far);
+        posts(&format!("radius {r}, 0.3 mm clear"), ahead(lying(r), 26.0 + r), along(r, -0.3));
+    }
+}
+
+/// The same block as a model, turned 10 degrees about Z too, so that its edge is oblique to each lattice. The model is a part
+/// of the setup, so other laws can name the hop and the cut as well: the finding of the holder alone is read.
+#[test]
+fn a_leaning_block_from_a_model_is_read_across_the_lattice() {
+    let (s, c) = 10.0_f64.to_radians().sin_cos();
+    let turn = |(x, y): Hole| (c * x - s * y, s * x + c * y);
+    let place = |p: Point3| {
+        let k = std::f64::consts::FRAC_1_SQRT_2;
+        let (x, y) = turn((p.x, k * (p.y - p.z)));
+        Point3::new(x, y, k * (p.y + p.z) + 26.0)
+    };
+    let block = || {
+        let b = cube(Point3::new(-50.0, -30.0, -30.0), Point3::new(50.0, 30.0, 30.0));
+        let mesh = Mesh::from_facets(b.facets.iter().map(|t| Triangle::new(place(t.a), place(t.b), place(t.c))).collect::<Vec<_>>());
+        let mut d = Doc::carrying(Some(mesh), StockShape::FromModel { source: "blank".into() }, Location::default());
+        d.activate("Setup1");
         d
     };
-    for deep in [0.1, 2.5] {
-        refused(&format!("{deep}"), cut(), along(EDGE, deep));
+    let named = |mut d: Doc, deep: f64| {
+        let (warns, link, _) = hop_from(&mut d, along(EDGE, deep).map(turn), 12.0, OVER);
+        warns.iter().any(|w| matches!(w, Warning::ShankHit { at, .. } if *at == link))
+    };
+    for deep in [0.05, 0.1, 0.5, 2.5] {
+        assert!(named(block(), deep), "{deep}");
+        assert!(named(ahead(block(), 69.0), deep), "a cut ahead, {deep}");
     }
-    posts("0.3 mm clear", cut(), along(EDGE, -0.3));
+    assert!(!named(block(), -0.3), "0.3 mm clear");
+    assert!(!named(ahead(block(), 69.0), -0.3), "0.3 mm clear, a cut ahead");
+}
+
+/// An upright block in a 3+2 plane at A45 leans to the tool in the same way. A disc beside its widest line goes from level to
+/// level at rapid, and its holder starts 2 mm under that line. Its feeds and its first traverse have their own findings.
+#[test]
+fn an_upright_block_in_a_leaning_plane_is_read_to_its_edge() {
+    let lean = Tilt { basis_version: 1, a_deg: 45.0, b_deg: 0.0, origin: [0.0; 3] };
+    let frame = lean.frame().expect("frame");
+    let corners = [(-30.0, 0.0), (-30.0, 60.0), (30.0, 0.0), (30.0, 60.0)].map(|(y, z)| frame.to_local(Point3::new(0.0, y, z)));
+    let edge = corners.into_iter().max_by(|a, b| a.y.total_cmp(&b.y)).expect("a corner");
+    let low = edge.z - 14.0;
+    // The three rapids from level to level.
+    let named = |deep: f64| {
+        let mut d = leaning(full(100.0, 60.0, 60.0), 0.0, Point3::ZERO);
+        let mut params = disc_at(0.0, edge.y + 10.0 - deep);
+        if let OpParams::Circular { tilt, retract_z, clearance_z, top_z, bottom_z, .. } = &mut params {
+            (*tilt, *retract_z, *clearance_z) = (Some(lean), Some(Height::fixed(low)), Height::fixed(OVER));
+            (*top_z, *bottom_z) = (Height::fixed(low - 1.0), Height::fixed(low - 4.0));
+        }
+        d.add("Disc", "Short", SrcRef::Stock, params);
+        let warns = d.verdict().1;
+        [10, 19, 28].map(|link| warns.iter().any(|w| matches!(w, Warning::ShankHit { at, .. } if *at == link)))
+    };
+    for deep in [0.1, 1.0, 2.0] {
+        assert_eq!(named(deep), [true; 3], "{deep} mm in it");
+    }
+    assert_eq!(named(-0.3), [false; 3], "0.3 mm clear");
 }
 
 #[test]

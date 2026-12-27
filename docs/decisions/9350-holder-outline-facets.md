@@ -22,7 +22,8 @@ box there.
 - A union of the projected facets as a `Region`: many polygon operations for each stock, and an answer that is no more exact
   than the lattice that reads it.
 
-**Known limits.** `slice::project` has other callers with the same 16 slices. This change does not touch them. The mesh of a
+**Known limits.** `slice::project` has other callers with the same 16 slices. This change does not touch them. One is the
+rapid law of the cutter, which has the same error (#9360). The mesh of a
 round is inside the true circle (#9258, PR #9341), so a lying round is read to its mesh until that change is in.
 
 **Cost to change later.** Low: one module and one field of `StandingStock`. A change of the reading needs a new stamp word.
