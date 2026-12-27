@@ -27,9 +27,12 @@ an earlier setup left, and the operation does not show it.
   tilted turn, for a round stock that is on its side or is turned on it, and for a
   model stock that is not a box.
 - A wall that a cut left can stand up to half a cell past the box of the cells. A
-  plane that leans, or a rotary kind, reads that side. So this law moves the four
-  sides out by half a cell, inside the uncut block. The top is not moved. The price:
-  a clear start on such a plane can be held up to half a cell over the stock.
+  rotary kind reads the sides, and after a quarter turn a side can be the face that
+  Setup1 cut. So this law moves the four sides out by half a cell, inside the uncut
+  block. The top is not moved. The price: a clear rotary start can be held up to
+  half a cell over the stock. A 3+2 plane does not need this: on a turned part it is
+  refused at Generate, and with no turn a column that is cut through still counts,
+  so the box keeps its uncut sides.
 - A body that cannot be read keeps its uncut block: too much stock is the safe side.
 - The rest chain does not stop in a setup that only a probe runs in. The block of
   that setup stands uncut, so it is read as it is. When no operation runs in an
@@ -54,7 +57,7 @@ an earlier setup left, and the operation does not show it.
   body.
 - Half a cell is enough for a wall along an axis. Where two cuts leave a corner that
   is sharp in the plan view, the cells can end more than half a cell before its tip,
-  so a leaned plane or a rotary kind can still read that tip too short.
+  so a rotary kind can still read that tip too short.
 - A block that is only probed is read as the box round it. For a round bar and a
   rotary operation that is the corner of the box, which is over the bar: a clear
   start can be held.

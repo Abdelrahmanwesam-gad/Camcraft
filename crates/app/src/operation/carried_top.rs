@@ -106,7 +106,8 @@ fn is_upright_round(world: &World, setup: &str) -> bool {
 /// `bounds` with its four sides moved out `by` half a cell, inside `block`. A
 /// wall that a cut left can stand anywhere between the last cell centre that
 /// holds stock and the next one, so up to half a cell past the box of the cells.
-/// A leaned plane and a rotary read the sides. The top is not moved.
+/// A rotary kind reads the sides, and after a quarter turn a side can be a face
+/// that a cut left. The top is not moved.
 fn with_sides((lo, hi): Bounds, by: f64, (b0, b1): Bounds) -> Bounds {
     (
         Point3::new((lo.x - by).max(b0.x), (lo.y - by).max(b0.y), lo.z),
