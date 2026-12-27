@@ -177,3 +177,19 @@ fn the_rapid_down_after_a_lifted_traverse_stops_where_it_did() {
     });
     assert!(after_lift > 100, "rapids down from the lifted plane are read: {after_lift}");
 }
+
+/// Stock over the retract plane and lower than the plunge height is not in
+/// `material_top`. The wall arc reads it from `stock_top` and crosses at the
+/// plunge height over it. The lift stands between the two planes: it must not
+/// take the place of the higher one.
+#[test]
+fn the_lift_never_lowers_the_traverse_to_a_wall_arc() {
+    let (stock, tab_top) = (4.0, BOTTOM + TAB);
+    let p = params(Link::KeepDown, Some(Entry3D::Arc), 3.5, stock, FeedStart::Auto);
+    for (word, t) in paths(&p).into_iter().take(2) {
+        let to_whole = |i: usize| t.moves[i..].iter().find(|m| m.kind != MoveKind::Rapid && across(m)).is_some_and(|m| m.to.z > tab_top + 1e-6);
+        let planes: Vec<f64> = planes_after_tabs(&t).into_iter().filter(|&(i, _)| to_whole(i)).map(|(_, z)| z).collect();
+        assert!(!planes.is_empty(), "{word}: the second square starts after a tabbed level");
+        assert!(planes.iter().all(|&z| z >= stock + PLUNGE - 1e-6), "{word}: the traverse to the arc is at {planes:?}");
+    }
+}
