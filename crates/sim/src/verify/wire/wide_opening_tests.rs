@@ -3,8 +3,8 @@
 //! that ends exactly on the stock's edge.
 //! Provenance: our own fixtures.
 
-use super::hold_tests::{rect, square, tabbed_punch, walk, K, P};
-use super::*;
+use super::super::hold_tests::{rect, square, tabbed_punch, walk, K, P};
+use super::super::*;
 use crate::geo2d::Loop;
 
 /// The wire's offset from the middle of the 10 x 10 opening.
@@ -34,13 +34,23 @@ fn angles() -> impl Iterator<Item = f64> {
 /// The tabbed die cut of the 10 x 10 opening, its one tab (Y-1..1) on the
 /// side `s` (-1 left, 1 right), the whole job turned by `deg`.
 fn die(part: &Region, stock: &Region, s: f64, deg: f64) -> WireVerdict {
+    die_after(part, stock, s, deg, false)
+}
+
+/// [`die`]; `after`: the sections as `cut_sections` leaves them after an
+/// earlier cut that took nothing here (#8510).
+fn die_after(part: &Region, stock: &Region, s: f64, deg: f64, after: bool) -> WireVerdict {
     let main = [(-s * H, 0.0), (-s * H, H), (s * H, H), (s * H, 1.0), (s * H, H), (-s * H, H), (-s * H, -H), (s * H, -H), (s * H, -1.0)];
     let mut pts = turned_pts(&main, deg);
     pts.extend(turned_pts(&[(s * H, 1.0)], deg));
     let start = Point2::new(0.0, 0.0);
     let tp = walk(start, &pts);
     let (part, stock) = (turned(part, deg), turned(stock, deg));
-    let sections = [0.001, 6.0].iter().map(|&z| WireSection { z, part: part.clone(), stock: Some(stock.clone()) }).collect();
+    let material = after.then(|| part.union(&stock).expect("union"));
+    let removed = after.then(Region::empty);
+    let sections = [0.001, 6.0].iter()
+        .map(|&z| WireSection { z, part: part.clone(), stock: Some(stock.clone()), material: material.clone(), removed: removed.clone() })
+        .collect();
     judge(&WireJob {
         path: &tp,
         kerf_offset: K,
@@ -96,13 +106,18 @@ fn an_opening_wider_than_the_stock_is_judged_as_its_clip() {
 
 /// An opening model that reaches past the kerf too (a cut that leaves
 /// stock on the wall): the void between the kerf and the model's edge is
-/// not steel that joins the two ends. Before, each of these cuts held.
+/// not steel that joins the two ends. Before, each of these cuts held. An
+/// earlier wire cut on the plate changes nothing: the material that it
+/// leaves (#8510) has the void in it too.
 #[test]
 fn a_void_past_the_kerf_joins_nothing() {
     let stock = rect(-15.0, -4.9, 20.0, 4.9);
     for more in [0.001, 0.01, 0.05] {
         for deg in angles() {
-            assert_split(&die(&square(5.0 + more), &stock, -1.0, deg), &format!("model {more} past the kerf, turned by {deg}"));
+            for after in [false, true] {
+                let v = die_after(&square(5.0 + more), &stock, -1.0, deg, after);
+                assert_split(&v, &format!("model {more} past the kerf, turned by {deg}, after an earlier cut: {after}"));
+            }
         }
     }
 }

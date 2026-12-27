@@ -45,10 +45,17 @@ later, and the clipped edge then lies inside the kerf band, where the kerf
 law reads a false gouge.
 
 **Limits.** A steel strip a little wider than `TOUCH` still holds, as
-before: a least strip width is the width law of #8356. `cut_stock` moved to
-`prior.rs` without a change, because `slug.rs` was past 400 lines. Its kerf
-does not grow, and it can miss a split at an exact edge; that is a separate
-issue.
+before: a least strip width is the width law of #8356. The kerf of
+`cut_stock` (`cut_sections.rs`) does not grow, and it can miss a split at an
+exact edge; that is a separate issue.
+
+**After the merge of `main` with #8510.** #8510 gives each section the
+material that the earlier wire cuts leave of the model and the stock
+together. That material has the void of an opening in it. Thus the first
+reading of an opening takes the stock that the earlier cuts leave
+(`cut_stock`), and the second reading takes the material of #8510. The pin
+`a_void_past_the_kerf_joins_nothing` has the two cases. The tab steel check
+of #8510 does not change.
 
 **Cost to change later.** Small: one parameter of `scan` and two offsets. The
 pins are in `wide_opening_tests.rs`.

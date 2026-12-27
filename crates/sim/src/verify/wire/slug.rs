@@ -19,6 +19,12 @@
 //! enclosed region is cut free: a die's slug, or the punch itself).
 //! Our own code.
 
+#[path = "tab_steel.rs"]
+mod tab_steel;
+#[cfg(test)]
+#[path = "wide_opening_tests.rs"]
+mod wide_opening_tests;
+
 use super::passes::{widest, Pass};
 use super::{CutSide, Wire, WireFinding, WireJob, WireVerdict, SLUG_AREA_TOL};
 use crate::geo2d::{Loop, Point2, Region};
@@ -221,9 +227,10 @@ pub(super) fn kerf_hull(kerf: &Region) -> Result<Region, String> {
 /// ([`plate_at`]), so a tab that joins it only to steel the kerf and the
 /// stock's edge cut off holds nothing.
 ///
-/// `steel`: read the stock alone as the material (#9035), where the model
-/// is a die's opening; false reads the model and the stock together.
-fn scan(job: &WireJob<'_>, wire: &Wire, whole: Option<&Wire>, passes: &[Pass], opening: bool, steel: bool) -> Result<Scan, WireFinding> {
+/// `stock_alone`: read the stock (less the earlier cuts) as the material
+/// (#9035), where the model is a die's opening; false reads the model and
+/// the stock together.
+fn scan(job: &WireJob<'_>, wire: &Wire, whole: Option<&Wire>, passes: &[Pass], opening: bool, stock_alone: bool) -> Result<Scan, WireFinding> {
     let unreadable = |why: String| WireFinding::Unreadable(format!("the slug cannot be judged - {why}"));
     let kerf_at = |z: f64, material: &Region, stock: Option<&Region>| -> Result<(Region, Hold), String> {
         let mut kerf = kerf_of(wire, passes, z)?;
@@ -251,10 +258,31 @@ fn scan(job: &WireJob<'_>, wire: &Wire, whole: Option<&Wire>, passes: &[Pass], o
     let mut out = Scan { first: Vec::new(), flag: None, any: None, any_product: false, unanchored: None };
     let mut reported = false;
     for s in &job.sections {
-        let material = match &s.stock {
-            Some(st) if steel => Ok(st.clone()),
-            Some(st) => s.part.union(st),
-            None => Ok(s.part.clone()),
+        // #8510: use `s.material` (earlier cuts subtracted per-region from
+        // `part.union(stock)`) so untouched regions keep `main`'s verdict.
+        // Burnouts always keep `main`'s union so `Core` / `TabsDoNotHold` are
+        // still reported when remaining stock holds none of the part.
+        // #8510: when a tabbed cut runs after earlier cuts, refuse if the
+        // tab steel itself (flat-capped strip across the kerf, stopping at
+        // the ends of `main`'s endcaps) lost area to any earlier cut.
+        if !job.burnout
+            && let (Some(w), Some(removed)) = (whole, &s.removed)
+            && !removed.is_empty()
+            && s.material.as_ref().is_none_or(|m| !m.is_empty())
+        {
+            let steel = tab_steel::tab_steel(wire, w, passes, s.z).map_err(unreadable)?;
+            let lost = steel.intersect(removed).map_err(|e| unreadable(e.to_string()))?;
+            if lost.area() > 0.0 {
+                out.any = Some((s.z, centre(&lost)));
+                out.any_product = true;
+                return Ok(out);
+            }
+        }
+        let material = match (&s.material, &s.stock) {
+            (_, Some(st)) if stock_alone => Ok(st.clone()),
+            (Some(m), _) if !job.burnout => Ok(m.clone()),
+            (_, Some(st)) => s.part.union(st),
+            (_, None) => Ok(s.part.clone()),
         };
         let product = match (opening, &s.stock) {
             (false, _) => Ok(s.part.clone()),
@@ -303,6 +331,10 @@ fn scan(job: &WireJob<'_>, wire: &Wire, whole: Option<&Wire>, passes: &[Pass], o
             }),
         };
     }
+    // #8510: a closed cut for which no height had material frees nothing.
+    if !reported {
+        out.flag = job.sections.first().map(|s| WireFinding::NothingFreed { z: s.z });
+    }
     Ok(out)
 }
 
@@ -317,8 +349,8 @@ pub(super) fn judge(job: &WireJob<'_>, wire: &Wire, passes: &[Pass], opening: bo
         // An opening is judged on the steel first, then as model and stock
         // together: each reading can refuse (#9035).
         let readings: &[bool] = if opening { &[true, false] } else { &[false] };
-        for &steel in readings {
-            let s = match scan(job, &main, Some(wire), passes, opening, steel) {
+        for &stock_alone in readings {
+            let s = match scan(job, &main, Some(wire), passes, opening, stock_alone) {
                 Err(f) => return v.findings.push(f),
                 Ok(s) => s,
             };
