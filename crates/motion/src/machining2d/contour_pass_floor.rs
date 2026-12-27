@@ -57,6 +57,8 @@ pub(super) fn cut_above(p: &ContourParams, moves: &[Move], a: Point2, e: Point2,
 /// or has none of the setup's stock solid above that height, so the
 /// plunge meets at most one stepdown of stock; elsewhere the operation is
 /// refused by name. Always `true`: the tool stands on `e2` at `z`.
+/// Where only `stock_top` states the carried stock, the hop goes over it
+/// (#8596): `hop_z` can be under that stock, and the link crosses it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn lifted_dive(
     b: &mut PathBuilder,
@@ -78,6 +80,7 @@ pub(super) fn lifted_dive(
             e2.y
         ));
     }
+    let hop_z = if p.raw_stock_top() > p.entry_top() { super::contour_arc_lane::lift_plane(p, hop_z) } else { hop_z };
     super::contour_ring_link::ring_dive(b, p, e2, z, hop_z, asked, mat_top);
     true
 }

@@ -6,9 +6,9 @@
 //! depth band can start there, under Top Z (`contour_whole_reach`).
 //! Provenance: our own height-grid reading of the issue's pocket+island case.
 
-use super::{UNCUT_ABOVE, cut_above};
+use super::{UNCUT_ABOVE, cut_above, lifted_dive};
 use crate::approach::KEEP_DOWN_DIVE_REFUSAL;
-use crate::cl::{MoveKind, Toolpath};
+use crate::cl::{MoveKind, PathBuilder, Toolpath};
 use crate::geo2d::{Loop, Point2, Region};
 use crate::geometry::{Point3, Triangle, slice::slice};
 use crate::links::{Link, Links};
@@ -205,4 +205,32 @@ fn keep_down_links_the_rings_that_a_whole_model_starts_one_stepdown_under_the_st
     assert!(link(14.0), "the link at Z 14 stays down");
     let (at, deep) = deepest(&tp, &p, 50.0);
     assert!(deep <= p.stepdown + 0.05, "move {at} cuts {deep:.3} mm deep");
+}
+
+#[test]
+fn a_lifted_link_crosses_over_stock_that_stock_top_alone_states() {
+    // Stock to Z 5, the retract plane at Z 1. The column at `e2` is open to
+    // Top Z, so the dive to Z -2 is correct; the way to it is over the stock.
+    let (a, e2) = (Point2::new(0.0, -22.0), Point2::new(-8.0, -8.0));
+    let rapids = |material_top: Option<f64>| {
+        let mut p = params(5.0, 2.0, Entry3D::Ramp, None, 0.1);
+        p.links.approach.material_top = material_top;
+        let mut b = PathBuilder::new(Point3::new(e2.x, e2.y, p.clearance_z));
+        b.push(MoveKind::Feed, Point3::new(e2.x, e2.y, 0.0), Some(p.feed));
+        b.push(MoveKind::Feed, Point3::new(a.x, a.y, 0.0), Some(p.feed));
+        b.push(MoveKind::Feed, Point3::new(a.x, a.y, -2.0), Some(p.feed));
+        assert!(lifted_dive(&mut b, &p, e2, -2.0, 1.0, None, None));
+        assert!(!b.notes().iter().any(|n| n.starts_with(KEEP_DOWN_DIVE_REFUSAL)), "the column is open");
+        let of = |across: bool| {
+            let is = move |m: &&crate::cl::Move| m.kind == MoveKind::Rapid && ((m.from.x - m.to.x).abs() > 1e-6) == across;
+            b.moves().iter().filter(is).map(|m| m.from.z.min(m.to.z)).fold(f64::INFINITY, f64::min)
+        };
+        (of(true), of(false))
+    };
+    // Plunge height 2: over the stock by that much. The rapid down ends under
+    // the stock top, so the application reads the stock there (#1559).
+    let (across, down) = rapids(None);
+    assert!((across - 7.0).abs() < 1e-9 && down < 5.0, "across at {across}, down to {down}");
+    // Both values: the hop of the ring dive, as before.
+    assert!((rapids(Some(5.0)).0 - 7.0).abs() < 1e-9);
 }

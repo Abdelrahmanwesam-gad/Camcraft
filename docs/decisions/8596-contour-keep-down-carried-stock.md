@@ -11,6 +11,8 @@ On each other level, a level above must have fed the same way, at most one stepd
 
 The second case is for a whole-model contour. With less than one stepdown of carried stock, a ring of a later depth band starts one stepdown under the stock top, which is under Top Z (`contour_whole_reach::upper_levels`). No level above it cut there, and none is necessary. Without this case the link lifts, finds no opened column, and the operation is refused, although the link is correct.
 
+**Also decided:** A lifted link goes over the carried stock also where only `stock_top` states it (`contour_arc_lane::lift_plane`). The retract plane can be under that stock. The old deep feed must not become a rapid through the stock. A path with both values keeps its hop.
+
 **Relation to the old test:** Each link that passes now also passed before. The change can only lift a link or refuse an operation; it does not post a job that was refused.
 
 **Considered and dropped:**
