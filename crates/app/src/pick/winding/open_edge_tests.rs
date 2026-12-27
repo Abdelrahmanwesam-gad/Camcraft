@@ -24,7 +24,7 @@ fn other_diagonals(facets: &[Triangle]) -> Vec<Triangle> {
         let (own, next, last) = (f[i], f[(i + 1) % 3], f[(i + 2) % 3]);
         [Triangle::new(own, next, far), Triangle::new(own, far, last)]
     };
-    facets.chunks_exact(2).flat_map(quad).collect()
+    facets.as_chunks::<2>().0.iter().flat_map(|two| quad(two)).collect()
 }
 
 /// `facets` without those that lie wholly at `z`.
@@ -113,6 +113,15 @@ fn a_gap_is_found() {
     let mut bad = one;
     bad.push(Triangle::new(Point3::new(f64::NAN, 0.0, 0.0), Point3::ZERO, Point3::ZERO));
     assert!(open_at(&bad, TOL).is_some(), "a point that is not a number");
+}
+
+/// Each edge of this gap has three facets, so only the odd count shows it.
+#[test]
+fn a_gap_between_closed_blocks_is_found() {
+    let at = |x: f64, y: f64| cube(Point3::new(x, y, 0.0), Point3::new(x + 10.0, y + 10.0, 10.0)).facets.to_vec();
+    let around = [at(-10.0, 0.0), at(10.0, 0.0), at(0.0, -10.0), at(0.0, 10.0)].concat();
+    assert_eq!(open_at(&[around.clone(), at(0.0, 0.0)].concat(), TOL), None);
+    assert!(open_at(&[around, without(&at(0.0, 0.0), 10.0)].concat(), TOL).is_some());
 }
 
 #[test]
