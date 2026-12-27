@@ -1,0 +1,150 @@
+//! #9360: a low hop takes the CUTTER along the widest line of a stock that does not stand square to the tool. The outline of
+//! the stock is joined from slices and ends inside the metal there, so the hop read as air and the program posted.
+//! Provenance: our own synthetic fixtures; the job of the issue.
+
+use camcraft_app::schema::Location;
+
+use super::*;
+
+const EDGE: f64 = 30.0 * std::f64::consts::SQRT_2;
+/// Over each stock here: a first rapid under the top has its own finding.
+const OVER: f64 = 400.0;
+/// The hop, 2 mm under the widest line at Z26.
+const HOP: f64 = 24.0;
+
+fn standing(shape: StockShape, about_x: f64, pos: Point3, setup: &str) -> Doc {
+    let (s, c) = (about_x.to_radians() * 0.5).sin_cos();
+    let mut d = Doc::carrying(None, shape, Location { pos, rot: [s, 0.0, 0.0, c] });
+    d.activate(setup);
+    d
+}
+
+/// The block of the issue on its edge; its widest line is at Z26. Its own origin is the middle of its bottom.
+fn on_edge(setup: &str) -> Doc {
+    standing(full(100.0, 60.0, 60.0), 45.0, Point3::new(0.0, EDGE * 0.5, 26.0 - EDGE * 0.5), setup)
+}
+
+/// A hop at Z`tip` along the front of a stock that ends at Y`edge`, with the cutter `deep` mm in it. Of the tool only the
+/// holder is wider than the cutter, and it is 20 mm wide from 12 mm over the tip, or `slim`: as wide as the cutter.
+fn hop(d: &mut Doc, (edge, tip, deep): (f64, f64, f64), slim: bool) -> (Vec<Warning>, usize, Result<(), String>) {
+    let w = &d.world;
+    let holder_d = if slim { 6.0 } else { 20.0 };
+    let tool = Tool { diameter: 6.0, flute_len: 8.0, shank_d: 6.0, shank_len: 4.0, holder_d, holder_len: 25.0, ..catalog_tool("DR-0600") };
+    d.history.execute(w, AddTool::new(w, "Drill", tool).expect("tool"));
+    let mut params = drill(0.0, tip, 3.0);
+    if let OpParams::Drill { holes, clearance_z, .. } = &mut params {
+        *clearance_z = Height::fixed(OVER);
+        for (hole, x) in holes.iter_mut().zip([-61.0, 61.0]) {
+            hole.xy = Point2::new(x, edge + 3.0 - deep);
+        }
+    }
+    d.add("Drill1", "Drill", SrcRef::Entity("part".into()), params);
+    let tp = model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Drill1").expect("op")).expect("path");
+    let long = |m: &camcraft_app::cl::Move| m.kind == MoveKind::Rapid && (m.to.x - m.from.x).abs() > 20.0;
+    let link = tp.path.moves.iter().position(long).expect("a hole-to-hole rapid");
+    (tp.warnings.clone(), link, posting::post_setup_unwritten(&d.world).map(|_| ()).map_err(|e| format!("{e:?}")))
+}
+
+fn held(what: &str, (warns, link, posted): (Vec<Warning>, usize, Result<(), String>)) {
+    assert_eq!(warns, vec![Warning::RapidInStock { at: link }], "{what}");
+    assert!(posted.is_err_and(|e| e.contains(&format!("rapid move {link} travels through stock"))), "{what}");
+}
+
+fn clear(what: &str, (warns, _, posted): (Vec<Warning>, usize, Result<(), String>)) {
+    assert_eq!(warns, vec![], "{what}");
+    assert!(posted.is_ok(), "{what}: {posted:?}");
+}
+
+#[test]
+fn a_cutter_in_a_block_on_its_edge_holds_the_post() {
+    for setup in ["Setup1", "Setup2"] {
+        for deep in [0.1, 1.0, 2.0, 2.5, 3.0] {
+            held(&format!("{setup}, {deep}"), hop(&mut on_edge(setup), (EDGE, HOP, deep), false));
+        }
+        clear(&format!("{setup}, 0.3 mm clear"), hop(&mut on_edge(setup), (EDGE, HOP, -0.3), false));
+    }
+}
+
+/// 1 mm past the edge the metal ends at Z27. A hop at Z28 is over it, although the block goes up to Z68.
+#[test]
+fn a_hop_over_the_widest_line_still_posts() {
+    clear("over the metal", hop(&mut on_edge("Setup1"), (EDGE, 28.0, 1.0), false));
+}
+
+/// A block that also is turned about Z: no edge of it is along a slice or along an axis.
+#[test]
+fn a_block_that_leans_two_ways_holds_the_post() {
+    let turned = |deep: f64| {
+        let mut d = on_edge("Setup2");
+        let w = &d.world;
+        d.history.execute(w, AlignPartToSetup::angles(w, "Setup2", [0.0, 0.0, 30.0]).expect("turn"));
+        // The corner of the widest line at the front: X-50 Y`EDGE`, turned by 30 degrees one way or the other.
+        let stock = camcraft_app::setup_stock::effective_stock_facets(&d.world, Some("Setup2")).expect("stock");
+        let front = stock.iter().flat_map(|t| [t.a.y, t.b.y, t.c.y]).fold(f64::NEG_INFINITY, f64::max);
+        hop(&mut d, (front, HOP, deep), true)
+    };
+    held("1 mm in the corner", turned(1.0));
+    clear("0.3 mm clear", turned(-0.3));
+}
+
+/// A round of 100 mm length along X, with a corner of its mesh at the front.
+#[test]
+fn a_cutter_in_a_round_that_lies_holds_the_post() {
+    let lying = || {
+        let at = Location { pos: Point3::new(-50.0, 0.0, 26.0), rot: [0.5; 4] };
+        let mut d = Doc::carrying(None, StockShape::Cylinder { diameter: 300.0, height: 100.0 }, at);
+        d.activate("Setup1");
+        d
+    };
+    for deep in [0.1, 0.25, 1.0] {
+        held(&format!("{deep}"), hop(&mut lying(), (150.0, HOP, deep), true));
+    }
+    clear("0.3 mm clear", hop(&mut lying(), (150.0, HOP, -0.3), true));
+}
+
+#[test]
+fn an_upright_block_reads_as_before() {
+    let upright = || standing(full(100.0, 60.0, 60.0), 0.0, Point3::ZERO, "Setup1");
+    held("0.1 mm in it", hop(&mut upright(), (30.0, HOP, 0.1), true));
+    clear("0.1 mm clear", hop(&mut upright(), (30.0, HOP, -0.1), true));
+}
+
+/// An upright block of 100 x 60 x 60 in a plane that leans by 45 degrees is on its edge there too. A disc beside its widest
+/// line goes down at rapid to a Retract 4 mm under that line.
+#[test]
+fn a_rapid_down_in_a_leaning_plane_is_read_against_the_block() {
+    let lean = Tilt { basis_version: 1, a_deg: 45.0, b_deg: 0.0, origin: [0.0; 3] };
+    let frame = lean.frame().expect("frame");
+    // The four long edges of the block; the one that is farthest in Y of the plane is the widest line.
+    let edges = [(-30.0, 0.0), (30.0, 0.0), (30.0, 60.0), (-30.0, 60.0)].map(|(y, z)| frame.to_local(Point3::new(0.0, y, z)));
+    let wide = edges.into_iter().max_by(|a, b| a.y.total_cmp(&b.y)).expect("an edge");
+    let named = |deep: f64| {
+        let mut d = standing(full(100.0, 60.0, 60.0), 0.0, Point3::ZERO, "Setup1");
+        let w = &d.world;
+        let slim = Tool { diameter: 6.0, flute_len: 30.0, shank_d: 6.0, shank_len: 30.0, holder_d: 6.0, holder_len: 25.0, ..catalog_tool("EM-0600-4FL") };
+        d.history.execute(w, AddTool::new(w, "Slim", slim).expect("tool"));
+        // The path has a radius of 3 mm, so its first point is that far from the centre at most.
+        let mut params = disc_at(0.0, wide.y + 3.0 - deep);
+        if let OpParams::Circular { tilt, clearance_z, retract_z, top_z, bottom_z, .. } = &mut params {
+            (*tilt, *clearance_z) = (Some(lean), Height::fixed(OVER));
+            (*retract_z, *top_z, *bottom_z) = (Some(Height::fixed(wide.z - 4.0)), Height::fixed(wide.z - 5.0), Height::fixed(wide.z - 6.0));
+        }
+        d.add("Disc", "Slim", SrcRef::Entity("part".into()), params);
+        d.verdict().1.iter().any(|w| matches!(w, Warning::RapidInStock { .. }))
+    };
+    assert!(named(2.0), "the cutter goes down into the edge");
+    assert!(!named(-3.3), "the whole disc is clear of the block");
+}
+
+/// The path of a document that was saved before is out of date when the stock is made to lean.
+#[test]
+fn a_stock_that_is_made_to_lean_reads_stale() {
+    let mut d = standing(full(100.0, 60.0, 60.0), 0.0, Point3::ZERO, "Setup1");
+    clear("beside the upright block", hop(&mut d, (EDGE, HOP, 1.0), false));
+    assert!(d.fresh("Drill1"));
+    let (s, c) = 22.5_f64.to_radians().sin_cos();
+    let at = Location { pos: Point3::new(0.0, EDGE * 0.5, 26.0 - EDGE * 0.5), rot: [s, 0.0, 0.0, c] };
+    let w = &d.world;
+    d.history.execute(w, camcraft_app::commands::SetStock::new(w, full(100.0, 60.0, 60.0), at).expect("stock"));
+    assert!(!d.fresh("Drill1"));
+}

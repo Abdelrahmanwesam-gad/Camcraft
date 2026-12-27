@@ -38,6 +38,9 @@ mod copies;
 // #9212: copies on a stock that an earlier setup cut.
 #[path = "cut_carry_copies_9212.rs"]
 mod cut_carry;
+// #9360: the cutter along a stock that does not stand square to the tool.
+#[path = "cutter_leaning_9360.rs"]
+mod cutter_leaning;
 #[path = "trim_edited_9281.rs"]
 mod trim_edited;
 // #9281: each rapid of the whole tool at each copy.

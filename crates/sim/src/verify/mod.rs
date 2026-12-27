@@ -271,7 +271,7 @@ mod probe;
 mod probe_meridian_tests;
 mod rapids;
 // #9001: the shank and the holder on a lateral rapid.
-mod rapid_stack;
+mod rapid_stack; mod sliced_stock; pub use sliced_stock::outline_is_exact; // #9360: metal that the outline misses
 mod rapids_posed;
 mod rapids_radial;
 // #9289: the true circle of a round stock.

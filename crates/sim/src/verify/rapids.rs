@@ -54,6 +54,10 @@
 //! sampling bound above does not hold for it: each ring gets one more sample,
 //! toward the centre ([`RoundStock::toward`]), and the march one more station,
 //! the nearest to the centre. What remains is the gouge tolerance.
+//!
+//! The outline is joined from slices, and the widest line of a stock that leans
+//! or lies can be between two of them (#9360). Where the outline has no stock,
+//! a sample is read against the metal of the facets ([`super::sliced_stock`]).
 use super::laws::xy;
 use super::midpose;
 use super::probe::Cutter;
@@ -61,6 +65,7 @@ use super::rapids_posed::{self, PartIndex};
 use super::rapids_radial;
 use super::rest::Rest;
 use super::round_stock::RoundStock;
+use super::sliced_stock::SlicedStock;
 use super::types::{Mode, VerifyContext, Warning};
 
 use crate::cl::{MoveKind, Toolpath};
@@ -110,6 +115,11 @@ pub(super) fn rapids_in_stock(
         let mut part = PartIndex::new();
         let round = RoundStock::of(cx);
         let in_stock = |q: Point2| rest.in_stock(q) || round.is_some_and(|r| r.in_sliver(q));
+        let sliced = SlicedStock::of(cx);
+        // #9360: for a point past the outline, metal between the tip at `tip` and `below`, less the cuts before move `i`.
+        let past = |q: Point2, i: usize, tip: f64, below: f64| {
+            sliced.as_ref().is_some_and(|s| s.metal(q, tip, rest.surface_before(q, i).min(below)))
+        };
         for (i, m) in path.moves.iter().enumerate() {
             if m.kind != MoveKind::Rapid {
                 continue;
@@ -129,7 +139,8 @@ pub(super) fn rapids_in_stock(
                 // own earlier plunge, so it is acquitted by the cuts.
                 let down = m.to.z < m.from.z - cx.z_tol;
                 let under = |(q, rho): (Point2, f64)| {
-                    in_stock(q) && m.to.z + cutter.lift_at(rho) < rest.surface_before(q, i) - cx.z_tol
+                    let tip = m.to.z + cutter.lift_at(rho);
+                    if in_stock(q) { tip < rest.surface_before(q, i) - cx.z_tol } else { past(q, i, tip, m.from.z) }
                 };
                 if down && samples(a).any(under) {
                     warns.push(Warning::RapidInStock { at: i });
@@ -159,8 +170,10 @@ pub(super) fn rapids_in_stock(
             let marched = !above
                 && stations(a, b, d).is_none_or(|it| {
                     it.chain(round.map(|r| r.nearest_on(a, b))).any(|c| {
-                        samples(c)
-                            .any(|(q, rho)| in_stock(q) && low + cutter.lift_at(rho) < rest.surface_before(q, i))
+                        samples(c).any(|(q, rho)| {
+                            let tip = low + cutter.lift_at(rho);
+                            if in_stock(q) { tip < rest.surface_before(q, i) } else { past(q, i, tip, f64::INFINITY) }
+                        })
                     })
                 });
             let bad = marched || rest.hidden_along(a, b, low, d, i);
