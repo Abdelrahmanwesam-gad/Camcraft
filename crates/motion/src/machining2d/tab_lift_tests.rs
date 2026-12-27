@@ -98,6 +98,7 @@ fn the_plane_and_the_stock_are_the_stated_ones() {
     assert_eq!(plane(Approach { feed_start: FeedStart::AboveMaterial(1.0), ..ap }), Some((5.0, 0.0)));
     assert_eq!(plane(Approach { material_top: Some(22.0), ..ap }), Some((25.0, 22.0)));
     assert_eq!(plane(Approach { stock_top: Some(4.0), ..ap }), Some((9.0, 4.0)));
+    assert_eq!(plane(Approach { stock_top: Some(1.0), stay_down_top: Some(4.0), ..ap }), Some((9.0, 4.0)));
     assert_eq!(plane(Approach { stock_top: Some(-4.0), ..ap }), Some((5.0, 0.0)));
     assert_eq!(plane(Approach { stock_top: Some(4.0), material_top: Some(6.0), ..ap }), Some((11.0, 6.0)));
     assert_eq!(of(ap, 0), None);

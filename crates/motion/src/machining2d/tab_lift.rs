@@ -44,8 +44,10 @@ impl TabLift {
         let height = if ap.plunge_height.is_finite() { ap.plunge_height.max(0.0) } else { 0.0 };
         let stated = ap.feed_start.rapid_stop(height, entry, clearance).ok().flatten().filter(|z| z.is_finite());
         // Also the stock that is not stated as the material's top: it can stand
-        // here. To cross higher, and to feed down to it, is never wrong.
-        let stock = ap.stock_top.filter(|s| s.is_finite()).map_or(entry, |s| s.max(entry));
+        // here. To cross higher, and to feed down to it, is never wrong. So the
+        // read over the whole box counts too (#7370): a rapid across can leave
+        // the sweep of the cuts.
+        let stock = [ap.stock_top, ap.stay_down_top].into_iter().flatten().filter(|s| s.is_finite()).fold(entry, f64::max);
         let lift = Self {
             tab_top: bottom + tab_height,
             hop: retract.min(clearance),
