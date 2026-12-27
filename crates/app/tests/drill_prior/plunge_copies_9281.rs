@@ -4,7 +4,7 @@
 
 use camcraft_app::commands::{CreatePatternFolder, ImportModel, SetPatternInstanceEnabled, SetStock};
 use camcraft_app::drilling::CycleChoice;
-use camcraft_app::geometry::Mesh;
+use camcraft_app::geometry::{Mesh, Triangle};
 use camcraft_app::pattern_folder::folder_of_member;
 use camcraft_app::schema::{Location, PatternKind, PatternOrder};
 
@@ -184,16 +184,21 @@ fn a_copy_where_the_stock_is_cut_down_ahead_posts() {
 
 /// The block from a file with two facets that are turned.
 fn turned() -> Doc {
+    block_from(|facets| facets.iter_mut().take(2).for_each(|t| std::mem::swap(&mut t.b, &mut t.c)))
+}
+
+/// The block from a file with the facets that `spoil` leaves.
+fn block_from(spoil: impl Fn(&mut Vec<Triangle>)) -> Doc {
     let mut d = block_in("Setup1");
     let mut facets = camcraft_app::geometry::cube(Point3::new(-50.0, -20.0, 0.0), Point3::new(50.0, 20.0, 30.0)).facets.to_vec();
-    facets.iter_mut().take(2).for_each(|t| std::mem::swap(&mut t.b, &mut t.c));
+    spoil(&mut facets);
     let w = &d.world;
     d.history.execute(w, ImportModel::from_mesh("blank", Mesh::from_facets(facets)));
     d.history.execute(w, SetStock::new(w, StockShape::FromModel { source: "blank".into() }, Location::default()).expect("stock"));
     d
 }
 
-/// A block with two facets that are turned: it is no closed shell, so the box round it is read at a copy.
+/// A block with two facets that are turned, or with no top: it is no closed shell, so the box round it is read at a copy.
 #[test]
 fn a_stock_mesh_with_turned_facets_is_read_as_its_box() {
     let at = |y: f64| {
@@ -204,6 +209,11 @@ fn a_stock_mesh_with_turned_facets_is_read_as_its_box() {
     };
     assert_eq!(at(61.0), (0, 0), "copy 2 is 1 mm in front of the block");
     assert_eq!(at(31.0), (2, 0), "copy 2 goes into it");
+    // Without its top the mesh reads as air, or as its bottom. The box round it has the top.
+    let mut d = block_from(|facets| facets.retain(|t| [t.a, t.b, t.c].iter().any(|p| p.z < 30.0)));
+    d.add("Op", "Drill", part(), holes(30.0, 31.0, 31.0));
+    put_in_folder(&mut d, &["Op"], (BACK, 2, 30.0), PatternOrder::ByTool, &[]);
+    assert_eq!(named(&d, "Op").0, 2, "a block with no top");
 }
 
 /// What the law of the holder held before this reading stays held: it runs first, and this one only adds. A mesh that is no closed
