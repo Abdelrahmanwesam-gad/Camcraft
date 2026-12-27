@@ -19,6 +19,8 @@ mod real_bodies;
 mod seen;
 #[path = "skin.rs"]
 mod skin;
+#[path = "small_grip.rs"]
+mod small_grip;
 #[path = "spare.rs"]
 mod spare;
 #[path = "table.rs"]
