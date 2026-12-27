@@ -7,10 +7,31 @@
 
 use flecs_ecs::prelude::World;
 
+use crate::schema::Operation;
 use crate::setup;
 use crate::setup_stock::{StockSource, effective, has_declared_stock, previous, same_hold};
 use crate::stock_sim::carry::{Hop, hop};
 use crate::stock_sim::route::route;
+
+/// What one command does to the program. It is not in the world yet.
+pub(crate) enum ProgramStep {
+    /// The operation is in the program then, in this declared setup.
+    In(String, Option<String>),
+    /// The operation is not in the program then.
+    Out(String),
+}
+
+impl ProgramStep {
+    /// The operation `name` stands in the document as `op` then.
+    pub(crate) fn of(name: &str, op: &Operation) -> Self {
+        if op.suppressed { Self::Out(name.to_owned()) } else { Self::In(name.to_owned(), op.setup.clone()) }
+    }
+
+    fn name(&self) -> &str {
+        let (Self::In(name, _) | Self::Out(name)) = self;
+        name
+    }
+}
 
 /// The setups before `target` that the program enters, each one time, in
 /// program order. `None` when the program has no operation at all. A
@@ -19,18 +40,31 @@ use crate::stock_sim::route::route;
 /// so a cache of a carried height keeps it in its key.
 #[must_use]
 pub fn entered_before(world: &World, target: &str) -> Option<Vec<String>> {
-    let active = crate::active_program::active(world);
-    if active.is_empty() {
+    entered_after(world, target, None)
+}
+
+/// [`entered_before`] as it is after `step`.
+pub(crate) fn entered_after(world: &World, target: &str, step: Option<&ProgramStep>) -> Option<Vec<String>> {
+    let mut declared: Vec<Option<String>> = crate::active_program::active(world)
+        .into_iter()
+        .filter(|(name, _)| step.is_none_or(|s| s.name() != name))
+        .filter_map(|(_, e)| crate::model::operation_of(world, &e))
+        .map(|op| op.setup)
+        .collect();
+    if let Some(ProgramStep::In(_, setup)) = step {
+        declared.push(setup.clone());
+    }
+    if declared.is_empty() {
         return None;
     }
     let order = setup::names(world);
     let at = setup::rank(&order, Some(target));
-    let mut entered: Vec<String> = active
+    let mut entered: Vec<String> = declared
         .into_iter()
-        .filter_map(|(_, e)| crate::model::operation_of(world, &e))
-        .filter_map(|op| setup::effective(world, op.setup.as_deref()))
+        .filter_map(|s| setup::effective(world, s.as_deref()))
         .filter(|s| setup::rank(&order, Some(s.as_str())) < at)
         .collect();
+    entered.sort_by_key(|s| setup::rank(&order, Some(s.as_str())));
     entered.dedup();
     Some(entered)
 }

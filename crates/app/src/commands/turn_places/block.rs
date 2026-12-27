@@ -13,7 +13,7 @@ use super::tag::turn_with_setup;
 use super::{Changes, CommandError, Frame};
 use crate::schema::{Location, Operation};
 use crate::setup_align::{compose, inverse, stored};
-use crate::setup_stock::{self, StockSource};
+use crate::setup_stock::{self, ProgramStep, StockSource};
 use crate::stock::StockShape;
 use crate::{setup, setup_relative};
 
@@ -32,6 +32,9 @@ pub(in crate::commands) struct Next {
     /// The setup that goes away. The setup after it then stands behind another
     /// one, or is the first.
     pub(in crate::commands) gone: Option<String>,
+    /// The operation that comes into the program, leaves it or changes its setup.
+    /// The setup that it empties can be one that the walk then steps over.
+    pub(in crate::commands) program: Option<ProgramStep>,
 }
 
 impl Next {
@@ -70,12 +73,30 @@ impl Changes {
 
 /// How each block that a setup can cut stands there, against the block in the
 /// setup that has it. A block of its own is not turned.
-pub(super) fn turns_in(world: &World, declared: Option<&str>, next: &Next) -> Vec<Location> {
-    turns(&stops_in(world, declared, next))
+#[derive(Clone)]
+pub(super) struct Blocks {
+    stops: Vec<Stop>,
+    /// The one that the program cuts.
+    now: Option<Stop>,
 }
 
-fn turns(stops: &[Stop]) -> Vec<Location> {
-    stops.iter().map(|(_, turn)| *turn).collect()
+impl Blocks {
+    pub(super) fn of(world: &World, declared: Option<&str>, next: &Next) -> Self {
+        let stops = stops_in(world, declared, next);
+        let now = origin_of(world, declared, &stops, next).cloned();
+        Self { stops, now }
+    }
+
+    /// Whether a block stood here in a way in which none stands `after`, or the
+    /// reverse, or the block that the program cuts stands in another way. The two
+    /// lists can be equal while the program goes from one of the blocks to another.
+    fn turned(&self, after: &Self) -> bool {
+        let same = |x: &Stop, y: &Stop| setup_relative::same(Some(x.1), Some(y.1));
+        let missing = |a: &[Stop], b: &[Stop]| a.iter().any(|x| !b.iter().any(|y| same(x, y)));
+        missing(&self.stops, &after.stops)
+            || missing(&after.stops, &self.stops)
+            || self.now.as_ref().zip(after.now.as_ref()).is_some_and(|(x, y)| !same(x, y))
+    }
 }
 
 /// A setup that can have the block, and how the block stands in the setup of the
@@ -116,16 +137,15 @@ fn stops_in(world: &World, declared: Option<&str>, next: &Next) -> Vec<Stop> {
 }
 
 /// The setup of `stops` whose block the program cuts: the walk steps over a copy
-/// that the program does not enter, as `setup_stock::carried_origin` does. No step
-/// here changes an operation of another setup, so the world says what is entered.
-fn origin_of(world: &World, declared: Option<&str>, stops: &[Stop]) -> Option<String> {
-    let entered = setup_stock::entered_before(world, &setup::effective(world, declared)?);
+/// that the program does not enter, as `setup_stock::carried_origin` does.
+fn origin_of<'a>(world: &World, declared: Option<&str>, stops: &'a [Stop], next: &Next) -> Option<&'a Stop> {
+    let entered = setup_stock::entered_after(world, &setup::effective(world, declared)?, next.program.as_ref());
     let last = stops.len().checked_sub(1)?;
     let at = stops.iter().position(|(name, _)| entered.as_ref().is_none_or(|list| list.contains(name))).unwrap_or(last);
     let has_block = |name: &str| setup::stock_entity(world, Some(name)).is_some();
     // With no block behind the copies, the nearest copy is the block.
     let copy = stops[..at].iter().find(|(name, _)| has_block(name)).filter(|_| !has_block(&stops[at].0));
-    Some(copy.unwrap_or(&stops[at]).0.clone())
+    Some(copy.unwrap_or(&stops[at]))
 }
 
 /// Whether a turn of setups asks for a check of the operation, in the step of
@@ -140,11 +160,11 @@ pub(super) fn asks(world: &World, op: &Operation, name: &str, next: &Next) -> bo
 
 /// Whether the change turns the block under the operation, or puts another one
 /// there, and a fixture that the operation can cut stands still.
-fn block_changes(world: &World, op: &Operation, next: &Next) -> bool {
-    let declared = op.setup.as_deref();
-    let (before, after) = (stops_in(world, declared, &Next::default()), stops_in(world, declared, next));
-    let (Some(from), Some(to)) = (origin_of(world, declared, &before), origin_of(world, declared, &after)) else { return false };
-    turns_under(world, op, &turns(&before), &turns(&after)) || another(world, &from, &to, next) && on_block_of_fixture(world, op)
+pub(super) fn block_changes(world: &World, op: &Operation, next: &Next) -> bool {
+    let of = |next: &Next| Blocks::of(world, op.setup.as_deref(), next);
+    let (before, after) = (of(&Next::default()), of(next));
+    let (Some((from, _)), Some((to, _))) = (&before.now, &after.now) else { return false };
+    (before.turned(&after) || another(world, from, to, next)) && on_block_of_fixture(world, op)
 }
 
 /// Whether the setup `to` has another block than the setup `from`. An equal
@@ -157,14 +177,11 @@ fn another(world: &World, from: &str, to: &str, next: &Next) -> bool {
     from != to && (block(from) != block(to) || follows(from) || follows(to))
 }
 
-/// Whether a block that the operation can cut stood `before` in a way in which
-/// none stands `after`, or the reverse, while a fixture that the operation can cut
-/// stands still. With a part in one of its two stocks too, the places can stay as
-/// well. Each stop is read, not only the one of now: a suppression changes which
-/// one it is, and the setup of a moved operation counts as entered here.
-pub(super) fn turns_under(world: &World, op: &Operation, before: &[Location], after: &[Location]) -> bool {
-    let missing = |a: &[Location], b: &[Location]| a.iter().any(|x| !b.iter().any(|y| setup_relative::same(Some(*x), Some(*y))));
-    (missing(before, after) || missing(after, before)) && on_block_of_fixture(world, op)
+/// Whether a block turned under the operation ([`Blocks::turned`]) while a fixture
+/// that the operation can cut stands still. With a part in one of its two stocks
+/// too, the places can stay as well.
+pub(super) fn turns_under(world: &World, op: &Operation, before: &Blocks, after: &Blocks) -> bool {
+    before.turned(after) && on_block_of_fixture(world, op)
 }
 
 /// Whether the operation is on a block in the frame of its setup, and a fixture

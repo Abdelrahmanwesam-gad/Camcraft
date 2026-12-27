@@ -24,6 +24,7 @@ pub struct EditOperationParams {
     prev: Operation,
     next: Operation,
     review: crate::commands::turn_places::Review,
+    asked: crate::commands::turn_places::Asked,
 }
 
 impl EditOperationParams {
@@ -86,7 +87,7 @@ impl EditOperationParams {
             validate_spindle_rpm(world, &prev.tool, &prev.params, rpm)?;
         }
         let next = Operation { spindle_rpm, ..prev.clone() };
-        Ok(EditOperationParams { name: name.to_string(), review: Default::default(), prev, next })
+        Ok(EditOperationParams { name: name.to_string(), review: Default::default(), asked: Default::default(), prev, next })
     }
 
     /// Change only the coolant (#112): one undo unit, the parameters and
@@ -103,7 +104,7 @@ impl EditOperationParams {
             return Err(CommandError::Invalid(why.into()));
         }
         let next = Operation { coolant, ..prev.clone() };
-        Ok(EditOperationParams { name: name.to_string(), review: Default::default(), prev, next })
+        Ok(EditOperationParams { name: name.to_string(), review: Default::default(), asked: Default::default(), prev, next })
     }
 
     /// Change only the after-operation action (#110): one undo unit,
@@ -119,7 +120,7 @@ impl EditOperationParams {
             return Err(CommandError::Invalid(why.into()));
         }
         let next = Operation { after, ..prev.clone() };
-        Ok(EditOperationParams { name: name.to_string(), review: Default::default(), prev, next })
+        Ok(EditOperationParams { name: name.to_string(), review: Default::default(), asked: Default::default(), prev, next })
     }
 
     /// Suppress the operation, or bring it back (#110): one undo unit.
@@ -128,7 +129,9 @@ impl EditOperationParams {
     pub fn with_suppressed(world: &World, name: &str, suppressed: bool) -> Result<Self, CommandError> {
         let prev = Self::current(world, name)?;
         let next = Operation { suppressed, ..prev.clone() };
-        Ok(EditOperationParams { name: name.to_string(), review: Default::default(), prev, next })
+        // #8790: the setup can be empty then, or not empty any more.
+        let asked = crate::commands::turn_places::Asked::of(world, crate::setup_stock::ProgramStep::of(name, &next));
+        Ok(EditOperationParams { name: name.to_string(), review: Default::default(), asked, prev, next })
     }
 
     fn current(world: &World, name: &str) -> Result<Operation, CommandError> {
@@ -286,7 +289,7 @@ impl EditOperationParams {
             ..prev.clone()
         };
         let review = crate::commands::turn_places::Review::edit(world, name, &prev, &next);
-        Ok(EditOperationParams { name: name.to_string(), prev, next, review })
+        Ok(EditOperationParams { name: name.to_string(), prev, next, review, asked: Default::default() })
     }
 }
 
@@ -302,6 +305,7 @@ impl Command for EditOperationParams {
         if let Some(entity) = model::find_by_name(world, &self.name) {
             entity.entity_view(world).set(self.next.clone());
             self.review.write(world, &entity, true);
+            self.asked.write(world, true);
         }
     }
 
@@ -309,6 +313,7 @@ impl Command for EditOperationParams {
         if let Some(entity) = model::find_by_name(world, &self.name) {
             entity.entity_view(world).set(self.prev.clone());
             self.review.write(world, &entity, false);
+            self.asked.write(world, false);
         }
     }
 }

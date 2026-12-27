@@ -102,6 +102,9 @@ fn a_turn_of_a_setup_asks_by_the_block_that_the_program_cuts() {
             if off {
                 h.execute(&world, EditOperationParams::with_suppressed(&world, "Mid", true).expect("suppress"));
             }
+            // `Mid` gives another block, so it asks (`turn_equal_copies`). The user
+            // confirmed that: here only the turn is read.
+            entity(&world, "Cut").entity_view(&world).set(OperationMeta::default());
         }
         let (places, before) = (ends(&op_of(&world, "Cut")), block_of(&world, &last));
         h.execute(&world, AlignPartToSetup::angles(&world, turned, deg).expect("turn"));

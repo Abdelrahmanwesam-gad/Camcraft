@@ -2,10 +2,12 @@
 
 use flecs_ecs::prelude::World;
 
+use crate::commands::turn_places::Asked;
 use crate::commands::{Command, CommandError};
 use crate::model;
 use crate::schema::{Operation, OperationMeta};
 use crate::setup;
+use crate::setup_stock::ProgramStep;
 
 /// Move an operation into another setup (or into the implicit first
 /// position with `None`). The stamp is KEPT: resolved heights and the
@@ -20,6 +22,8 @@ pub struct SetOperationSetup {
     next_meta: OperationMeta,
     /// Target siblings whose positions the append pins (key, before, after).
     pinned: Vec<(String, OperationMeta, OperationMeta)>,
+    /// The other operations whose block the move turns (#8790).
+    asked: Asked,
 }
 
 impl SetOperationSetup {
@@ -79,6 +83,7 @@ impl SetOperationSetup {
             next_meta.order = Some(order);
         }
         Ok(SetOperationSetup {
+            asked: Asked::of(world, ProgramStep::of(op_name, &next)),
             name: op_name.to_string(),
             prev,
             next,
@@ -104,9 +109,11 @@ impl Command for SetOperationSetup {
             entity.entity_view(world).set(self.next.clone());
             entity.entity_view(world).set(self.next_meta.clone());
         }
+        self.asked.write(world, true);
     }
 
     fn invert(&self, world: &World) {
+        self.asked.write(world, false);
         if let Some(entity) = model::find_by_name(world, &self.name) {
             entity.entity_view(world).set(self.prev.clone());
             entity.entity_view(world).set(self.prev_meta.clone());

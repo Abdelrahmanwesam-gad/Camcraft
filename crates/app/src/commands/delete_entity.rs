@@ -96,6 +96,9 @@ pub struct DeleteEntity {
     /// #1094: the raw-stock-only marks naming this model (or ticked on
     /// this stock) die with it and come back with its undo.
     marks: super::stock_source_only::MarkDrops,
+    /// #8790: a deleted operation can turn the block of another one, as in
+    /// `DeleteOperation`.
+    asked: super::turn_places::Asked,
 }
 
 impl DeleteEntity {
@@ -150,6 +153,7 @@ impl DeleteEntity {
             fixture: crate::fixture::def_of(world, &entity),
             riders: crate::plate::mount::Unmounts::of(world, name),
             marks: super::stock_source_only::MarkDrops::of(world, name),
+            asked: super::turn_places::Asked::of(world, crate::setup_stock::ProgramStep::Out(name.to_owned())),
         })
     }
 }
@@ -165,6 +169,7 @@ impl Command for DeleteEntity {
         }
         self.riders.write(world, true);
         self.marks.write(world, true);
+        self.asked.write(world, true);
         if let Some(drop) = &self.member_drop {
             drop.write(world, true);
         }
@@ -175,6 +180,7 @@ impl Command for DeleteEntity {
 
     fn invert(&self, world: &World) {
         self.riders.write(world, false);
+        self.asked.write(world, false);
         if let Some(drop) = &self.member_drop {
             drop.write(world, false);
         }

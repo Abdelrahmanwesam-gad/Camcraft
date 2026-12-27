@@ -1,9 +1,8 @@
 # 8737 - an empty middle setup leaves what it received
 
-The last three entries of this file ("a block that the user set stops the
-walk", "one origin for the heights and the simulation" and "an old copy of
-another part keeps its question") describe the code. The entries before them are
-the history of the change: where they differ, the last three are correct.
+The entries from "a block that the user set stops the walk" to the end of this
+file describe the code. The entries before them are the history of the change:
+where they differ, the later ones are correct.
 
 ## #8737 - the carried origin is the setup the program last entered
 
@@ -524,3 +523,43 @@ changed here: a looser gate is a decision of its own.
 a chain with an operation on the old copy, a turn of a setup before it costs one
 confirmation that is not needed. The pins are in
 `tests/setup_align_hole_kinds/turn_old_copy_walk.rs`.
+
+## #8790 rework - the question also reads which block the program goes to
+
+**What was decided.** The entry before this one compares the turns of all the stops
+as two lists. That is not sufficient: a step can leave the two lists equal while the
+program goes from one stop to another one that stands turned.
+
+- **The stop of now.** Its turn before the step is compared with its turn after the
+  step, in addition to the lists (`Blocks::turned` in `turn_places/block.rs`). This
+  closes a link, an unlink and a turn of a setup between.
+- **A change of the program asks too.** A suppression, a delete, a move, a new
+  operation and a paste can make a setup empty, or not empty any more. Each of these
+  commands now puts the question on the operations whose block turns or is another
+  one (`turn_places/program.rs`). No place moves.
+- **Only the notes are written.** A move and a new operation also state the position
+  of the operations in the setup. A snapshot of all the data of an operation would
+  take that position back.
+- **The operation of the step itself.** When it leaves the program, nothing is asked
+  about it. When it comes back, that step asks. A move and a paste ask through
+  `Places::place`, which now compares the stop of now too.
+
+**Why.** Rows R1 to R4 of the pre-read of head c1c95ab2de, with a run: the setups
+between have equal copies, the block under the fixture turns, and nothing asks. In
+R4 (a suppression) the program posted with no message. No gate for an old copy
+helps, because the copies are equal.
+
+**Considered and dropped.**
+- *Name R4 as a limit*: it is the one row that posts with no message.
+- *Ask at each suppression in a setup before a fixture*: it asks also when the setup
+  keeps another operation, or when the block stands in the same way.
+- *Refuse the step*: a suppression is a usual step, and the places can be right.
+
+**What is not covered.** Three other steps can change which block is cut, and they
+put no question, as before this PR: another stock source of a setup, an edit of the
+stock of a setup, and another order of the setups.
+
+**What it would cost to change later.** One field in each of the six commands. A
+suppression that is taken back by a second suppression step, not by an undo, leaves
+one confirmation. The pins are in
+`tests/setup_align_hole_kinds/turn_equal_copies.rs`.

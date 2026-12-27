@@ -34,6 +34,7 @@ use crate::setup_relative;
 
 mod carried_origin;
 pub use carried_origin::entered_before;
+pub(crate) use carried_origin::{ProgramStep, entered_after};
 
 /// The stock a setup starts from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -5,11 +5,13 @@
 
 use flecs_ecs::prelude::World;
 
+use crate::commands::turn_places::Asked;
 use crate::commands::{Command, CommandError};
 use crate::model;
 use crate::operation::{OpParams, SrcRef};
 use crate::schema::{Location, Operation, OperationMeta, Toolpath};
 use crate::setup;
+use crate::setup_stock::ProgramStep;
 
 use super::gates::{area_gate, family_gate, heights_gate, infeed_plan_gate, name_gate, rotary_radial_gate, sinker_gate, slot_gate, tool_door, tool_gate, valid_src, wire_gate};
 
@@ -24,6 +26,8 @@ pub struct CreateOperation {
     meta: OperationMeta,
     /// Siblings whose positions were made explicit (before, after).
     reordered: Reordered,
+    /// The operations whose block the new one turns (#8790).
+    asked: Asked,
 }
 
 /// `(key, before, after)` for each sibling whose position an append pins.
@@ -226,6 +230,7 @@ impl CreateOperation {
             name: name.to_string(),
             meta: OperationMeta { order: Some(order), ..Default::default() },
             reordered,
+            asked: Asked::of(world, ProgramStep::In(name.to_owned(), setup.clone())),
             operation: Operation {
                 tool: tool.to_string(),
                 src,
@@ -255,9 +260,11 @@ impl Command for CreateOperation {
         };
         entity.entity_view(world).set(self.operation.clone());
         entity.entity_view(world).set(self.meta.clone());
+        self.asked.write(world, true);
     }
 
     fn invert(&self, world: &World) {
+        self.asked.write(world, false);
         if let Some(entity) = model::find_by_name(world, &self.name) {
             model::remove(world, &entity);
         }
@@ -273,6 +280,7 @@ pub struct PasteOperation {
     operation: Operation,
     meta: OperationMeta,
     reordered: Reordered,
+    asked: Asked,
 }
 
 impl PasteOperation {
@@ -321,6 +329,7 @@ impl PasteOperation {
         let (reordered, order) = append_position(world, context)?;
         Ok(Self {
             name: name.to_owned(),
+            asked: Asked::of(world, ProgramStep::of(name, &operation)),
             operation,
             meta: OperationMeta { order: Some(order), needs_review, ..Default::default() },
             reordered,
@@ -336,9 +345,11 @@ impl Command for PasteOperation {
             entity.entity_view(world).set(self.operation.clone());
             entity.entity_view(world).set(self.meta.clone());
         }
+        self.asked.write(world, true);
     }
 
     fn invert(&self, world: &World) {
+        self.asked.write(world, false);
         if let Some(entity) = model::find_by_name(world, &self.name) {
             model::remove(world, &entity);
         }
@@ -360,6 +371,7 @@ pub struct DeleteOperation {
     /// #7729: undo brings the imported probe measurements back with the
     /// operation (the `failure` precedent: the data leaves with it).
     probe_results: Option<crate::operation::ProbeResults>,
+    asked: Asked,
 }
 
 impl DeleteOperation {
@@ -379,6 +391,7 @@ impl DeleteOperation {
             member_drop: crate::commands::pattern_folder::MemberDrop::of(world, name),
             failure: crate::operation::failure_of(world, &entity),
             probe_results: crate::operation::probe_results_of(world, &entity),
+            asked: Asked::of(world, ProgramStep::Out(name.to_owned())),
         })
     }
 }
@@ -395,9 +408,11 @@ impl Command for DeleteOperation {
         if let Some(drop) = &self.member_drop {
             drop.write(world, true);
         }
+        self.asked.write(world, true);
     }
 
     fn invert(&self, world: &World) {
+        self.asked.write(world, false);
         if let Some(drop) = &self.member_drop {
             drop.write(world, false);
         }

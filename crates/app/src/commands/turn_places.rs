@@ -10,6 +10,7 @@ use crate::geometry::{Point3, quat_rotate_point, transform_point};
 use crate::operation::{OpParams, SrcRef};
 use crate::schema::{Location, Operation, OperationMeta};
 use crate::setup_align::{alignment, compose, inverse};
+use crate::setup_stock::ProgramStep;
 use crate::sketch_model::source_profiles;
 use crate::{model, setup};
 
@@ -26,6 +27,8 @@ mod body_moves;
 pub(crate) use body_moves::BodyMoves;
 mod block;
 pub(super) use block::{Link, Next};
+mod program;
+pub(super) use program::Asked;
 mod frame;
 use frame::{Frame, pose};
 mod holes;
@@ -57,7 +60,7 @@ pub struct Places {
     /// Where each body lay that the operation can cut.
     lay: bodies::Lay,
     /// How each block that its setup can cut stood there.
-    blocks: Vec<Location>,
+    blocks: block::Blocks,
     holes: holes::Recognised,
     shapes: shapes::Shapes,
 }
@@ -67,7 +70,7 @@ impl Places {
     pub fn copy(world: &World, op: &Operation) -> Self {
         let part = bodies::part_of(world, op, op.setup.as_deref());
         let pose = pose(world, op, &part);
-        Self { pose, part, lay: bodies::Lay::of(world, op), blocks: block::turns_in(world, op.setup.as_deref(), &Next::default()), holes: holes::Recognised::of(world, op), shapes: shapes::Shapes::of(world, op) }
+        Self { pose, part, lay: bodies::Lay::of(world, op), blocks: block::Blocks::of(world, op.setup.as_deref(), &Next::default()), holes: holes::Recognised::of(world, op), shapes: shapes::Shapes::of(world, op) }
     }
 
     /// Re-express a copy before validating it in the target setup.
@@ -95,7 +98,9 @@ impl Places {
             }
             asks |= tag::some_stay(world, op, &part);
         }
-        asks |= block::turns_under(world, op, &self.blocks, &block::turns_in(world, op.setup.as_deref(), &Next::default()));
+        // A move leaves the setup that it comes from.
+        let next = Next { program: Some(ProgramStep::of(name, op)), ..Next::default() };
+        asks |= block::turns_under(world, op, &self.blocks, &block::Blocks::of(world, op.setup.as_deref(), &next));
         if asks {
             bodies::ask(notes);
         }
