@@ -397,4 +397,4 @@ impl State {
 
 #[cfg(test)]
 #[path = "op_draft_tests.rs"]
-mod tests;
+pub(crate) mod tests;
