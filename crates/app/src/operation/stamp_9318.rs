@@ -1,10 +1,13 @@
 //! The scoped salt of #9318. The rapid law now finds a core that is thinner than
 //! the step of its march. A cache made before can hold such a rapid with a clean
 //! verdict, and the post reads the verdict of the cache. So it reads Stale once
-//! and cannot post before a regenerate. An op whose lowest rapid height
-//! ([`super::stamp_9001`]'s) is at or over the top of the stock never had such a
-//! rapid in question, and it keeps its stamp. So do the modes that the law does
-//! not read. An op whose heights or stock can not be read is salted.
+//! and cannot post before a regenerate. The height is that of
+//! [`super::stamp_9001`]: the lower plane of an upright Drill's rapids, and the
+//! bottom of each other kind. Clearance and Retract are no lower limit there: a
+//! hop past a tab, a start of a helix and a 3D link travel sideways under them.
+//! An op whose height is at or over the top of the stock never had such a rapid
+//! in question, and it keeps its stamp. So do the modes that the law does not
+//! read. An op whose heights or stock can not be read is salted.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #9001
 //! pattern); no vendor material.
 

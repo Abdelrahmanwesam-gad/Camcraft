@@ -28,9 +28,16 @@ repair in the law finds it for each operation, not for `Circular` only.
   this at three Retract heights.
 - **Stamp.** A path from before this change can have a clean verdict in its
   cache, and the post reads that verdict. `operation/stamp_9318.rs` makes such an
-  operation stale one time. An operation whose lowest rapid is at or over the
-  stock top keeps its stamp, and so do the radial, rotary and turning modes. If a
-  height or the stock can not be read, the operation is stale.
+  operation stale one time. A drill whose rapids stay at or over the stock top
+  keeps its stamp, and so do the radial, rotary and revolve modes. Each other
+  operation that cuts under the stock top is stale. Clearance and Retract are no
+  lower limit for a sideways rapid: a hop past a tab, the start of a helix and a
+  3D link go under them. If a height or the stock can not be read, the operation
+  is stale.
+- **Saved examples.** 45 stamps in 19 example projects are renewed. For each one,
+  the old stamp is the digest without this salt, so nothing else changed. The
+  paths and the programs are the same, and each example generates again with no
+  new finding. Five pinned stamps in three tests are renewed too.
 
 **Limit for the user.** The law reads the stock top of the setup. After a face
 cut, a Retract between the faced top and the raw top is held where a thin core is
@@ -56,6 +63,8 @@ the cut. The generation time did not change by more than 0.05 s.
 - No slack. Two passes that touch then read as a core, and correct jobs are held.
 - A pass at the limit of work. It is a silent answer that nobody proved.
 - A new stamp for each operation. It makes work stale that has no such rapid.
+- A stamp for operations with Retract or Clearance under the stock top only. It
+  misses the sideways rapids that go under the two planes.
 
 **Cost to change.** Small: one module in `sim`, one call in `rapids.rs`, one
 helper on `CutIndex` and one stamp module.
