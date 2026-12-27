@@ -15,14 +15,16 @@
 //!   exact and not a bound of the whole column: a slope and an edge that the two
 //!   stocks have in common give nothing.
 //!
-//! The two are closed shells with their facets outward. A carried stock that is
-//! none is given as no facet: then all of the declared block counts. A column
-//! with more facets than can be compared has the height of all that is declared
-//! in it.
+//! The two are closed shells with their facets outward. A declared block that is
+//! not surely closed is its solid outer box, as [`DeclaredGaps::of`] reads it
+//! (#9293). A carried stock that is no closed shell is given as no facet: then
+//! all of the declared block counts. A column with more facets than can be
+//! compared has the height of all that is declared in it.
 
-use super::declared_gaps::DeclaredGaps;
+use super::declared_gaps::{DeclaredGaps, bounds};
+use super::declared_layers::is_same;
 use super::dexel::Dexel;
-use crate::geometry::{Point3, Triangle};
+use crate::geometry::{Point3, Triangle, cube};
 
 /// Two surfaces nearer than this (mm) are one: over the noise of a moved block.
 const TOUCH: f64 = 1e-5;
@@ -42,16 +44,21 @@ type Square = [f64; 4];
 impl DeclaredGaps {
     /// The columns of `dex` whose square holds a part of `declared` that
     /// `carried` does not have, each with the top of the highest such part.
-    /// `None` without one. `go` is asked before each row, and its error ends the
-    /// reading.
+    /// `None` without one. `closed`: `declared` is surely closed. Else it reads as
+    /// its solid outer box, and the same mesh as `carried` has no such part, as in
+    /// [`Self::of`]. `go` is asked before each row, and its error ends the reading.
     ///
     /// # Errors
     /// A point that is not a finite number, a lattice with no columns, or the
     /// error of `go`.
-    pub fn touched(dex: &Dexel, declared: &[Triangle], carried: &[Triangle], go: impl Fn() -> Result<(), String>) -> Result<Option<Self>, String> {
-        if declared.iter().chain(carried).any(|t| ![t.a, t.b, t.c].iter().all(|p| p.is_finite())) {
-            return Err("a point of a stock is not a finite number".into());
+    pub fn touched(dex: &Dexel, declared: &[Triangle], closed: bool, carried: &[Triangle], go: impl Fn() -> Result<(), String>) -> Result<Option<Self>, String> {
+        let Some((lo, hi)) = bounds(declared)? else { return Ok(None) };
+        bounds(carried)?;
+        if !closed && is_same(declared, carried) {
+            return Ok(None);
         }
+        let outer = cube(lo, hi);
+        let declared = if closed { declared } else { &outer.facets[..] };
         let half = dex.cell * 0.5 - RIM;
         if dex.nx == 0 || dex.ny == 0 || !(half.is_finite() && half > 0.0) {
             return Err("the stock grid has no columns".into());

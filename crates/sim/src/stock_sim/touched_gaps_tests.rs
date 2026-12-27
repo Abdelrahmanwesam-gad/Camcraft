@@ -30,7 +30,7 @@ fn lattice() -> Dexel {
 /// The top of each column of the row of X4 to X5, along Y.
 fn along_y(declared: &[Triangle], carried: &[Triangle]) -> Vec<f64> {
     let dex = lattice();
-    DeclaredGaps::touched(&dex, declared, carried, || Ok(())).expect("readable").map_or_else(
+    DeclaredGaps::touched(&dex, declared, true, carried, || Ok(())).expect("readable").map_or_else(
         || vec![f64::NEG_INFINITY; dex.ny],
         |g| {
             let air = dex.with_tops(&vec![f64::NEG_INFINITY; dex.nx * dex.ny]);
@@ -55,9 +55,9 @@ fn a_rib_with_no_centre_in_it_is_read_at_its_height() {
     assert_eq!(only(&along_y(&over_the_line, &[])), [(4, 20.0), (5, 20.0)]);
     // On a base, as in the issue: the bounds of the rib alone would move the centres into it.
     let base = block([-5.0, -5.0, -5.0], [15.0, 15.0, 0.0]);
-    let part = [base.clone(), rib].concat();
+    let part = [base.clone(), rib.clone()].concat();
     assert_eq!(only(&along_y(&part, &base)), [(5, 20.0)]);
-    assert!(DeclaredGaps::of(&lattice(), &part, &base).expect("readable").is_none(), "the reading at the centres does not see it");
+    assert!(DeclaredGaps::of(&lattice(), &part, Some(&[base.clone(), rib]), &base).expect("readable").is_none(), "the reading at the centres does not see it");
 }
 
 #[test]
@@ -110,13 +110,30 @@ fn a_hollow_that_the_first_block_has_is_read() {
     assert_eq!(only(&along_y(&first, &full)), []);
 }
 
+/// #9293: a block that is not surely closed is its solid outer box, as in the reading at the centres. The facets of this one end at Z8 in
+/// the column that only its last 0.05 mm is in, and its box goes up to Z20.
+#[test]
+fn a_block_that_is_not_surely_closed_is_its_outer_box() {
+    let step = [block([-5.0, -20.0, 0.0], [15.0, 4.05, 8.0]), block([-5.0, -20.0, 8.0], [15.0, 2.0, 20.0])].concat();
+    let first = block([-5.0, -20.0, 0.0], [15.0, 4.0, 20.0]);
+    let read = |closed: bool, carried: &[Triangle]| {
+        let dex = lattice();
+        let air = dex.with_tops(&vec![AIR; dex.nx * dex.ny]);
+        let gaps = DeclaredGaps::touched(&dex, &step, closed, carried, || Ok(())).expect("readable");
+        gaps.map(|g| g.fill(&air, Ok).expect("one grid")).map(|d| (0..dex.ny).map(|j| d.top_at(4 + j * dex.nx)).collect::<Vec<_>>())
+    };
+    assert_eq!(read(true, &first).map(|r| only(&r)), Some(vec![(4, 8.0)]), "surely closed: its facets");
+    assert_eq!(read(false, &first).map(|r| only(&r)), Some(vec![(4, 20.0)]), "not surely closed: its box");
+    assert_eq!(read(false, &step), None, "the same mesh");
+}
+
 #[test]
 fn what_cannot_be_read_is_an_error_and_never_air() {
     let bad = vec![Triangle::new(Point3::new(f64::NAN, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0), Point3::new(0.0, 1.0, 0.0))];
     let good = block([0.0; 3], [5.0; 3]);
-    let of = |a: &[Triangle], b: &[Triangle]| DeclaredGaps::touched(&lattice(), a, b, || Ok(()));
+    let of = |a: &[Triangle], b: &[Triangle]| DeclaredGaps::touched(&lattice(), a, true, b, || Ok(()));
     assert!(of(&bad, &good).is_err() && of(&good, &bad).is_err());
-    assert!(DeclaredGaps::touched(&lattice(), &good, &[], || Err("stopped".into())).is_err());
+    assert!(DeclaredGaps::touched(&lattice(), &good, true, &[], || Err("stopped".into())).is_err());
     assert!(of(&[], &good).expect("no stock").is_none());
 }
 
@@ -135,7 +152,7 @@ fn random_blocks_agree_with_the_answer_for_two_boxes() {
             ([x, y, z], [x + next(0.05, 6.0), y + next(0.05, 6.0), z + next(0.5, 15.0)])
         };
         let (s, f) = (a_block(), a_block());
-        let gaps = DeclaredGaps::touched(&dex, &block(s.0, s.1), &block(f.0, f.1), || Ok(())).expect("readable");
+        let gaps = DeclaredGaps::touched(&dex, &block(s.0, s.1), true, &block(f.0, f.1), || Ok(())).expect("readable");
         let air = dex.with_tops(&vec![AIR; dex.nx * dex.ny]);
         let read = gaps.map_or_else(|| air.clone(), |g| g.fill(&air, Ok).expect("one grid"));
         for k in 0..dex.nx * dex.ny {
