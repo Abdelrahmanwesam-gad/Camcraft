@@ -7,9 +7,10 @@
 use super::drills::{Drilled, drilled, through};
 use super::places::{change, circular, core, folder, touch};
 use super::*;
-use camcraft_app::commands::{EditOperationParams, ReorderOperation};
+use camcraft_app::commands::{ActivateSetup, CreateSetup, EditOperationParams, ReorderOperation, SetSetupStockSource};
 use camcraft_app::operation::OpStatus;
 use camcraft_app::schema::PatternKind;
+use camcraft_app::setup_stock::StockSource;
 
 fn row(spacing: f64) -> PatternKind {
     PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing }
@@ -154,4 +155,57 @@ fn a_copy_whose_shank_hangs_past_the_plate_has_the_raw_stock_beside_it() {
             assert!(why.contains("the shank (Ø8.0)") && why.contains("Z22.000"), "{why}");
         }
     }
+}
+
+/// "Low" in Setup1, and the Circular in Setup2 that starts from what Setup1 leaves. The probe stands at the end of Setup1, or at the
+/// start of Setup2.
+fn carried(probe_first_setup: bool, slot: Option<u8>) -> (World, History) {
+    let (world, mut h) = lowered(OpType::Circular, |_| {}, 0.0, 0.0);
+    let p = model::operation_of(&world, &model::find_by_name(&world, OP).expect("op")).expect("op").params;
+    h.execute(&world, camcraft_app::commands::DeleteEntity::new(&world, OP).expect("delete"));
+    h.execute(&world, CreateSetup::new(&world, Some("Setup1"), None).expect("Setup1"));
+    if probe_first_setup {
+        touch(&world, &mut h, slot);
+    }
+    h.execute(&world, CreateSetup::new(&world, Some("Setup2"), Some("Setup1")).expect("Setup2"));
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("carried"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+    if !probe_first_setup {
+        touch(&world, &mut h, slot);
+    }
+    h.execute(&world, CreateOperation::new(&world, OP, EM10, SrcRef::Entity(PART.into()), p).expect("create"));
+    (world, h)
+}
+
+/// A probe that sets the work offset after a cut of an earlier setup, on each side of the change of setup, and a cut there that the
+/// program does not make: the ladder starts at the raw stock, and each switch makes the path out of date.
+#[test]
+fn a_carried_cut_before_a_probe_lowers_no_stock() {
+    let status = |world: &World| operation::status_of(world, &model::find_by_name(world, OP).expect("op"));
+    let set = |world: &World, slot: Option<u8>| {
+        let e = model::find_by_name(world, "Touch").expect("probe");
+        let mut op = model::operation_of(world, &e).expect("probe");
+        let OpParams::Probe { set_wcs, .. } = &mut op.params else { panic!("a probe") };
+        *set_wcs = slot;
+        e.entity_view(world).set(op);
+    };
+    for first in [true, false] {
+        let (world, mut h) = carried(first, None);
+        let what = format!("the probe in setup {}", if first { 1 } else { 2 });
+        let (_, arc) = starts(generated(&world, &mut h, true), &what);
+        assert!(arc < 20.5, "{what}: the cut of Setup1 lowers the ladder: Z{arc}");
+        assert_eq!(status(&world), OpStatus::Ok);
+        set(&world, Some(0));
+        assert_eq!(status(&world), OpStatus::Stale, "{what} sets the offset");
+        let (feed, arc) = starts(generated(&world, &mut h, true), &what);
+        assert!(feed >= 26.0 && arc >= 20.9, "{what}: the zero moved after the cut: Z{feed}, Z{arc}");
+        set(&world, None);
+        assert_eq!(status(&world), OpStatus::Stale, "{what} sets the offset no more");
+    }
+    let (world, mut h) = carried(true, None);
+    path_of(generated(&world, &mut h, true), "the cut of Setup1 is made");
+    h.execute(&world, EditOperationParams::with_suppressed(&world, "Low", true).expect("suppress"));
+    assert_eq!(status(&world), OpStatus::Stale, "the cut of Setup1 is suppressed");
+    let (feed, arc) = starts(generated(&world, &mut h, true), "suppressed in Setup1");
+    assert!(feed >= 26.0 && arc >= 20.9, "the cut of Setup1 is suppressed: Z{feed}, Z{arc}");
 }

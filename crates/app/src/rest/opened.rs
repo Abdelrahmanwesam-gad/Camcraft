@@ -3,8 +3,8 @@
 //! #9212), which reads the stock and the drills at each place. This only takes
 //! away: a suppressed operation cuts nothing, a move with a pose of its own is
 //! not along the axis of an upright hole, a probe that sets the work offset
-//! moves all that was cut before it, and a copy that stands past the edge of
-//! the plate of the first place has the raw stock.
+//! moves all that was cut before it, in an earlier setup too, and a copy whose
+//! tool reaches past the edge of the plate of the first place has the raw stock.
 //!
 //! One function reads the program, `Inputs::of`. The answer and the stamp are
 //! both made from it, so nothing drives a path that is not in its stamp.
@@ -15,7 +15,8 @@ use std::hash::Hasher;
 
 use flecs_ecs::prelude::World;
 
-use super::ahead::{Ahead, ahead_of, digest_of};
+use super::across::chain_of;
+use super::ahead::{Ahead, ahead_of, all_ahead, digest_of};
 use super::copies::{Placing, V, near};
 use super::pilots::{DrillAhead, drills_at_each_place};
 use crate::geometry::Point3;
@@ -26,8 +27,9 @@ use crate::operation::OpParams;
 struct Inputs {
     /// The operations ahead in the setup, and for each one if a probe after it sets a work offset.
     ahead: Vec<(Ahead, bool)>,
-    /// An operation of the program stands before such a probe.
-    moved: bool,
+    /// The stock that was lowered ahead does not count: an operation of the program stands before such a probe, or a cut on record
+    /// is suppressed. The setups that the stock is carried through count too.
+    raw: bool,
     /// The copies of the operation and of the ones ahead; none for one place.
     placing: Option<Placing>,
 }
@@ -39,17 +41,28 @@ impl Inputs {
             let op = model::find_by_name(world, &a.name).and_then(|e| model::operation_of(world, &e));
             op.is_some_and(|op| !op.suppressed && matches!(op.params, OpParams::Probe { set_wcs: Some(_), .. }))
         };
-        let probes: Vec<bool> = ahead.iter().map(zero).collect();
-        let last = probes.iter().rposition(|p| *p).unwrap_or(0);
-        let moved = ahead.iter().zip(&probes).take(last).any(|(a, probe)| !a.suppressed && !probe);
+        let last_probe = |ops: &[Ahead]| ops.iter().rposition(zero).unwrap_or(0);
+        // What was cut does not stand where it was planned, or the program does not cut it.
+        let out_of_place = |ops: &[Ahead]| {
+            ops[..last_probe(ops)].iter().any(|a| !a.suppressed && !zero(a)) || ops.iter().any(|a| a.cut && a.suppressed)
+        };
+        let raw = out_of_place(&ahead) || out_of_place(&carried_in(world, name, setup));
+        let last = last_probe(&ahead);
         let ahead = ahead.into_iter().enumerate().map(|(i, a)| (a, i < last)).collect();
-        Self { ahead, moved, placing: Placing::of(world, name) }
+        Self { ahead, raw, placing: Placing::of(world, name) }
     }
+}
 
-    /// What was cut ahead stands where it was planned, and the program cuts it.
-    fn in_place(&self) -> bool {
-        !self.moved && !self.ahead.iter().any(|(a, _)| a.cut && a.suppressed)
+/// The program ahead from the first operation of the setup that the stock starts in, where the stock comes from another setup. The
+/// chain itself leaves the probes out. With a carry that is refused, all that is ahead counts.
+fn carried_in(world: &World, name: &str, setup: Option<&str>) -> Vec<Ahead> {
+    let chain = chain_of(world, name, setup, false);
+    if chain.as_ref().is_ok_and(|c| !c.crosses()) {
+        return Vec::new();
     }
+    let mut all = all_ahead(world, name, false);
+    let start = chain.ok().and_then(|c| all.iter().position(|a| a.setup.as_deref() == c.origin())).unwrap_or(0);
+    all.split_off(start)
 }
 
 /// The program ahead of one operation. The default is no drill.
@@ -68,12 +81,11 @@ impl Opened {
     #[must_use]
     pub fn of(world: &World, name: &str, setup: Option<&str>) -> Self {
         let read = Inputs::of(world, name, setup, true);
-        let raw = !read.in_place();
         let copies = read.placing.iter().flat_map(|p| p.own.iter().map(|(_, c)| *c)).filter(|c| !near(*c, [0.0; 3])).collect();
         let drills = read.ahead.into_iter().filter(|(a, before)| !before && !a.suppressed).map(|(a, _)| a).collect();
         let mut places = drills_at_each_place(read.placing.as_ref(), drills);
         places.iter_mut().flatten().for_each(|d| d.moves.retain(|m| m.axis.is_none() && m.rotary.is_none()));
-        Self { places, copies, raw }
+        Self { places, copies, raw: read.raw }
     }
 
     /// The grid of the program ahead tells the stock in the box of `reach` round `c` at each place. It has the cells of the plate of
@@ -96,15 +108,15 @@ impl Opened {
     }
 }
 
-/// All of [`Inputs`] into the stamp. The digest of an operation ahead has the signature of its path, which is its moves; one that cut
-/// nothing gives nothing to the answer but its share in `moved`.
+/// All of [`Inputs`] into the stamp. The digest of an operation ahead has the signature of its path, which is its
+/// moves; one that cut nothing gives nothing to the answer but its share in `raw`.
 pub(crate) fn write(world: &World, name: &str, setup: Option<&str>, h: &mut std::hash::DefaultHasher) {
     let read = Inputs::of(world, name, setup, false);
     let put = |places: &[V], h: &mut std::hash::DefaultHasher| {
         h.write_usize(places.len());
         places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
     };
-    h.write_u8(u8::from(read.moved) + 2 * u8::from(read.placing.is_some()));
+    h.write_u8(u8::from(read.raw) + 2 * u8::from(read.placing.is_some()));
     if let Some(p) = &read.placing {
         put(&p.own.iter().map(|(_, c)| *c).collect::<Vec<V>>(), h);
     }
