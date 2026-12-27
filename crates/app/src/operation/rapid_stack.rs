@@ -114,13 +114,14 @@ impl TrueStock {
 }
 
 /// Is a point found that is in the solid `a` and in `b` moved by `v`? `false`
-/// is no proof that there is none.
+/// is no proof that there is none. Two that meet by a rounding step of the pitch
+/// stand beside each other (#9402).
 pub(super) fn share_a_point(a: &[Triangle], b: &[Triangle], v: [f64; 3]) -> bool {
     let ends = |f: &[Triangle]| crate::setup_align::bounds(f.iter().flat_map(|t| [t.a, t.b, t.c]));
     let (Some(p), Some(q)) = (ends(a), ends(b)) else { return false };
     let lo = [p.min.x.max(q.min.x + v[0]), p.min.y.max(q.min.y + v[1]), p.min.z.max(q.min.z + v[2])];
     let hi = [p.max.x.min(q.max.x + v[0]), p.max.y.min(q.max.y + v[1]), p.max.z.min(q.max.z + v[2])];
-    if (0..3).any(|k| lo[k] + SAME >= hi[k]) {
+    if (0..3).any(|k| lo[k] + crate::rest::PITCH_STEP >= hi[k]) {
         return false;
     }
     // The middle first; no point is on a plane of symmetry.

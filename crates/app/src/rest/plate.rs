@@ -1,7 +1,8 @@
 //! The plate that a copy of a pattern folder stands on with the first place (#9212), and what the blocks of the other copies fill
 //! past its edge (#9270).
 //!
-//! A copy that is as far away as the stock is wide has a block of its own. A nearer copy stands on the plate of the first place, for
+//! A copy that is as far away as the stock is wide has a block of its own, also when the pitch is that width rounded
+//! ([`PITCH_STEP`], #9402). A nearer copy stands on the plate of the first place, for
 //! two blocks beside each other are at least one block apart along an axis. After an earlier setup that proves nothing, and the reader
 //! asks `rest::one_part` too (#9319). Past the edge of the plate a copy meets nothing, but for the block of another copy: a copy
 //! between two blocks that touch stands on the two of them.
@@ -26,9 +27,26 @@ pub(super) struct Plate {
     bottom: f64,
 }
 
-/// The shift is shorter than the block along each axis.
+/// A pitch that is short of the width of the block by no more than this (mm) is that width, rounded (#9402): 1.5748 in for 40 mm. It is
+/// half a thousandth of an inch, the most that a width loses when it is typed with three decimals. Two blocks are then the likely
+/// meaning, and they stand beside each other. One number for each reader that asks for one block.
+pub(crate) const PITCH_STEP: f64 = 0.0127 + SAME;
+
+/// How much shorter than the block the shift is, along the axis where that is less.
+fn short_by(at: V, block: Rect) -> f64 {
+    (block[1] - block[0] - at[0].abs()).min(block[3] - block[2] - at[1].abs())
+}
+
+/// The shift is shorter than the block along each axis, and by more than a rounding step.
 pub(super) fn in_one_block(at: V, block: Rect) -> bool {
-    at[0].abs() < block[1] - block[0] - SAME && at[1].abs() < block[3] - block[2] - SAME
+    short_by(at, block) > PITCH_STEP
+}
+
+/// For a stamp: can [`PITCH_STEP`] change what a reader says of the shift? In the frame of a tilted tool a step along an axis can be
+/// the square root of 3 times as long here. The height is not asked, so a shift along Z always can.
+pub(super) fn a_step_short(at: V, block: Rect) -> bool {
+    let short = short_by(at, block);
+    at[2] != 0.0 || short > 1e-9 && short <= 1.75 * PITCH_STEP
 }
 
 /// The part of `block` that `block` moved by `v` fills.
@@ -92,6 +110,29 @@ mod tests {
         assert_eq!(parts(-30.0, &[-60.0]), [[-50.0, 50.0, 10.0, 20.0], [-50.0, 50.0, -20.0, -10.0]], "20 mm of air between them");
         assert_eq!(parts(0.0, &[-40.0]), [BLOCK], "the first place sees its own block");
         assert!(plate(-40.0, &[-40.0]).is_none(), "a block of its own");
+    }
+
+    #[test]
+    fn a_pitch_a_rounding_step_under_the_width_is_two_blocks() {
+        for (pitch, one, asked) in [
+            (40.0, false, false),
+            (40.0 - 1e-7, false, true),
+            (1.574_803 * 25.4, false, true),
+            (1.5748 * 25.4, false, true),
+            (40.0 - 0.0127, false, true),
+            (40.0 - 0.0128, true, true),
+            (39.9, true, false),
+            (20.0, true, false),
+            (40.1, false, false),
+        ] {
+            assert_eq!(in_one_block([0.0, -pitch, 0.0], BLOCK), one, "{pitch}");
+            assert_eq!(plate(-pitch, &[]).is_some(), one, "{pitch}");
+            assert_eq!(a_step_short([0.0, -pitch, 0.0], BLOCK), asked, "{pitch}");
+        }
+        let x = 100.0 - 0.005;
+        assert!(!in_one_block([x, 0.0, 0.0], BLOCK) && a_step_short([x, 0.0, 0.0], BLOCK), "along X");
+        assert!(!a_step_short([x, 50.0, 0.0], BLOCK), "clear along Y");
+        assert!(a_step_short([0.0, 0.0, 5.0], BLOCK), "along Z");
     }
 
     #[test]

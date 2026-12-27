@@ -102,6 +102,9 @@ pub(crate) fn write_ahead(world: &World, name: &str, setup: Option<&str>, h: &mu
     }
     let Ok(chain) = chain_of(world, name, setup, false) else { return h.write(b"the program ahead is refused") };
     let placing = Placing::of_each(world, name);
+    if !skip_step() && super::others::a_step_under_the_width(world, &placing, name, setup, &chain) {
+        h.write(b"a-rounding-step-under-the-width-9402");
+    }
     chain.term(world, h);
     let put = |places: Vec<V>, h: &mut std::hash::DefaultHasher| {
         h.write_usize(places.len());
@@ -117,5 +120,64 @@ pub(crate) fn write_ahead(world: &World, name: &str, setup: Option<&str>, h: &mu
             put(places(world, &a.name), h);
         }
         h.write_u8(0xfe);
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test seam: digest as a document saved before #9402 did.
+    static SKIP_STEP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn skip_step() -> bool {
+    SKIP_STEP.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+const fn skip_step() -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::{AddTool, CreateOperation, CreatePatternFolder, History, SetStock};
+    use crate::operation::{OpType, SrcRef, seed_params};
+    use crate::schema::{Location, PatternKind};
+    use crate::stock::StockShape;
+
+    /// Does the word of #9402 move the digest of "Op"? The folder has `member` in it, 3 copies `pitch` apart along Y, on a stock that
+    /// is 40 mm wide there.
+    fn moved(shape: StockShape, member: &str, pitch: f64) -> bool {
+        let world = crate::world::new_world();
+        let mut h = History::default();
+        let mill = crate::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0800-4FL").map(|(_, t)| t).expect("end mill");
+        h.execute(&world, AddTool::new(&world, "EM8", mill).expect("tool"));
+        h.execute(&world, SetStock::new(&world, shape, Location::default()).expect("stock"));
+        for name in ["Op", "Later"] {
+            h.execute(&world, CreateOperation::new(&world, name, "EM8", SrcRef::Stock, seed_params(OpType::Face.ordinal())).expect("operation"));
+        }
+        let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: pitch };
+        h.execute(&world, CreatePatternFolder::new(&world, &kind, Default::default(), &[member.to_owned()]).expect("folder"));
+        let digest = |before: bool| {
+            SKIP_STEP.with(|c| c.set(before));
+            let mut d = std::hash::DefaultHasher::new();
+            write_ahead(&world, "Op", None, &mut d);
+            SKIP_STEP.with(|c| c.set(false));
+            d.finish()
+        };
+        digest(true) != digest(false)
+    }
+
+    #[test]
+    fn a_pitch_a_rounding_step_under_the_width_reads_stale_once() {
+        let block = || StockShape::Box { dx: 100.0, dy: 40.0, dz: 30.0 };
+        for member in ["Op", "Later"] {
+            for (pitch, stale) in [(1.5748 * 25.4, true), (1.574_803 * 25.4, true), (40.0, false), (39.9, false), (20.0, false), (0.5 * 1.5748 * 25.4, true)] {
+                assert_eq!(moved(block(), member, pitch), stale, "{member}, {pitch}");
+            }
+        }
+        assert!(moved(StockShape::Cylinder { diameter: 40.0, height: 30.0 }, "Op", 20.0), "no proof for a round stock");
     }
 }

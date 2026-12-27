@@ -10,8 +10,8 @@ use flecs_ecs::prelude::{EntityViewGet, World};
 
 use super::across::{Chain, chain_of};
 use super::ahead::Ahead;
-use super::copies::{Placing, V, near, turned, turns_after};
-use super::plate::in_one_block;
+use super::copies::{MOST_COPIES, Placing, V, near, sub, turned, turns_after};
+use super::plate::{Rect, a_step_short, in_one_block};
 use crate::stock_sim::CarryTurn;
 
 /// `a` is in the program with a path, so a block can stand at each of its places. `Ahead::cut` is less: it is false too for a tool that
@@ -41,9 +41,29 @@ pub(crate) fn places_of_others(world: &World, name: &str, setup: Option<&str>) -
     if p.no_others() {
         return Ok(Vec::new());
     }
-    let chain = chain_of(world, name, setup, false)?;
-    let ahead = cut_ahead(&p, &chain, &turns_after(&chain), |a| shows(world, a));
-    Ok(elsewhere(&p, ahead.into_iter().map(|(v, _)| v).chain(shown_later(world, &p, name, &chain)).collect()))
+    Ok(shown_by_all(world, &p, name, &chain_of(world, name, setup, false)?))
+}
+
+fn shown_by_all(world: &World, p: &Placing, name: &str, chain: &Chain) -> Vec<V> {
+    let ahead = cut_ahead(p, chain, &turns_after(chain), |a| shows(world, a));
+    elsewhere(p, ahead.into_iter().map(|(v, _)| v).chain(shown_later(world, p, name, chain)).collect())
+}
+
+/// The box of the stock of `own`, where that setup has a box of its own: x0, x1, y0, y1.
+fn own_box(world: &World, own: Option<&str>, chain: &Chain) -> Option<Rect> {
+    let own = Some(own).filter(|s| !chain.crosses() && !crate::setup_stock::uses_carried_stock(world, *s))?;
+    crate::stock_sim::stock_box_xy(world, own).map(|(x0, x1, y0, y1)| [x0, x1, y0, y1])
+}
+
+/// For the stamp: can a path that was made before #9402 have a verdict that took two blocks for one? So it is where two places are
+/// a rounding step nearer than the block is wide. For a stock that is no box of the setup's own there is no proof, and it can.
+pub(super) fn a_step_under_the_width(world: &World, p: &Placing, name: &str, setup: Option<&str>, chain: &Chain) -> bool {
+    let Some(block) = own_box(world, crate::setup::effective(world, setup).as_deref(), chain) else { return true };
+    let own: Vec<V> = std::iter::once([0.0; 3]).chain(p.own.iter().map(|(_, c)| *c)).collect();
+    // More copies than that are not read one by one, and what is not read is held.
+    let read = if p.own.len() > MOST_COPIES { &[] } else { own.as_slice() };
+    shown_by_all(world, p, name, chain).iter().any(|v| a_step_short(*v, block))
+        || read.iter().enumerate().any(|(i, a)| read[..i].iter().any(|b| a_step_short(sub(*a, *b), block)))
 }
 
 /// The places where the operations after `name` in its setup cut, those of the other folders, and where `name` is not cut itself (#9299).
@@ -60,8 +80,7 @@ pub(super) fn shown_later(world: &World, p: &Placing, name: &str, chain: &Chain)
     let setup_of = |op: &crate::schema::Operation| crate::setup::effective(world, op.setup.as_deref());
     let Some(own) = ops.next().and_then(|(_, e)| crate::model::operation_of(world, &e)).map(|op| setup_of(&op)) else { return Vec::new() };
     let here = ops.filter(|(_, e)| crate::model::operation_of(world, e).is_some_and(|op| !op.suppressed && setup_of(&op) == own));
-    let own_box = Some(own.as_deref()).filter(|s| !chain.crosses() && !crate::setup_stock::uses_carried_stock(world, *s));
-    let plate = own_box.and_then(|s| crate::stock_sim::stock_box_xy(world, s)).map(|(x0, x1, y0, y1)| [x0, x1, y0, y1]);
+    let plate = own_box(world, own.as_deref(), chain);
     let on_the_first = |v: &V| v[2] == 0.0 && plate.is_some_and(|b| in_one_block(*v, b));
     elsewhere(p, here.flat_map(|(n, _)| p.places_in_others(&n).to_vec()).filter(|v| !on_the_first(v)).collect())
 }

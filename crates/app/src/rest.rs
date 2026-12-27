@@ -74,7 +74,7 @@ pub(crate) use others::places_of_others;
 pub(crate) mod pilots;
 mod one_part; mod plan; mod plate;
 pub(crate) use plan::{SharedCuts, cut_before};
-pub(crate) use one_part::{OnePart, write_ahead};
+pub(crate) use one_part::{OnePart, write_ahead}; pub(crate) use plate::PITCH_STEP;
 mod cuts_there;
 pub(crate) use cuts_there::CutsThere;
 pub use plan::prior_plan;
