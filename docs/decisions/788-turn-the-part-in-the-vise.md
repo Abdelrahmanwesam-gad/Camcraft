@@ -31,12 +31,19 @@
   stock is changed on the setup page. So a program can post, or be held, where it was not before: the vise closes on the
   new stock. A document that names no setup does the same.
 - **Who placed it is on record.** Each placement by the program (the fit of a new vise, "Put the part in the vise",
-  parallels under the stock, a turn, a follow) writes down what stands then (`fitted` in the file, `vise_print::Fit`): the
-  place, the sizes and the very mesh of the vise and of what is between its jaws, and the surface of the stock. A typed
-  opening or place, a turn of the vise, a locate, and a move or a deletion of its parallels drop the record in the same
-  step, so a number that is typed back does not bring the following back. An undo does, and so does a new placement by the
-  program. The numbers are compared too, for a door that does not know of the record (an import, a script). A file from
-  before has no record: its vises stay.
+  parallels under the stock, a turn, a follow) writes on the vise what stands then (`fitted` in the file,
+  `vise_print::Fit::Vise`): a number for this vise, the place, the sizes and the very mesh of the vise and of what is
+  between its jaws, and the surface of the stock. A typed opening or place, a turn of the vise, a locate, an import over
+  it, and a move or a deletion of the steel in it end that placement in the same step, so a number that is typed back
+  does not bring the following back. An undo does, and so does a new placement by the program. The numbers are compared
+  too, for a door that does not know of the record (a script). A file from before has no record: its vises stay.
+- **An imported shape gets no record.** "Put the part in the vise" moves a vise with another mesh as before. Nobody
+  knows how that shape holds, so the page has no good word on it and it follows nothing.
+- **Whose the parallels are is written on them** (`vise_print::Fit::Steel`), by the step that makes them: the number of
+  the vise that they were made for, and how they stood. No step writes that mark on a thing that stood there before. So
+  bars of the user with the same place and the same sizes are the user's: bars that stood there before the vise, a pair
+  that was deleted and made again, a pair from the fixture library. The mark is saved with the pair, and the undo of a
+  deletion brings it back with the pair. A move, another size or an import by the user ends it for good.
 - **The stock is never refused for a vise.** A vise that cannot hold the new stock stays, the status line says why, and
   the seat check of #8378 holds the post. MCP `set_stock` and scripts move no fixture.
 - **A step is tried out on a twin of the document first** (`document_copy::twin`, `commands/rehearsal.rs`), and judged
@@ -49,8 +56,9 @@
   jaws does not say what carries it. Then the page has the numbers of the vise and the words of the check, and no more.
 - **A vise with nothing in it takes no part in a turn.** Two vises that hold one part are judged together.
 - **Only what the program put into a vise goes with it.** A turn, a follow and "Above the jaws" move or take out only the
-  parallels that are on the record of this vise. Other steel between the jaws or at their ends, and parallels that a second
-  vise has too, stop the step by name. "Put the part in the vise" is the step of the seat check: it moves the parallels in
+  parallels with the mark for this vise. Other steel between the jaws or at their ends, parallels that a second vise has
+  too, and a pair that is the stock of a setup, stop the step by name. The pair is taken out with the delete that the user
+  has, so nothing goes that a stock or an operation names. "Put the part in the vise" is the step of the seat check: it moves the parallels in
   the vise, as before, and takes nothing out.
 - **The machine table.** When the vise ends below the table, or a height can take it there, the field says so with the
   words of the parallels dialog. The line of a step says it too. It is a warning, as in that dialog.
@@ -61,12 +69,16 @@
   "Open to stock" stands there while the stock asks for another opening.
 - **A stock that a vise holds only turned** is offered "Turn the part 90 degrees and place" in the vise dialog: one undo
   step. The dialog says where the vise then stands, from the step itself, or why the step is refused. A stock that it
-  holds neither way names the smallest listed vise that does.
+  holds neither way names the smallest listed vise that can be placed on the stock as it stands. Each one is tried out
+  as "Choose" and "Place" put it there.
+- **A sentence on a hold comes from the seat check of the state that it speaks of** (`seat_check::facts`), or it is not
+  said. That goes for the line of the last step too, for what the stock lay on before, and for the vise dialog.
 
 **Dropped.** A word on the hold of a stock from a model or of a machined stock: it needs a new geometry of what carries
 the part. A refit of the vise by each turn of the part, also from the older rows and MCP: a client that turns the part
-does not expect a fixture to move. A mark (yes or no) for a fitted vise: each door that moves something would have to
-clear it, and one that forgets writes over a placement of the user. A copy of the document through the project file: it
+does not expect a fixture to move. A mark alone (yes or no) for a fitted vise: each door that moves something would
+have to clear it, and one that forgets writes over a placement of the user. So the numbers are compared too. Numbers alone
+to say whose a pair is: two pairs can be equal. A copy of the document through the project file: it
 costs a save and an open for each click. A note under Cut Z of a Face that reaches the jaws: it is a row of the operation page.
 
 **Cost to change later.** Small: the commands `vise_refit`, `vise_follow`, `vise_raise` and `vise_turn_place`, and their rows.

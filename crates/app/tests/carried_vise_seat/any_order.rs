@@ -4,26 +4,31 @@
 //! fixtures share a space that did not before; a step that is refused or only planned
 //! leaves the saved file as it was, byte for byte.
 //! The shadow here is its own: it writes down what CamCraft placed at the time, strikes it
-//! out at each touch of the user, and asks no record of the document. So: only what is in
-//! the shadow goes along, moves or is taken out, and a good word stands only on a vise in
-//! the shadow that holds a plain box and has no finding.
+//! out at each touch of the user, and asks no record of the document. Bars are in it from the
+//! step that made them, for one vise. So: only a vise, and bars in the shadow, move with a
+//! step or are taken out, whatever equal bars stand there; and a good word stands only on a
+//! vise in the shadow that holds a plain box and has no finding. "Put the part in the vise"
+//! moves the steel in that vise, as before, and takes nothing out.
 //! Provenance: our own tests.
 
 use std::collections::BTreeMap;
 
 use super::*;
 use camcraft_app::commands::{
-    Command, DeleteFixture, MoveFixture, TurnFixture, UpdateModel, vise_follow::StockInVise, vise_raise::RaiseInVise, vise_refit::TurnInVise, vise_turn_place::TurnAndPlace,
+    Command, DeleteEntity, DeleteFixture, InsertFixture, MoveFixture, TurnFixture, UpdateModel, vise_follow::StockInVise, vise_raise::RaiseInVise, vise_refit::TurnInVise, vise_turn_place::TurnAndPlace,
 };
+use camcraft_app::fixture_library::{DatumChoice, entry_from_model};
 use camcraft_app::seat_check::facts::vise_facts;
 use camcraft_app::vise::ViseStyle;
 use camcraft_app::vise_print::Fit;
 
+#[path = "any_order_alone.rs"]
+mod alone;
 #[path = "any_order_run.rs"]
 mod run;
 #[path = "any_order_shadow.rs"]
 mod shadow;
-use run::Run;
+use run::{Run, Shadow};
 use shadow::{Dice, bars_in, clashes, differ, imported, picture, ribbed, table_at};
 
 const SETUPS: [&str; 2] = ["Setup1", "Setup2"];
@@ -41,7 +46,7 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
     if d.roll(2) == 0 {
         table_at(&w, d.mm(-60, -20));
     }
-    let mut r = Run { w, h, d, mine: BTreeMap::new(), past: Vec::new(), future: Vec::new(), seen: BTreeMap::new() };
+    let mut r = Run { w, h, d, mine: Shadow::default(), past: Vec::new(), future: Vec::new(), seen: BTreeMap::new() };
     r.h = History::default();
     for _ in 0..steps {
         let setup = SETUPS[usize::from(r.d.roll(4) == 0)];
@@ -49,6 +54,7 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
         let before = picture(&r.w, setup);
         let others = picture(&r.w, SETUPS[usize::from(setup == SETUPS[0])]);
         let file = project::save_text(&r.w).expect("saves");
+        let bar_stocks = stocks_from(&r.w, &before);
         let vises: Vec<String> = before.iter().filter(|(_, s)| s.vise.is_some()).map(|(n, _)| n.clone()).collect();
         let bars: Vec<String> = before.iter().filter(|(_, s)| s.bars.is_some()).map(|(n, _)| n.clone()).collect();
         let any: Vec<String> = before.keys().cloned().collect();
@@ -57,7 +63,7 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
         let mut refused = false;
         let mut whole: Option<Vec<String>> = None;
         // Without a vise there is little to do: mostly CamCraft places one.
-        let pick = if vises.is_empty() && r.d.roll(3) > 0 { 0 } else { r.d.roll(32) };
+        let pick = if vises.is_empty() && r.d.roll(3) > 0 { 0 } else { r.d.roll(38) };
         match pick {
             0..=2 if vises.len() < 3 => {
                 let all: Vec<ViseParams> = vise::presets().map(|s| s.half_open()).collect();
@@ -79,10 +85,10 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
                         Ok(cmd) => {
                             whole = Some(cmd.moved().to_vec());
                             let (new, all) = (cmd.vise().to_owned(), mine_of(&r, setup, &vises));
-                            let (mine, more): (Vec<String>, Vec<String>) = cmd.turned().iter().map(|c| c.vise.clone()).partition(|v| all.contains(v));
+                            let mine: Vec<String> = cmd.turned().iter().map(|c| c.vise.clone()).filter(|v| all.contains(v)).collect();
                             r.execute(cmd);
+                            r.went(setup, &before, &own_bars, None);
                             r.put_down(setup, &mine);
-                            r.put_down_bars(setup, &more);
                             r.put_down(setup, &[new]);
                         }
                         Err(_) => refused = true,
@@ -107,16 +113,17 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
                 let cmd = StockInVise::new(&r.w, Some(setup), set);
                 assert_eq!(project::save_text(&r.w).expect("saves"), file, "job {k}: a plan of the stock");
                 let moved = cmd.moved().to_vec();
-                // Nothing that the user placed: a vise that is not CamCraft's, bars in none
-                // of its vises.
-                let free: Vec<String> = mine.iter().cloned().chain(mine.iter().flat_map(|v| bars_in(&before, &before[v]))).collect();
+                // Nothing that the user placed: a vise that is not CamCraft's, bars that it did
+                // not make.
+                let free: Vec<String> = mine.iter().chain(&own_bars).cloned().collect();
                 assert!(moved.iter().all(|n| free.contains(n)), "job {k}: {moved:?} went, {free:?} are CamCraft's");
                 if !moved.is_empty() {
                     r.count("followed");
                 }
                 whole = Some(moved.clone());
                 r.execute(cmd);
-                let went: Vec<String> = mine.into_iter().filter(|v| moved.contains(v) || r.now(setup, v).is_some_and(|m| m.0 == r.mine[v].0 && Fit::stands(&r.w, v))).collect();
+                r.went(setup, &before, &own_bars, None);
+                let went: Vec<String> = mine.into_iter().filter(|v| moved.contains(v) || r.now(setup, v).is_some_and(|m| m.0 == r.mine.vises[v].0 && Fit::stands(&r.w, v))).collect();
                 r.put_down(setup, &went);
             }
             7..=9 => {
@@ -126,10 +133,10 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
                 match TurnInVise::new(&r.w, setup, deg, TurnPivot::PartCentre) {
                     Ok(cmd) => {
                         whole = Some(cmd.moved().to_vec());
-                        let (went, more): (Vec<String>, Vec<String>) = cmd.refitted().iter().map(|c| c.vise.clone()).partition(|v| mine.contains(v));
+                        let went: Vec<String> = cmd.refitted().iter().map(|c| c.vise.clone()).filter(|v| mine.contains(v)).collect();
                         r.execute(cmd);
+                        r.went(setup, &before, &own_bars, None);
                         r.put_down(setup, &went);
-                        r.put_down_bars(setup, &more);
                         r.count("turned");
                     }
                     Err(_) => refused = true,
@@ -147,10 +154,9 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
                         r.execute(cmd);
                         let now = picture(&r.w, setup);
                         assert!(bars_in(&now, &now[&v]).len() <= 1, "job {k}: a second pair in {v}");
+                        r.went(setup, &before, &own_bars, Some(&v));
                         if mine {
                             r.put_down(setup, &[v]);
-                        } else {
-                            r.put_down_bars(setup, &[v]);
                         }
                         r.count("raised");
                     }
@@ -186,19 +192,30 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
                 let open = r.d.of(&side).unwrap_or(60.0) + r.d.mm(0, 3);
                 match SetVise::opening(&r.w, &v, open) {
                     Ok(cmd) => {
+                        // The number that stands there is no change.
+                        let other = cmd.params() != before[&v].vise.as_ref();
                         r.execute(cmd);
-                        r.touched(&v);
+                        if other {
+                            r.touched(&v);
+                        }
                     }
                     Err(_) => refused = true,
                 }
             }
             16 => {
                 step = "import over it";
-                let Some(n) = r.d.of(&vises) else { continue };
+                let Some(n) = r.d.of(if r.d.0.is_multiple_of(2) { &vises } else { &any }) else { continue };
                 let mut steel = before[&n].steel.clone();
-                steel.extend(cube(Point3::new(200.0, 0.0, 0.0), Point3::new(210.0, 10.0, 10.0)).facets.iter().copied());
+                // More steel at the side, only a small block that has no jaws, or the very same.
+                let block = cube(Point3::new(200.0, 0.0, 0.0), Point3::new(210.0, 10.0, 10.0));
+                match r.d.roll(3) {
+                    0 => steel.extend(block.facets.iter().copied()),
+                    1 => steel = cube(Point3::new(-5.0, -35.0, -60.0), Point3::new(5.0, -25.0, -50.0)).facets.to_vec(),
+                    _ => {}
+                }
                 let cmd = UpdateModel::new(&r.w, &n, Mesh::from_facets(steel)).expect("imports");
                 r.execute(cmd);
+                r.touched(&n);
             }
             17 => {
                 step = "put the part in the vise";
@@ -207,7 +224,16 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
                     Ok(cmd) => {
                         whole = Some(cmd.moved().to_vec());
                         r.execute(cmd);
-                        r.put_down(setup, &[v]);
+                        // Of a shape that an import put there nobody knows how it holds.
+                        let known = !imported(&before).any(|(n, _)| *n == v);
+                        if known {
+                            r.went(setup, &before, &own_bars, None);
+                            r.put_down(setup, &[v]);
+                        } else {
+                            for n in differ(&before, &picture(&r.w, setup)) {
+                                r.touched(&n);
+                            }
+                        }
                         r.count("seated");
                     }
                     Err(_) => refused = true,
@@ -233,10 +259,38 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
             }
             18 if r.d.roll(3) == 0 => {
                 step = "delete";
-                let Some(n) = r.d.of(&bars) else { continue };
+                let Some(n) = r.d.of(&any) else { continue };
                 let cmd = DeleteFixture::new(&r.w, &n).expect("deletes");
                 r.execute(cmd);
-                r.touched(&n);
+                r.deleted(&n);
+            }
+            32 | 33 => {
+                // One that looks the same: beside the first, or in its place with its name.
+                let Some(n) = r.d.of(if own_bars.is_empty() { &bars } else { &own_bars }) else { continue };
+                let copy = entry_from_model(&r.w, &n, DatumChoice::ModelOrigin, None).expect("an entry");
+                if r.d.roll(3) > 0 {
+                    let Ok(cmd) = DeleteEntity::unreferenced(&r.w, &n) else { continue };
+                    r.execute(cmd);
+                    r.deleted(&n);
+                }
+                if r.d.roll(2) == 0 {
+                    step = "equal bars by hand";
+                    let a = before[&n].bars.clone().expect("bars");
+                    let cmd = InsertAccessory::new(&r.w, &a, Some(setup), AccessoryPlacement::At(before[&n].at)).expect("bars");
+                    r.execute(cmd);
+                } else {
+                    step = "bars from the library";
+                    let cmd = InsertFixture::new(&r.w, &copy, Some(setup), before[&n].at).expect("a fixture");
+                    r.execute(cmd);
+                }
+            }
+            34 => {
+                step = "bars as the stock of the other setup";
+                let Some(n) = r.d.of(if own_bars.is_empty() { &bars } else { &own_bars }) else { continue };
+                activate_quietly(&mut r, SETUPS[usize::from(setup == SETUPS[0])]);
+                let cmd = SetStock::new(&r.w, StockShape::FromModel { source: n }, Location::default()).expect("a stock");
+                r.execute(cmd);
+                activate_quietly(&mut r, setup);
             }
             _ => {
                 let redo = r.d.roll(2) == 0 && !r.future.is_empty();
@@ -260,9 +314,12 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
         r.count(step);
         let now = picture(&r.w, setup);
         if let Some(said) = whole {
-            let gone = |n: &&String| now.get(*n) != before.get(*n) && before[*n].bars.is_some();
-            if step != "put the part in the vise" {
-                assert!(bars.iter().filter(gone).all(|n| own_bars.contains(n)), "job {k}: {step} touched bars that are not CamCraft's");
+            let other = |n: &&String| now.get(*n) != before.get(*n) && before[*n].vise.is_none();
+            if step == "put the part in the vise" {
+                assert!(before.keys().all(|n| now.contains_key(n)), "job {k}: {step} took something out");
+            } else {
+                assert!(any.iter().filter(other).all(|n| own_bars.contains(n)), "job {k}: {step} touched steel that CamCraft did not make: {:?}", differ(&before, &now));
+                assert_eq!(stocks_from(&r.w, &before), bar_stocks, "job {k}: {step} changed the stock of a setup");
             }
             assert_eq!(differ(&before, &now), said, "job {k}: {step} names each fixture that moved");
             assert!(imported(&before).all(|(n, s)| now.get(n).is_some_and(|t| t.steel == s.steel)), "job {k}: {step} took an imported shape away");
@@ -285,6 +342,13 @@ fn mine_of(r: &Run, setup: &str, vises: &[String]) -> Vec<String> {
     vises.iter().filter(|v| r.is_mine(setup, v)).cloned().collect()
 }
 
+/// The stocks that are a copy of one of the fixtures `of`: place and shape.
+fn stocks_from(w: &World, of: &shadow::Picture) -> Vec<(String, Location, Vec<Triangle>)> {
+    let copy = |e: &flecs_ecs::prelude::Entity| matches!(model::stock_def_of(w, e), Some(StockShape::FromModel { source }) if of.contains_key(&source));
+    let all = model::named_entities(w).into_iter().filter(|(_, e)| copy(e));
+    all.map(|(n, e)| (n, model::transform_of(w, &e).unwrap_or_default(), model::facets_of(w, &e).map(|f| f.to_vec()).unwrap_or_default())).collect()
+}
+
 /// The active setup is where the stock is set; it is not a step of the job.
 fn activate_quietly(r: &mut Run, setup: &str) {
     if let Ok(cmd) = ActivateSetup::new(&r.w, Some(setup)) {
@@ -300,7 +364,7 @@ fn run(from: u64, jobs: u64, steps: u64) {
         }
     }
     println!("{jobs} jobs of {steps} steps from {from}: {all:?}");
-    for what in ["bars by hand", "type and type back", "followed", "turned", "raised", "seated", "sound", "refused", "turn and place", "import over it", "undo", "redo"] {
+    for what in ["bars by hand", "type and type back", "followed", "turned", "raised", "seated", "sound", "refused", "turn and place", "import over it", "delete", "equal bars by hand", "bars from the library", "bars as the stock of the other setup", "undo", "redo"] {
         assert!(all.get(what).is_some_and(|n| *n > 0), "no {what}: {all:?}");
     }
 }
@@ -316,55 +380,4 @@ fn steps_in_any_order_keep_the_word_of_the_user_and_of_the_check() {
 fn many_steps_in_any_order() {
     let of = |k: &str, or: u64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(or);
     run(of("CAMCRAFT_FROM", 1000), of("CAMCRAFT_JOBS", 2000), 40);
-}
-
-/// A vise at the side, with nothing in it, has no word on a turn: the stock that the
-/// turned setup takes over then waits for an operation, and nobody needs it.
-#[test]
-fn a_spare_vise_does_not_stop_a_turn_whose_stock_is_not_known() {
-    let (world, mut h) = bare(None, None, RAW);
-    activate(&world, &mut h, "Setup1");
-    h.execute(&world, CreateOperation::new(&world, "Top", TOOL, SrcRef::Stock, face(27.0)).expect("an operation, not generated"));
-    activate(&world, &mut h, "Setup2");
-    let own = SetStock::new(&world, RAW, Location::default()).expect("its own stock");
-    h.execute(&world, own);
-    let cmd = InsertVise::new(&world, &low_vise(12.0), Some("Setup2"), VisePlacement::At(at(400.0, 0.0, 0.0))).expect("at the side");
-    let (name, was) = (cmd.name().to_owned(), at(400.0, 0.0, 0.0));
-    h.execute(&world, cmd);
-    assert!(vise_facts(&world, Some("Setup2")).iter().all(|f| f.spare), "{:?}", vise_facts(&world, Some("Setup2")));
-    let turn = TurnInVise::new(&world, "Setup2", [180.0, 0.0, 0.0], TurnPivot::PartCentre).expect("turns over");
-    assert!(turn.moved().is_empty() && turn.left() == [name.clone()]);
-    h.execute(&world, turn);
-    assert!(held_stock::standing(&world, Some("Setup2")).is_err(), "the stock is not known then");
-    assert_eq!(model::transform_of(&world, &model::find_by_name(&world, &name).expect("there")), Some(was));
-}
-
-/// A question that waits for the user on an operation (a new version of the part, #8811)
-/// is there after each step that a twin tried out, and after its undo.
-#[test]
-fn a_review_note_outlives_each_step() {
-    let (world, mut h) = bare(None, None, RAW);
-    activate(&world, &mut h, "Setup1");
-    h.execute(&world, CreateOperation::new(&world, "Top", TOOL, SrcRef::Stock, face(27.0)).expect("an operation"));
-    let e = model::find_by_name(&world, "Top").expect("there");
-    let mut meta = model::operation_meta_of(&world, &e);
-    meta.needs_review.push("check the places".to_owned());
-    e.entity_view(&world).set(meta);
-    let asks = |what: &str| assert!(model::operation_meta_of(&world, &e).needs_review.contains(&"check the places".to_owned()), "{what}");
-    let cmd = InsertVise::new(&world, &low_vise(12.0), Some("Setup1"), VisePlacement::FitStock).expect("fits");
-    let name = cmd.name().to_owned();
-    h.execute(&world, cmd);
-    asks("a vise");
-    let set = SetStock::new(&world, StockShape::Box { dx: 70.0, dy: 60.0, dz: 29.0 }, Location::default()).expect("a stock");
-    let step = StockInVise::new(&world, Some("Setup1"), set);
-    assert_eq!(step.moved(), std::slice::from_ref(&name));
-    h.execute(&world, step);
-    asks("a stock");
-    h.execute(&world, RaiseInVise::new(&world, Some("Setup1"), &name, 19.0).expect("raises"));
-    asks("raised");
-    h.execute(&world, TurnInVise::new(&world, "Setup1", [180.0, 0.0, 0.0], TurnPivot::PartCentre).expect("turns"));
-    asks("turned");
-    while h.undo(&world) && model::find_by_name(&world, &name).is_some() {
-        asks("undone");
-    }
 }

@@ -1,20 +1,23 @@
-//! What CamCraft placed, as it stood then: a built-in vise that was put on the stock,
-//! the steel in it, and the stock. A vise goes with a changed stock
-//! (`commands::vise_follow`) only while the document still reads so, number for number.
+//! What CamCraft placed: a built-in vise that it put on the stock, and the parallels that
+//! a step of it made for a vise.
 //!
-//! - **One reader** ([`Fit::now`]) writes the record and answers the question.
-//! - **Two guards.** A command of the user that moves or changes the vise, or something
-//!   in its record, drops the record in the same step ([`Drops`]), so only an undo or a
-//!   new placement by CamCraft brings it back. And the numbers are compared, for a door
-//!   that does not know of the record.
-//! - **The steel in the record is CamCraft's** ([`owns`]): no step moves or takes out
-//!   another pair of parallels. A vise that the user placed can have a record of its
-//!   parallels only: it follows nothing.
+//! - **Whose a thing is, is written on the thing itself** ([`Fit`]), by the step that
+//!   makes it. Parallels have the mark of the vise that they were made for, by its number
+//!   ([`Fit::Vise`]) and not by its name. No step writes the mark on a thing that stood
+//!   there before, whatever its place and its sizes are.
+//! - **The mark goes with the entity only**: the project file has it, and an undo that
+//!   brings the entity back brings its mark back. A copy, a new thing with the old name,
+//!   a fixture of the library or of a file has none.
+//! - **The numbers only take away.** A marked pair is CamCraft's ([`owns`]) while it stands
+//!   as it was written down, and a vise follows a changed stock (`commands::vise_follow`)
+//!   while the vise, the steel between its jaws and the stock are the ones of its record.
+//! - **A command of the user that moves, changes or imports over a thing takes its mark
+//!   away in the same step** ([`Marks::ended_by`]), so only an undo brings it back: the old
+//!   number, typed again, does not.
 //! - **Each input of a placement is in it**: the place, the sizes and the very mesh of
-//!   the vise and of each thing between its jaws, and the surface of the stock.
-//! - **Not in it**: names, the setup, and the words of the user on a seat.
-//! - Numbers and sums only: the record is small in the file, and an older build
-//!   ignores it.
+//!   the vise and of each thing between its jaws, and the surface of the stock. Not in it:
+//!   names, the setup, and the words of the user on a seat.
+//! - An older build ignores the mark, and a project from before has none.
 //!
 //! Provenance: our own design; the sum is FNV-1a (Fowler, Noll, Vo; public domain).
 
@@ -33,45 +36,44 @@ use crate::{fixture, model, setup, vise_grip};
 /// Less than this is the rounding of a sum, in a place (mm) and in a turn.
 const DUST: f64 = 1e-9;
 
-/// See the module.
+/// The mark of CamCraft on a fixture. See the module.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Fit {
-    /// Empty: the user placed the vise, and CamCraft only the steel in it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+#[serde(rename_all = "snake_case")]
+pub enum Fit {
+    /// A built-in vise: its number in the document, and how it stood when CamCraft put it
+    /// on the stock. No `placed`: the user placed it, or changed something since.
+    Vise {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        placed: Option<Stood>,
+    },
+    /// Parallels that a step made for the vise with this number, and how they stood.
+    Steel { made_for: u64, stood: Vec<f64> },
+}
+
+/// A vise on the stock, in numbers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stood {
     vise: Vec<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     steel: Vec<Vec<f64>>,
     stock: [f64; 2],
 }
 
-impl Fit {
-    /// The built-in vise `name` as it stands now. `None`: it is no built-in vise, it is
-    /// tilted, it stands on the grid of a plate, or its stock is not known.
-    #[must_use]
-    pub fn now(world: &World, name: &str) -> Option<Self> {
+impl Stood {
+    /// The built-in vise `name` as it stands now. `None`: it is no built-in vise, an import
+    /// put another shape in its place, it is tilted, it stands on the grid of a plate, or
+    /// its stock is not known.
+    fn now(world: &World, name: &str) -> Option<Self> {
         let e = model::find_by_name(world, name)?;
         let def = fixture::def_of(world, &e)?;
         let at = model::transform_of(world, &e).unwrap_or_default();
-        if def.plate.mount.is_some() || def.vise.is_none() || Plan::of(&at).is_none() {
+        if def.plate.mount.is_some() || def.vise.is_none() || Plan::of(&at).is_none() || !is_generated(world, &e) {
             return None;
         }
         let mut steel: Vec<Vec<f64>> = between(world, name).into_iter().map(|(_, e)| numbers(world, &e)).collect::<Option<_>>()?;
         steel.sort_by(|a, b| a.iter().zip(b).map(|(a, b)| a.total_cmp(b)).find(|o| o.is_ne()).unwrap_or(std::cmp::Ordering::Equal));
         Some(Self { vise: numbers(world, &e)?, steel, stock: stock_print(world, def.setup.as_deref())? })
-    }
-
-    /// The record of a vise that the user placed, with steel of CamCraft in it; `None`
-    /// without that steel.
-    #[must_use]
-    pub fn of_the_steel(world: &World, name: &str) -> Option<Self> {
-        let steel: Vec<Vec<f64>> = between(world, name).into_iter().filter_map(|(_, e)| numbers(world, &e)).collect();
-        (!steel.is_empty()).then_some(Self { vise: Vec::new(), steel, stock: [0.0; 2] })
-    }
-
-    /// Does `name` still stand as CamCraft placed it?
-    #[must_use]
-    pub fn stands(world: &World, name: &str) -> bool {
-        record_of(world, name).filter(|f| !f.vise.is_empty()).zip(Self::now(world, name)).is_some_and(|(said, now)| said.same(&now))
     }
 
     /// The same numbers, but for the rounding of a sum: a place form that is applied
@@ -81,19 +83,50 @@ impl Fit {
     }
 }
 
+impl Fit {
+    /// Does vise `name` still stand as CamCraft placed it?
+    #[must_use]
+    pub fn stands(world: &World, name: &str) -> bool {
+        let Some(Self::Vise { placed: Some(said), .. }) = mark_of(world, name) else { return false };
+        Stood::now(world, name).is_some_and(|now| said.same(&now))
+    }
+}
+
 fn same(a: &[f64], b: &[f64]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() <= DUST)
 }
 
-fn record_of(world: &World, vise: &str) -> Option<Fit> {
-    model::find_by_name(world, vise).and_then(|e| fixture::def_of(world, &e)).and_then(|d| d.fitted)
+fn mark_of(world: &World, name: &str) -> Option<Fit> {
+    model::find_by_name(world, name).and_then(|e| fixture::def_of(world, &e)).and_then(|d| d.fitted)
 }
 
-/// Did CamCraft put `steel` into vise `vise`, and does it stand so?
+/// The marks of the document, by the name of the fixture.
+fn marks(world: &World) -> Vec<(String, Fit)> {
+    model::named_entities(world).into_iter().filter_map(|(n, e)| fixture::def_of(world, &e)?.fitted.map(|f| (n, f))).collect()
+}
+
+/// The number of vise `name`: its own, or one that no mark of the document has.
+fn number_of(world: &World, name: &str) -> u64 {
+    if let Some(Fit::Vise { id, .. }) = mark_of(world, name) {
+        return id;
+    }
+    let used = marks(world).into_iter().map(|(_, f)| match f {
+        Fit::Vise { id, .. } => id,
+        Fit::Steel { made_for, .. } => made_for,
+    });
+    used.max().unwrap_or(0).saturating_add(1)
+}
+
+/// Did a step of CamCraft make `steel` for vise `vise`, and does it stand as it was
+/// written down?
 #[must_use]
 pub fn owns(world: &World, vise: &str, steel: &str) -> bool {
+    let Some(Fit::Vise { id, .. }) = mark_of(world, vise) else { return false };
+    let Some(Fit::Steel { made_for, stood }) = mark_of(world, steel) else { return false };
     let now = model::find_by_name(world, steel).and_then(|e| numbers(world, &e));
-    record_of(world, vise).zip(now).is_some_and(|(f, now)| f.steel.iter().any(|s| same(s, &now)))
+    // Two vises with one number are not of our making: nobody knows whose the steel is.
+    let alone = || marks(world).iter().filter(|(_, f)| matches!(f, Fit::Vise { id: other, .. } if *other == id)).count() == 1;
+    made_for == id && now.is_some_and(|now| same(&stood, &now)) && alone()
 }
 
 /// Is `to` another place than `from`, by more than the rounding of a sum?
@@ -103,26 +136,65 @@ pub fn stands_off(from: &Location, to: &Location) -> bool {
     !same(&of(from), &of(to))
 }
 
-/// The records that end when the user moves, changes or deletes a fixture: its own, and
-/// that of the vise which has it as steel of CamCraft.
+/// Marks that a step writes or takes away: the fixture, its mark before, and after.
 #[derive(Clone, Debug, Default)]
-pub struct Drops(Vec<(String, Fit)>);
+pub struct Marks(Vec<(String, Option<Fit>, Option<Fit>)>);
 
-impl Drops {
+impl Marks {
+    /// What ends when the user moves, changes or deletes fixture `name`: its own mark, but
+    /// for the number of a vise, and the placement of each vise that has it as steel.
     #[must_use]
-    pub fn of(world: &World, name: &str) -> Self {
-        let Some(def) = model::find_by_name(world, name).and_then(|e| fixture::def_of(world, &e)) else { return Self::default() };
-        let vises = fixture::tagged(world, def.setup.as_deref()).into_iter().map(|(n, _)| n);
-        Self(vises.filter(|v| v == name || owns(world, v, name)).filter_map(|v| record_of(world, &v).map(|f| (v, f))).collect())
+    pub fn ended_by(world: &World, name: &str) -> Self {
+        let mut out = Vec::new();
+        let steel = model::find_by_name(world, name).and_then(|e| numbers(world, &e));
+        for (n, f) in marks(world) {
+            let after = match &f {
+                Fit::Steel { .. } if n == name => None,
+                Fit::Vise { id, placed: Some(p) } if n == name || steel.as_ref().is_some_and(|s| p.steel.iter().any(|o| same(o, s))) => Some(Fit::Vise { id: *id, placed: None }),
+                _ => continue,
+            };
+            out.push((n, Some(f), after));
+        }
+        Self(out)
     }
 
-    /// Forward takes the records away, back puts them there again.
-    pub fn write(&self, world: &World, forward: bool) {
-        for (vise, fit) in &self.0 {
-            if let Some(e) = model::find_by_name(world, vise) {
-                e.entity_view(world).try_get::<&mut FixtureDef>(|d| d.fitted = (!forward).then(|| fit.clone()));
-            }
+    /// Vise `vise`, as `world` has it, is placed by CamCraft (`whole`), or only has a number
+    /// for the steel that is made for it. Nothing for another fixture. A vise with an
+    /// imported shape is not a vise that CamCraft built: it is not placed.
+    pub(crate) fn of_vise(world: &World, vise: &str, whole: bool) -> Self {
+        let is_vise = model::find_by_name(world, vise).and_then(|e| fixture::def_of(world, &e)).is_some_and(|d| d.vise.is_some());
+        if !is_vise {
+            return Self::default();
         }
+        let placed = if whole { Stood::now(world, vise) } else { None };
+        Self(vec![(vise.to_owned(), mark_of(world, vise), Some(Fit::Vise { id: number_of(world, vise), placed }))])
+    }
+
+    /// `steel`, which this very step made or which was CamCraft's before it, stands as in
+    /// `world` for vise `vise`.
+    pub(crate) fn of_steel(world: &World, vise: &str, steel: &str) -> Self {
+        let Some(stood) = model::find_by_name(world, steel).and_then(|e| numbers(world, &e)) else { return Self::default() };
+        Self(vec![(steel.to_owned(), mark_of(world, steel), Some(Fit::Steel { made_for: number_of(world, vise), stood }))])
+    }
+
+    pub(crate) fn and(mut self, more: Self) -> Self {
+        self.0.extend(more.0);
+        self
+    }
+
+    /// The mark that `name` gets.
+    pub(crate) fn mark(&self, name: &str) -> Option<Fit> {
+        self.0.iter().rev().find(|(n, ..)| n == name).and_then(|(_, _, f)| f.clone())
+    }
+
+    /// Forward writes the marks, back puts there what was there before.
+    pub fn write(&self, world: &World, forward: bool) {
+        let put = |(name, was, now): &(String, Option<Fit>, Option<Fit>)| {
+            if let Some(e) = model::find_by_name(world, name) {
+                e.entity_view(world).try_get::<&mut FixtureDef>(|d| d.fitted.clone_from(if forward { now } else { was }));
+            }
+        };
+        if forward { self.0.iter().for_each(put) } else { self.0.iter().rev().for_each(put) }
     }
 }
 

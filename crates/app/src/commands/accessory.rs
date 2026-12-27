@@ -14,14 +14,14 @@
 use flecs_ecs::prelude::World;
 
 use crate::accessory::{self, Accessory};
-use super::rehearsal::SetFit;
+use super::rehearsal::after;
 use crate::commands::{Command, CommandError, InsertFixture, MoveFixture, SetVise, UpdateModel};
 use crate::fixture;
 use crate::fixture_library::FixtureEntry;
 use crate::geometry::{IDENTITY_Q, Mesh, Point3};
 use crate::model;
 use crate::schema::{FixtureDef, Location};
-use crate::vise_print::{Drops, Fit};
+use crate::vise_print::{Fit, Marks};
 use crate::{held_stock, vise_grip};
 
 /// Where a new accessory goes.
@@ -46,9 +46,9 @@ pub struct InsertAccessory {
     inner: InsertFixture,
     /// The vise's part of a parallels fit, applied after the insert.
     lift: Option<Lift>,
-    /// The new record of the vise: these parallels are CamCraft's, and the vise too when
-    /// it stood as CamCraft placed it.
-    mark: Option<SetFit>,
+    /// These parallels are made for the vise, and it stands as CamCraft placed it when it
+    /// did before.
+    marks: Marks,
 }
 
 /// What a parallels fit does to the vise: its jaws close on what they now
@@ -91,8 +91,11 @@ impl InsertAccessory {
             profile: None,
         };
         let inner = InsertFixture::new(world, &entry, setup, pick)?.with_accessory(params);
-        let mut new = Self { inner, lift, mark: None };
-        new.mark = fitted.and_then(|(vise, whole)| SetFit::after(world, &vise, whole, &[&new]));
+        let mut new = Self { inner, lift, marks: Marks::default() };
+        if let Some((vise, whole)) = fitted {
+            let then = after(world, &new);
+            new.marks = Marks::of_steel(&then, &vise, new.name()).and(Marks::of_vise(&then, &vise, whole));
+        }
         Ok(new)
     }
 
@@ -190,15 +193,11 @@ impl Command for InsertAccessory {
             }
             lift.drop.apply(world);
         }
-        if let Some(mark) = &self.mark {
-            mark.apply(world);
-        }
+        self.marks.write(world, true);
     }
 
     fn invert(&self, world: &World) {
-        if let Some(mark) = &self.mark {
-            mark.invert(world);
-        }
+        self.marks.write(world, false);
         if let Some(lift) = &self.lift {
             lift.drop.invert(world);
             if let Some(jaws) = &lift.jaws {
@@ -216,7 +215,7 @@ pub struct SetAccessory {
     update: UpdateModel,
     prev: FixtureDef,
     next: FixtureDef,
-    drops: Drops,
+    ended: Marks,
 }
 
 impl SetAccessory {
@@ -238,10 +237,10 @@ impl SetAccessory {
         {
             crate::commands::fixture_plate::still_seated(world, name, m, &params, &facets)?;
         }
-        let update = UpdateModel::new(world, name, Mesh::from_facets(facets))?;
-        let drops = if prev.accessory.as_ref() == Some(&params) { Drops::default() } else { Drops::of(world, name) };
+        let update = UpdateModel::new(world, name, Mesh::from_facets(facets))?.keeping_marks();
+        let ended = if prev.accessory.as_ref() == Some(&params) { Marks::default() } else { Marks::ended_by(world, name) };
         let next = FixtureDef { accessory: Some(params), ..prev.clone() };
-        Ok(Self { name: name.to_owned(), update, prev, next, drops })
+        Ok(Self { name: name.to_owned(), update, prev, next, ended })
     }
 
     /// The parameters the edit lands.
@@ -270,7 +269,7 @@ impl Command for SetAccessory {
         if let Some(e) = model::find_by_name(world, &self.name) {
             e.entity_view(world).set(self.next.clone());
         }
-        self.drops.write(world, true);
+        self.ended.write(world, true);
     }
 
     fn invert(&self, world: &World) {
@@ -278,6 +277,6 @@ impl Command for SetAccessory {
         if let Some(e) = model::find_by_name(world, &self.name) {
             e.entity_view(world).set(self.prev.clone());
         }
-        self.drops.write(world, false);
+        self.ended.write(world, false);
     }
 }

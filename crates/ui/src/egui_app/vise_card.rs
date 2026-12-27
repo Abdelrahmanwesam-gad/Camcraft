@@ -14,6 +14,7 @@
 use egui::{Rect, Ui};
 
 use camcraft_app::accessory::Accessory;
+use camcraft_app::commands::vise_raise::RaiseInVise;
 use camcraft_app::seat_check::facts::{On, Stock, ViseFact};
 use camcraft_app::units;
 use camcraft_app::vise::ViseParams;
@@ -148,6 +149,39 @@ fn unsaid(ui: &mut Ui, state: &State, fact: &ViseFact) {
         Stock::Box => "you placed this vise, or changed something in it".to_owned(),
     };
     note(ui, format!("{NOT_JUDGED}: {why}."));
+}
+
+/// "on parallels of 16.000 mm (it lay on the vise floor)": on what the stock lies after a
+/// raise and lay before it. The seat check says it, or nobody.
+pub(crate) fn raised_words(state: &State, raise: &RaiseInVise) -> String {
+    let u = state.units();
+    let len = |v: f64| format!("{} {}", units::len(v, u, 3), u.suffix());
+    // The new pair is not in the document yet.
+    let pair = |names: &[String], height: f64| one_pair(state, names) || (names.len() == 1 && raise.height() == Some(height));
+    let on = |on: &On| match on {
+        On::Floor => "on the vise floor".to_owned(),
+        On::Step => "on the step of the jaws".to_owned(),
+        On::Steel { names, height } if pair(names, *height) => format!("on parallels of {}", len(*height)),
+        On::Steel { names, height } => format!("on {} of {}", names.join(", "), len(*height)),
+        On::Hangs => "with nothing under it, by your word".to_owned(),
+    };
+    let now = match (raise.now(), raise.height()) {
+        (Some(now), _) => on(now),
+        (None, Some(high)) => format!("with parallels of {} in the vise", len(high)),
+        (None, None) => "with no parallels in the vise".to_owned(),
+    };
+    raise.was().map_or(now.clone(), |was| format!("{now} (it lay {})", on(was)))
+}
+
+/// What the step of the seat check did to fixture `name`. How a shape that was imported
+/// over a vise holds, nobody knows.
+pub(crate) fn seated_words(state: &State, name: &str) -> &'static str {
+    let w = &state.world;
+    let vise = |e: &_| camcraft_app::fixture::def_of(w, e).is_some_and(|d| d.vise.is_some());
+    match camcraft_app::model::find_by_name(w, name) {
+        Some(e) if vise(&e) && !camcraft_app::vise_print::is_generated(w, &e) => "moved to the stock",
+        _ => "seated on the stock",
+    }
 }
 
 /// Is a pair of parallels all that carries the stock?

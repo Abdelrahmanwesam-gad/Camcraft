@@ -5,7 +5,7 @@
 //! are view state, never history.
 //! Provenance: our own dialog state over our own vise commands.
 
-use camcraft_app::commands::{Command, CommandError, ConfirmHang, InsertVise, SeatFixture, SetStock, SetVise, VisePlacement, vise_follow::StockInVise, vise_raise::RaiseInVise, vise_refit::{Closed, TurnInVise}, vise_turn_place::{TurnAdvice, TurnAndPlace, advice}};
+use camcraft_app::commands::{Command, CommandError, ConfirmHang, InsertVise, SeatFixture, SetStock, SetVise, VisePlacement, vise_follow::StockInVise, vise_raise::RaiseInVise, vise_refit::{Closed, TurnInVise}, vise_turn_place::{TurnAdvice, TurnAndPlace, advice, tried}};
 use camcraft_app::setup_turn::TurnPivot;
 use camcraft_app::commands::from_euler_degrees;
 use camcraft_app::geometry::Point3;
@@ -14,6 +14,7 @@ use camcraft_app::vise::{self, ViseParams};
 use camcraft_app::vise_fit;
 
 use super::{ErrorScope, FixtureLibDialog, State};
+use crate::egui_app::vise_card;
 
 /// What a fit was read from: the document and its revision, the setup, the
 /// figures, the turn.
@@ -45,6 +46,9 @@ pub struct ViseDraft {
     /// What to do when the stock is too wide for this vise as it lies, read with
     /// `fit` (#7910).
     pub advice: Option<TurnAdvice>,
+    /// The seat check has a good word on the vise as "Place" would put it: only then the
+    /// dialog says on what the stock sits. Read with `fit`.
+    pub holds: bool,
 }
 
 impl ViseDraft {
@@ -53,7 +57,7 @@ impl ViseDraft {
     pub fn new(setup: String, size: usize) -> Self {
         let size = size.min(vise::presets().count().saturating_sub(1));
         let params = vise::preset(size).map_or_else(empty_params, vise::ViseSize::half_open);
-        Self { setup, size, params, fit_stock: true, pos: [0.0; 3], yaw_deg: 0.0, error: None, fit: None, fit_of: None, advice: None }
+        Self { setup, size, params, fit_stock: true, pos: [0.0; 3], yaw_deg: 0.0, error: None, fit: None, fit_of: None, advice: None, holds: false }
     }
 
     /// Pick size row `size`: its figures replace the draft's.
@@ -173,6 +177,8 @@ impl State {
             let setup = (!d.setup.is_empty()).then_some(d.setup.as_str());
             d.fit = Some(vise_fit::preview(&self.world, &d.params, setup, d.yaw_deg));
             d.advice = advice(&self.world, &d.params, setup, d.yaw_deg);
+            let fits = matches!(d.fit, Some(vise_fit::VisePreview::Fits { .. }));
+            d.holds = fits && matches!(tried(&self.world, &d.params, setup, d.yaw_deg), Ok(Some(_)));
             d.fit_of = Some(Box::new(of));
         }
     }
@@ -192,7 +198,8 @@ impl State {
                 let setup = Some(command.finding().setup.clone()).filter(|s| !s.is_empty());
                 self.edit_fixture(command);
                 let moved = format!("{}{}", moved_words(&all), table_words(self, setup.as_deref(), &all));
-                *self.status = format!("{name} seated on the stock: {change}{moved}");
+                let done = vise_card::seated_words(self, name);
+                *self.status = format!("{name} {done}: {change}{moved}");
             }
             Err(err) => self.refuse(ErrorScope::Setup, format!("fixture not seated: {err}")),
         }
@@ -279,8 +286,7 @@ impl State {
         let raise = RaiseInVise::new(&self.world, setup, vise, above)?;
         let u = self.units();
         let len = |v: f64| format!("{} {}", camcraft_app::units::len(v, u, 3), u.suffix());
-        let on = |h: Option<f64>| h.map_or_else(|| "the vise floor".to_owned(), |h| format!("parallels of {}", len(h)));
-        let line = format!("the stock stands {} over the jaws, on {} (it lay on {})", len(above), on(raise.height()), on(raise.was()));
+        let line = format!("the stock stands {} over the jaws, {}", len(above), vise_card::raised_words(self, &raise));
         let all = raise.moved().to_vec();
         self.edit_fixture(raise);
         let moved = format!("{}{}", moved_words(&all), table_words(self, setup, &all));

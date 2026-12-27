@@ -155,7 +155,7 @@ mod tests {
                 "FixtureDef {{ setup: Some({name:?}), fixed: true, vise: None, plate: PlateLink {{ plate: None, mount: None }}, \
                  mod_jaw: None, accessory: None, profile: None, gap_word: None, hangs: None }}"
             );
-            let fit = serde_json::from_str("{\"vise\": [1.0], \"stock\": [2.0, 3.0]}").expect("a record");
+            let fit = serde_json::from_str("{\"vise\": {\"id\": 1}}").expect("a record");
             for fitted in [None, Some(fit)] {
                 let def = FixtureDef { setup: Some(name.into()), fixed: true, fitted, ..FixtureDef::default() };
                 assert_eq!(sizes(&def), digest(&before, None), "{name}");

@@ -9,18 +9,25 @@ use camcraft_app::commands::Command;
 use camcraft_app::seat_check::facts::{On, vise_facts};
 use camcraft_app::vise::ViseStyle;
 
-/// What CamCraft placed: the vise (not of one that the user placed), the bars in it by
-/// name, and the stock, at that time.
-pub(super) type Mine = (Option<Stands>, Picture, [f64; 6]);
+/// A vise that CamCraft placed, the bars in it by name, and the stock, at that time.
+pub(super) type Mine = (Stands, Picture, [f64; 6]);
+
+/// What CamCraft placed, and the bars that a step of it made: for which vise, and how they
+/// stood then. A thing is in it from the step that made it, and never by its looks.
+#[derive(Clone, Default)]
+pub(super) struct Shadow {
+    pub(super) vises: BTreeMap<String, Mine>,
+    pub(super) made: BTreeMap<String, (String, Stands)>,
+}
 
 pub(super) struct Run {
     pub(super) w: World,
     pub(super) h: History,
     pub(super) d: Dice,
-    pub(super) mine: BTreeMap<String, Mine>,
+    pub(super) mine: Shadow,
     /// The shadow of each step that can be undone, and of each that can be redone.
-    pub(super) past: Vec<BTreeMap<String, Mine>>,
-    pub(super) future: Vec<BTreeMap<String, Mine>>,
+    pub(super) past: Vec<Shadow>,
+    pub(super) future: Vec<Shadow>,
     pub(super) seen: BTreeMap<&'static str, usize>,
 }
 
@@ -33,23 +40,46 @@ impl Run {
         let p = picture(&self.w, setup);
         let v = p.get(vise)?.clone();
         let bars = bars_in(&p, &v).into_iter().filter_map(|n| p.get(&n).cloned().map(|s| (n, s))).collect();
-        Some((Some(v), bars, stock(&self.w, setup)?.0))
+        Some((v, bars, stock(&self.w, setup)?.0))
     }
 
     pub(super) fn is_mine(&self, setup: &str, vise: &str) -> bool {
-        self.mine.get(vise).is_some_and(|m| self.now(setup, vise).as_ref() == Some(m))
+        self.mine.vises.get(vise).is_some_and(|m| self.now(setup, vise).as_ref() == Some(m))
     }
 
-    /// What a step may move or take out: the vises that turn or rise with the part, and of
-    /// the bars only those that CamCraft put into one of them and nobody touched.
+    /// What a step may move or take out beside a vise: the bars that CamCraft made and that
+    /// nobody touched.
     pub(super) fn bars_of_mine(&self, before: &Picture) -> Vec<String> {
-        let own = self.mine.values().flat_map(|m| m.1.iter());
-        own.filter(|(n, s)| before.get(*n) == Some(s)).map(|(n, _)| n.clone()).collect()
+        self.mine.made.iter().filter(|(n, (_, s))| before.get(*n) == Some(s)).map(|(n, _)| n.clone()).collect()
     }
 
     /// The user touched `name`: it is the user's, and the vise that had it too.
     pub(super) fn touched(&mut self, name: &str) {
-        self.mine.retain(|v, m| v != name && !m.1.contains_key(name));
+        self.mine.vises.retain(|v, m| v != name && !m.1.contains_key(name));
+        self.mine.made.remove(name);
+    }
+
+    /// The user deleted `name`: no bars are made for a new vise with its name.
+    pub(super) fn deleted(&mut self, name: &str) {
+        self.touched(name);
+        self.mine.made.retain(|_, (v, _)| v != name);
+    }
+
+    /// A step of CamCraft ran over the fixtures `before`: the bars in `own` stand where it
+    /// put them, and new bars are made for `vise`.
+    pub(super) fn went(&mut self, setup: &str, before: &Picture, own: &[String], vise: Option<&str>) {
+        let now = picture(&self.w, setup);
+        for n in own {
+            match (now.get(n), self.mine.made.get_mut(n)) {
+                (Some(s), Some(m)) => m.1 = s.clone(),
+                _ => drop(self.mine.made.remove(n)),
+            }
+        }
+        if let Some(v) = vise {
+            for (n, s) in now.iter().filter(|(n, s)| s.bars.is_some() && !before.contains_key(*n)) {
+                self.mine.made.insert(n.clone(), (v.to_owned(), s.clone()));
+            }
+        }
     }
 
     pub(super) fn execute(&mut self, cmd: impl Command + 'static) {
@@ -61,17 +91,7 @@ impl Run {
     pub(super) fn put_down(&mut self, setup: &str, vises: &[String]) {
         for v in vises {
             if let Some(m) = self.now(setup, v) {
-                self.mine.insert(v.clone(), m);
-            }
-        }
-    }
-
-    /// CamCraft moved the bars in `vises`, which the user placed.
-    pub(super) fn put_down_bars(&mut self, setup: &str, vises: &[String]) {
-        for v in vises {
-            self.mine.remove(v);
-            if let Some(m) = self.now(setup, v).filter(|m| !m.1.is_empty()) {
-                self.mine.insert(v.clone(), (None, m.1, m.2));
+                self.mine.vises.insert(v.clone(), m);
             }
         }
     }

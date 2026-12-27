@@ -4,10 +4,13 @@
 //!
 //! - **The stock stays where it is.** The part, its work zero and its operations do
 //!   not move: the vise and the parallels do.
-//! - **Only a pair that CamCraft put into this vise** is changed or taken out
+//! - **Only a pair that CamCraft made for this vise** is changed or taken out
 //!   (`vise_refit::own_steel`). Each other thing that reaches into the room between the
 //!   jaws, or that a second vise has too, stops the step by its name.
-//! - **The height that the vise floor gives** takes the pair out again.
+//! - **The height that the vise floor gives** takes the pair out again, with the delete
+//!   that the user has: a model that a stock or an operation names stays.
+//! - **On what the stock lies**, before and after, is said by the seat check
+//!   (`seat_check::facts`), or by nobody.
 //! - **Refused by name**: a lower height than on the floor, a grip-jaw vise, a pair
 //!   that does not fit between the jaws, and each result that
 //!   is not right as a whole setup (`rehearsal`).
@@ -23,13 +26,14 @@ use super::vise_refit::own_steel;
 use crate::accessory::Accessory;
 use crate::commands::{AccessoryPlacement, BatchCommand, Command, CommandError, DeleteEntity, InsertAccessory, MoveFixture, SetAccessory};
 use crate::held_stock::{self, Plan, TOL};
-use crate::seat_check::facts::vise_facts;
+use crate::seat_check::facts::{On, ViseFact, vise_facts};
 
 /// See the module.
 pub struct RaiseInVise {
     batch: BatchCommand,
     height: Option<f64>,
-    was: Option<f64>,
+    now: Option<On>,
+    was: Option<On>,
     moved: Vec<String>,
 }
 
@@ -49,7 +53,8 @@ impl RaiseInVise {
         if let Some(other) = own.as_deref().filter(|_| pair.is_none()) {
             return Err(refused(&format!("'{other}' stands in it: take it out first")));
         }
-        let was = pair.and_then(|o| height_of(o.def.accessory.as_ref()));
+        let lies = |f: &ViseFact| f.sound().map(|s| s.on.clone());
+        let was = lies(fact);
         let mut r = Rehearsal::of(world, setup);
         for o in std::iter::once(v).chain(pair) {
             r.keeps_its_shape(&o.name)?;
@@ -70,7 +75,7 @@ impl RaiseInVise {
                     let mut at = v.at;
                     at.pos.z = stock.min.z;
                     // It keeps the count of its mesh, so that an undo gives the very same one back.
-                    r.run(DeleteEntity::new(world, &pair.name)?);
+                    r.run(DeleteEntity::unreferenced(world, &pair.name)?);
                     r.run(MoveFixture::locating(r.world(), vise, at)?);
                     ("put the stock on the vise floor", None)
                 } else {
@@ -94,20 +99,27 @@ impl RaiseInVise {
         if let Some((_, why)) = r.wrong(&vises) {
             return Err(CommandError::Invalid(format!("the stock would not stand right in '{vise}': {why}")));
         }
+        let now = vise_facts(r.world(), setup).iter().find(|f| f.vise == vise).and_then(lies);
         let moved = r.moved();
-        Ok(Self { batch: BatchCommand::new(label, r.into_steps()), height, was, moved })
+        Ok(Self { batch: BatchCommand::new(label, r.into_steps()), height, now, was, moved })
     }
 
-    /// How high the parallels then are; `None` on the floor of the vise.
+    /// How high the parallels in the vise then are; `None` without a pair.
     #[must_use]
     pub fn height(&self) -> Option<f64> {
         self.height
     }
 
-    /// How high the parallels were; `None` when the stock lay on the vise floor.
+    /// On what the stock then lies, by the seat check; `None` when it does not say so.
     #[must_use]
-    pub fn was(&self) -> Option<f64> {
-        self.was
+    pub fn now(&self) -> Option<&On> {
+        self.now.as_ref()
+    }
+
+    /// On what the stock lay before; `None` when the seat check does not say so.
+    #[must_use]
+    pub fn was(&self) -> Option<&On> {
+        self.was.as_ref()
     }
 
     /// Each fixture that the step moves, changes, puts in or takes out.

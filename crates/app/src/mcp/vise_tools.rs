@@ -250,7 +250,7 @@ fn s_set() -> Value {
             "name": { "type": "string", "description": "A built-in vise fixture's name." },
             "opening": { "type": "number", "description": "The new jaw opening, mm." },
             "from_stock": { "type": "boolean", "description": "Open the jaws to the setup's stock as the vise stands." },
-            "above": { "type": "number", "description": "Alone: stand the top of the stock this far over the jaws, mm. A pair of parallels goes under it, or the pair in this vise gets the new height; the vise goes down and the stock stays. The height on the vise floor takes the pair out." },
+            "above": { "type": "number", "description": "Alone: stand the top of the stock this far over the jaws, mm. A pair of parallels goes under it, or the pair that this tool or the setup page made for this vise gets the new height (other steel in it is refused by name); the vise goes down and the stock stays. The height on the vise floor takes the pair out." },
             "dimensions": dims_schema()
         }),
         &["name"],

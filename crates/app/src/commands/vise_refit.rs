@@ -7,7 +7,7 @@
 //!   under the stock. It goes along its jaws with the middle of the stock.
 //! - **What holds the part is what the seat check says** (`seat_check::facts`). A vise
 //!   that holds nothing takes no part. Vises that hold one part are judged together.
-//! - **Only parallels that CamCraft put into the vise go with it** ([`own_steel`]). Other
+//! - **Only parallels that CamCraft made for the vise go with it** ([`own_steel`]). Other
 //!   steel in it, or parallels that a second vise has too, stop the step by name.
 //! - **Refused by name when it cannot be right**: the vise is tilted or does not
 //!   touch the stock now, the turned stock is wider than it opens, or the part
@@ -26,6 +26,7 @@ use flecs_ecs::prelude::World;
 
 use super::rehearsal::{Placed, Rehearsal, placed_in};
 use crate::accessory::Accessory;
+use crate::commands::delete_entity::stock_from;
 use crate::commands::{AlignPartToSetup, BatchCommand, Command, CommandError, MoveFixture, SetAccessory, SetVise};
 use crate::geometry::Aabb;
 use crate::held_stock::{self, Foot, Held, Plan, Range, TOL};
@@ -182,8 +183,9 @@ pub(super) fn holdings(world: &World, setup: Option<&str>, h: &Held, of: impl Fn
     Ok(out)
 }
 
-/// The one thing between the jaws of vise `f` that a step moves with it: what CamCraft
-/// put there, on the record of this vise, and what no other vise has under the part.
+/// The one thing between the jaws of vise `f` that a step moves with it: a pair with the
+/// mark of CamCraft for this vise (`vise_print::owns`), which no other vise has under the
+/// part, and which is the stock of no setup: that stock would change with it.
 ///
 /// # Errors
 /// Anything else stands in the vise, over the part in it, or at its ends: by name, with
@@ -192,13 +194,13 @@ pub(super) fn own_steel(world: &World, facts: &[ViseFact], f: &ViseFact) -> Resu
     let named = |all: &[&String]| all.iter().map(|n| format!("'{n}'")).collect::<Vec<_>>().join(" and ");
     let foreign: Vec<&String> = f.steel.iter().filter(|n| !vise_print::owns(world, &f.vise, n)).collect();
     if !foreign.is_empty() {
-        let stand = if foreign.len() > 1 { "stand" } else { "stands" };
-        return Err(format!("{} {stand} in '{}', and CamCraft did not put it there: take it out first", named(&foreign), f.vise));
+        return Err(format!("{} stand{} in '{}', and CamCraft did not put it there: take it out first", named(&foreign), if foreign.len() > 1 { "" } else { "s" }, f.vise));
     }
-    for n in &f.steel {
-        if let Some(other) = facts.iter().find(|o| o.vise != f.vise && o.steel.contains(n)) {
-            return Err(format!("'{n}' stands in '{}' too: take it out first", other.vise));
-        }
+    if let Some((n, user)) = f.steel.iter().chain([&f.vise]).find_map(|n| stock_from(world, n).map(|user| (n, user))) {
+        return Err(format!("'{n}' is used by {user}: change that stock's source first"));
+    }
+    if let Some((n, other)) = f.steel.iter().find_map(|n| facts.iter().find(|o| o.vise != f.vise && o.steel.contains(n)).map(|o| (n, o))) {
+        return Err(format!("'{n}' stands in '{}' too: take it out first", other.vise));
     }
     match f.steel.as_slice() {
         [] => Ok(None),
@@ -316,7 +318,6 @@ fn plain(e: &CommandError) -> String {
 
 /// Less than this is the rounding of a sum, mm.
 const DUST: f64 = 1e-9;
-
 fn settled(to: Location, was: Location) -> Location {
     let same = to.rot == was.rot && [to.pos.x - was.pos.x, to.pos.y - was.pos.y, to.pos.z - was.pos.z].iter().all(|d| d.abs() <= DUST);
     if same { was } else { to }

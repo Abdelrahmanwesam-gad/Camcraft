@@ -294,3 +294,66 @@ fn the_seat_names_the_parallels_of_the_user() {
     assert!(st.history.undo(&st.world));
     assert_eq!(stands(&st), was);
 }
+
+/// The line of a step says on what the stock lay before only where the seat check has it
+/// so: a vise that stands 5 mm under the stock carries nothing.
+#[test]
+fn the_last_step_names_no_floor_that_carried_nothing() {
+    for (low, floor) in [(5.0, false), (0.0, true)] {
+        let mut st = job(true, (100.0, 60.0));
+        let v = place(&mut st, &listed("125 mm"), Some("Setup1"), VisePlacement::FitStock);
+        if low > 0.0 {
+            put(&mut st, &v, at(0.0, 30.0, -low));
+        }
+        st.run(CommandKind::Holding(HoldingCmd::Raise { setup: Some("Setup1".into()), vise: v.clone(), above: 5.0 }));
+        assert!(st.status.contains("the stock stands 5.000 mm over the jaws"), "{}", *st.status);
+        assert_eq!(st.status.contains("the vise floor"), floor, "{low}: {}", *st.status);
+    }
+}
+
+/// "Choose" is offered for a vise that then takes the stock as it stands, with no turn
+/// that the button does not make.
+#[test]
+fn the_vise_to_choose_takes_the_stock_as_it_stands() {
+    let mut offered = 0;
+    for size in ["100 mm", "3 in", "52 mm self-centering"] {
+        for sides in [(120.0, 300.0), (300.0, 120.0), (240.0, 250.0), (250.0, 240.0), (170.0, 400.0), (300.0, 300.0)] {
+            for yaw in [0.0, 90.0] {
+                let mut h = dialog(job(true, sides), "Setup1", size, yaw);
+                let Some(label) = vise::presets().map(|s| format!("Choose {}", s.label)).find(|l| h.query_by_label(l).is_some()) else {
+                    assert!(h.query_by_label_contains("and holds it").is_none(), "{size} {sides:?} {yaw}");
+                    continue;
+                };
+                offered += 1;
+                h.get_by_label(&label).click();
+                h.run();
+                h.run();
+                let Some(FixtureLibDialog::Vise(d)) = &h.state().fixture_lib else { panic!("open") };
+                assert!(matches!(d.fit, Some(camcraft_app::vise_fit::VisePreview::Fits { .. })), "{size} {sides:?} {yaw}, {label}: {:?}", d.fit);
+                h.get_by_label("Place").click();
+                h.run();
+                h.run();
+                let facts = camcraft_app::seat_check::facts::vise_facts(&h.state().world, Some("Setup1"));
+                assert!(facts.len() == 1 && facts[0].sound().is_some(), "{size} {sides:?} {yaw}, {label}: {facts:?}");
+            }
+        }
+    }
+    assert!(offered > 0, "some stock has a vise to choose");
+}
+
+/// A small block that was imported over the vise: the button moves it, and no line says that
+/// the part is held in it, in the status and on the page.
+#[test]
+fn an_imported_shape_is_moved_and_nothing_is_said_of_its_hold() {
+    let mut st = job(true, (100.0, 60.0));
+    let v = place(&mut st, &listed("125 mm"), Some("Setup1"), VisePlacement::FitStock);
+    put(&mut st, &v, at(0.0, 30.0, -5.0));
+    let block = cube(Point3::new(-5.0, -35.0, -60.0), Point3::new(5.0, -25.0, -50.0));
+    st.history.execute(&st.world, camcraft_app::commands::UpdateModel::new(&st.world, &v, block).expect("imported"));
+    st.doc_version += 1;
+    st.seat_fixture(&v);
+    assert!(st.status.starts_with(&format!("{v} moved to the stock")) && !st.status.contains("seated"), "{}", *st.status);
+    let h = page_of(st, Some("Setup1"));
+    assert!(good(&h).is_empty(), "{:?}", good(&h));
+    assert!(h.query_by_label_contains(NOT_JUDGED).is_some());
+}

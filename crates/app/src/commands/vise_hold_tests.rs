@@ -25,6 +25,8 @@ type World = flecs_ecs::prelude::World;
 
 #[path = "vise_claims_tests.rs"]
 mod claims;
+#[path = "vise_own_tests.rs"]
+mod own;
 
 fn at(x: f64, y: f64, z: f64) -> Location {
     Location { pos: Point3::new(x, y, z), ..Location::default() }
@@ -259,10 +261,10 @@ fn a_pair_that_does_not_touch_carries_nothing() {
     let f = j.fact(&v);
     assert!(f.sound().is_none() && f.held().is_some(), "{f:?}");
     assert!(j.turn([0.0, 0.0, 90.0]).err().expect("refused").contains(&bars[0]), "they are the user's now");
-    // "Put the part in the vise" puts them right, and they are CamCraft's again.
+    // "Put the part in the vise" puts them right, and they stay the user's.
     j.h.execute(&j.w, SeatFixture::new(&j.w, &v).expect("seats"));
     assert!(j.fact(&v).sound().is_some());
-    j.raise(&v, 6.0);
+    assert!(RaiseInVise::new(&j.w, j.setup, &v, 6.0).err().expect("refused").to_string().contains(&bars[0]));
 }
 
 /// Bars that the user moved by 5 mm stay, whatever happens to the stock.

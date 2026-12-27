@@ -84,16 +84,18 @@ fn too_wide(ui: &mut Ui, u: Unit, d: &ViseDraft, advice: &TurnAdvice) -> Option<
     match advice {
         TurnAdvice::FitsTurned { widths: w, .. } | TurnAdvice::TurnRefused { widths: w, .. } => {
             ui.colored_label(err, format!("This vise cannot be fitted to the stock as it stands: the stock is {} across the jaws; this vise opens to {}; turned 90° it is {}.", l(w.across), l(w.opens), l(w.turned)));
-            let (at, moved) = match advice {
-                TurnAdvice::FitsTurned { at, moved, .. } => (at, moved),
+            let (at, moved, holds) = match advice {
+                TurnAdvice::FitsTurned { at, moved, holds, .. } => (at, moved, *holds),
                 TurnAdvice::TurnRefused { why, .. } => {
                     ui.label(format!("The part cannot be turned for it: {why}."));
                     return None;
                 }
                 TurnAdvice::FitsNeither { .. } => return None,
             };
-            // Where the vise stands is read from the step that the button runs.
-            ui.label(format!("Turn the part 90° about Z: the vise then holds it, {}.", stands_words(d, at)));
+            // Where the vise stands, and that it holds, is read from the step that the
+            // button runs.
+            let then = if holds { "the vise then holds it" } else { "the vise then goes to it" };
+            ui.label(format!("Turn the part 90° about Z: {then}, {}.", stands_words(d, at)));
             if !moved.is_empty() {
                 ui.label(format!("The step moves these too: {}.", moved.join(", ")));
             }
@@ -115,15 +117,17 @@ fn too_wide(ui: &mut Ui, u: Unit, d: &ViseDraft, advice: &TurnAdvice) -> Option<
             };
             let why = if w.turned < least { format!("smaller than the least opening, {}", l(least)) } else { "still too wide".to_owned() };
             ui.label(format!("Turned 90° the stock is {} across the jaws: {why}.", l(w.turned)));
-            match other.and_then(|k| vise::preset(k).map(|s| (k, s))) {
-                Some((k, s)) => {
-                    ui.label(format!("The {} vise opens to {} and holds it.", s.label, l(s.max_opening)));
+            match other.and_then(|o| vise::preset(o.size).map(|s| (o, s))) {
+                Some((o, s)) => {
+                    // Tried out as "Choose" and "Place" put it there.
+                    let holds = if o.holds { " and holds it as it stands" } else { "" };
+                    ui.label(format!("The {} vise opens to {}{holds}.", s.label, l(s.max_opening)));
                     if super::layout::button(ui, format!("Choose {}", s.label)).clicked() {
-                        act = Some(FitAct::Choose(k));
+                        act = Some(FitAct::Choose(o.size));
                     }
                 }
                 None => {
-                    ui.label("No listed vise opens that far: type the figures of a larger vise above, or place it by position.");
+                    ui.label("No listed vise can be placed on the stock as it stands: turn the part first, type the figures of a larger vise above, or place it by position.");
                 }
             }
         }
@@ -149,17 +153,21 @@ fn fit_lines(ui: &mut Ui, u: Unit, d: &ViseDraft) -> Option<FitAct> {
             let l = |v: f64| format!("{} {}", len(v, u, 3), u.suffix());
             let (x, y, z) = (l(at.x), l(at.y), l(at.z));
             let seat = d.params.seat_height();
+            // On what the stock sits is said only where the seat check has it so.
+            let sits = |on: &str| if d.holds { format!("the stock sits on the {on}") } else { format!("the {on}") };
             let width_axis = if *turn_deg == 90 || *turn_deg == 270 { "X" } else { "Y" };
             if *centred && seat > 0.0 {
                 ui.label(format!(
-                    "Centred on the stock at X {x}, Y {y}; the jaws close on its {} {width_axis} width; the stock sits on the grip steps (Z {z}), {} above the vise floor.",
+                    "Centred on the stock at X {x}, Y {y}; the jaws close on its {} {width_axis} width; {} (Z {z}), {} above the vise floor.",
                     l(*opening),
+                    sits("grip steps"),
                     l(seat)
                 ));
             } else if *centred {
                 ui.label(format!(
-                    "Centred on the stock at X {x}, Y {y}; the jaws close on its {} {width_axis} width; the stock sits on the jaw floor (Z {z}).",
-                    l(*opening)
+                    "Centred on the stock at X {x}, Y {y}; the jaws close on its {} {width_axis} width; {} (Z {z}).",
+                    l(*opening),
+                    sits("jaw floor")
                 ));
             } else {
                 let (side, fixed_at, centre_axis, centre_at) = match *turn_deg {
@@ -169,8 +177,9 @@ fn fit_lines(ui: &mut Ui, u: Unit, d: &ViseDraft) -> Option<FitAct> {
                     _ => ("+Y", format!("Y {y}"), "X", x.as_str()),
                 };
                 ui.label(format!(
-                    "Opens to {} on the stock's {width_axis} width; the fixed jaw sits against the stock's {side} side ({fixed_at}), centred in {centre_axis} ({centre_at}); the stock sits on the jaw floor (Z {z}).",
-                    l(*opening)
+                    "Opens to {} on the stock's {width_axis} width; the fixed jaw sits against the stock's {side} side ({fixed_at}), centred in {centre_axis} ({centre_at}); {} (Z {z}).",
+                    l(*opening),
+                    sits("jaw floor")
                 ));
             }
         }

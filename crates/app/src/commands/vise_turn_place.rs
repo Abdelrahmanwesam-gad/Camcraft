@@ -4,8 +4,10 @@
 //! Z, and offers to turn the PART and place the vise in one undo step. The offer is
 //! the step itself, tried out on a twin of the document (`rehearsal`): the dialog says
 //! where that vise then stands, or why the step is refused.
-//! When the stock fits neither way, the dialog names the smallest listed
-//! vise of the same kind that holds it.
+//! When the stock fits neither way, the dialog names the smallest listed vise of the same
+//! kind that can be placed as the stock stands: each one is tried as "Choose" and "Place"
+//! put it there, with no turn of the part. That a vise holds the stock is said only where
+//! the seat check has it so ([`tried`]).
 //! Provenance: our own composition of this repo's turn in the vise
 //! (`vise_refit`) and vise fit (`vise_fit`); turning a part to suit the vise is
 //! public shop practice.
@@ -13,6 +15,7 @@
 use flecs_ecs::prelude::World;
 
 use super::rehearsal::Rehearsal;
+use crate::seat_check::facts::{Seat, vise_facts};
 use super::vise_refit::{Closed, TurnInVise};
 use crate::commands::{BatchCommand, Command, CommandError, InsertVise, VisePlacement};
 use crate::geometry::{Aabb, Point3};
@@ -35,14 +38,45 @@ pub struct Widths {
 #[derive(Clone, Debug, PartialEq)]
 pub enum TurnAdvice {
     /// The stock fits once the part turns 90 degrees about Z. The vise then stands at
-    /// `at`, and `moved` are the other fixtures that the step moves.
-    FitsTurned { widths: Widths, at: Location, moved: Vec<String> },
+    /// `at`, and `moved` are the other fixtures that the step moves. `holds`: the seat
+    /// check has a good word on it.
+    FitsTurned { widths: Widths, at: Location, moved: Vec<String>, holds: bool },
     /// It would fit then, and the step is refused, or no setup is there to turn it in.
     TurnRefused { widths: Widths, why: String },
     /// The stock is too wide both ways; `other` is the index into
     /// `vise::presets()` of the smallest listed vise of the same kind that
     /// holds it (either way), if one does.
-    FitsNeither { widths: Widths, other: Option<usize> },
+    FitsNeither { widths: Widths, other: Option<Other> },
+}
+
+/// A listed vise that can be placed on the stock as it stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Other {
+    /// The index into `vise::presets()`.
+    pub size: usize,
+    /// The seat check has a good word on its hold then.
+    pub holds: bool,
+}
+
+/// Vise `params` fitted to the stock of `setup` at `turn_deg`, tried out as "Place" does it.
+/// `Some(Some(seat))` is how it then holds the stock, by the seat check; `Some(None)`: the
+/// check has nothing against it, and no good word.
+///
+/// # Errors
+/// Why it would not stand right there.
+pub fn tried(world: &World, params: &ViseParams, setup: Option<&str>, turn_deg: f64) -> Result<Option<Seat>, String> {
+    let insert = InsertVise::new(world, params, setup, VisePlacement::FitStockTurned(turn_deg)).map_err(|e| e.to_string())?;
+    let name = insert.name().to_owned();
+    let mut r = Rehearsal::of(world, setup);
+    r.run(insert);
+    if let Some((_, why)) = r.wrong(std::slice::from_ref(&name)) {
+        return Err(why);
+    }
+    Ok(sound(r.world(), setup, &name))
+}
+
+fn sound(world: &World, setup: Option<&str>, vise: &str) -> Option<Seat> {
+    vise_facts(world, setup).iter().find(|f| f.vise == vise).and_then(|f| f.sound().cloned())
 }
 
 /// The stock box turned a quarter about its own centre (its sides swap).
@@ -79,18 +113,16 @@ pub fn advice(world: &World, params: &ViseParams, setup: Option<&str>, turn_deg:
             return Some(TurnAdvice::TurnRefused { widths, why: "this project names no setup, and a part is turned in a setup".into() });
         };
         return Some(match TurnAndPlace::new(world, setup, params, turn_deg) {
-            Ok(step) => TurnAdvice::FitsTurned { widths, at: step.at, moved: step.moved.iter().filter(|n| **n != step.vise).cloned().collect() },
+            Ok(step) => TurnAdvice::FitsTurned { widths, at: step.at, moved: step.moved.iter().filter(|n| **n != step.vise).cloned().collect(), holds: step.holds },
             Err(CommandError::Invalid(why)) => TurnAdvice::TurnRefused { widths, why },
             Err(other) => TurnAdvice::TurnRefused { widths, why: other.to_string() },
         });
     }
     let centred = matches!(params.style, ViseStyle::SelfCentering(_));
-    let other = vise::presets()
-        .enumerate()
-        .filter(|(_, s)| matches!(s.style, ViseStyle::SelfCentering(_)) == centred)
-        .filter(|(_, s)| holds(&s.half_open(), &stock, turn_deg) || holds(&s.half_open(), &turned_box, turn_deg))
-        .min_by(|a, b| a.1.max_opening.total_cmp(&b.1.max_opening))
-        .map(|(k, _)| k);
+    let mut all: Vec<(usize, ViseParams)> = vise::presets().map(|s| s.half_open()).enumerate().collect();
+    all.retain(|(_, p)| matches!(p.style, ViseStyle::SelfCentering(_)) == centred && holds(p, &stock, turn_deg));
+    all.sort_by(|a, b| a.1.max_opening.total_cmp(&b.1.max_opening));
+    let other = all.iter().find_map(|(k, p)| tried(world, p, setup, turn_deg).ok().map(|seat| Other { size: *k, holds: seat.is_some() }));
     Some(TurnAdvice::FitsNeither { widths, other })
 }
 
@@ -104,6 +136,7 @@ pub struct TurnAndPlace {
     vise: String,
     at: Location,
     moved: Vec<String>,
+    holds: bool,
 }
 
 impl TurnAndPlace {
@@ -124,8 +157,8 @@ impl TurnAndPlace {
         if let Some((_, why)) = r.wrong(&vises) {
             return Err(CommandError::Invalid(format!("the vise cannot be placed on the turned part: {why}")));
         }
-        let moved = r.moved();
-        Ok(Self { batch: BatchCommand::new("turn the part and place the vise", r.into_steps()), turned, vise, at, moved })
+        let (moved, holds) = (r.moved(), sound(r.world(), Some(setup), &vise).is_some());
+        Ok(Self { batch: BatchCommand::new("turn the part and place the vise", r.into_steps()), turned, vise, at, moved, holds })
     }
 
     /// The new vise.

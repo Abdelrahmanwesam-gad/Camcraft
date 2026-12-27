@@ -12,7 +12,7 @@
 
 use flecs_ecs::prelude::World;
 
-use super::rehearsal::SetFit;
+use super::rehearsal::after;
 use crate::commands::{Command, CommandError, InsertFixture, UpdateModel};
 use crate::fixture;
 use crate::fixture_library::FixtureEntry;
@@ -20,6 +20,7 @@ use crate::geometry::{IDENTITY_Q, Mesh, Point3};
 use crate::model;
 use crate::schema::{FixtureDef, Location};
 use crate::vise::ViseParams;
+use crate::vise_print::{Fit, Marks};
 use crate::{held_stock, vise_fit, vise_grip};
 
 /// Where a new vise goes.
@@ -76,7 +77,7 @@ impl InsertVise {
         };
         let inner = InsertFixture::new(world, &entry, setup, pick)?.with_vise(params);
         // CamCraft put it on the stock: what stands then is on its record.
-        let fit = (!matches!(placement, VisePlacement::At(_))).then(|| SetFit::after(world, inner.name(), true, &[&inner])?.into_fit()).flatten();
+        let fit = if matches!(placement, VisePlacement::At(_)) { None } else { Marks::of_vise(&after(world, &inner), inner.name(), true).mark(inner.name()) };
         Ok(Self { inner: inner.with_fit(fit) })
     }
 
@@ -135,9 +136,13 @@ impl SetVise {
     pub fn new(world: &World, name: &str, params: ViseParams) -> Result<Self, CommandError> {
         let prev = vise_def(world, name)?;
         let facets = params.mesh().map_err(CommandError::Invalid)?;
-        let update = UpdateModel::new(world, name, Mesh::from_facets(facets))?;
-        // Other jaws than CamCraft gave it: a placement of the user (`vise_print`).
-        let fitted = prev.fitted.clone().filter(|_| prev.vise.as_ref() == Some(&params));
+        let update = UpdateModel::new(world, name, Mesh::from_facets(facets))?.keeping_marks();
+        // Other jaws than CamCraft gave it: a placement of the user (`vise_print`). It keeps
+        // its number, for the parallels that were made for it.
+        let fitted = match prev.fitted.clone() {
+            Some(Fit::Vise { id, .. }) if prev.vise.as_ref() != Some(&params) => Some(Fit::Vise { id, placed: None }),
+            same => same,
+        };
         let next = FixtureDef { vise: Some(params), fitted, ..prev.clone() };
         Ok(Self { name: name.to_owned(), update, prev, next })
     }

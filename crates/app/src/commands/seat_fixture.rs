@@ -68,6 +68,7 @@ impl SeatFixture {
         }
         // CamCraft puts it there: what stands then is on its record.
         r.record(name, true);
+        r.settle(&r.with_steel());
         let moved = r.moved();
         Ok(Self { batch: BatchCommand::new(format!("seat {name} on the stock"), r.into_steps()), finding, moved })
     }

@@ -43,8 +43,9 @@ Each vise has these rows:
   it and moves the vise down. The stock, the work zero and the operations stay
   where they are. Another height changes the same parallels. The height that the
   vise floor gives takes them out. A vise with a grip step takes no parallels.
-  CamCraft changes only the parallels that it put there. If other steel stands
-  in the vise, it names it: take it out first. When the vise would end below
+  CamCraft changes only the parallels that it made for this vise. If other steel
+  stands in the vise, also parallels that you placed or moved yourself, it names
+  it: take it out first. The same goes for parallels that are the stock of a setup. When the vise would end below
   the machine table, the page says so: raise the stock first.
 - **How the vise holds the stock** ("Closed on the stock", "On parallels of ...",
   **Grip depth**) shows for a box stock in a vise that CamCraft placed, while no
@@ -192,7 +193,8 @@ another place, so read the status line, and look at the vise before you post.
 When you move or turn that vise, type its jaw opening, import another shape for
 it or move its parallels, it is your placement, also when you type the old
 number again: it stays, until you undo that or press **Put the part in the
-vise**. Each other fixture is fitted to the stock one time, and does not move when you
+vise**. An imported shape stays your placement: the button moves it to the
+stock, and the page does not say how it holds. Each other fixture is fitted to the stock one time, and does not move when you
 change the size or the place of the stock later. If a vise, parallels, a plate, a
 block or a chuck then stands off the stock or in it, the Issues card says which
 one and by how much, and the post is held. Press **Put the part in the vise**

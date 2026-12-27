@@ -1,6 +1,6 @@
 //! #7910: a stock that the 125 mm vise holds only turned.
 
-use super::{TurnAdvice, TurnAndPlace, Widths, advice, part_lies};
+use super::{TurnAdvice, TurnAndPlace, Widths, advice, part_lies, tried};
 use crate::commands::{Command, CreateSetup, History, ImportModel, SetStock};
 use crate::geometry::{Point3, cube};
 use crate::schema::Location;
@@ -34,8 +34,8 @@ fn a_stock_that_fits_only_turned_is_offered_the_turn_and_placed_in_one_step() {
     let vise = one_twenty_five();
     let got = advice(&world, &vise, Some("Setup1"), 0.0);
     // The part turns about its middle X 50, Y 90: the fixed jaw at the back, at Y 140.
-    let Some(TurnAdvice::FitsTurned { widths, at, moved }) = got else { panic!("{got:?}") };
-    assert_eq!((widths, moved), (Widths { across: 180.0, opens: 160.0, turned: 100.0 }, vec![]));
+    let Some(TurnAdvice::FitsTurned { widths, at, moved, holds }) = got else { panic!("{got:?}") };
+    assert_eq!((widths, moved, holds), (Widths { across: 180.0, opens: 160.0, turned: 100.0 }, vec![], true));
     let batch = TurnAndPlace::new(&world, "Setup1", &vise, 0.0).expect("turn and place");
     assert_eq!(batch.at, at);
     h.execute(&world, batch);
@@ -60,8 +60,9 @@ fn a_stock_too_wide_both_ways_names_the_smallest_vise_that_holds_it() {
         panic!("too wide both ways");
     };
     assert_eq!(widths, Widths { across: 250.0, opens: 160.0, turned: 240.0 });
-    let name = other.and_then(vise::preset).map(|s| s.label);
+    let name = other.and_then(|o| vise::preset(o.size)).map(|s| s.label);
     assert_eq!(name, Some("200 mm"), "the 200 mm vise opens 260");
+    assert!(other.is_some_and(|o| o.holds) && matches!(tried(&world, &vise::size("200 mm").expect("200 mm").half_open(), Some("Setup1"), 0.0), Ok(Some(_))));
     assert!(TurnAndPlace::new(&world, "Setup1", &one_twenty_five(), 0.0).is_err(), "turning does not help: refused by name");
 }
 

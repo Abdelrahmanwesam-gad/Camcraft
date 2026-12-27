@@ -286,12 +286,12 @@ fn a_part_that_would_lie_at_another_height_is_refused() {
     h.execute(&world, cmd);
     let bars = Accessory::Parallels { height: high, thickness: 3.0, length: 100.0, spacing: 54.0 };
     let at = Location { pos: p(0.0, 0.0, floor), ..Location::default() };
-    h.execute(&world, InsertAccessory::new(&world, &bars, Some("Setup1"), AccessoryPlacement::At(at)).expect("bars"));
-    // On the record of the vise, as parallels that CamCraft put there.
-    let e = model::find_by_name(&world, &vise).expect("there");
-    let mut def = fixture::def_of(&world, &e).expect("a fixture");
-    def.fitted = crate::vise_print::Fit::of_the_steel(&world, &vise);
-    e.entity_view(&world).set(def);
+    let cmd = InsertAccessory::new(&world, &bars, Some("Setup1"), AccessoryPlacement::At(at)).expect("bars");
+    let bars = cmd.name().to_owned();
+    h.execute(&world, cmd);
+    // As parallels that CamCraft made for this vise.
+    use crate::vise_print::Marks;
+    Marks::of_steel(&world, &vise, &bars).and(Marks::of_vise(&world, &vise, false)).write(&world, true);
     seated(&world);
     let why = TurnInVise::new(&world, "Setup1", QUARTER, TurnPivot::PartCentre).err().expect("refused").to_string();
     assert!(why.contains("5.000 mm higher or lower"), "{why}");

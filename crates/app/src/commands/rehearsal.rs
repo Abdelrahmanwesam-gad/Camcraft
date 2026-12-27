@@ -15,7 +15,6 @@
 
 use std::sync::Arc;
 
-use flecs_ecs::core::EntityViewGet;
 use flecs_ecs::prelude::World;
 
 use crate::commands::{Command, CommandError};
@@ -24,7 +23,7 @@ use crate::fixture_clash::{PENETRATION_MM, Solid, place};
 use crate::geometry::Triangle;
 use crate::schema::{FixtureDef, Location};
 use crate::seat_check::facts::vise_facts;
-use crate::vise_print::Fit;
+use crate::vise_print::{Fit, Marks};
 use crate::{fixture, model, vise_print};
 
 type Steps = Vec<Box<dyn Command>>;
@@ -64,6 +63,8 @@ pub(super) struct Rehearsal {
     before: Vec<Placed>,
     /// The vises that stood as CamCraft placed them.
     fitted: Vec<String>,
+    /// The steel that was CamCraft's before the step, each with its vise.
+    made: Vec<(String, String)>,
     steps: Steps,
 }
 
@@ -71,7 +72,10 @@ impl Rehearsal {
     pub(super) fn of(world: &World, setup: Option<&str>) -> Self {
         let before = placed_in(world, setup);
         let fitted = before.iter().filter(|p| p.def.fitted.is_some() && Fit::stands(world, &p.name)).map(|p| p.name.clone()).collect();
-        Self { twin: twin::of_the_holds(world), setup: setup.map(str::to_owned), before, fitted, steps: Vec::new() }
+        let marked = |vise: bool| before.iter().filter(move |p| p.def.fitted.is_some() && p.def.vise.is_some() == vise).map(|p| p.name.as_str());
+        let of = |v: &str| marked(false).filter(|n| vise_print::owns(world, v, n)).map(|n| (v.to_owned(), n.to_owned())).collect::<Vec<_>>();
+        let made = marked(true).flat_map(of).collect();
+        Self { twin: twin::of_the_holds(world), setup: setup.map(str::to_owned), before, fitted, made, steps: Vec::new() }
     }
 
     /// The document as the steps so far leave it.
@@ -108,12 +112,19 @@ impl Rehearsal {
         self.before.iter().any(|p| p.name == name && p.def.vise.is_some())
     }
 
-    /// CamCraft placed vise `name` with these steps (`whole`), or the steel in it only:
-    /// write down what stands.
+    /// CamCraft placed vise `name` with these steps (`whole`), or moved the steel that it
+    /// made for it: write down what stands. Only the steel that was CamCraft's before the
+    /// step is, and none becomes so. Nothing is written for an imported shape: nobody knows
+    /// how it holds.
     pub(super) fn record(&mut self, name: &str, whole: bool) {
-        if let Some(mark) = SetFit::now(&self.twin, name, whole) {
-            self.run(mark);
+        if !self.is_vise(name) || self.keeps_its_shape(name).is_err() {
+            return;
         }
+        // The mark of a pair that the step took out is nothing.
+        let mine: Vec<Marks> = self.made.iter().filter(|(v, _)| v == name).map(|(_, n)| Marks::of_steel(&self.twin, name, n)).collect();
+        mine.into_iter().for_each(|mark| self.run(mark));
+        let mark = Marks::of_vise(&self.twin, name, whole);
+        self.run(mark);
     }
 
     /// Two fixtures that share a space after the step and not before it: one that moved,
@@ -159,15 +170,26 @@ impl Rehearsal {
         None
     }
 
-    /// Each of `vises` that stood as CamCraft placed it does so again: its record is the
-    /// one of the result. Of another one, the parallels in it are on record: a step ends
-    /// only with parallels of CamCraft in its vises. Before the setup is judged, so that
-    /// the check has the very document that the step leaves, and need not judge it again.
+    /// Each of `vises` that stood as CamCraft placed it does so again, with the steel that
+    /// CamCraft made for it. Before the setup is judged, so that the check has the very
+    /// document that the step leaves, and need not judge it again.
     pub(super) fn settle(&mut self, vises: &[String]) {
-        for name in vises.iter().filter(|n| !Fit::stands(&self.twin, n)).cloned().collect::<Vec<_>>() {
+        for name in vises.iter().filter(|n| !self.settled(n)).cloned().collect::<Vec<_>>() {
             let whole = self.fitted.contains(&name);
             self.record(&name, whole);
         }
+    }
+
+    /// The vises that CamCraft made steel for.
+    pub(super) fn with_steel(&self) -> Vec<String> {
+        self.made.iter().map(|(v, _)| v.clone()).collect()
+    }
+
+    /// Has vise `name` nothing to write down?
+    fn settled(&self, name: &str) -> bool {
+        let there = |n: &str| model::find_by_name(&self.twin, n).is_some();
+        let steel = self.made.iter().filter(|(v, n)| v == name && there(n)).all(|(_, n)| vise_print::owns(&self.twin, name, n));
+        steel && (Fit::stands(&self.twin, name) || !self.fitted.iter().any(|f| f == name))
     }
 
     pub(super) fn into_steps(self) -> Steps {
@@ -180,47 +202,20 @@ fn meet(a: &Solid, b: &Solid) -> bool {
     a.unread(b, PENETRATION_MM) || a.clash(b, PENETRATION_MM).is_some()
 }
 
-/// Writes the record of what CamCraft placed ([`Fit`]): a vise, as it stands on the
-/// world that the command was built on.
-pub(super) struct SetFit {
-    name: String,
-    was: Option<Fit>,
-    fit: Option<Fit>,
+/// The document once `step` ran, which it has not seen.
+pub(super) fn after(world: &World, step: &dyn Command) -> World {
+    let twin = twin::of_the_holds(world);
+    step.apply(&twin);
+    twin
 }
 
-impl SetFit {
-    /// `None` for a fixture that is no built-in vise.
-    pub(super) fn now(world: &World, name: &str, whole: bool) -> Option<Self> {
-        let def = model::find_by_name(world, name).and_then(|e| fixture::def_of(world, &e)).filter(|d| d.vise.is_some())?;
-        Some(Self { name: name.to_owned(), was: def.fitted, fit: if whole { Fit::now(world, name) } else { Fit::of_the_steel(world, name) } })
-    }
-
-    /// The mark for `name` once `steps` ran, which the document has not seen.
-    pub(super) fn after(world: &World, name: &str, whole: bool, steps: &[&dyn Command]) -> Option<Self> {
-        let twin = twin::of_the_holds(world);
-        steps.iter().for_each(|s| s.apply(&twin));
-        Self::now(&twin, name, whole)
-    }
-
-    pub(super) fn into_fit(self) -> Option<Fit> {
-        self.fit
-    }
-
-    /// Only the record: the steps before it wrote the rest.
-    fn write(&self, world: &World, fit: &Option<Fit>) {
-        if let Some(e) = model::find_by_name(world, &self.name) {
-            e.entity_view(world).try_get::<&mut FixtureDef>(|d| d.fitted.clone_from(fit));
-        }
-    }
-}
-
-impl Command for SetFit {
+impl Command for Marks {
     fn apply(&self, world: &World) {
-        self.write(world, &self.fit);
+        self.write(world, true);
     }
 
     fn invert(&self, world: &World) {
-        self.write(world, &self.was);
+        self.write(world, false);
     }
 }
 
