@@ -62,6 +62,11 @@ On an operation's **Feeds** tab:
 - With another tool, a typed speed keeps its surface speed and a typed feed
   its feed per tooth. The rpm and the feed are calculated again. While the page
   is open you can try tools: the first one gives your numbers back.
+- A number is yours when you type it, also when the same number is there
+  already.
+- When a tool states a maximum chip load, a feed that CamCraft gives is never
+  over it. A feed that you type can be: the post names it, and refuses it when
+  it is more than twice the maximum.
 - After you apply a change, CamCraft does not raise a typed speed or feed by
   itself. Type it again, click **Apply suggestion** or undo the change. The
   page says what you typed and what the operation runs now.

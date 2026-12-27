@@ -8,14 +8,20 @@ The operation stores where each number that a tool gives comes from: feed,
 plunge feed, stepover, stepdown, helix radius, lead and peck, each "typed" or
 "tool" (`operation/origins.rs`, `Operation::origins`). It is not guessed from
 the number: 1200 mm/min is both a typed feed and the start value of a kind.
-- What an edit of the parameters changes is typed. So is each number that an
-  MCP patch names, also with the value that it had.
+- The typing is the mark. A number that the user types in a field of the page, or
+  that a patch names, is typed, also with the value that it had, and it is marked
+  before any other number is worked out. A click in a field and out of it is not.
+- An edit through a door that gives no names (a script with whole parameters) marks
+  what it changes.
 - What a change of tool or material sets is the tool's. So is a suggestion
   that an operation without its own speed takes together with the tool's row.
 - A new operation compares one time, when it is made: a number that its tool
-  gives there is the tool's, each other one was stated.
+  gives there is the tool's, each other one was stated. A number that a patch, a
+  hole pattern or "Face to size" names is typed.
 
-**Files:** the project file has the word for each number (`origins`). No posted
+**Files:** the project file has the word for each number (`origins`), and under
+`gave` the values that the tool gave (`operation/origins_file.rs`). The numbers of the
+operation win: one that somebody changed in the file counts as typed. No posted
 number depends on it, so there is no version bump: an older build ignores it.
 A project of before has no memory: each of its numbers counts as typed and
 stays, and the command says so in one line: "Op1: F1200 kept, the file does not
@@ -50,9 +56,6 @@ material, stay. This replaces "else the `Unknown` row" of
 **Dropped:** comparing the number with the start values at each change (it
 doubled a typed F1200), and an "Auto" state in each field (a change of every
 page and of the parameters' file format).
-
-**Limit:** a user who types on the page the same number that already stands
-there makes no edit, so it is not remembered as typed.
 
 **Main's pins refitted to this rule:**
 - `tests/tool_cutting_rows.rs` `stating_the_material_seeds_tool_and_ops_in_one_undo_step`:
