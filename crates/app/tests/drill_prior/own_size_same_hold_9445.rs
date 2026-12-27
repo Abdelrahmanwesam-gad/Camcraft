@@ -283,6 +283,41 @@ fn a_model_inside_the_block_does_not_hide_the_second_block() {
     }
 }
 
+/// A contour in Setup3, round a coupon in the second block, goes straight down from Z30 to Z27 with a tool that does not cut at its
+/// centre (#9347, #9367). Its rapids are over the block, so only that feed can hold it.
+#[test]
+fn a_plunge_into_the_standing_block_is_held_with_another_size() {
+    for (size, model) in [([100.0, 40.0, 30.0], false), ([100.0, 60.0, 30.0], false), ([100.0, 40.0, 20.0], false), ([100.0, 20.0, 30.0], false), ([100.0, 40.0, 20.0], true)] {
+        for (on, stands) in [(&[1, 3][..], true), (&[1], false)] {
+            let mut d = with_setup3(Source::NotPicked);
+            if model {
+                model_of(&mut d, "Setup3", size);
+            } else {
+                stock_of(&mut d, "Setup3", block(size));
+            }
+            Later { on, ..JOB }.slot_in(&mut d, "Setup1");
+            d.activate("Setup3");
+            let w = &d.world;
+            let mill = Tool { center_cutting: false, flute_len: 20.0, shank_d: 6.0, holder_d: 20.0, ..catalog_tool("EM-0600-4FL") };
+            d.history.execute(w, AddTool::new(w, "Flat", mill).expect("tool"));
+            // The seed contour goes down 7.058 under the middle of the coupon: at Y-54.
+            let part = camcraft_app::geometry::cube(Point3::new(-10.0, -51.942, 24.0), Point3::new(10.0, -41.942, 30.0));
+            d.history.execute(w, ImportModel::from_mesh("coupon", part));
+            let mut p = seed_params(OpType::Contour.ordinal());
+            if let OpParams::Contour { top_z, bottom_z, retract_z, clearance_z, stepdown, entry, .. } = &mut p {
+                (*top_z, *bottom_z, *stepdown) = (Height::fixed(30.0), Height::fixed(27.0), 3.0);
+                (*retract_z, *clearance_z) = (Height::fixed(40.0), Height::fixed(55.0));
+                *entry = camcraft_app::machining3d::Entry3D::Plunge;
+            }
+            d.history.execute(w, CreateOperation::new(w, "Drill1", "Flat", SrcRef::Entity("coupon".into()), p).expect("contour"));
+            ["Slot2", "Drill1"].into_iter().for_each(|name| d.generate(name));
+            let path = model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Drill1").expect("op")).expect("path");
+            assert_eq!(path.warnings.iter().any(|w| matches!(w, Warning::CenterCutPlunge { .. })), stands, "{size:?}, model {model}, copies {on:?}: {:?}", path.warnings);
+            assert_eq!(post(&d).is_err(), stands, "{size:?}, model {model}, copies {on:?}");
+        }
+    }
+}
+
 /// The tool looks along Y, so the second block is over the first one along it, from 20 to 60. The own stock is 10 mm lower: only the
 /// holder of the disc is in the block that stands.
 #[test]

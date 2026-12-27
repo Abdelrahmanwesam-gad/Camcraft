@@ -26,7 +26,7 @@ The places of the other folders, the plan of each copy, the law of the cutter at
 - A user who puts a larger block in Setup3 in the same hold gets a hold for a low rapid beside it. The program simulation also says that this is the same block. The way out is a different hold.
 - A model as the own stock has a mesh allowance at a copy, as before (0.005 mm for a box mesh). A drill whose feed starts exactly on the top of the second block is then held. From 0.2 mm over it, it posts.
 - A round bar or a model behind the clip proves no shift in the plan of a copy, so each copy has its own block there.
-- The plan of a copy still reads the declared size of the stock at its own place, as at the first place. A feed is not read in such a block (#3013, #9342).
+- The plan of a copy still reads the declared size of the stock at its own place, as at the first place. Of the feeds, only one straight down with a tool that does not cut at its centre is read in such a block (#9347); the others are #3013 and #9342.
 - Operations of a document with such a folder and such a stock become Stale one time.
 
 **Cost to change later:** one file for the walk, and its call in each reader. No stored field and no file format changes.
