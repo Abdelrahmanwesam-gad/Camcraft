@@ -192,14 +192,14 @@ fn all_safe(jobs: &[Job]) {
 #[test]
 fn a_vault_helix_under_a_low_retract_plane_cuts_one_stepdown() {
     let deep = Job { bottom: 2.0, ..REPORT };
-    let rows = [(2.5, 2.0), (2.5, 3.0), (3.0, 1.0), (3.0, 3.0)];
+    let rows = [(1.5, 2.0), (2.5, 2.0), (2.5, 3.0), (3.0, 1.0), (3.0, 3.0)];
     all_safe(&rows.map(|(helix, over)| Job { helix, retract: Some(over), ..deep }));
 }
 
 /// A stated transition pitch over the stepdown, under a steeper Helix entry.
 #[test]
 fn a_vault_helix_with_a_flatter_pitch_than_the_one_above_cuts_one_stepdown() {
-    let rows = [(2.5, 2.0), (2.5, 3.0), (5.0, 2.0), (5.0, 3.0)];
+    let rows = [(1.5, 2.0), (2.5, 2.0), (2.5, 3.0), (5.0, 2.0), (5.0, 3.0)];
     all_safe(&rows.map(|(helix, pitch)| Job { helix, pitch, then_helix: true, ..REPORT }));
 }
 

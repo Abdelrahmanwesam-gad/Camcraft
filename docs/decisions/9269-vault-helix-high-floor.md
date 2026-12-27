@@ -1,6 +1,6 @@
 ## #9269 - Circular: a vault helix does not start on a floor where stock stands higher than one stepdown
 
-**What was decided.** For a Circular vault with Pass start Outside or Inside:
+**What was decided.** For a Circular vault:
 
 1. The start of the next helix is read by the law that files the descents
    (`Descents::add`, #8220). This law reads the depth where two orbits meet. The
@@ -17,6 +17,23 @@
 5. A level link that stays down obeys point 2. It lifts, and the note says so.
 6. The rings of a tool that is not centre-cutting are read for crossings with
    each entry, because such a tool flies a helix in place of an arc or a plunge.
+7. A lifted helix that drops more than one stepdown in a turn, over a last turn
+   that dropped more than that, drops one stepdown in each turn. This is the rule
+   of #9163. A core on which no level above flew the helix reads as an endless
+   drop, except on the first level of a ring.
+8. Where the lifted helix crosses an earlier ring and the operation would be
+   refused, one plan with one turn more is tried. It is flown only if each turn
+   drops at most one stepdown and the crossing law passes it.
+
+**Why point 7.** A low retract plane, or a stated transition pitch, makes the
+helix of one level steeper than that of the next one. A tool that is not
+centre-cutting flies a helix in place of a plunge or an arc transition, with the
+automatic pitch of the entry. Without point 7 such jobs were up to 2.755 mm deep
+with a 1.5 mm stepdown, and they posted.
+
+**Why Pass start Auto is in.** Since #9237 the rings of an Auto vault have the
+same certificate and the same standing core. One rule for all three orders is
+simpler than an exception, and the exception would keep the band test there.
 
 **Why.** The helix from the floor above went over the steep last turn of the
 helix above it. It cut up to 3.3 mm with a 1.5 mm stepdown, and the job posted.
@@ -36,8 +53,9 @@ cut, so the two causes are repaired together.
   one stepdown with any pitch (#8835).
 
 **The cost of point 2.** It reads the slope of the last turn, not the stock. In a
-sweep of 1008 jobs, 235 are refused by name. Without point 2, 145 are refused and
-4 cut too deep (up to 2.34 mm with a 1.5 mm stepdown). Thus the rule also refuses
+sweep of 1008 jobs with a set Pass start, before points 7 and 8, 235 were refused
+by name. Without point 2, 145 were refused and 4 cut too deep (up to 2.34 mm with
+a 1.5 mm stepdown). Thus the rule also refuses
 jobs that can be cut from the floor. A refusal is visible and names a smaller
 helix, a wider stepover or a different entry. A reading of the stock under the
 helix would refuse fewer jobs, but it is a larger change.
@@ -51,9 +69,9 @@ Helix entry with the automatic pitch can then cut more than one stepdown,
 because one turn drops more than that. No floor and no neighbor is part of it.
 It has its own issue.
 
-**Saved projects.** The scoped salt `stamp_9269` takes each vault with a set Pass
-start. The saved parameters do not say if the tool is centre-cutting, so the
-entry is not read. Such a cache reads Stale once.
+**Saved projects.** The scoped salt `stamp_9269` takes each vault. The saved
+parameters do not say if the tool is centre-cutting, so the entry is not read.
+Such a cache reads Stale once.
 
 **Cost to change later.** Low: two functions in `circular_helix.rs` and their
 calls in `ladder_links.rs`.

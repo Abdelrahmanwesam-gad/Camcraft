@@ -273,20 +273,46 @@ fn a_helix_in_place_of_a_transition_over_a_standing_core_cuts_one_stepdown() {
     all_safe(&rows);
 }
 
+/// Pass start Auto has the same rings since #9237, so the same rule reads them:
+/// each entry and each transition, with the two kinds of tool.
+#[test]
+fn an_auto_vault_cuts_one_stepdown() {
+    let mut rows = Vec::new();
+    for entry in [Entry3D::Plunge, Entry3D::Ramp, Entry3D::Arc, Entry3D::Helix] {
+        for transition in [None, Some(Entry3D::Plunge), Some(Entry3D::Arc), Some(Entry3D::Helix)] {
+            for helix in [1.0, 2.0] {
+                for level in [Link::Clearance, Link::KeepDown] {
+                    for center_cutting in [true, false] {
+                        let mut p = report(0.0, 0.0, true, false);
+                        (p.radius, p.stepover, p.stepdown) = (20.0, 4.0, 2.0);
+                        (p.entry, p.helix_radius, p.pass_start) = (entry, helix, PassStart::Auto);
+                        p.links.transition = transition;
+                        p.links.level = level;
+                        p.links.approach.center_cutting = center_cutting;
+                        rows.push((format!("Auto, {entry:?} then {transition:?}, helix {helix}, {level:?}, centre-cutting {center_cutting}"), p));
+                    }
+                }
+            }
+        }
+    }
+    all_safe(&rows);
+}
+
 /// The helix from the floor above would cut more than 2.1 mm in these jobs. The
 /// one from the plunge height crosses the helix of a neighbor ring. A tool that
 /// is not centre-cutting flies it in place of the arc, so its rings are read for
-/// crossings too, and the job is refused by name.
+/// crossings too. At stepover 3 one stepdown a turn passes the neighbor; at
+/// stepover 2 the job is refused by name.
 #[test]
-fn a_crossing_helix_in_place_of_an_arc_is_refused_and_not_flown_from_the_floor() {
-    for stepover in [3.0, 2.0] {
+fn a_crossing_helix_in_place_of_an_arc_is_not_flown_from_the_floor() {
+    for (stepover, planned) in [(3.0, true), (2.0, false)] {
         let mut p = report(0.0, 0.0, true, false);
         p.entry = Entry3D::Arc;
         p.helix_radius = 2.0;
         p.stepover = stepover;
         p.links.approach.center_cutting = false;
         p.links.approach.plunge_height = 2.0;
-        assert!(!safe(&format!("stepover {stepover}"), &p), "stepover {stepover}: refused");
+        assert_eq!(safe(&format!("stepover {stepover}"), &p), planned, "stepover {stepover}: planned");
     }
 }
 
