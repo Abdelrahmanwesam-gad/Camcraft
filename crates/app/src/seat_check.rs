@@ -264,6 +264,20 @@ fn note(s: &Scene, v: &Steel, what: &str) -> Finding {
     f
 }
 
+/// #8587: a grip that is still in the stock but at most this small, mm, gets the
+/// warning that names its length. Above it the grip is taken as it is.
+const SMALL_GRIP: f64 = 1.0;
+/// The kind of a grip too small to hold the part.
+const GRIP_SMALL: &str = "fixture_grip_small";
+
+/// #8587: the warning for a small grip. `left` mm of the stock is still `in_the`
+/// it; it is said when `left` is more than a film and at most [`SMALL_GRIP`].
+fn grip_small(s: &Scene, fixture: &str, left: f64, in_the: &str) -> Option<Finding> {
+    (left > TOL && left <= SMALL_GRIP).then(|| {
+        finding(fixture, &s.setup, &s.held.from, Level::Unchecked, GRIP_SMALL, format!("only {left:.3} mm of the stock is still {in_the}: the grip is too small to hold the part"))
+    })
+}
+
 const NOT_CHECKED: &str = "fixture_seat_not_checked";
 /// A vise with nothing in it, and nothing else holds the part.
 const HOLDS_NOTHING: &str = "fixture_holds_nothing";

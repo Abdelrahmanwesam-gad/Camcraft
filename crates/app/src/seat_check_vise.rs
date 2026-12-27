@@ -18,7 +18,8 @@ const SPARE: &str = "it holds nothing: no stock stands between its jaws";
 /// What was seen of one vise.
 struct Seen<'a> {
     steel: &'a Steel,
-    finding: Option<Finding>,
+    /// One word per cause: a thin floor and a small grip can stand together.
+    finding: Vec<Finding>,
     /// Nothing of the stock is over its jaw opening, at any height.
     spare: bool,
 }
@@ -42,30 +43,31 @@ pub(super) fn judge_all<'a>(s: &'a Scene, other: bool) -> (Vec<Finding>, Vec<&'a
         });
         let mut notes: Vec<Finding> = spare.iter().map(|v| super::note(s, v, SPARE)).collect();
         for v in &mut seen {
-            let Some(f) = v.finding.as_mut().filter(|f| f.up != 0.0 && !f.steps.is_empty()) else { continue };
-            for o in spare.iter().filter(|o| (o.at.pos.z - v.steel.at.pos.z).abs() <= TOL) {
-                let mut to = o.at;
-                to.pos.z += f.up;
-                f.steps.push(Step::Move(o.name.clone(), to));
+            for f in v.finding.iter_mut().filter(|f| f.up != 0.0 && !f.steps.is_empty()) {
+                for o in spare.iter().filter(|o| (o.at.pos.z - v.steel.at.pos.z).abs() <= TOL) {
+                    let mut to = o.at;
+                    to.pos.z += f.up;
+                    f.steps.push(Step::Move(o.name.clone(), to));
+                }
             }
         }
-        notes.extend(seen.into_iter().filter_map(|v| v.finding));
+        notes.extend(seen.into_iter().flat_map(|v| v.finding));
         return (notes, holders);
     }
     if own {
-        return (seen.into_iter().filter_map(|v| v.finding).collect(), holders);
+        return (seen.into_iter().flat_map(|v| v.finding).collect(), holders);
     }
     // No vise has the part: other steel must hold it, or each of these is held.
     let held = !seen.is_empty() && super::alone::held(s);
     let alone = |v: Seen| {
-        let level = v.finding.as_ref().is_some_and(|f| f.level == Level::Note);
+        let level = v.finding.iter().any(|f| f.level == Level::Note);
         match (held && (level || other), level) {
-            (true, _) => Some(super::note(s, v.steel, SPARE)),
-            (false, true) => beside(s, v.steel),
+            (true, _) => vec![super::note(s, v.steel, SPARE)],
+            (false, true) => beside(s, v.steel).into_iter().collect(),
             (false, false) => v.finding,
         }
     };
-    (seen.into_iter().filter_map(alone).collect(), holders)
+    (seen.into_iter().flat_map(alone).collect(), holders)
 }
 
 /// The hold on vise `v` that stands beside the stock at the right height, when it is
@@ -151,7 +153,7 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let Some(plan) = Plan::of(&v.at) else {
         f.what = "its seat cannot be judged: it is tilted".into();
         f.refusal = Some("stand it upright, or give the setup its own stock".into());
-        return seen(Some(s.unjudged(f)), false);
+        return seen(vec![s.unjudged(f)], false);
     };
     let (jaws, reach, floor, wide) = (vise_grip::jaws(p), vise_grip::jaw_reach(p), v.at.pos.z, around(0.0, p.jaw_width));
     let unread = |mut f: Finding, why: String| {
@@ -165,23 +167,23 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
         Ok(_) => {
             let up = s.all.min.z - floor;
             if up.abs() <= s.held.tol {
-                return seen(Some(super::note(s, v, SPARE)), true);
+                return seen(vec![super::note(s, v, SPARE)], true);
             }
             f.what = format!("no stock stands between its jaws, and its floor is {:.3} mm {} the stock", up.abs(), if up > 0.0 { "under" } else { "over the lowest face of" });
             f.up = up;
             let mut to = v.at;
             to.pos.z += up;
             f.steps.push(Step::Move(v.name.clone(), to));
-            return seen(Some(f), true);
+            return seen(vec![f], true);
         }
-        Err(why) => return seen(Some(unread(f, why)), false),
+        Err(why) => return seen(vec![unread(f, why)], false),
     }
 
     let shims = shims::between(s, v, p, &plan);
     let on_top = shims::highest(&shims);
     let soft = super::soft::in_the_jaws(s, v, p, &plan);
     if !soft.is_empty() {
-        return seen(super::soft::judge(s, v, p, &plan, &shims, &soft), false);
+        return seen(super::soft::judge(s, v, p, &plan, &shims, &soft).into_iter().collect(), false);
     }
     let under = on_top.first().map_or(0.0, |t| t.height);
     // Where the vise floor goes: the part comes down on the floor or on the
@@ -194,9 +196,9 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
             Ok(None) => {
                 f.what = format!("its jaws do not reach {}", s.held.words());
                 f.refusal = Some("the part stands higher than the jaws on what lies between them".into());
-                return seen(Some(f), false);
+                return seen(vec![f], false);
             }
-            Err(why) => return seen(Some(unread(f, why)), false),
+            Err(why) => return seen(vec![unread(f, why)], false),
         };
         let low = if on_top.is_empty() {
             s.held.heights(&plan, (around(0.0, p.width), on)).map(|r| r.0)
@@ -213,7 +215,14 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
         let lip = matches!(&p.style, ViseStyle::SelfCentering(sc) if sc.lip_height > 0.0);
         // The flanks slope away from a lip: that can be its grip, or a floor.
         let thin = on_an_edge(s, &plan, (to, to + reach), wide, on).map(|what| if lip { format!("{what}. {DOVETAIL}") } else { what });
-        return seen(thin.and_then(|what| super::unless_seen(s.unchecked(&v.name, what), s.word.as_ref(), v)), false);
+        let mut found: Vec<Finding> = thin.and_then(|what| super::unless_seen(s.unchecked(&v.name, what), s.word.as_ref(), v)).into_iter().collect();
+        // #8587: the length of the stock that is still between the jaws.
+        if let Some((x, y)) = s.held.section((to, to + reach)).ok().flatten() {
+            let corners = [(x.0, y.0), (x.0, y.1), (x.1, y.0), (x.1, y.1)].map(|(cx, cy)| plan.local(cx, cy).0);
+            let (lo, hi) = corners.into_iter().fold((f64::INFINITY, f64::NEG_INFINITY), |o, w| (o.0.min(w), o.1.max(w)));
+            found.extend(super::grip_small(s, &v.name, hi.min(wide.1) - lo.max(wide.0), "between its jaws"));
+        }
+        return seen(found, false);
     }
 
     let mut what = Vec::new();
@@ -260,7 +269,7 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     if let Err(why) = seat {
         f.refusal = Some(why);
     }
-    seen(s.unless_said(f, v), false)
+    seen(s.unless_said(f, v).into_iter().collect(), false)
 }
 
 /// The undercut of a dovetail is not in the drawn jaw, so its flanks are not judged.

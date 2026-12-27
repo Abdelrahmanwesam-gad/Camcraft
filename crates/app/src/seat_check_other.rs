@@ -205,6 +205,11 @@ pub(super) fn chuck(s: &Scene, c: &Steel, a: &Accessory) -> Vec<Finding> {
         }
     }
     if what.is_empty() {
+        // #8587: a grip that is still in the stock but very small says its length.
+        if let Some(deep) = chuck::hold_length(a) {
+            let left = (s.all.max.z.min(low + deep) - s.all.min.z.max(low)).max(0.0);
+            out.extend(super::grip_small(s, &c.name, left, "in its jaws"));
+        }
         return out;
     }
     f.what = what.join(", ");
