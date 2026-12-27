@@ -135,7 +135,8 @@ fn a_later_folder_on_the_plate_leaves_the_program_ahead_fresh() {
 }
 
 /// A later folder with 1,600 copies, each one on the first block. It is more than the places that are read one by one. In Setup2 the
-/// stock is a carried one, and the reader has the proof.
+/// stock is a carried one that no operation cut, and the reader has the proof from its uncut shape. After a cut in Setup1 it does not
+/// ask for the proof of so many places, and the hop is held (a limit in the decision file).
 #[test]
 fn many_later_copies_on_the_first_block_refuse_no_drill() {
     for setup in ["Setup1", "Setup2"] {

@@ -8,7 +8,7 @@
 - The stamp of an operation has the later places where it is not cut itself. A program with no such place keeps its stamps.
 - Where the stock is a box of the setup's own, a later place that is shorter away than the box is wide is on the first block. It is left out of the list for all readers and stamps. So a usual later folder on one plate makes no operation out of date. For a round stock, a stock from a model and a carried stock the stamp has no such proof: a later folder makes the operations before it Stale one time.
 - `status_of` always reads the pattern folders (`rest::as_posted`). A member of a folder is planned first as if it were in no folder. A Pocket with rest machining asked in that state for the status of the operations ahead, and a fresh one read Stale. The status is the one of the path that the program posts.
-- The limit of 1024 places counts now the places that can have a block of their own. Before, a grid of 1,600 small pockets on one plate refused each low rapid past the edge. A later folder would have brought that refusal to operations that had none. The proof for a place on the first block is short. When the places and the facets of the stock are together more than 4,000,000, the old limit applies.
+- The limit counts now the places that can have a block of their own. It is 1280 blocks: 1024 for the places and 256 for the first block and the copies of the operation. Before, a grid of 1,600 small pockets on one plate refused each low rapid past the edge. A later folder would have brought that refusal to operations that had none. The proof for a place on the first block is short. When the places and the facets of the stock are together more than 4,000,000, the old limit applies.
 
 **Why:** the Prime Directive. The drill went at rapid 18 mm deep into a block that a later slot shows, and the program posted.
 
@@ -22,6 +22,7 @@
 - A block that only a folder of a later setup shows is not known. A run proved that such a job posts (#9356).
 - A feed is not read in such a block (#3013, #9342).
 - The first traverse, from an unknown X/Y to the start of a path, does not know a block that stands higher than the first one (#9377).
-- After an earlier setup that cut the stock, each place that is not proved to be on the first part counts for the limit of 1024.
+- After an earlier setup that cut the stock, each place that is not proved to be on the first part counts as a block. With more than 1024 places no proof is asked there, so all of them count. A clear low rapid past the first block can then be held, also when each place is on the first part: for example a drill in Setup2 before a folder of 1,600 small pockets on one plate. This is on the safe side, and it was not so before this change. A [pre-read](https://github.com/NeoTech/Camcraft/pull/9387#issuecomment-8114713125) found it.
+- After such a cut, a usual later folder on the same part can have no proof, for example when the cut left two legs. A copy of the operation then gets no credit for the cuts of the earlier setup, and a clear drill can be refused. This is on the safe side too.
 
 **Cost to change later:** one function and one part of the stamp. No stored field and no file format changes.
