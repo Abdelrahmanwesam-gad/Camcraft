@@ -35,10 +35,14 @@ mod upright;
 pub use upright::entered_upright_body;
 #[path = "steps.rs"]
 mod steps;
-pub use steps::{suppressed_cuts_ahead, suppressed_cuts_carried_in};
+pub use steps::{carried_turns, suppressed_cuts_ahead, suppressed_cuts_carried_in};
+#[path = "round_rim.rs"]
+mod round_rim;
 use steps::{all_segments, passed, skip_before, steps_of};
 
 use super::ahead::{all_ahead, Ahead};
+use super::copies::Credited;
+use super::highest::body_of_copies;
 use crate::stock_sim::carry::{self, Entry};
 use crate::geometry::Point3;
 use crate::stock_sim::{Body, CarryTurn, Dexel, SimOp};
@@ -68,6 +72,11 @@ impl Chain {
     /// Does the chain reach back across a carried boundary?
     pub(super) fn crosses(&self) -> bool {
         self.segments.len() > 1
+    }
+
+    /// An operation of an earlier setup is ahead: the stock that comes in can be smaller than its uncut shape (#9319).
+    pub(super) fn cut_before(&self) -> bool {
+        self.segments.iter().rev().skip(1).any(|s| s.ops.iter().any(|a| !a.suppressed))
     }
 
     /// The setup whose block the chain starts on.
@@ -100,6 +109,7 @@ impl Chain {
         if crate::operation::write_setup_stock(world, self.origin(), h).is_none() {
             h.write_u8(0xfe);
         }
+        round_rim::write_salt(world, self, h); // #9336
     }
 }
 
@@ -225,7 +235,7 @@ pub(super) fn carried_block(world: &World, chain: &Chain) -> Result<Option<(Poin
             *p = t.apply(*p);
         }
     }
-    Ok(bounds_of(&pts))
+    Ok(bounds_of(&pts).map(|b| round_rim::holding(world, chain, b)))
 }
 
 /// A from-model stock's vertices where its setup places it - the same
@@ -258,7 +268,7 @@ pub(super) fn carried_body_bounds(
     block: (Point3, Point3),
 ) -> Result<Option<(Bounds, Dexel)>, String> {
     let body = carried_body(world, chain, min_r, false)?;
-    Ok(bounds_in(&body.dex, block).map(|b| (b, body.dex.clone())))
+    Ok(round_rim::bounds(world, chain, &[], &body.dex, min_r, block).map(|b| (b, body.dex.clone())))
 }
 
 /// The cells of `dex` that hold material, boxed and clamped to `block`.
@@ -323,7 +333,12 @@ pub fn carried_stock_body(
     tool_r: f64,
     block: (Point3, Point3),
 ) -> Result<Option<(Bounds, Dexel)>, String> {
-    let chain = chain_of(world, name, setup, true)?;
+    let tool_r = super::alone::least_radius(world, name, setup, tool_r);
+    // #9212: the body as each copy of a pattern folder has it.
+    let chain = match super::copies::credited(world, name, setup, true)? {
+        Credited::Whole(chain) => chain,
+        Credited::Copies(common, seen) => return Ok(body_of_copies(world, &common, &seen, tool_r)?.and_then(|(dex, min_r)| round_rim::bounds(world, &common, &seen, &dex, min_r, block).map(|b| (b, dex)))),
+    };
     if !chain.crosses() {
         return Ok(None);
     }
