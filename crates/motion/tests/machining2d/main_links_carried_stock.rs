@@ -187,16 +187,20 @@ fn fed_from(path: &Toolpath, plane: f64, low: f64) -> usize {
 /// the core, and the full disc of the tool is not proved cut (a grid of
 /// 0.1 mm finds no stock under the disc at (7.511, -3.183); the proof keeps
 /// a slack and does not reach the rim). The tool is not fed down it from
-/// over the stock: the link keeps the entry that is planned from the raised
-/// plane, and no link is under the stock. A miss of the proof costs the
-/// entry of the retract plane, never a feed of the rim into stock.
+/// over the stock, and it does not come down it by a rapid from there: that
+/// link is the one of the retract plane, as before. A miss of the proof
+/// costs the link over the stock, never a feed of the rim or a rapid into
+/// stock at a place where the link of before has none.
 #[test]
 fn a_level_link_is_not_fed_down_a_column_whose_full_disc_is_not_proved_cut() {
     let part = area(&[(-3.699, -13.859), (14.342, 0.258), (3.699, 13.859), (-14.342, -0.258)]);
     let ask = Ask { tool: 3.0, stepover: 1.053, stepdown: 3.0, height: 5.0, links: (Link::KeepDown, Link::Clearance), entry: (Entry3D::Ramp, Some(Entry3D::Arc)), carried: 34.8, frame: (25.0, 15.0, 25.2, 35.0), blend: false };
-    let path = assert_kept("a column cut in part", &part, &ask, true);
+    let path = pocket(&part, &params(&ask, true)).expect("made");
+    assert!(!path.notes.iter().any(|n| n.contains("axial dive") || n.contains("did not fit")), "{:?}", path.notes);
     assert_eq!(fed_from(&path, 35.0, 25.2), 0, "no link feeds down from the clearance plane to the retract plane");
-    assert_eq!((downs(&path, 34.8, MoveKind::Rapid), downs(&path, 34.8, MoveKind::Plunge), path.moves.len()), (4, 2, 200));
+    let (_, lowest) = rapids(&path, 34.8, 3.0);
+    assert_eq!(lowest, 25.2, "the link of the retract plane");
+    assert_eq!((downs(&path, 34.8, MoveKind::Rapid), downs(&path, 34.8, MoveKind::Plunge), path.moves.len()), (5, 2, 201));
 }
 
 /// A pass link of Offset rings round an island, with a Helix entry: the

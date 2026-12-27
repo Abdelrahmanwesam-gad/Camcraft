@@ -80,6 +80,32 @@ fn a_dive_that_starts_higher_under_the_top_of_the_uncut_block_keeps_the_plan_of_
     assert!(!takes_before_under(CARRIED, raised, Some(before)), "air over the block is no dive");
 }
 
+/// A plan that comes down by a rapid to `z` at X `x`, in stock that no move
+/// has cut, after a rapid at Z 14 to X 8.
+fn rapid_down(x: f64, z: f64) -> Toolpath {
+    let mut b = PathBuilder::new(Point3::new(-40.0, 0.0, 30.0));
+    b.push(MoveKind::Rapid, Point3::new(-40.0, 0.0, 14.0), None);
+    b.push(MoveKind::Rapid, Point3::new(8.0, 0.0, 14.0), None);
+    b.push(MoveKind::Rapid, Point3::new(8.0, 0.0, 30.0), None);
+    b.push(MoveKind::Rapid, Point3::new(x, 0.0, 30.0), None);
+    b.push(MoveKind::Rapid, Point3::new(x, 0.0, z), None);
+    b.finish()
+}
+
+/// A plan over the stock that comes down by a rapid into a column that is
+/// not proved open keeps the plan of before, unless a rapid of that plan
+/// comes to the same place that low: no rapid into stock at a new place.
+#[test]
+fn a_rapid_down_an_uncut_column_at_a_new_place_keeps_the_plan_of_before() {
+    let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, CARRIED)).facets.to_vec();
+    let ls = LevelStock { upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true, top: Some(CARRIED), tool_r: 3.0, doubt: None };
+    let old = |x: f64, z: f64| ls.planned_over((CARRIED, CARRIED), |old| Ok::<_, ()>(if old { rapid_down(-40.0, 14.0) } else { rapid_down(x, z) })).expect("a plan").1;
+    assert!(old(5.0, 14.0), "a place where the plan of before has no rapid");
+    assert!(old(8.0, 13.5), "lower than the rapid of before at that place");
+    assert!(!old(8.0, 14.0), "where a rapid of before ends that low");
+    assert!(!old(5.0, CARRIED), "a rapid that ends at the top of the stock");
+}
+
 /// A cut along Y 1 at Z 13, then a feed straight down at the origin from
 /// `from`: the cut opened the core of that column (the axis is 1 mm from
 /// its centre line, tool radius 3) and left the rim on Y under -2.
@@ -113,7 +139,8 @@ fn a_dive_down_a_cut_core_with_a_standing_rim_is_compared_too() {
 fn one_dive_more_keeps_the_plan_of_before() {
     let one: &[Dive] = &[(0.0, 14.0, 13.0)];
     assert!(takes_before(&[(0.0, 14.0, 13.0), (20.0, 13.5, 13.0)], Some(one)));
-    assert!(!takes_before(&[(20.0, 14.0, 13.0)], Some(one)), "as many dives, as long: the plan over the stock");
+    assert!(!takes_before(one, Some(one)), "as many dives, as long: the plan over the stock");
+    assert!(takes_before(&[(20.0, 14.0, 13.0)], Some(one)), "as many, as long, by a rapid into the stock at a new place");
 }
 
 #[test]

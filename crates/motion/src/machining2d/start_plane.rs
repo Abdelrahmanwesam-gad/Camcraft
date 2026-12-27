@@ -77,12 +77,15 @@ impl Motion {
 ///   is over a column whose full disc this path has cut (`open_column`: the
 ///   rim too, for each tool, centre-cutting or not), the tool crosses over
 ///   the stock, feeds down that open column and flies that arm;
-/// - where that column is not proved open, the raised arm stands (a column
-///   with a cut core and a standing rim is not open: no feed of the rim
-///   that the link of the retract plane does not have);
-/// - where the raised arm stands down more, the link is the one of before,
-///   move for move: down the column the tool came up, over at the retract
-///   plane. No new stand-in, dive or refusal at this link.
+/// - where that column is not proved open (a column with a cut core and a
+///   standing rim is not open: no feed of the rim that the link of the
+///   retract plane does not have), the raised arm stands if each rapid it
+///   comes down by, under the top of the carried stock, ends in a column
+///   that is proved open ([`rapid_down_unproved`]);
+/// - else, and where the raised arm stands down more, the link is the one
+///   of before, move for move: down the column the tool came up, over at
+///   the retract plane. No new stand-in, dive, refusal or rapid down an
+///   unproved column at this link.
 ///
 /// The rule is for one link. An earlier link that took another entry leaves
 /// another path behind it, and a later link can then find no entry at all
@@ -117,13 +120,33 @@ pub(super) fn push_restart(
                     return cuts;
                 }
             }
-            if stand_down(&d0) < stand_down(&d) {
+            let mut up = b.clone();
+            let cuts = super::descent::push(&mut up, &d, l, z, plane, m);
+            if stand_down(&d0) < stand_down(&d) || rapid_down_unproved(&up, b, m) {
                 b.push(MoveKind::Rapid, Point3::new(leg.x, leg.y, m.low_hop), None);
                 return super::descent::push(b, &d0, l, z, m.low_hop, m);
             }
+            *b = up;
+            return cuts;
         }
     }
     super::descent::push(b, &d, l, z, plane, m)
+}
+
+/// Does a rapid that `t` posts after the path `prior` come down, under the
+/// top of the carried stock, to a point whose column `prior` has not cut
+/// for the full disc of the tool (`open_column`)? Such a rapid is not
+/// planned: the verifier would hold the program for it at a place where
+/// the link of the retract plane has no rapid (#8946).
+fn rapid_down_unproved(t: &PathBuilder, prior: &PathBuilder, m: &Motion) -> bool {
+    let top = m.links.approach.material_top.filter(|t| t.is_finite()).unwrap_or(f64::NEG_INFINITY);
+    let closed = |mv: &crate::cl::Move| {
+        mv.kind == MoveKind::Rapid
+            && mv.to.z < mv.from.z
+            && mv.to.z < top
+            && !crate::open_column::disc_open(prior.moves(), Point2::new(mv.to.x, mv.to.y), mv.to.z, m.tool_r())
+    };
+    t.moves().get(prior.moves_len()..).is_none_or(|new| new.iter().any(closed))
 }
 
 /// What a level link's descent posted: its cuts, how far the arm stood
@@ -139,8 +162,10 @@ pub(super) type Posted = (Cuts, StandDown, Point2);
 /// starts over a column whose full disc this path has cut (`open_column`),
 /// it is that descent: the tool crosses over the stock and comes down the
 /// column by a rapid. Where the column is not proved open (its rim stands,
-/// say), the tool is not fed down it: the raised descent stands; where that
-/// one stands down more, the link is the one of before, move for move.
+/// say), the tool is not fed down it: the raised descent stands if each of
+/// its rapids down ends in a column that is proved open
+/// ([`rapid_down_unproved`]); else, and where the raised descent stands down
+/// more, the link is the one of before, move for move.
 pub(super) fn main_level_link(b: &mut PathBuilder, leg: Point2, tz: f64, low: Option<f64>, m: &Motion, post: impl Fn(&mut PathBuilder, f64) -> Posted) -> Cuts {
     let mut raised = b.clone();
     let (cuts, sd, _) = post(&mut raised, tz);
@@ -151,7 +176,8 @@ pub(super) fn main_level_link(b: &mut PathBuilder, leg: Point2, tz: f64, low: Op
     let mut main = b.clone();
     main.push(MoveKind::Rapid, Point3::new(leg.x, leg.y, low), None);
     let (main_cuts, main_sd, s) = post(&mut main, low);
-    if main_sd > sd {
+    let closed = rapid_down_unproved(&raised, b, m);
+    if main_sd > sd && !closed {
         *b = raised;
         return cuts;
     }
@@ -167,7 +193,7 @@ pub(super) fn main_level_link(b: &mut PathBuilder, leg: Point2, tz: f64, low: Op
             return fed_cuts;
         }
     }
-    if main_sd < sd {
+    if main_sd < sd || closed {
         *b = main;
         return main_cuts;
     }

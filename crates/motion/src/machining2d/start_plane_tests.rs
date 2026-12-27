@@ -122,3 +122,29 @@ fn a_column_with_a_cut_core_and_a_standing_rim_is_no_way_down() {
     let down = link_beside(&stub, Some(0.0));
     assert_eq!(down.get(..2), Some(&[(MoveKind::Rapid, [START.x, START.y, RAISED]), (MoveKind::Rapid, [START.x, START.y, RETRACT])][..]), "under the full disc of a cut the tool comes down by a rapid");
 }
+
+/// A raised descent that comes down by a rapid under the top of the carried
+/// stock: over a column the path has not cut for the full disc of the tool
+/// it gives way to the link of before, also where it stands down less; over
+/// stock whose top is under the end of that rapid it stays.
+#[test]
+fn a_raised_descent_with_a_rapid_down_an_uncut_column_gives_way_to_the_link_of_before() {
+    let run = |top: f64, raised: StandDown, main: StandDown| {
+        let mut m = Motion::new(20.0, Some(RETRACT), 600.0, 200.0);
+        m.links.approach.material_top = Some(top);
+        let mut b = PathBuilder::approached(Point3::new(LEG.x, LEG.y, RAISED));
+        let post = |b: &mut PathBuilder, plane: f64| {
+            if plane == RAISED {
+                b.push(MoveKind::Rapid, Point3::new(START.x, START.y, RAISED), None);
+                b.push(MoveKind::Rapid, Point3::new(START.x, START.y, RETRACT + 1.0), None);
+            }
+            b.push(MoveKind::Feed, Point3::new(START.x, START.y, plane - 2.0), Some(600.0));
+            (Cuts::new(), if plane == RAISED { raised } else { main }, START)
+        };
+        main_level_link(&mut b, LEG, RAISED, Some(RETRACT), &m, post);
+        b.moves().iter().map(|mv| (mv.kind, [mv.to.x, mv.to.y, mv.to.z])).collect::<Vec<_>>()
+    };
+    assert_eq!(run(RAISED - 1.0, StandDown::None, StandDown::None), of_before());
+    assert_eq!(run(RAISED - 1.0, StandDown::None, StandDown::Dive), of_before(), "main's link, also where it stands down more");
+    assert_eq!(run(RETRACT + 1.0, StandDown::None, StandDown::None).len(), 3, "a rapid that ends at the top of the stock is no rapid into it");
+}

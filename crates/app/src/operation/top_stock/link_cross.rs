@@ -51,7 +51,11 @@ impl LevelStock<'_> {
     ///   is the full disc of the tool (`open_column`), for each tool and
     ///   each entry: a program that the post held does not post with a
     ///   longer feed of the core or of the rim. `block` is the top of the
-    ///   uncut stock block, against which the verifier judges a plunge.
+    ///   uncut stock block, against which the verifier judges a plunge;
+    /// - where it brings the tool down by a rapid into a column that is not
+    ///   proved open, at a place to which no rapid of the plan of before
+    ///   comes that low ([`new_rapid_down`]), the plan of before stands: no
+    ///   rapid into stock at a new place.
     pub fn planned_over<E>(&self, (m, block): (f64, f64), mut plan: impl FnMut(bool) -> Result<Toolpath, E>) -> Result<(Toolpath, bool), E> {
         let Ok(raised) = plan(false) else {
             return plan(true).map(|path| (path, true));
@@ -61,7 +65,7 @@ impl LevelStock<'_> {
         };
         let (dives, before) = (axial_dives(&raised.moves, m, block.max(m), self.tool_r), axial_dives(&old.moves, m, block.max(m), self.tool_r));
         let deeper = dives.len() > before.len() || dives.iter().zip(&before).any(|(a, b)| *a > *b + Z_TOL);
-        if deeper || lower_link(&raised.moves, &old.moves) { Ok((old, true)) } else { Ok((raised, false)) }
+        if deeper || lower_link(&raised.moves, &old.moves) || new_rapid_down(&raised.moves, &old.moves, m, self.tool_r) { Ok((old, true)) } else { Ok((raised, false)) }
     }
 }
 
@@ -81,6 +85,26 @@ fn axial_dives(moves: &[Move], m: f64, block: f64, tool_r: f64) -> Vec<f64> {
     }
     runs.sort_by(|a, b| b.total_cmp(a));
     runs
+}
+
+/// Does `raised` bring the tool down by a rapid, under the top `m`, into a
+/// column whose full disc the moves before have not cut (`open_column`), at
+/// a place where no rapid of `before` ends that low? The verifier would
+/// hold the program for a rapid into stock that the plan of before does
+/// not have.
+fn new_rapid_down(raised: &[Move], before: &[Move], m: f64, tool_r: f64) -> bool {
+    let place = |mv: &Move| [mv.to.x, mv.to.y].map(|v| (v * 1e3).round() as i64);
+    let mut was = std::collections::HashMap::new();
+    for mv in before.iter().filter(|mv| mv.kind == MoveKind::Rapid) {
+        let z = was.entry(place(mv)).or_insert(f64::INFINITY);
+        *z = mv.to.z.min(*z);
+    }
+    raised.iter().enumerate().any(|(i, mv)| {
+        mv.kind == MoveKind::Rapid
+            && mv.to.z < mv.from.z.min(m) - Z_TOL
+            && !was.get(&place(mv)).is_some_and(|z| *z <= mv.to.z + Z_TOL)
+            && !camcraft_motion::open_column::disc_open(raised.get(..i).unwrap_or_default(), Point2::new(mv.to.x, mv.to.y), mv.to.z, tool_r)
+    })
 }
 
 /// Is a level traverse of `raised` lower than the traverse of `before`
