@@ -463,18 +463,77 @@ fn rest_at(
         })
 }
 
+/// The tip reached by sliding back along `axis` until it stands
+/// [`super::stamp_rapid::LIFT`] past every vertex of the part and of
+/// `clear_of` (the stock the caller knows). The ball ends at the tip,
+/// so the whole tool is then on the far side of a plane the work does
+/// not cross. `tip` itself when it already stands there.
+///
+/// Provenance: the half-space leave of a leaned tool is the same
+/// argument as the swarf axial link; our own geometry, no vendor material.
+fn slide_clear(tip: Point3, axis: [f64; 3], facets: &[Triangle], clear_of: &[Triangle]) -> Point3 {
+    if !tip.is_finite() || !axis.iter().all(|v| v.is_finite()) {
+        return tip;
+    }
+    let mut far = 0.0f64;
+    let mut see = |p: Point3| {
+        if !p.is_finite() {
+            return;
+        }
+        let s = (p.x - tip.x) * axis[0] + (p.y - tip.y) * axis[1] + (p.z - tip.z) * axis[2];
+        if s.is_finite() {
+            far = far.max(s);
+        }
+    };
+    for f in facets.iter().chain(clear_of) {
+        see(f.a);
+        see(f.b);
+        see(f.c);
+    }
+    // Already past the work: a straight rise is the leave.
+    if far <= 1e-9 {
+        return tip;
+    }
+    let l = far + super::stamp_rapid::LIFT;
+    Point3::new(tip.x + axis[0] * l, tip.y + axis[1] * l, tip.z + axis[2] * l)
+}
+
+/// Leave the cut the tool is holding, then stand at the hop height.
+/// A leaned pose (#9418) first slides back along its own axis until
+/// the ball is clear of `clear_of`; the rise after that is straight
+/// up in Z and never back down into the work. An upright pose rises
+/// in Z only: that rise is the axis.
+fn lift_out(
+    b: &mut PathBuilder,
+    pose: Option<[f64; 3]>,
+    hop_z: f64,
+    facets: &[Triangle],
+    clear_of: &[Triangle],
+) -> f64 {
+    if let Some(a) = pose.filter(|a| !crate::cl::is_vertical(a)) {
+        b.push(MoveKind::Rapid, slide_clear(b.at(), a, facets, clear_of), None);
+    }
+    let at = b.at();
+    let z = hop_z.max(at.z);
+    b.push(MoveKind::Rapid, Point3::new(at.x, at.y, z), None);
+    z
+}
+
 /// The multi-axis contour: the drive chains walked with the ball
 /// tangent to the model, every cut move posed by stage C's lean law
 /// (and, with a `shank`, stage F's dodge within the cone). Moves
 /// state TIPS (each ball centre backed off `r` along its pose);
 /// rapids travel under the pose they inherit; a ring chain closes
-/// itself.
+/// itself. `clear_of` is the stock the retract must stand past
+/// (empty when the caller has none): a leaned leave runs back along
+/// the tool axis until the ball is clear of it, then rises.
 pub fn contour_curve(
     chains: &[Vec<Point3>],
     facets: &[Triangle],
     p: &CurveParams,
     c: &AxisControl,
     shank: Option<&Shank>,
+    clear_of: &[Triangle],
 ) -> Result<Toolpath, GenError> {
     let r = p.tool_diameter * 0.5;
     if !(r.is_finite()
@@ -660,12 +719,13 @@ pub fn contour_curve(
         if let Some((cl0, pose0)) = stations.first() {
             let t0 = tip_of(*cl0, Some(*pose0), r);
             b.set_axis(last_pose);
-            // Off the last chain straight up first (the ball leaves
-            // its contact along +Z, never sideways through the rim
-            // it rode), then across at the hop plane.
-            let at = b.at();
-            b.push(MoveKind::Rapid, Point3::new(at.x, at.y, hop_z), None);
-            b.push(MoveKind::Rapid, Point3::new(t0.x, t0.y, hop_z), None);
+            // Off the last chain along the tool axis when it leans
+            // (#9418: a straight rise under the lean takes the side of
+            // the ball through the stock over the cut), then across at
+            // the height that rise reached. An upright tool still rises
+            // in Z, never sideways through the rim it rode.
+            let hop = lift_out(b, last_pose, hop_z, facets, clear_of);
+            b.push(MoveKind::Rapid, Point3::new(t0.x, t0.y, hop), None);
             // #3414: the rotaries swing FIRST, at a standstill on the
             // hop plane over the first station - a zero-travel rapid
             // whose pose is the only change - and the plunge descends
@@ -679,7 +739,7 @@ pub fn contour_curve(
             // first contact sweeps the ball through unknown air - and
             // through the rim it approaches - never again.
             b.set_axis(Some(*pose0));
-            b.push(MoveKind::Rapid, Point3::new(t0.x, t0.y, hop_z), None);
+            b.push(MoveKind::Rapid, Point3::new(t0.x, t0.y, hop), None);
             b.push(MoveKind::Plunge, t0, Some(p.plunge_feed));
         }
         // A ring's walk already ends where it began (home at the seam).
@@ -692,9 +752,8 @@ pub fn contour_curve(
     let Some(mut b) = builder else {
         return Err(GenError::Empty("multi-axis contour walked no station on any chain".into()));
     };
-    let last = b.at();
     b.set_axis(last_pose);
-    b.push(MoveKind::Rapid, Point3::new(last.x, last.y, hop_z), None);
+    lift_out(&mut b, last_pose, hop_z, facets, clear_of);
     // #4684: every rapid and plunge is swept as the ball it carries; a
     // link through material refuses the pass, never posts it.
     super::curve_links::audit_links(b.moves(), facets, &boxes, r, band)?;
@@ -737,7 +796,7 @@ mod tests {
             Point3::new(20.0, 0.0, 15.0),
             Point3::new(35.0, 0.0, 15.0),
         ]];
-        let path = contour_curve(&chain, &facets, &cp(), &AxisControl::default(), None).unwrap();
+        let path = contour_curve(&chain, &facets, &cp(), &AxisControl::default(), None, &[]).unwrap();
         let mids: Vec<_> = path.moves.iter().filter(|m| m.kind != MoveKind::Rapid).collect();
         assert!(mids.len() >= 2, "the edge walk stated {} stations", mids.len());
         let r = 3.0;
@@ -787,7 +846,7 @@ mod tests {
             Point3::new(5.0, 20.0, 15.0),
             Point3::new(35.0, 20.0, 15.0),
         ]];
-        let path = contour_curve(&chain, &facets, &cp(), &AxisControl::default(), None).unwrap();
+        let path = contour_curve(&chain, &facets, &cp(), &AxisControl::default(), None, &[]).unwrap();
         let last_feed = path
             .moves
             .iter()
@@ -808,7 +867,7 @@ mod tests {
             Point3::new(5.0, 20.0, 40.0),
             Point3::new(35.0, 20.0, 40.0),
         ]];
-        let e = contour_curve(&chain, &facets, &cp(), &AxisControl::default(), None).unwrap_err();
+        let e = contour_curve(&chain, &facets, &cp(), &AxisControl::default(), None, &[]).unwrap_err();
         assert!(format!("{e}").contains("off the model"), "{e}");
     }
 
@@ -826,7 +885,7 @@ mod tests {
         ] {
             ring.push(Point3::new(x, y, z));
         }
-        let path = contour_curve(&[ring], &facets, &cp(), &AxisControl::default(), None).unwrap();
+        let path = contour_curve(&[ring], &facets, &cp(), &AxisControl::default(), None, &[]).unwrap();
         assert!(path.is_chained());
         assert!(path.moves.iter().all(|m| m.axis.is_none_or(|a| {
             let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
@@ -872,5 +931,124 @@ mod tests {
             }),
             "the roll never passed the (+,-) corner's bisector"
         );
+    }
+
+    /// #9418: the lower edges of two opposite chamfers, in a raw box that
+    /// stands to Z 30. The ball leans about 60 degrees out of the block, so
+    /// a rise straight up Z carries the side of the ball through the stock
+    /// that still stands over the cut. The lift has to run back along the
+    /// tool axis until the ball is outside that box, and only then rise.
+    ///
+    /// Provenance: the synthetic part of the issue (a 40 mm chamfered block
+    /// in a 40 x 40 x 30 box). No vendor material.
+    fn chamfer_block() -> Vec<Triangle> {
+        let (e, flat, top) = (20.5, 12.0, 25.0);
+        let ring = [(-20.0, 0.0), (20.0, 0.0), (20.0, e), (flat, top), (-flat, top), (-20.0, e)];
+        let p = |k: usize, y: f64| Point3::new(ring[k % 6].0, y, ring[k % 6].1);
+        let mut f = Vec::new();
+        for k in 0..6 {
+            f.push(Triangle::new(p(k, -20.0), p(k + 1, 20.0), p(k + 1, -20.0)));
+            f.push(Triangle::new(p(k, -20.0), p(k, 20.0), p(k + 1, 20.0)));
+        }
+        for k in 1..5 {
+            f.push(Triangle::new(p(0, -20.0), p(k, -20.0), p(k + 1, -20.0)));
+            f.push(Triangle::new(p(0, 20.0), p(k + 1, 20.0), p(k, 20.0)));
+        }
+        f
+    }
+
+    /// How far (mm) the ball of radius `r` crosses into the stock box on
+    /// `m`. Zero when the ball only touches the outside.
+    fn stock_entry(m: &crate::cl::Move, r: f64) -> f64 {
+        let a = m.axis.unwrap_or([0.0, 0.0, 1.0]);
+        let centre = |t: Point3| Point3::new(t.x + a[0] * r, t.y + a[1] * r, t.z + a[2] * r);
+        let (min, max) = ([-20.0, -20.0, 0.0], [20.0, 20.0, 30.0]);
+        let mut pen = 0.0f64;
+        for i in 0..=24 {
+            let u = i as f64 / 24.0;
+            let c = add(scale(centre(m.from), 1.0 - u), scale(centre(m.to), u));
+            let q = Point3::new(
+                c.x.clamp(min[0], max[0]),
+                c.y.clamp(min[1], max[1]),
+                c.z.clamp(min[2], max[2]),
+            );
+            let gap = dot(sub(c, q), sub(c, q)).sqrt();
+            pen = pen.max(r - gap);
+        }
+        pen
+    }
+
+    #[test]
+    fn a_leaning_edge_leaves_along_the_tool_axis_before_the_retract() {
+        let facets = chamfer_block();
+        let edge = |x: f64| vec![Point3::new(x, -20.0, 20.5), Point3::new(x, 20.0, 20.5)];
+        let cp = CurveParams {
+            tool_diameter: 6.0,
+            clearance_z: 60.0,
+            retract_z: Some(45.0),
+            feed: 500.0,
+            plunge_feed: 120.0,
+            climb: true,
+        };
+        let axis = AxisControl { lead_deg: 0.0, lag_deg: 0.0, max_tilt_deg: Some(75.0) };
+        // The raw box, 40 x 40 x 30, bottom on Z 0. The part stops at Z 25.
+        let stock = cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 30.0));
+        let path = contour_curve(&[edge(-20.0), edge(20.0)], &facets, &cp, &axis, None, stock.facets.as_ref())
+            .unwrap_or_else(|e| panic!("the two edges did not post: {e}"));
+        let on = |x: f64| {
+            path.moves.iter().any(|m| {
+                m.kind == MoveKind::Feed && (m.to.x - x).abs() < 1e-3 && (m.to.z - 20.5).abs() < 1e-3
+            })
+        };
+        assert!(on(-20.0) && on(20.0), "both edges are cut");
+        assert!(
+            path.moves.iter().any(|m| {
+                m.kind == MoveKind::Rapid
+                    && (m.to.x - m.from.x).abs() > 30.0
+                    && (m.from.z - 45.0).abs() < 1e-6
+                    && (m.to.z - 45.0).abs() < 1e-6
+            }),
+            "the link between the edges stays at Retract"
+        );
+        // The rapid that leaves each edge: it starts where that edge's last feed ended.
+        let lifts: Vec<_> = path
+            .moves
+            .iter()
+            .enumerate()
+            .filter(|(i, m)| {
+                m.kind == MoveKind::Rapid
+                    && *i > 0
+                    && path.moves[*i - 1].kind == MoveKind::Feed
+                    && (m.from.x.abs() - 20.0).abs() < 1e-3
+                    && (m.from.z - 20.5).abs() < 1e-3
+            })
+            .map(|(_, m)| m)
+            .collect();
+        assert_eq!(lifts.len(), 2, "one lift off each edge, got {}", path.moves.len());
+        for (i, m) in lifts.iter().enumerate() {
+            let a = m.axis.expect("the lift holds the lean of the edge");
+            assert!(a[2] > 0.4 && a[2] < 0.6 && a[0].abs() > 0.8, "the edge leans about 60 deg: {a:?}");
+            let d = [m.to.x - m.from.x, m.to.y - m.from.y, m.to.z - m.from.z];
+            let along = d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
+            let off2 = (d[0] - a[0] * along).powi(2) + (d[1] - a[1] * along).powi(2) + (d[2] - a[2] * along).powi(2);
+            let pure_z = d[0].abs() < 1e-6 && d[1].abs() < 1e-6 && d[2] > 1.0;
+            let pen = stock_entry(m, 3.0);
+            assert!(
+                !pure_z && along > 0.5 && off2.sqrt() < 1e-4,
+                "lift {i} rises straight up in Z under the lean and the ball enters the raw stock by {pen:.3} mm: {m:?}"
+            );
+            // The rise to Retract that follows the axial slide stays outside the stock box.
+            let rise = path.moves.iter().skip_while(|n| !std::ptr::eq(*n, *m)).nth(1);
+            if let Some(rise) = rise {
+                let rd = [rise.to.x - rise.from.x, rise.to.y - rise.from.y, rise.to.z - rise.from.z];
+                if rd[0].abs() < 1e-6 && rd[1].abs() < 1e-6 && rd[2] > 0.0 {
+                    let rise_pen = stock_entry(rise, 3.0);
+                    assert!(
+                        rise_pen < 0.02,
+                        "the rise after the axial slide still takes the ball {rise_pen:.3} mm into the stock: {rise:?}"
+                    );
+                }
+            }
+        }
     }
 }

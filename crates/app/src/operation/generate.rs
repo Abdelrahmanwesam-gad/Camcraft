@@ -3004,6 +3004,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 &cp,
                 &axis,
                 shank.as_ref(),
+                stock_facets.as_deref().unwrap_or(&[]),
             )?;
             super::plunge_solid::audit_posed(
                 "Multi-Axis Contour", tool.center_cutting, stock_facets.as_deref(), m_gen, frame.as_ref(), &path, d * 0.5,

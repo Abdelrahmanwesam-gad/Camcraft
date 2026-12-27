@@ -147,7 +147,7 @@ fn a_too_short_drive_curve_refuses_the_pick_by_chain_number() {
         (vec![valid, vec![start, start]], 2),
     ];
     for (chains, number) in cases {
-        let e = contour_curve(&chains, &block, &p, &c, None)
+        let e = contour_curve(&chains, &block, &p, &c, None, &[])
             .expect_err("a too-short chain must refuse the pick");
         assert!(matches!(e, GenError::Invalid(_)), "{e}");
         assert!(
@@ -166,13 +166,13 @@ fn a_refused_drive_curve_hands_back_the_chains_walked_before_it() {
     let first = vec![p3(5.0, 20.0, 15.0), p3(35.0, 20.0, 15.0)];
     let floating = vec![p3(5.0, 20.0, 40.0), p3(35.0, 20.0, 40.0)];
     let c = AxisControl::default();
-    let e = contour_curve(&[first.clone(), floating], &block, &curve_params(), &c, None).expect_err("chain 2 floats");
+    let e = contour_curve(&[first.clone(), floating], &block, &curve_params(), &c, None, &[]).expect_err("chain 2 floats");
     assert!(e.to_string().contains("off the model"), "{e}");
-    let alone = contour_curve(&[first], &block, &curve_params(), &c, None).expect("chain 1 alone rides the top");
+    let alone = contour_curve(&[first], &block, &curve_params(), &c, None, &[]).expect("chain 1 alone rides the top");
     let g = e.ghost().expect("chain 1 was walked");
     // The lone path adds only its closing retract after the chain.
     assert_eq!(g.moves(), &alone.moves[..alone.moves.len() - 1]);
     // A refusal on the first chain has nothing walked: no ghost.
-    let lone = contour_curve(&[vec![p3(5.0, 20.0, 40.0), p3(35.0, 20.0, 40.0)]], &block, &curve_params(), &c, None);
+    let lone = contour_curve(&[vec![p3(5.0, 20.0, 40.0), p3(35.0, 20.0, 40.0)]], &block, &curve_params(), &c, None, &[]);
     assert!(lone.is_err_and(|e| e.ghost().is_none()));
 }

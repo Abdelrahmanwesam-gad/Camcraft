@@ -50,7 +50,7 @@ fn a_down_facing_chain_never_plunges_through_the_plate() {
     // through the plate. The pass must refuse, never post it.
     let plate = cube(p3(0.0, 0.0, 20.0), p3(40.0, 40.0, 24.0)).facets.to_vec();
     let chain = vec![vec![p3(16.0, 20.0, 20.0), p3(24.0, 20.0, 20.0)]];
-    let got = contour_curve(&chain, &plate, &params(40.0, None), &control(), None);
+    let got = contour_curve(&chain, &plate, &params(40.0, None), &control(), None, &[]);
     if let Ok(path) = &got {
         no_vertical_crossing(path, (0.0, 40.0), (0.0, 40.0), 22.0);
     }
@@ -65,7 +65,7 @@ fn a_plunge_under_an_overhang_is_refused() {
     let mut model = cube(p3(0.0, 0.0, 0.0), p3(40.0, 40.0, 10.0)).facets.to_vec();
     model.extend(cube(p3(0.0, -10.0, 20.0), p3(40.0, 40.0, 24.0)).facets.iter().copied());
     let chain = vec![vec![p3(10.0, 0.0, 5.0), p3(30.0, 0.0, 5.0)]];
-    let got = contour_curve(&chain, &model, &params(40.0, None), &control(), None);
+    let got = contour_curve(&chain, &model, &params(40.0, None), &control(), None, &[]);
     refused(got, "plunge link");
 }
 
@@ -78,7 +78,7 @@ fn a_hop_plane_inside_the_part_is_refused() {
         vec![p3(5.0, 10.0, 15.0), p3(35.0, 10.0, 15.0)],
         vec![p3(5.0, 30.0, 15.0), p3(35.0, 30.0, 15.0)],
     ];
-    let got = contour_curve(&chains, &block, &params(30.0, Some(5.0)), &control(), None);
+    let got = contour_curve(&chains, &block, &params(30.0, Some(5.0)), &control(), None, &[]);
     refused(got, "passes through the part");
 }
 
@@ -89,7 +89,7 @@ fn top_chains_with_a_clear_hop_still_post() {
         vec![p3(5.0, 10.0, 15.0), p3(35.0, 10.0, 15.0)],
         vec![p3(5.0, 30.0, 15.0), p3(35.0, 30.0, 15.0)],
     ];
-    let path = contour_curve(&chains, &block, &params(30.0, Some(20.0)), &control(), None)
+    let path = contour_curve(&chains, &block, &params(30.0, Some(20.0)), &control(), None, &[])
         .expect("a clear hop plane posts");
     assert!(path.moves.iter().any(|m| m.kind == MoveKind::Feed));
 }
