@@ -253,6 +253,7 @@ impl State {
     /// page or a menu. False when the document refuses them: the run does not
     /// start, and the page says why.
     pub(crate) fn apply_open_page(&mut self, what: &str) -> bool {
+        self.follow_typed();
         let draft = self.op_ui.clone();
         let Some((edit, n)) = self.edit_of_draft(&draft) else { return true };
         match EditOperationPage::new(&self.world, &draft.name, &edit) {
@@ -361,6 +362,7 @@ impl State {
     /// the last mirror of its operation (the view reads it), with nothing
     /// left in it to apply.
     pub(crate) fn park_left_page(&mut self) {
+        self.follow_typed();
         let name = &self.op_ui.name;
         if name.is_empty() || self.pane_target() == UiTarget::Operation(name.clone()) || !self.has_page_edits() {
             return;

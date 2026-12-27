@@ -6,7 +6,7 @@ always come from one row of the tool. Outside of the page the marks raise nothin
 (`8151-tool-change-keeps-vc-and-fz.md`).
 
 The operation stores where each number that a tool gives comes from: feed, plunge feed,
-stepover, stepdown, helix radius, lead and peck, each "typed" or "tool"
+stepover, stepdown, helix radius, lead, peck and the return feed of a Trochoidal slot, each "typed" or "tool"
 (`operation/origins.rs`, `Operation::origins`). It is not guessed from the number: 1200
 mm/min is both a typed feed and the start value of a kind.
 - The typing is the mark. A number that the user types in a field, or that a patch names, is

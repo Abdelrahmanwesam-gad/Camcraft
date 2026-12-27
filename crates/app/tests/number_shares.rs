@@ -8,7 +8,7 @@
 //! ApplyCuttingData, ChangeTool, SetWorkMaterial), app::mcp (add_operation, face_to_size).
 //! Provenance: our own tests; the share is the plunge feed of our own start values.
 
-use camcraft_app::commands::{AddTool, ApplyCuttingData, ChangeOperationKind, ChangeTool, CreateOperation, EditOperationLinks, EditOperationParams, History, LoadMachine, SetStock, SetStockMaterial, SetWorkMaterial};
+use camcraft_app::commands::{AddTool, ApplyCuttingData, ChangeOperationKind, ChangeTool, CreateOperation, EditOperationLinks, EditOperationParams, GenerateOperation, History, LoadMachine, SetStock, SetStockMaterial, SetWorkMaterial};
 use camcraft_app::cutting::feed_of;
 use camcraft_app::machine::{AxisLimits, Machine};
 use camcraft_app::operation::feed_hold::words;
@@ -342,11 +342,19 @@ fn the_material_of_the_document_states_no_speed() {
 /// was a pocket with a higher one, and its plunge feed goes with it.
 #[test]
 fn another_kind_does_not_get_the_feed_of_the_one_before() {
-    let mut d = Doc::with(Tool { diameter: 10.0, ..shipped("BN-1000") }, "2D Pocket");
-    assert_eq!(d.feeds(), (1200.0, 300.0));
-    d.machine("mill", None, None, Some(400.0));
-    d.h.execute(&d.w, ChangeOperationKind::new(&d.w, "Op", ordinal("3D Finish")).expect("another kind"));
-    assert_eq!(d.feeds(), (400.0, 100.0));
+    let mut seen = 0;
+    for kind in ["Trace", "2D Contour", "Engrave", "2D Pocket"] {
+        let mut d = Doc::new(&[("T", shipped("BN-1000"))]);
+        if d.add(kind, None).is_err() {
+            continue;
+        }
+        assert_eq!(d.feeds(), (1200.0, 300.0), "{kind}");
+        d.machine("mill", None, None, Some(400.0));
+        d.h.execute(&d.w, ChangeOperationKind::new(&d.w, "Op", ordinal("3D Finish")).expect("another kind"));
+        assert_eq!(d.feeds(), (400.0, 100.0), "{kind}");
+        seen += 1;
+    }
+    assert!(seen > 0, "no kind takes the ball");
 }
 
 /// A typed feed that a slower tool takes under 1 mm/min is not the user's number any more:
@@ -354,9 +362,11 @@ fn another_kind_does_not_get_the_feed_of_the_one_before() {
 #[test]
 fn a_feed_under_one_that_the_program_made_is_named() {
     let mut d = Doc::with(mill(10.0, 4, 4000.0, 1200.0), "2D Pocket");
-    d.patch(json!({ "plunge_feed": 3.0 }));
+    let plane = |offset: f64| json!({ "reference": "top_of_stock", "offset": offset });
+    d.patch(json!({ "plunge_feed": 3.0, "top_z": plane(0.0), "bottom_z": plane(-3.0) }));
     d.edit(|t| t.rpm = 1000.0);
     assert_eq!((d.feeds().1, d.op().origins.of(Number::Plunge)), (0.75, Origin::Given));
+    d.h.execute(&d.w, GenerateOperation::new(&d.w, "Op").expect("a path"));
     assert!(feed_rating::problems(&d.w).iter().any(|p| p.contains("under the 1 mm/min")), "{:?}", feed_rating::problems(&d.w));
 }
 

@@ -57,7 +57,8 @@ On an operation's **Feeds** tab:
   feet per minute (SFM) in an inch one. The speed lives on the tool.
 - **Feed** and **Plunge feed** are separate numbers on the operation.
 - A new operation starts with the feed of its tool, and a quarter of it as the
-  plunge feed.
+  plunge feed. When you type a lower feed, the plunge feed goes down to a quarter
+  of that feed. A plunge feed that you type stays.
 - On the open page, a number that you do not type follows the tool on the page
   and the speed that you type. A typed speed keeps its surface speed with another
   tool, and a typed feed its feed per tooth. You see each number before you apply

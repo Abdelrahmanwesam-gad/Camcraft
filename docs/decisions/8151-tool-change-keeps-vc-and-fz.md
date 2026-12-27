@@ -35,6 +35,24 @@
    the maximum. A tool that states a maximum and no number of teeth cannot be judged: it gives
    no feed above the start value of the kind. Only a lathe tool is exempt, by its kind. A tap
    is judged by the feed that it runs, its pitch at each turn, also where the cycle is Auto.
+11. A feed that nobody typed and that is made from the cutting feed is at most its share of
+   the cutting feed that runs, also where the user typed that one, and never more than the
+   tool gives, rounded down. On the open page it follows, up and down; elsewhere it goes down.
+   F200 typed with a tool of F3000 plunges at F50, not at F750.
+
+   | Feed | Where it comes from | Share |
+   |---|---|---|
+   | Plunge | a stored number | a quarter |
+   | Return of a Trochoidal slot (over the cut floor) | a stored number | two times, and F2400 at most |
+   | Ramp and helix entry, finish, boundary, return of a 2D Adaptive | empty: the cutting feed itself, when the path is made | 1 |
+   | Entry plunge | empty: the plunge feed | that of the plunge |
+   | Lead-in | a percentage of the cutting feed, when the path is made | the percentage |
+
+   Not touched, with the reason: a Drill has one feed, and the post judges it by its tool. A
+   tap feeds at its pitch. The tool of a Thread states its feeds. A lathe operation feeds for
+   each turn of the work and takes no number of the tool. A Slot Undercut takes no feed of its
+   tool: both of its feeds are start values that the user sets, and it goes down beside the
+   part. A retract is a rapid or a typed number.
 
 **Limits are ceilings.** The number that stands, the machine, what the tool of a Drill or a
 Thread states, and for a feed that was typed on another tool the chip table and the maximum
@@ -70,6 +88,9 @@ number. The compiler refuses another way.
 - A machine that does not run an operation (a lathe under a pocket) gives it no limit.
 - A tool that is held to the machine (#6878) keeps its feed per tooth, by the function that a
   tool from the catalog has (#6537, `held_feed`).
+- "Apply suggestion" states the cutting feed: a plunge feed goes down with it and does not
+  go up. The words name the suggestion only where it raises a number that they list; else
+  they say "(type it)".
 - The other feeds that an operation states (ramp, entry plunge, finish, boundary) follow the
   rule of a typed feed. Retract and "Auto" feeds do not move.
 - A tool without a stated number of flutes: the feed per revolution stays.
@@ -92,7 +113,7 @@ beside the number; a cache of the tries; a rise outside of the page for a number
 typed. Each needed a mark that is always right.
 
 **Cost to change later:** one function, with its tables in `app/tests/never_up.rs`,
-`app/tests/tool_change.rs` and `app/tests/number_doors.rs`.
+`app/tests/tool_change.rs`, `app/tests/number_shares.rs` and `app/tests/number_doors.rs`.
 
 **A typed feed over the feed per tooth of the tool:** the number stays, and the
 page says it beside the cutting data: "0.076 mm/tooth, EM-0600-4FL states 0.047".

@@ -9,7 +9,7 @@ tool (`operation::tool_seed`):
 
 - Feed: the tool's cutting-data row that names the material in force, else the
   tool's own feed. Plunge feed: a quarter of that feed (the share 300/1200 that
-  every kind had). Drill and Thread keep the tool's rated feed (#2598). Speed:
+  every kind had), also of a lower feed that is typed. Drill and Thread keep the tool's rated feed (#2598). Speed:
   unchanged, an operation states no speed and runs the tool's own (the tool's
   rpm follows the material rows already).
 - Stepover: 50 % of the diameter for Pocket, Offset, 3D Pocket,
