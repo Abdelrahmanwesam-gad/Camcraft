@@ -25,17 +25,23 @@ stepdown.
 Each refusal is "helix entry: the descent at ... crosses the descent of an earlier
 ring at a shared depth".
 
-**The jobs of the issue, in the application.** Each one posts, and cuts one
-stepdown: radius 11.061 (1.597 mm at a 0.980 mm stepdown before), radius 18.409
-with Clearance and with Retract (1.760 mm at 1.654 mm before), radius 12.821
-(refused before). The fourth job of the issue has no recorded inputs.
+**The jobs of the issue, in the application.**
+
+| Radius | Stepdown | Before #9269 | On `main` |
+|---|---|---|---|
+| 11.061 | 0.980 | 1.597 mm, posts | one stepdown, posts |
+| 18.409, Clearance and Retract | 1.654 | 1.760 mm, posts | refused by name |
+| 12.821 | 2.244 | refused by name | refused by name |
+
+The fourth job of the issue has no recorded inputs.
 
 **Dropped.**
 
 - The limit of one stepdown for each turn, with a read of the finished path. It
   changes no job that `main` posts in these sweeps. It gives a path to 134 of the
-  583 jobs that `main` refuses. That is a gain of comfort and not a safety repair,
-  and it makes each such path two times. The code is not on `main`.
+  583 jobs that `main` refuses. That is no safety repair: a refusal is visible, and
+  it names a smaller helix, a wider stepover or a different entry. It would make
+  each such path two times.
 - A salt of its own. `stamp_9269` takes each vault, so a saved path with the deep
   cut reads Stale once already.
 

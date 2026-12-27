@@ -60,8 +60,8 @@ const ROUND: Job = Job {
     level: Link::KeepDown,
 };
 
-/// The cached path of the job after it posted.
-fn vault(j: &Job) -> Toolpath {
+/// The cached path of the job after it posted, or the refusal of Generate.
+fn vault(j: &Job) -> Result<Toolpath, String> {
     let world = new_world();
     let mut h = History::default();
     let (o, i) = (rect(-HALF, -HALF, HALF, HALF), circle(j.center, j.radius + 0.2, 128));
@@ -88,10 +88,11 @@ fn vault(j: &Job) -> Toolpath {
         links.level = j.level;
     }
     h.execute(&world, CreateOperation::new(&world, "C1", j.tool, SrcRef::Entity("part".into()), op).expect("create"));
-    h.execute(&world, GenerateOperation::new(&world, "C1").expect("generate"));
+    let generate = GenerateOperation::new(&world, "C1").map_err(|e| e.to_string())?;
+    h.execute(&world, generate);
     posting::post_setup_unwritten(&world).expect("the job posts");
     let e = model::find_by_name(&world, "C1").expect("op");
-    model::toolpath_of(&world, &e).expect("cached path")
+    Ok(model::toolpath_of(&world, &e).expect("cached path"))
 }
 
 /// The deepest bite of a feed in the plain box stock with its top at `top0`, on
@@ -151,7 +152,8 @@ fn deep(jobs: &[Job]) -> Vec<String> {
     let mut deep = Vec::new();
     for j in jobs {
         let label = format!("radius {}, stock {} over, stepdown {}, {:?}", j.radius, j.over, j.stepdown, j.level);
-        let d = deepest(&vault(j), j.r, TOP + j.over);
+        let t = vault(j).unwrap_or_else(|e| panic!("{label}: {e:.300}"));
+        let d = deepest(&t, j.r, TOP + j.over);
         assert!(d > 0.9 * j.stepdown, "{label}: the path cuts the stock, {d:.3}");
         if d > j.stepdown + 1e-3 {
             deep.push(format!("{label}: {d:.3} mm deep"));
@@ -169,9 +171,11 @@ fn a_posted_vault_under_stock_over_top_z_cuts_one_stepdown() {
 
 /// The three jobs of the issue that have all their inputs. Before #9269 the first
 /// one posted with a cut of 1.597 mm at a 0.980 mm stepdown and the second one with
-/// 1.760 mm at 1.654 mm. The third one was refused.
+/// 1.760 mm at 1.654 mm, and the third one was refused. The first one posts one
+/// stepdown now. The two others are refused by name, and a path of one stepdown is
+/// right for them too.
 #[test]
-fn the_jobs_of_the_issue_cut_one_stepdown() {
+fn the_jobs_of_the_issue_cut_one_stepdown_or_are_refused_by_name() {
     let small = Job { tool: "EM-0600-4FL", r: 3.0, over: 2.0, ..ROUND };
     let first = Job { radius: 11.061331, stepover: 2.886706, stepdown: 0.979585, depth: 12.650716, helix: 2.696699, ..small };
     let second = Job {
@@ -187,6 +191,13 @@ fn the_jobs_of_the_issue_cut_one_stepdown() {
         ..small
     };
     let third = Job { radius: 12.820517, leave: 0.3, stepover: 2.186059, stepdown: 2.244395, depth: 6.510997, helix: 2.363164, ..small };
-    let deep = deep(&[first, second, Job { level: Link::Retract, ..second }, third]);
+    let mut posted = vec![first];
+    for job in [second, Job { level: Link::Retract, ..second }, third] {
+        match vault(&job) {
+            Ok(_) => posted.push(job),
+            Err(why) => assert!(why.contains("crosses the descent of an earlier ring"), "radius {}: {why:.300}", job.radius),
+        }
+    }
+    let deep = deep(&posted);
     assert!(deep.is_empty(), "{deep:#?}");
 }
