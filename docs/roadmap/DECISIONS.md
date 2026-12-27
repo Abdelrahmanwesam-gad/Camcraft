@@ -202,6 +202,8 @@ goes into cuts".
 - A cut closes when its tag is made. What is not finished moves to the next cut, with its label.
 - The label is a plan. It is not an approval to merge, and it does not replace `cut-list`.
 - The reasons and the exit criteria of the 11 subject areas are kept in `SUBJECTS.md`.
+- `ROADMAP.md` is a short page now: the cuts, their groups and the counts. The issue numbers are only in
+  the TOML (the maintainer: "it can be simplified from the toml").
 
 **Dropped.** The 11 subject areas as the order of work, and the rule that an area opens at 80
 percent of the area before it. A cut has a date and a tag, and a subject area has neither.
