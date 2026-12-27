@@ -19,7 +19,7 @@ in metal, and the job posted with no finding.
 
 - The mesh error in `model_excess`. That number also lowers the tool, so a holder 0.1 mm over the flat top would be held. Where
   an earlier setup cut the round, the error would count two times.
-- `verify::RoundStock` of #9316, which reads the circle from the outline of an upright round. It is not on `main`, and it does
+- `verify::RoundStock` of #9316, which reads the circle from the outline of an upright round for the rapids of the cutter. It does
   not read a round that lies.
 
 **Cost.** At a corner of the mesh the wider solid stands up to 0.24 mm past the circle at 100 mm (0.73 mm at 300 mm). A hop that

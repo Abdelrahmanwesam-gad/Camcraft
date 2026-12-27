@@ -41,6 +41,11 @@ mod cut_carry;
 // #9258: the middle of a side of the round's mesh.
 #[path = "low_hop_round_9258.rs"]
 mod round_side;
+#[path = "trim_edited_9281.rs"]
+mod trim_edited;
+// #9281: each rapid of the whole tool at each copy.
+#[path = "plunge_copies_9281.rs"]
+mod plunges;
 
 /// In front of the round: the holder is `deep` mm in it at the middle of the hop.
 fn front(deep: f64) -> [Hole; 2] {
