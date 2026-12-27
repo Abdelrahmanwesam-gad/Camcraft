@@ -88,7 +88,11 @@ fn an_arc_transition_that_lifts_cuts_no_deeper_than_the_stepdown() {
             let allowed = if m.kind == MoveKind::Rapid { 0.0 } else { 4.0 + 1e-6 };
             assert!(*depth <= allowed, "{level:?}: move {k} of {} cuts {depth:.3} mm deep: {m:?}", path.moves.len());
         }
-        assert_eq!(levels(&path), vec![36.5, 32.5, 28.5, 26.0], "{level:?}: {:?}", path.notes);
+        // The ring in the hole starts its own band. The motion reads its stock
+        // from the cuts of this path and the raw top at Z47, so it opens the
+        // leads one stepdown at a time, at Z44.5 and Z40.5 (#9037). They run
+        // in air here. The level at Top is still the first level.
+        assert_eq!(levels(&path), vec![44.5, 40.5, 36.5, 32.5, 28.5, 26.0], "{level:?}: {:?}", path.notes);
         let deepest = depths.iter().copied().fold(0.0, f64::max);
         assert!(deepest > 3.9, "{level:?}: a level cuts the whole stepdown: {deepest}");
     }
