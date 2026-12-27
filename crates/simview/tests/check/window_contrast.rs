@@ -9,7 +9,7 @@
 
 use camcraft_simview::check::report::Report;
 use camcraft_simview::viewer::{Job, Model};
-use camcraft_simview::window::Window;
+use camcraft_simview::window::{Window, look};
 use egui::{Color32, Pos2, Rect, Shape, Theme};
 
 fn luminance(c: Color32) -> f64 {
@@ -61,6 +61,7 @@ fn painted(shape: &Shape, panel: Color32, grounds: &mut Vec<(Rect, Color32)>, ou
 /// The texts of the window over `job`, after `select`, in `theme`.
 fn texts(theme: Theme, job: Job, select: Option<usize>) -> Vec<Painted> {
     let ctx = egui::Context::default();
+    look::install(&ctx);
     ctx.set_theme(theme);
     let mut window = Window::new("part.nc".to_owned(), job);
     let mut frames = 0;
@@ -152,7 +153,9 @@ fn each_text_of_the_window_reads_in_both_themes() {
         ] {
             assert!(all.iter().any(|p| p.text.contains(want)), "{theme:?}: {want:?} is not painted");
         }
-        let selection = theme.default_visuals().selection.bg_fill;
+        let t = if theme == Theme::Dark { solidcraft_theme::Tokens::dark() } else { solidcraft_theme::Tokens::light() };
+        let selection = t.accent_soft;
+        assert!(all.iter().any(|p| p.ground == t.panel), "{theme:?}: no text on the panel of the look is measured");
         assert!(all.iter().any(|p| p.ground == selection), "{theme:?}: no text on a selected row is measured");
         for p in &all {
             let read = ratio(p.ink, p.ground);
