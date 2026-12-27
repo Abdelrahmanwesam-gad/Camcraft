@@ -24,6 +24,9 @@
 
 use flecs_ecs::prelude::World;
 
+#[path = "cut_side.rs"]
+pub(in crate::rest) mod cut_side;
+
 use super::{Bounds, Chain, Segment, bounds_in, carried_body};
 use crate::geometry::{Point3, transform_point};
 use crate::stock::StockShape;
@@ -96,16 +99,20 @@ fn seen(world: &World, chain: &Chain, min_r: f64, block: Bounds) -> Bounds {
 }
 
 /// [`bounds_in`], out to the rim of the stock that the chain starts on. `min_r`:
-/// the radius that sets the lattice of `dex`.
-pub(super) fn bounds(world: &World, chain: &Chain, dex: &Dexel, min_r: f64, block: Bounds) -> Option<Bounds> {
+/// the radius that sets the lattice of `dex`. `held`: the box that holds the metal,
+/// where a side can be a face that an earlier setup cut (#9365).
+pub(super) fn bounds(world: &World, chain: &Chain, dex: &Dexel, held: Option<Bounds>, min_r: f64, block: Bounds) -> Option<Bounds> {
     let body = bounds_in(dex, block)?;
-    let Some(shape) = rimmed(world, chain) else { return Some(body) };
+    let cell = Columns::of_grid(dex).cell();
+    let cut = |rim: Bounds| held.map(|h| cut_side::out(body, h, cell * 0.5, rim));
+    let Some(shape) = rimmed(world, chain) else { return Some(cut(block).unwrap_or(body)) };
     let Some(facets) = facets(world, chain) else { return Some(block) };
     let rim = rim(world, chain, block);
     let level = facets.iter().any(|t| t.iter().all(|p| (p.z - rim.1.z).abs() < LEVEL));
     // No corner of a round or a box is sharp: there the columns end less than a cell inside the rim.
     let seen = if matches!(shape, StockShape::FromModel { .. }) { seen(world, chain, min_r, block) } else { rim };
-    Some(to_rim(body, rim, seen, !level, Columns::of_grid(dex).cell()))
+    let whole = to_rim(body, rim, seen, !level, cell);
+    Some(cut(rim).map_or(whole, |c| cut_side::both(whole, c)))
 }
 
 /// Each side of `body` at `rim`, where it ends less than `cell` inside what the
@@ -124,6 +131,7 @@ pub(super) fn write_salt(world: &World, chain: &Chain, h: &mut impl std::hash::H
     if !skip_salt() && chain.crosses() && rimmed(world, chain).is_some() {
         h.write(b"carried-round-rim-9336");
     }
+    cut_side::write_salt(chain, h);
 }
 
 #[cfg(test)]

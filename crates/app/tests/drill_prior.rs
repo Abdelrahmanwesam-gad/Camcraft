@@ -65,6 +65,9 @@ mod tilted_carry_9351;
 // #9336: a low rapid into a round that an earlier setup cut, at its rim.
 #[path = "drill_prior/carried_round_9336.rs"]
 mod carried_round_9336;
+// #9365: a side of the carried stock that an earlier setup faced.
+#[path = "drill_prior/faced_side_9365.rs"]
+mod faced_side_9365;
 // #7436: a drill on a stock-only setup reads the stock through an earlier Face.
 #[path = "drill_prior/r_plane_stock_source.rs"]
 mod r_plane_stock_source;
