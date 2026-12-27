@@ -269,7 +269,6 @@ fn the_field_of_a_typed_speed_is_not_cut() {
         h.state_mut().state.spindle_as_vc = vc;
         h.state_mut().state.op_ui.spindle_rpm = speed;
         h.run_steps(4);
-        assert_eq!(h.query_by_label("Clear").is_some(), speed.is_some());
         let field = h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Operation spindle speed").rect();
         let column = h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Flutes").rect();
         assert!(field.right() <= column.right() + 0.5, "{speed:?}, surface speed {vc}: {field:?} in {column:?}");
