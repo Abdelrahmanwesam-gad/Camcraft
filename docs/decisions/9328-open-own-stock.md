@@ -3,7 +3,8 @@
 **Decided.** A program whose stock is a model with an open mesh does not post.
 The new clause `setup_stock_open` reads each stock that the simulation goes
 through, and it names the setup, the model and the place of the gap. The one stock
-of a document without setups is read too. The mesh is closed when each edge has an
+of a document without setups is read too. So is the block of a setup that the program
+only probes: `standing_way` reads what stands of it beside a later stock. The mesh is closed when each edge has an
 even number of facets, and no edge has all its facets on the same side
 (`pick::winding::open_at`). Equal facets are counted each, or one time, for the
 whole mesh: each way alone shows a closed surface. Gaps up to 0.001 mm are closed
@@ -41,6 +42,8 @@ bounds of the stock show the block, but only the first operation is judged on th
   height up to 0.001 mm). A needle is not read for a fold, because exporters
   close a T-vertex with one, and its side is only rounding.
 - A mesh that has a facet two times, and also two bodies with an equal facet, is held.
+- So is a closed mesh with a facet two times, one of them turned, and a T-vertex on
+  an edge of that facet. The weld reads the directions, and it does not split that edge.
 - A program that the simulation does not cut (a wire, a torch, a jet) is not read.
 - The import of the model gives no note. The line comes at the post check.
 

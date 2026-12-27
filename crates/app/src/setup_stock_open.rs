@@ -13,8 +13,9 @@
 //! - **Each stock that the simulation goes through is read**: the block that it
 //!   starts on, and each own stock that it enters or is clipped to. A document
 //!   without setups has one stock, and it is read too.
-//! - **Only a program that the simulation cuts is read.** A wire, a torch, a jet
-//!   and a probe take nothing from the simulated stock.
+//! - **A block that is only probed is read too.** The probe takes nothing from it,
+//!   and `standing_way` reads what stands of it beside the stock of a later setup.
+//! - **What a wire, a torch or a jet cuts is not read.** The simulation leaves it out.
 //! - **Closed bodies are right in each place.** They can touch, share a face or
 //!   overlap: the highest facet of a column is still the top of the stock.
 //! - **A gap up to 0.001 mm is no gap**, as in `setup_stock_stated`.
@@ -44,7 +45,7 @@ pub(crate) fn program_problems(world: &World) -> Vec<String> {
     let mut out = Vec::new();
     for (_, e) in setup::operation_order(world) {
         let Some(op) = model::operation_of(world, &e).filter(|op| !op.suppressed) else { continue };
-        if cut_of(world, &op) != Cut::Counted {
+        if cut_of(world, &op) == Cut::NotCounted {
             continue;
         }
         let user = setup::effective(world, op.setup.as_deref());
