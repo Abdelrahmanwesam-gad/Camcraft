@@ -162,6 +162,10 @@ impl Job {
         if self.copies > 1 {
             let row = PatternKind::Linear { dir: [0.0, 1.0, 0.0], count: self.copies, spacing: 4.0 };
             h.execute(&w, CreatePatternFolder::new(&w, &row, Default::default(), &["Drill1".to_owned()]).expect("folder"));
+            // A folder of a later setup makes the paths before it stale (#9356).
+            for i in 1..=self.cuts.len() {
+                h.execute(&w, GenerateOperation::new(&w, &format!("Slot{i}")).expect("slot path again"));
+            }
         }
         h.execute(&w, GenerateOperation::new(&w, "Drill1").expect("drill path"));
         let tp = model::toolpath_of(&w, &model::find_by_name(&w, "Drill1").expect("op")).expect("path");
