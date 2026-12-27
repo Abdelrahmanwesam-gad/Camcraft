@@ -29,7 +29,8 @@ wide, which can only hold more.
 
 **The depth in the message** is the least distance that frees the tool, along the radius or along the axis. For the boss of the issue it
 is about 2 mm (the height of the boss), and not the 4 mm that the wall loses. In solid metal it is about the
-radius of the cutter. The message says "or more".
+radius of the cutter. The message says "or more". Where the tip of the tool is
+in the metal with its middle, no depth can be read, and the message gives none.
 
 **Limits.**
 

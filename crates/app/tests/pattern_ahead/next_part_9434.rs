@@ -220,17 +220,21 @@ fn a_row_of_40_chamfered_bosses_posts() {
 #[test]
 fn a_different_part_where_the_copy_lands_is_not_cut_and_an_equal_one_is_chamfered() {
     let body = |x: f64, y: f64| camcraft_app::geometry::cube(Point3::new(x - 10.0, -10.0, 0.0), Point3::new(x + 10.0, y, 10.0));
-    let two = |y: f64| {
+    let two = |x: f64, y: f64, wide: f64| {
         let (w, mut h) = world(Block { long: 120.0, at: 20.0, top: 10.0 }, body(0.0, 10.0));
-        h.execute(&w, ImportModel::from_mesh("other", body(40.0, y)));
-        add(&w, &mut h, OP, &chamfer(1.0)).expect("the path");
+        h.execute(&w, ImportModel::from_mesh("other", body(x, y)));
+        add(&w, &mut h, OP, &chamfer(wide)).expect("the path");
         post(&w).expect("the job without a folder posts");
         folder(&w, &mut h, &row(2, 40.0), &[OP]);
         generate(&w, &mut h, OP).expect("the path in the folder");
         w
     };
-    post(&two(10.0)).expect("the second part is the part of copy 2");
+    post(&two(40.0, 10.0, 1.0)).expect("the second part is the part of copy 2");
     // One mm narrower: less metal than at copy 1, but it is a different part.
-    let why = post(&two(9.0)).expect_err("held");
+    let why = post(&two(40.0, 9.0, 1.0)).expect_err("held");
     assert!(why.contains(&format!("{OP} copy 2 (Pattern1): the tool goes")) && why.contains("into the part 'other'"), "{why}");
+    post(&two(39.8, 10.0, 1.0)).expect_err("0.2 mm beside the place of the copy");
+    // The tip is in the metal with its middle too: that gives no depth, so none is said.
+    let why = post(&two(39.0, 10.0, 2.0)).expect_err("held");
+    assert!(why.contains(&format!("{OP} copy 2 (Pattern1): the tool goes into the part 'other'")), "{why}");
 }

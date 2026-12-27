@@ -290,9 +290,11 @@ pub(crate) fn copy_part_problems(
     let place = |m: usize| if frame.is_some() { String::new() } else { format!(" (move {m})") };
     let refuse = |who: &str, what: &str, hits: &[Deep]| {
         let (m, level) = hits.iter().copied().reduce(|a, b| if b.1 > a.1 { b } else { a })?;
-        let deep = judge.levels.get(level).copied().unwrap_or(floor);
+        // A buried tip is a hit at each allowance (`SolidIndex::hits_lo`): the last one is not a depth.
+        let deep = judge.levels.get(level).filter(|_| level + 1 < judge.levels.len());
+        let deep = deep.map_or(String::new(), |d| format!(" {d:.2} mm or more"));
         let at = place(m);
-        Some(format!("{who}: the tool goes {deep:.2} mm or more into {what}{at} - use a larger spacing or a smaller tool, or switch one of the copies off"))
+        Some(format!("{who}: the tool goes{deep} into {what}{at} - use a larger spacing or a smaller tool, or switch one of the copies off"))
     };
 
     // The parts where they are drawn.
