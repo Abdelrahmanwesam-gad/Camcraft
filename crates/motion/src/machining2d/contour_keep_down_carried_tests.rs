@@ -212,9 +212,9 @@ fn a_lifted_link_crosses_over_stock_that_stock_top_alone_states() {
     // Stock to Z 5, the retract plane at Z 1. The column at `e2` is open to
     // Top Z, so the dive to Z -2 is correct; the way to it is over the stock.
     let (a, e2) = (Point2::new(0.0, -22.0), Point2::new(-8.0, -8.0));
-    let rapids = |material_top: Option<f64>| {
+    let rapids = |material_top: Option<f64>, tilted: bool| {
         let mut p = params(5.0, 2.0, Entry3D::Ramp, None, 0.1);
-        p.links.approach.material_top = material_top;
+        (p.links.approach.material_top, p.links.approach.rapid_at_stock_cap) = (material_top, tilted);
         let mut b = PathBuilder::new(Point3::new(e2.x, e2.y, p.clearance_z));
         b.push(MoveKind::Feed, Point3::new(e2.x, e2.y, 0.0), Some(p.feed));
         b.push(MoveKind::Feed, Point3::new(a.x, a.y, 0.0), Some(p.feed));
@@ -230,9 +230,12 @@ fn a_lifted_link_crosses_over_stock_that_stock_top_alone_states() {
     };
     // Plunge height 2: over the stock by that much. The rapid down ends under
     // the stock top, so the application reads the stock there (#1559).
-    let (across, down, _) = rapids(None);
+    let (across, down, _) = rapids(None, false);
     assert!((across - 7.0).abs() < 1e-9 && down < 5.0, "across at {across}, down to {down}");
     // Both values: as before, a feed up to the retract plane and a rapid from there.
-    let (across, _, fed) = rapids(Some(5.0));
+    let (across, _, fed) = rapids(Some(5.0), false);
     assert!((across - 7.0).abs() < 1e-9 && fed == 1.0, "across at {across}, fed up to {fed}");
+    // A tilted frame does not plan again: its rapid down stops over the stock.
+    let (across, down, _) = rapids(None, true);
+    assert!((across - 7.0).abs() < 1e-9 && down >= 5.0, "tilted: across at {across}, down to {down}");
 }

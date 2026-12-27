@@ -81,6 +81,10 @@ pub(super) fn lifted_dive(
         ));
     }
     let hop_z = if p.raw_stock_top() > p.entry_top() { super::contour_arc_lane::lift_plane(p, hop_z) } else { hop_z };
+    // A tilted frame does not plan again with the stock that its rapids meet,
+    // so the rapid down stops over the stock's own top (#4131, as #9037).
+    let cap = super::contour_arc_lane::rapid_top(p);
+    let mat_top = mat_top.or_else(|| (cap > p.entry_top()).then_some(cap));
     super::contour_ring_link::ring_dive(b, p, e2, z, hop_z, asked, mat_top);
     true
 }
