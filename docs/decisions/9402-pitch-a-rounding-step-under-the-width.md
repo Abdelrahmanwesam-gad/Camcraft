@@ -1,27 +1,39 @@
 ## #9402 - A pitch that is the width of the block, rounded, is two blocks
 
-**Decided:** A shift of a pattern folder that is short of the width of the block by 0.0127 mm or less counts as that width. The place then has a block of its own. One number (`rest::PITCH_STEP`) is in each reader that takes a short shift as the proof of one block:
+**Decided:** Two places of a pattern folder are on one block only when they are still on one block with each pitch 0.0127 mm longer. 0.0127 mm is half a thousandth of an inch, the most that a pitch loses when it is typed in inches with three decimals. The loss of each pitch counts: 1.5748 in is 40 mm, and two pitches of 0.787 in are 40 mm too.
+
+The longer shift is a factor on the shift (`rest::plate::stretch_of`), from the shortest pitch of all the pattern folders that are not suppressed. A factor is the same in each frame, so the rule is the same for a tilted tool. Each reader that takes a short shift as the proof of one block has the same factor:
 
 - `in_one_block` in `rest/plate.rs`: the stock that a copy inside the edge sees, and the places of a later folder;
-- `share_a_point` in `operation/rapid_stack.rs`: the law of the shank and the holder, and the rapids of the whole tool at each copy.
+- `share_a_point` in `operation/rapid_stack.rs`: the law of the shank and the holder, and the rapids of the whole tool at each copy. It needs a point that is in the two solids with the shift as it is, and one with the longer shift.
 
-0.0127 mm is half a thousandth of an inch. It is the most that a width loses when it is typed in inches with three decimals. So 1.5748 in and 1.574803 in for 40 mm are two blocks, and 39.9 mm is one plate as before.
+So 1.5748 in and 1.574803 in for 40 mm are two blocks, and 39.9 mm is one plate as before.
+
+The second reader also had a gap that has nothing to do with rounding. Along a tool that is tilted by 45 degrees, two blocks that only touch could share a point by the noise of a sum, also at a pitch of 40 mm exactly. With the longer shift they are clear of each other at each angle.
 
 The proof after a cut in an earlier setup (`Solid::meets_itself`) does not change. It asks for a patch that is some millimetres wide in the two parts, so a shift near the width was never one part there.
 
-**Stamp:** a path gets one word more (`write_ahead`) where the new number can change its verdict. That is where two of its places are nearer to each other than the block is wide, by no more than 1.75 steps. In the frame of a tilted tool a step can be the square root of 3 times as long in the frame of the setup. Only a box of the setup's own has that proof. On a round stock, a stock from a model or a carried stock, each operation that a pattern folder concerns reads Stale one time.
+**Stamp:** a path gets one word more, with the factor, where the factor can change its verdict:
+
+- an upright path (`write_ahead`): where two of its places are on one block with the shift as it is, and on two with the longer one. Only a box of the setup's own has that proof. On a round stock, a stock from a model or a carried stock, each operation that a pattern folder concerns reads Stale one time, and again when the shortest pitch changes;
+- a path of a tilted tool beside a copy or beside a block of another folder (`stamp_9001::write_shown`): always.
 
 **Why:** the Prime Directive. The drill went at rapid 18 mm under the top of the second block, and the program posted.
 
 **Considered and dropped:**
 
 - 0.01 mm, the example of the issue. A width in inches with three decimals can lose more than that.
+- One step of 0.0127 mm for each shift, however many pitches it has. That was the first version of this change, and two pitches of 0.787 in still posted.
+- A step for the largest count of a folder. With 1000 copies it is 12.7 mm, and no plate would be one plate.
+- A ball of half a step round the shared point, for the tilted tool. A thin sheet has no room for the ball when there are many pitches, and each copy on it would be held.
 - A warning and not a refusal. The rapid is in solid stock if two blocks stand there.
 - A salt for each operation in a folder. It makes programs out of date whose verdict cannot change.
 
 **Limits:**
 
-- One plate with copies that are 0.0127 mm or less nearer than the plate is wide is read as two blocks. A low rapid past its edge is then held. This is on the safe side. The way round is a pitch that is not the width of the plate.
+- One plate with copies that are nearer than the plate is wide by a step for each pitch, or less, is read as two blocks. A low rapid past its edge is then held. This is on the safe side. The way round is a pitch that is not the width of the plate.
+- A second folder with a short pitch makes the factor larger for each folder. That holds more, and never less.
 - A pitch that is short by more than that is one plate, also when the user means two blocks. The program cannot know it.
+- A grid whose two directions are not along the sides of the block: the longer shift is along the shift itself. Where the two directions cancel each other along one side, the rounding of the two pitches can be larger there than the factor gives.
 
-**Cost to change later:** one number and one word of the stamp. No stored field and no file format changes.
+**Cost to change later:** one number and two words of the stamp. No stored field and no file format changes.

@@ -60,10 +60,10 @@ fn own_box(world: &World, own: Option<&str>, chain: &Chain) -> Option<Rect> {
 pub(super) fn a_step_under_the_width(world: &World, p: &Placing, name: &str, setup: Option<&str>, chain: &Chain) -> bool {
     let Some(block) = own_box(world, crate::setup::effective(world, setup).as_deref(), chain) else { return true };
     let own: Vec<V> = std::iter::once([0.0; 3]).chain(p.own.iter().map(|(_, c)| *c)).collect();
-    // More copies than that are not read one by one, and what is not read is held.
-    let read = if p.own.len() > MOST_COPIES { &[] } else { own.as_slice() };
-    shown_by_all(world, p, name, chain).iter().any(|v| a_step_short(*v, block))
-        || read.iter().enumerate().any(|(i, a)| read[..i].iter().any(|b| a_step_short(sub(*a, *b), block)))
+    // More copies than that are not read one by one, and what is not read is held. Copy 1 does not count when it is off.
+    let read = if p.own.len() - usize::from(p.first_off) > MOST_COPIES { &[] } else { own.as_slice() };
+    shown_by_all(world, p, name, chain).iter().any(|v| a_step_short(*v, block, p.stretch))
+        || read.iter().enumerate().any(|(i, a)| read[..i].iter().any(|b| a_step_short(sub(*a, *b), block, p.stretch)))
 }
 
 /// The places where the operations after `name` in its setup cut, those of the other folders, and where `name` is not cut itself (#9299).
@@ -81,7 +81,7 @@ pub(super) fn shown_later(world: &World, p: &Placing, name: &str, chain: &Chain)
     let Some(own) = ops.next().and_then(|(_, e)| crate::model::operation_of(world, &e)).map(|op| setup_of(&op)) else { return Vec::new() };
     let here = ops.filter(|(_, e)| crate::model::operation_of(world, e).is_some_and(|op| !op.suppressed && setup_of(&op) == own));
     let plate = own_box(world, own.as_deref(), chain);
-    let on_the_first = |v: &V| v[2] == 0.0 && plate.is_some_and(|b| in_one_block(*v, b));
+    let on_the_first = |v: &V| v[2] == 0.0 && plate.is_some_and(|b| in_one_block(*v, b, p.stretch));
     elsewhere(p, here.flat_map(|(n, _)| p.places_in_others(&n).to_vec()).filter(|v| !on_the_first(v)).collect())
 }
 

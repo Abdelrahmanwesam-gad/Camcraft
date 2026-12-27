@@ -104,6 +104,7 @@ pub(crate) fn write_ahead(world: &World, name: &str, setup: Option<&str>, h: &mu
     let placing = Placing::of_each(world, name);
     if !skip_step() && super::others::a_step_under_the_width(world, &placing, name, setup, &chain) {
         h.write(b"a-rounding-step-under-the-width-9402");
+        h.write_u64(placing.stretch.to_bits());
     }
     chain.term(world, h);
     let put = |places: Vec<V>, h: &mut std::hash::DefaultHasher| {
@@ -150,6 +151,10 @@ mod tests {
     /// Does the word of #9402 move the digest of "Op"? The folder has `member` in it, 3 copies `pitch` apart along Y, on a stock that
     /// is 40 mm wide there.
     fn moved(shape: StockShape, member: &str, pitch: f64) -> bool {
+        moved_with(shape, member, pitch, 3, false)
+    }
+
+    fn moved_with(shape: StockShape, member: &str, pitch: f64, count: u32, first_off: bool) -> bool {
         let world = crate::world::new_world();
         let mut h = History::default();
         let mill = crate::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0800-4FL").map(|(_, t)| t).expect("end mill");
@@ -158,8 +163,12 @@ mod tests {
         for name in ["Op", "Later"] {
             h.execute(&world, CreateOperation::new(&world, name, "EM8", SrcRef::Stock, seed_params(OpType::Face.ordinal())).expect("operation"));
         }
-        let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: pitch };
+        let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count, spacing: pitch };
         h.execute(&world, CreatePatternFolder::new(&world, &kind, Default::default(), &[member.to_owned()]).expect("folder"));
+        if first_off {
+            let key = crate::pattern_folder::folder_of_member(&world, member).expect("a folder").0;
+            h.execute(&world, crate::commands::SetPatternInstanceEnabled::new(&world, &key, 1, false).expect("copy 1"));
+        }
         let digest = |before: bool| {
             SKIP_STEP.with(|c| c.set(before));
             let mut d = std::hash::DefaultHasher::new();
@@ -174,10 +183,19 @@ mod tests {
     fn a_pitch_a_rounding_step_under_the_width_reads_stale_once() {
         let block = || StockShape::Box { dx: 100.0, dy: 40.0, dz: 30.0 };
         for member in ["Op", "Later"] {
-            for (pitch, stale) in [(1.5748 * 25.4, true), (1.574_803 * 25.4, true), (40.0, false), (39.9, false), (20.0, false), (0.5 * 1.5748 * 25.4, true)] {
+            for (pitch, stale) in [(1.5748 * 25.4, true), (1.574_803 * 25.4, true), (40.0, false), (39.9, false), (20.0, false), (0.787 * 25.4, true)] {
                 assert_eq!(moved(block(), member, pitch), stale, "{member}, {pitch}");
             }
         }
         assert!(moved(StockShape::Cylinder { diameter: 40.0, height: 30.0 }, "Op", 20.0), "no proof for a round stock");
+    }
+
+    /// 257 copies with copy 1 off are 256, and each reader of the rapids reads so many one by one.
+    #[test]
+    fn the_most_copies_that_are_read_count_without_copy_1() {
+        let block = || StockShape::Box { dx: 100.0, dy: 40.0, dz: 30.0 };
+        for (count, off, stale) in [(256, false, true), (257, true, true), (257, false, false), (258, true, false)] {
+            assert_eq!(moved_with(block(), "Op", 1.5748 * 25.4, count, off), stale, "{count}, copy 1 off: {off}");
+        }
     }
 }

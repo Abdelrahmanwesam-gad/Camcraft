@@ -35,6 +35,8 @@ pub(super) struct TrueStock {
     /// An earlier setup has cut the carried stock: two of the parts can stand
     /// nearer to each other than their uncut blocks could.
     cut_before: bool,
+    /// How much longer each shift can be meant than it is (#9402).
+    stretch: f64,
     /// What the operations ahead cut at each copy in the same way.
     cuts: Option<crate::rest::SharedCuts>,
 }
@@ -49,12 +51,12 @@ impl TrueStock {
     pub(super) fn of(world: &flecs_ecs::prelude::World, op_name: &str, setup: Option<&str>, boxed: bool) -> Self {
         let carried = boxed.then(|| Carried::of(world, op_name, setup)).flatten();
         let places = crate::rest::places(world, op_name);
-        let too_many = places.len() > MOST_COPIES;
+        let (too_many, stretch) = (places.len() > MOST_COPIES, crate::rest::pitch_stretch(world));
         if places == [[0.0; 3]] || too_many {
-            return Self { carried, boxed, places: Vec::new(), too_many, cut_before: false, cuts: None };
+            return Self { carried, boxed, places: Vec::new(), too_many, cut_before: false, stretch, cuts: None };
         }
         let cut_before = boxed && crate::rest::cut_before(world, op_name, setup);
-        Self { carried, boxed, places, too_many, cut_before, cuts: crate::rest::SharedCuts::of(world, op_name, setup).ok() }
+        Self { carried, boxed, places, too_many, cut_before, stretch, cuts: crate::rest::SharedCuts::of(world, op_name, setup).ok() }
     }
 
     /// The same in the frame of a 3+2 plane, without the cuts: they are upright.
@@ -64,7 +66,7 @@ impl TrueStock {
             let p = frame.to_local(Point3::new(c[0], c[1], c[2]));
             [p.x - zero.x, p.y - zero.y, p.z - zero.z]
         };
-        Self { carried: self.carried.as_ref().map(|c| c.in_plane(frame)), boxed: self.boxed, places: self.places.iter().map(turned).collect(), too_many: self.too_many, cut_before: self.cut_before, cuts: None }
+        Self { carried: self.carried.as_ref().map(|c| c.in_plane(frame)), boxed: self.boxed, places: self.places.iter().map(turned).collect(), too_many: self.too_many, cut_before: self.cut_before, stretch: self.stretch, cuts: None }
     }
 
     /// How the places see the blocks: the shift of each place from each block.
@@ -97,7 +99,7 @@ impl TrueStock {
         if self.too_many {
             return None;
         }
-        let shifts = self.shifts(|v| true_shape && !self.cut_before && solids.iter().any(|a| solids.iter().any(|b| share_a_point(a, b, v))));
+        let shifts = self.shifts(|v| true_shape && !self.cut_before && solids.iter().any(|a| solids.iter().any(|b| share_a_point(a, b, v, self.stretch))));
         let mut out = Vec::new();
         for f in solids {
             let own = Span::of(f.iter().flat_map(|t| [t.a, t.b, t.c]));
@@ -114,14 +116,18 @@ impl TrueStock {
 }
 
 /// Is a point found that is in the solid `a` and in `b` moved by `v`? `false`
-/// is no proof that there is none. Two that meet by a rounding step of the pitch
-/// stand beside each other (#9402).
-pub(super) fn share_a_point(a: &[Triangle], b: &[Triangle], v: [f64; 3]) -> bool {
+/// is no proof that there is none. Two that would be clear of each other with a
+/// shift that is `stretch` times as long stand beside each other (#9402).
+pub(super) fn share_a_point(a: &[Triangle], b: &[Triangle], v: [f64; 3], stretch: f64) -> bool {
+    [stretch, 1.0].iter().all(|by| meet_in_a_point(a, b, v.map(|x| x * by)))
+}
+
+fn meet_in_a_point(a: &[Triangle], b: &[Triangle], v: [f64; 3]) -> bool {
     let ends = |f: &[Triangle]| crate::setup_align::bounds(f.iter().flat_map(|t| [t.a, t.b, t.c]));
     let (Some(p), Some(q)) = (ends(a), ends(b)) else { return false };
     let lo = [p.min.x.max(q.min.x + v[0]), p.min.y.max(q.min.y + v[1]), p.min.z.max(q.min.z + v[2])];
     let hi = [p.max.x.min(q.max.x + v[0]), p.max.y.min(q.max.y + v[1]), p.max.z.min(q.max.z + v[2])];
-    if (0..3).any(|k| lo[k] + crate::rest::PITCH_STEP >= hi[k]) {
+    if (0..3).any(|k| lo[k] + SAME >= hi[k]) {
         return false;
     }
     // The middle first; no point is on a plane of symmetry.
