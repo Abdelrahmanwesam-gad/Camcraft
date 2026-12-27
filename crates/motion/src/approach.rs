@@ -268,6 +268,21 @@ pub const OUTSIDE_AIR_REFUSAL: &str =
 /// proved hole to go down.
 pub const PREDRILLED_ONLY_REFUSAL: &str = "entry refused: pre-drilled only is on";
 
+/// #8368: a 2D Contour keep-down ring-to-ring link that lifted for stock
+/// the level above did not cut, with no column at the next ring's lead-in
+/// that the level above opened.
+pub const KEEP_DOWN_DIVE_REFUSAL: &str = "entry refused: the keep-down ring-to-ring dive has no opened column";
+
+/// #8368: a 2D Contour bore-side level whose asked entry did not fit and
+/// whose stand-in axial dive finds no point (its own, nor the lead-in's
+/// start) where the level above cleared the tool disc.
+pub const CONTOUR_DIVE_REFUSAL: &str = "entry refused: the stand-in axial dive has no column the level above opened";
+
+/// #8610: a 3-D rough's straight feed would take more than one stepdown of
+/// the stock that stands there now, no helix or ramp stands in, and the tool
+/// is not centre-cutting, so it may not go down in steps.
+pub const DEEP_PLUNGE_REFUSAL: &str = "entry refused: a straight plunge would take more than one stepdown of standing stock";
+
 /// The refusal a ladder raises for an unsafe entry or return.
 #[must_use]
 pub fn refusal(path: &crate::cl::Toolpath) -> Option<String> {
@@ -281,6 +296,9 @@ pub fn refusal(path: &crate::cl::Toolpath) -> Option<String> {
                 AIR_ENTRY_REFUSAL,
                 OUTSIDE_AIR_REFUSAL,
                 PREDRILLED_ONLY_REFUSAL,
+                KEEP_DOWN_DIVE_REFUSAL,
+                CONTOUR_DIVE_REFUSAL,
+                DEEP_PLUNGE_REFUSAL,
                 crate::feed_start::FEED_START_REFUSAL,
             ]
             .iter()
@@ -297,13 +315,6 @@ pub const DEFAULT_AXIS_TOL: f64 = 1.0;
 /// 2 mm over the material under it - or the retract plane, if lower - and
 /// feeds only that last stretch, never tens of millimetres of air.
 pub const DEFAULT_PLUNGE_HEIGHT: f64 = 2.0;
-
-/// The height tolerance the application passes to the first-traverse
-/// laws (`verify::first_traverse_low`'s `z_tol`): a start under a top by
-/// no more than this is at the top. A generator that asks whether the
-/// carried stock stands over its clearance plane reads the same tolerance
-/// (#8496), so the two never disagree on a rounding difference.
-pub const FIRST_TRAVERSE_Z_TOL: f64 = 1e-6;
 
 /// The default approach distance (#3745, the maintainer: "starting outside
 /// the stock boundary with a given value"): 2 mm of clear air between the

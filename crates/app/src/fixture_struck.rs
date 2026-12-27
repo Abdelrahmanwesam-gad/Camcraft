@@ -67,6 +67,7 @@ pub fn op_hits_at(
     let neck = crate::tool_cutter::neck_of(world, &tool_entity, &tool);
     let (tool, body) =
         crate::tool_body::judged(world, &tool_entity, tool).map_err(|e| format!("tool {}: {e}", op.tool))?;
+    let tool = operation::planned_tool(tool, &op.params); // #8826
     let neck = camcraft_tools::neck::shank_with_body(&stored, body.as_ref(), neck);
     // `boxes_for` already folds in the machine-derived table, so empty
     // lists mean no steel this op could strike at all.
@@ -101,6 +102,11 @@ pub fn op_hits_at(
     let geom = crate::undercut::fixture_geom(&tool);
     let mut hits = padded_hits(path, (&geom, &holder), &wh, spindle, meshes, (operation::GOUGE_TOL, swell));
     for w in operation::picked_tool_steel_hits(world, op, path, &tool, (turning, fixed))? {
+        if !hits.contains(&w) { hits.push(w); }
+    }
+    // #8352: the turning tool's cutting footprint on every move - the
+    // nose below its centre, the steel that turns with the part revolved.
+    for w in operation::lathe_footprint_steel_hits(world, op, path, &tool, (turning, fixed)).map_err(|e| format!("tool {}: {e}", op.tool))? {
         if !hits.contains(&w) { hits.push(w); }
     }
     // #1037: a lathe holder body against the same steel - the chuck

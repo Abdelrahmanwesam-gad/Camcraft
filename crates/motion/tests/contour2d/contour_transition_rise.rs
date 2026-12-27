@@ -5,14 +5,13 @@
 //! Here: an island pocket's ring-to-ring traverse (round 3's B4), and rises
 //! of under 1 mm, where the retract plane stands just under that plane
 //! (round 3's SF2). Read on the height grid of `contour_transition_core`.
-//! Round 4: carried stock over clearance keeps main's chord (B5), and the
-//! traverse never drops under the level link's plane (SF5).
-//! Round 5: the B5 guard's boundary (carried top at clearance, and under
-//! it by less than the plunge height) keeps the #8469 rule (SF6).
-//! Round 6: over clearance by no more than the first-traverse law's
-//! tolerance is at clearance (B6); 2e-6 over keeps main's crossing.
-//! Provenance: the #8496 review's probe cases (2794, 100, 8407, seed 7771
-//! case 3843, seed 5151 case 1562); no vendor material consulted.
+//! The traverse never drops under the level link's plane (round 4, SF5),
+//! and a carried top at clearance, or over it by no more than the
+//! first-traverse law's tolerance, keeps the #8469 rule (SF6, B6). A top
+//! more than that over clearance is held at the post: `contour_dxf_sketch`
+//! in the application pins it.
+//! Provenance: the #8496 review's probe cases (2794, 100, 8407, seed 5151
+//! case 1562); no vendor material consulted.
 
 use camcraft_motion::cl::{Move, MoveKind, Toolpath};
 use camcraft_motion::entry::Entry3D;
@@ -20,9 +19,12 @@ use camcraft_motion::geo2d::{Loop, Point2, Region};
 use camcraft_motion::geometry::Point3;
 use camcraft_motion::links::Link;
 use camcraft_motion::machining2d::{ContourParams, Lead, Side, contour};
-use camcraft_motion::approach::FIRST_TRAVERSE_Z_TOL;
 
-use super::contour_transition_core::{grid_read, grid_read_in, params, poly, rapid_depths, seg_dist};
+use super::contour_transition_core::{grid_read, grid_read_in, params, poly, seg_dist};
+
+/// The tolerance of the first-traverse law (`operation::material::Z_TOL`
+/// in the application): a top no more than this over clearance is at it.
+const Z_TOL: f64 = 1e-6;
 
 /// The carried top of [`island`] (plunge height 0: the rise's plane).
 const MT: f64 = 12.269;
@@ -70,7 +72,7 @@ fn an_island_pockets_ring_to_ring_traverse_never_rapids_into_carried_stock() {
     // the outer ring's lower-level Ramp chord fed across that corridor;
     // under #8469 it zig-zags on its own path, so the corridor stands at
     // the carried top and each lower level's crossing ran 1.847 mm into it
-    // (4 rapids that main does not make). It rises to the carried top
+    // (4 rapids). It rises to the carried top
     // first.
     let (region, p) = island();
     let tp = contour(&region, &p).expect("island path");
@@ -81,15 +83,9 @@ fn an_island_pockets_ring_to_ring_traverse_never_rapids_into_carried_stock() {
 }
 
 #[test]
-fn the_ring_to_ring_rise_stays_inside_the_8469_rule() {
-    // The rise is #8496's, under `stamp_8469`'s scope only: a Ramp entry,
-    // another transition, a zig-zag entry ramp and the wall side keep
-    // main's crossing at the pass link's plane; none traverses at the
-    // carried top. Where that top stands under the pass link's plane (no
-    // carried stock here) the crossing stays at the plane: the rise only
-    // lifts the tool. Carried stock over clearance (round 4's B5) keeps
-    // main's chord, so it keeps main's crossing too, and so does a top
-    // 2e-6 over it: past the first-traverse law's tolerance (round 6).
+fn each_entry_and_transition_clears_the_carried_stock_between_the_rings() {
+    // The rise is that of `ContourParams::carried_hop` (#8810): it does not
+    // depend on the entry or on the transition.
     let (region, base) = island();
     let mut ramp = base.clone();
     ramp.entry = Entry3D::Ramp;
@@ -97,21 +93,17 @@ fn the_ring_to_ring_rise_stays_inside_the_8469_rule() {
     helix.links.transition = Some(Entry3D::Helix);
     let mut zig = base.clone();
     zig.links.approach.ramp_angle = 3.0;
-    let mut wall = base.clone();
-    wall.side = Side::Outside;
-    let mut over = base.clone();
-    over.links.approach.material_top = Some(base.clearance_z + 1.0);
-    let mut hair = base.clone();
-    hair.links.approach.material_top = Some(base.clearance_z + 2e-6);
+    for (name, p) in [("Ramp entry", ramp), ("Helix transition", helix), ("zig-zag entry ramp", zig)] {
+        let rapid = rapid_into_stock(name, &region, &p, 25.0);
+        assert!(rapid <= 0.02, "{name}: a rapid reaches {rapid:.3} mm into the carried stock");
+    }
+    // The rise only lifts: with no carried stock the crossing stays at the
+    // pass link's plane.
     let mut under = base;
     under.links.approach.material_top = None;
-    let rows = [("Ramp entry", ramp), ("Helix transition", helix), ("zig-zag entry ramp", zig), ("Outside", wall), ("stock over clearance", over), ("stock 2e-6 over clearance", hair), ("top under the plane", under)];
-    for (name, p) in rows {
-        let tp = contour(&region, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let top = p.links.approach.material_top.unwrap_or(p.top_z);
-        assert_eq!(traverses_at(&tp, top), 0, "{name}: a traverse crosses at the #8496 plane {top}");
-        assert!(traverses_at(&tp, p.retract_z) > 0, "{name}: no traverse crosses at the pass link's plane {}", p.retract_z);
-    }
+    let tp = contour(&region, &under).expect("island path, no carried stock");
+    assert_eq!(traverses_at(&tp, under.top_z), 0, "a traverse crosses at the top of the cut");
+    assert!(traverses_at(&tp, under.retract_z) > 0, "no traverse crosses at the pass link's plane {}", under.retract_z);
 }
 
 #[test]
@@ -145,32 +137,6 @@ fn a_rise_of_under_a_millimetre_is_still_taken() {
         assert!((0.2..=0.9).contains(&margin), "{name}: the retract plane stands {margin:.3} mm under the rise's plane");
         let rapid = rapid_into_stock(name, &region, &p, half);
         assert!(rapid <= 0.02, "{name}: a rapid reaches {rapid:.3} mm into the carried stock");
-    }
-}
-
-#[test]
-fn carried_stock_over_clearance_keeps_mains_rapid_count() {
-    // #8496 review round 4 (B5), seed 7771 case 3843: a rotated rectangle,
-    // D8, Plunge entry, Ramp transition at 10 degrees, Retract, carried top
-    // 27.736 over a clearance plane at 26.918. No rise capped at clearance
-    // clears that stock, so every lower level's crossing ran 0.818 mm into
-    // it (11 rapids), where main's lower-level chords cut the corridor and
-    // only the first approach (1 rapid) meets it. That case keeps main's
-    // chord. With the stock top stated too, as the application does.
-    let region = poly(&[(23.621364, 22.74761), (-19.420892, 26.42445), (-23.621364, -22.74761), (19.420892, -26.42445)]);
-    let mut p = params(Entry3D::Plunge, 10.0, 1.0, Link::Retract);
-    (p.tool_diameter, p.stock_to_leave, p.top_z, p.bottom_z, p.stepdown) = (8.0, 0.2, 22.348916, 7.661493, 1.391596);
-    (p.retract_z, p.clearance_z, p.lead, p.helix_radius) = (22.971883, 26.917972, Lead::Tangential { radius: 1.971187 }, 3.462921);
-    let mt = 27.735738;
-    p.links.approach.material_top = Some(mt);
-    let mut stated = p.clone();
-    stated.links.approach.stock_top = Some(mt);
-    for (name, p) in [("material top", p), ("stock top stated", stated)] {
-        let tp = contour(&region, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert!(tp.moves.iter().any(|m| (m.to.z - p.bottom_z).abs() < 1e-6), "{name}: the path never reaches the bottom level");
-        let deep: Vec<f64> = rapid_depths(&tp, 4.0, mt, 40.0).into_iter().filter(|&d| d > 0.05).collect();
-        assert!(deep.len() <= 1, "{name}: {} rapids reach into the carried stock (main: 1): {deep:.3?}", deep.len());
-        assert!(tp.moves.iter().all(|m| m.to.z <= p.clearance_z + 1e-9), "{name}: a move rises over clearance");
     }
 }
 
@@ -209,14 +175,12 @@ fn descent_off_path(name: &str, tp: &Toolpath, p: &ContourParams) -> f64 {
 
 #[test]
 fn carried_stock_at_or_under_clearance_keeps_the_8469_rule() {
-    // #8496 review round 5 (SF6): the B5 guard (`entry_top() <=
-    // clearance_z`, `on_path_only` and `on_path`) falls back to main's
-    // chord only over clearance. At clearance exactly (a `<` there) and
-    // under it by less than the plunge height (a guard that adds the
-    // plunge height) each lower level still descends on the cut path. The
-    // review's seed 5151 case 1562: a rotated rectangle, D6, Plunge entry,
-    // Ramp transition at 60 degrees, Retract, Arc lead, carried top 2.95 mm
-    // under clearance, plunge height 5 (main's chord: a 10.67 mm feed).
+    // #8496 review round 5 (SF6): with the carried top at clearance, and
+    // under it by less than the plunge height, each lower level descends on
+    // the cut path. The review's seed 5151 case 1562: a rotated rectangle,
+    // D6, Plunge entry, Ramp transition at 60 degrees, Retract, Arc lead,
+    // carried top 2.95 mm under clearance, plunge height 5 (the straight
+    // chord was a 10.67 mm feed).
     let rect = poly(&[(-21.072861, 11.221444), (-0.375030, -31.378481), (31.429994, -15.925519), (10.732162, 26.674406)]);
     let mut c1562 = params(Entry3D::Plunge, 60.0, 2.0, Link::Retract);
     (c1562.top_z, c1562.bottom_z, c1562.stepdown, c1562.climb) = (-3.635829, -17.746574, 2.383781, false);
@@ -228,9 +192,7 @@ fn carried_stock_at_or_under_clearance_keeps_the_8469_rule() {
     (issue.links.approach.material_top, issue.links.approach.plunge_height) = (Some(issue.clearance_z), 2.0);
     let square = poly(&[(-20.0, -20.0), (20.0, -20.0), (20.0, 20.0), (-20.0, 20.0)]);
     // Round 6 (B6): over clearance by a rounding difference, or by the
-    // first-traverse law's tolerance exactly, is at clearance (that law
-    // reads it so). 2e-6 over is over it: `the_ring_to_ring_rise_stays_
-    // inside_the_8469_rule` pins that it keeps main's crossing.
+    // first-traverse law's tolerance exactly, is at clearance.
     let over = |d: f64| {
         let mut q = issue.clone();
         q.links.approach.material_top = Some(q.clearance_z + d);
@@ -241,18 +203,18 @@ fn carried_stock_at_or_under_clearance_keeps_the_8469_rule() {
         ("case 1562, top at clearance", &rect, at),
         ("case 1562", &rect, c1562),
         ("the issue's square, top 1e-9 over clearance", &square, over(1e-9)),
-        ("the issue's square, top the tolerance over clearance", &square, over(FIRST_TRAVERSE_Z_TOL)),
+        ("the issue's square, top the tolerance over clearance", &square, over(Z_TOL)),
     ];
     for (name, region, p) in rows {
         let top = p.links.approach.material_top.expect("carried");
-        assert!(top <= p.clearance_z + FIRST_TRAVERSE_Z_TOL && top + p.links.approach.plunge_height > p.clearance_z, "{name}: not on the guard's boundary");
+        assert!(top <= p.clearance_z + Z_TOL && top + p.links.approach.plunge_height > p.clearance_z, "{name}: not on the boundary");
         let mut stated = p.clone();
         stated.links.approach.stock_top = Some(top);
         for (mode, p) in [("material top", p), ("stock top stated", stated)] {
             let tp = contour(region, &p).unwrap_or_else(|e| panic!("{name}, {mode}: {e}"));
             assert!(tp.moves.iter().any(|m| (m.to.z - p.bottom_z).abs() < 1e-6), "{name}, {mode}: the path never reaches the bottom level");
             let off = descent_off_path(name, &tp, &p);
-            assert!(off <= 0.02, "{name}, {mode}: a lower level descends {off:.3} mm off the cut path (main's chord)");
+            assert!(off <= 0.02, "{name}, {mode}: a lower level descends {off:.3} mm off the cut path");
             assert!(tp.moves.iter().all(|m| m.to.z <= p.clearance_z + 1e-9), "{name}, {mode}: a move rises over clearance");
         }
     }

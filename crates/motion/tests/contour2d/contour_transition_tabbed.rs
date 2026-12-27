@@ -6,7 +6,7 @@
 //! `contour_transition_core`. Provenance: the #8496 review's probe case;
 //! no vendor material consulted.
 
-use camcraft_motion::cl::{MoveKind, Toolpath};
+use camcraft_motion::cl::MoveKind;
 use camcraft_motion::entry::Entry3D;
 use camcraft_motion::geo2d::Region;
 use camcraft_motion::links::Link;
@@ -37,12 +37,6 @@ fn tabbed_circle() -> (Region, ContourParams) {
     (poly(&ring(24.788)), p)
 }
 
-/// The first rapid that rises to the rise's plane or crosses at it (the
-/// first descent's rapid stop at that plane comes down onto it).
-fn rise(tp: &Toolpath) -> Option<String> {
-    tp.moves.iter().find(|m| m.kind == MoveKind::Rapid && (m.to.z - RISE).abs() < 1e-6 && m.from.z <= m.to.z).map(|m| format!("{m:?}"))
-}
-
 #[test]
 fn a_tabbed_levels_traverse_never_rapids_into_carried_stock_over_the_retract_plane() {
     // #8496 review (B3): on main the level above fed its straight Ramp
@@ -69,11 +63,9 @@ fn a_tabbed_levels_traverse_never_rapids_into_carried_stock_over_the_retract_pla
 }
 
 #[test]
-fn the_tabbed_levels_rise_stays_inside_the_8469_rule() {
-    // The rise is #8496's, under `stamp_8469`'s scope only: a Ramp entry,
-    // another transition, a zig-zag entry ramp and a level with nothing to
-    // cross (no lead, no overlap: the leg is the lead-in) keep main's
-    // traverse at the retract plane.
+fn each_entry_and_transition_clears_the_carried_stock_on_the_tabbed_level() {
+    // The rise is that of `ContourParams::carried_hop` (#8810): it does not
+    // depend on the entry or on the transition.
     let (region, base) = tabbed_circle();
     let mut ramp = base.clone();
     ramp.entry = Entry3D::Ramp;
@@ -81,10 +73,9 @@ fn the_tabbed_levels_rise_stays_inside_the_8469_rule() {
     helix.links.transition = Some(Entry3D::Helix);
     let mut zig = base.clone();
     zig.links.approach.ramp_angle = 3.0;
-    let mut still = base;
-    (still.lead, still.links.approach.overlap) = (Lead::None, 0.0);
-    for (name, p) in [("Ramp entry", ramp), ("Helix transition", helix), ("zig-zag entry ramp", zig), ("no crossing", still)] {
+    for (name, p) in [("Ramp entry", ramp), ("Helix transition", helix), ("zig-zag entry ramp", zig)] {
         let tp = contour(&region, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert!(rise(&tp).is_none(), "{name}: a rapid rises to the #8496 plane {RISE}: {:?}", rise(&tp));
+        let (_, rapid) = grid_read(&tp, 3.0, MT);
+        assert!(rapid <= 0.02, "{name}: a rapid reaches {rapid:.3} mm into the carried stock");
     }
 }

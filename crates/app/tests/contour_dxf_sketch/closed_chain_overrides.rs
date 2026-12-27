@@ -117,6 +117,45 @@ fn boundary_containment_reads_each_closed_chains_own_side() {
     }
 }
 
+/// #8185: under DEBUGGING V2 PATHS, a 2D Contour of a DXF sketch with one
+/// per-chain override row is refused by the name of the overrides, never
+/// planned with the row dropped (the plumbing at `v2/contour.rs`
+/// `chain_overrides: !chain_overrides.is_empty()`); without the row the
+/// same job gets the generic sketch refusal, so the row alone picks the text.
+#[test]
+fn v2_refuses_the_overrides_of_a_dxf_sketch_by_name() {
+    use camcraft_app::operation::planner_choice::{planner_env_override, set_planner_choice};
+    assert_eq!(planner_env_override(), None, "CAMCRAFT_PLANNER is set: unset it to run this pin");
+    let (_dir, world, _history) = sheet_world("v2_sketch_override");
+    let ids = plate_ids(&world);
+    let op = |rows: Vec<ChainOverride>| {
+        let mut params = stock_contour_params();
+        if let OpParams::Contour { chain_overrides, .. } = &mut params {
+            *chain_overrides = rows;
+        }
+        Operation {
+            tool: TOOL.into(),
+            src: SrcRef::Selection(vec![GeoSel { entity: "plate".into(), feature: FeatureSel::SketchChain(ids.big_circle) }]),
+            params,
+            stamp: None,
+            setup: None,
+            area: AreaControls::default(),
+            coolant: Default::default(),
+            after: Default::default(),
+            suppressed: false,
+            spindle_rpm: None,
+        }
+    };
+    let row = ChainOverride { entity: "plate".into(), chain: ids.big_circle, side: Some(ChainSide::Outside), reverse: false };
+    set_planner_choice(&world, true);
+    let Err(why) = operation::generate(&world, &op(vec![row]), "Cut") else { panic!("V2 plans a DXF sketch with an override row") };
+    let why = why.to_string();
+    assert!(why.contains("does not plan the per-chain overrides of a DXF sketch yet") && why.contains("DEBUGGING V2 PATHS"), "{why}");
+    let Err(plain) = operation::generate(&world, &op(Vec::new()), "Cut") else { panic!("V2 plans a DXF sketch source") };
+    let plain = plain.to_string();
+    assert!(plain.contains("does not plan a DXF sketch source yet") && !plain.contains("per-chain overrides"), "{plain}");
+}
+
 #[test]
 fn an_inside_chain_row_on_an_outside_op_never_ramps_across_the_plate() {
     // #8469 / #8496 review: the plate's outer chain set to Inside on an op
@@ -157,11 +196,11 @@ fn an_inside_chain_row_on_an_outside_op_never_ramps_across_the_plate() {
 }
 
 /// The plate's outer chain set to Inside under a block whose top is the
-/// sum `1.1 + 19.05` (20.150000000000002) and a typed clearance of 20.15:
+/// sum `1.1 + 19.05` (20.150000000000002) and a typed `clearance`:
 /// the longest descending straight feed under the first level, how far
 /// such a feed strays off the first level's cut path in XY, and the post's
 /// verdict (`Err`: held).
-fn rounded_top_row(entry: camcraft_app::machining3d::Entry3D) -> (f64, f64, Result<(), String>) {
+fn rounded_top_row(entry: camcraft_app::machining3d::Entry3D, clearance: f64) -> (f64, f64, Result<(), String>) {
     let (_dir, world, mut history) = sheet_world("chain_inside_rounded_top");
     let block = StockShape::Box { dx: 300.0, dy: 240.0, dz: 19.05 };
     let at = Location { pos: camcraft_app::geometry::Point3::new(0.0, 0.0, 1.1), ..Location::default() };
@@ -173,8 +212,8 @@ fn rounded_top_row(entry: camcraft_app::machining3d::Entry3D) -> (f64, f64, Resu
         *side = Side::Inside;
         *e = entry;
         *lead = Lead::Perpendicular { length: 3.0 };
-        *clearance_z = Height::of(HeightReference::Fixed, 20.15);
-        *retract_z = Height::of(HeightReference::Fixed, 20.15);
+        *clearance_z = Height::of(HeightReference::Fixed, clearance);
+        *retract_z = Height::of(HeightReference::Fixed, clearance);
         *top_z = Height::of(HeightReference::Fixed, 18.0);
         *bottom_z = Height::of(HeightReference::Fixed, 10.0);
         *stepdown = 2.0;
@@ -190,7 +229,7 @@ fn rounded_top_row(entry: camcraft_app::machining3d::Entry3D) -> (f64, f64, Resu
     let cache = model::toolpath_of(&world, &op_e).expect("cache");
     let (lo, hi) = cache.path.moves.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), m| (lo.min(m.to.z), hi.max(m.to.z)));
     assert!(lo < 10.0 + 1e-6, "{entry:?}: the path must reach the bottom level 10, lowest {lo:.3}");
-    assert!(hi < 20.15 + 1e-6, "{entry:?}: a move rises to {hi:.6}, over clearance 20.15");
+    assert!(hi < clearance + 1e-6, "{entry:?}: a move rises to {hi:.6}, over clearance {clearance}");
     let moves = &cache.path.moves;
     // The first level's cut path in XY: every feed at or over Z 16.
     let first: Vec<_> = moves.iter().filter(|m| m.kind == MoveKind::Feed && m.from.z.min(m.to.z) > 16.0 - 1e-6).collect();
@@ -212,24 +251,31 @@ fn rounded_top_row(entry: camcraft_app::machining3d::Entry3D) -> (f64, f64, Resu
 
 #[test]
 fn a_stock_top_over_clearance_by_rounding_never_ramps_across_the_plate() {
-    // #8496 review round 6 (mkinney's bold row): the B5 guard compared the
-    // carried top with clearance exactly, while the first-traverse law
-    // reads a start within 1e-6 of the top as at it. A top of
-    // 20.150000000000002 under a clearance of 20.15 took main's chord: a
-    // 116 mm straight feed down across the plate, Z 12 to 10, and the post
-    // went out with no warning (Helix). Now every lower level stays on the
-    // cut path, so a post that goes out is clean of that feed. (The
-    // crossings at clearance are then held by the lateral-rapid law, which
-    // compares exactly: 4 x "travels through stock" for Helix and Plunge.)
+    // #8496 review round 6: the first-traverse law reads a start within
+    // 1e-6 of the stock top as at it, so this post is not held for its
+    // clearance. A straight chord fed 116 mm down across the plate here,
+    // Z 12 to 10. Each lower level stays on the cut path.
     use camcraft_app::machining3d::Entry3D;
     for entry in [Entry3D::Ramp, Entry3D::Helix, Entry3D::Plunge] {
-        let (longest, off, post) = rounded_top_row(entry);
+        let (longest, off, post) = rounded_top_row(entry, 20.15);
         assert!(off < 0.02, "{entry:?}: a lower level feeds down {off:.3} mm off the cut path, across the plate (post: {post:?})");
-        // A Ramp entry is out of #8469's scope: its lower levels keep the
-        // chord its own first-level ramp cut (on the path, checked above).
+        // A Ramp entry can keep the chord that its own first level cut.
         if entry != Entry3D::Ramp {
             assert!(longest < 10.0, "{entry:?}: a lower level feeds {longest:.2} mm straight down across the plate (post: {post:?})");
         }
+    }
+}
+
+#[test]
+fn a_stock_top_over_clearance_holds_the_post() {
+    // #8496 review round 4 (B5): no rise that clearance caps can clear a
+    // stock top over clearance, so each crossing can meet it. The post is
+    // held by name.
+    use camcraft_app::machining3d::Entry3D;
+    for entry in [Entry3D::Ramp, Entry3D::Helix, Entry3D::Plunge] {
+        let (_, _, post) = rounded_top_row(entry, 19.0);
+        let why = post.expect_err("a program that crosses the stock under its top must not post");
+        assert!(why.contains("stock"), "{entry:?}: the hold does not name the stock: {why}");
     }
 }
 

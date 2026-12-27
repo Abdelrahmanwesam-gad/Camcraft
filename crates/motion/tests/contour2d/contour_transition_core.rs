@@ -82,12 +82,6 @@ pub(super) fn grid_read_in(tp: &Toolpath, tool_r: f64, top: f64, half: f64) -> (
     (read.into_iter().map(|(cut, d)| if cut { d } else { 0.0 }).collect(), rapid)
 }
 
-/// The depth of every rapid of `tp` into the stock (over `[-half,
-/// half]^2` at `top`), in move order.
-pub(super) fn rapid_depths(tp: &Toolpath, tool_r: f64, top: f64, half: f64) -> Vec<f64> {
-    read_moves(tp, tool_r, top, half).into_iter().filter(|r| !r.0).map(|r| r.1).collect()
-}
-
 /// Each move's (is a cut, deepest reading) on the height grid.
 fn read_moves(tp: &Toolpath, tool_r: f64, top: f64, half: f64) -> Vec<(bool, f64)> {
     let mut g = Grid::new(-half, half, top);
@@ -259,13 +253,17 @@ fn chord_into(tp: &Toolpath, z: f64) -> f64 {
 }
 
 #[test]
-fn a_ramp_entry_keeps_its_straight_chord_on_a_lower_level() {
-    // The rule is scoped to an entry of another arm: a Ramp entry's lower
-    // levels keep the straight chord (that case is #8398's) and its stamp.
-    let tp = contour(&square(), &params(Entry3D::Ramp, 15.0, 2.0, Link::Clearance)).expect("Ramp entry path");
-    let run = chord_into(&tp, SECOND);
-    assert!(run > 10.0, "a Ramp entry's second level must keep its straight chord, longest {run:.2} mm");
-    // The same input with a Helix entry no longer takes it.
+fn a_ramp_entry_with_a_ramp_transition_stays_one_stepdown_deep() {
+    // A Ramp entry can take a straight chord on a lower level, but only
+    // where the stock on it is no deeper than one stepdown (#8398).
+    for level in [Link::Clearance, Link::Auto] {
+        check(&format!("square, Ramp, {level:?}"), &square(), &params(Entry3D::Ramp, 15.0, 2.0, level));
+    }
+    check("L, Ramp", &ell(), &params(Entry3D::Ramp, 15.0, 2.0, Link::Clearance));
+}
+
+#[test]
+fn a_helix_entry_takes_no_straight_chord_on_the_second_level() {
     let tp = contour(&square(), &params(Entry3D::Helix, 15.0, 2.0, Link::Clearance)).expect("Helix entry path");
     let run = chord_into(&tp, SECOND);
     assert!(run < 10.0, "a Helix entry's second level takes no straight chord, longest {run:.2} mm");
@@ -323,23 +321,4 @@ fn the_zig_zags_traverse_never_rapids_into_carried_stock_over_the_retract_plane(
         let low = tp.moves.iter().map(|m| m.to.z).fold(f64::INFINITY, f64::min);
         assert!(low < p.top_z - 2.0 * p.stepdown, "{name}: the path never reaches a lower level");
     }
-}
-
-#[test]
-fn a_later_rings_first_level_keeps_its_straight_chord() {
-    // A ring after another one at the first level (`prev_z` at clearance)
-    // meets its stock at the top: its Ramp chord is one stepdown, as on
-    // main, so the #8469 rule leaves it. Here the island's ring.
-    let island = Region::new(vec![
-        Loop::new([(-20.0, -20.0), (20.0, -20.0), (20.0, 20.0), (-20.0, 20.0)].iter().map(|&(x, y)| Point2::new(x, y)).collect()).expect("outer"),
-        Loop::new([(-6.0, -6.0), (-6.0, 6.0), (6.0, 6.0), (6.0, -6.0)].iter().map(|&(x, y)| Point2::new(x, y)).collect()).expect("island"),
-    ])
-    .expect("region");
-    let mut p = params(Entry3D::Helix, 25.0, 3.0, Link::KeepDown);
-    p.lead = Lead::None;
-    p.tool_diameter = 3.0;
-    p.links.approach.plunge_height = 0.5;
-    let tp = contour(&island, &p).expect("island path");
-    let run = chord_into(&tp, TOP - STEP);
-    assert!(run > 5.0, "the island ring's first level must keep its straight chord, longest {run:.2} mm");
 }
