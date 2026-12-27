@@ -738,7 +738,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 lk.approach.material_top = mat_top;
                 (reg, path)
             } else if contour_open {
-                tabs_cut = 0;
+                tabs_cut = None;
                 // The open boundary replaces the selection's own path:
                 // the selection's area only says which side is Inside,
                 // and is what the verify keeps the tool out of.
@@ -1101,8 +1101,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     (region, path)
                 }
             } };
-            path.notes.extend(lv); lk.approach.tab_lift_held = lk.approach.tab_lift_held.map(|_| (tabs_cut, ls.over_box(&path, &mut verify_prior)));
-            path.notes.extend(if tabs_cut > 0 {
+            path.notes.extend(lv); lk.approach.tab_lift_held = lk.approach.tab_lift_held.map(|_| (tabs_cut.unwrap_or(0), ls.over_box(&path, &mut verify_prior)));
+            path.notes.extend(if tabs_cut.is_some() {
                 super::tab_stock::note(tab_under, *tab_height, tab_bottom, unit)
             } else {
                 super::tab_stock::none_cut(*tab_count, *tab_height)
