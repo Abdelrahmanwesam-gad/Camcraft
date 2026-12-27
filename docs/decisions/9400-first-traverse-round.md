@@ -26,6 +26,8 @@ was made before this change is held at the post without a new generation.
 
 - A finer mesh for each round stock: it changes the simulation and each stored
   stamp.
-- The box of an uncut round in a setup before this one (`standing_top`, #9164), and
-  the grid of a round that was cut before. They still come from the mesh. The first
-  has a different source of points, and the second is no declared round any more.
+- The bar that still stands from a setup before this one, beside an own stock of
+  this setup (`standing_top`, #9164). Its top still comes from the mesh: 299.278 mm
+  for a bar of 300 mm (measured). It has a different source of points, and a
+  follow-up issue has it. A bar that this setup takes from the setup before, cut
+  or not cut, is read at its true top (the cut one by #9336).
