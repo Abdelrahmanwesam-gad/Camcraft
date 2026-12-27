@@ -332,6 +332,15 @@ impl ContourParams {
         super::start_plane::carried_hop(self.entry_top(), self.links.approach.plunge_height, self.clearance_z, plane)
     }
 
+    /// The plane of a hop to a level with no lift (#8648): the retract plane
+    /// under clearance, never under the top of a tab. The rapid down to a cut
+    /// stops under it, also after a higher traverse: the application finds
+    /// the carried stock by that rapid (`top_stock::dives_into`).
+    pub(super) fn level_hop(&self) -> f64 {
+        let tab_top = if self.tab_count > 0 { self.bottom_z + self.tab_height } else { f64::NEG_INFINITY };
+        self.retract_z.min(self.clearance_z).max(tab_top)
+    }
+
     /// True if the tool disc centred at `xy` overlaps known stock, or if
     /// no stock footprint was provided ("unseen stock is solid").
     pub(super) fn over_stock(&self, xy: crate::geo2d::Point2) -> bool {

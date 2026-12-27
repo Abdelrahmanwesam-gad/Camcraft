@@ -15,7 +15,8 @@ use super::contour::ContourParams;
 use super::contour_link::guard;
 
 /// Lift from the end of a ring to the hop plane (over clearance for
-/// `Link::Clearance`), cross to the lead-in `e2` and dive onto `z`.
+/// `Link::Clearance`), cross to the lead-in `e2` and dive onto `z`. A `hop_z`
+/// over the plane of the level is the traverse after a dropped tab lead.
 ///
 /// #6254: a dive into stock that the level has not cut stands in for the
 /// `asked` entry - named, never silent. `None`: a note already names this
@@ -32,7 +33,9 @@ pub(super) fn ring_dive(
     mat_top: Option<f64>,
 ) {
     let cur = b.at();
-    let traverse_z = p.carried_hop(hop_z);
+    // #8648: a lifted `hop_z` moves the traverse alone.
+    let (lifted, hop_z) = (hop_z, hop_z.min(p.level_hop()));
+    let traverse_z = p.carried_hop(hop_z).max(lifted);
     if cur.z < hop_z {
         b.push(MoveKind::Feed, Point3::new(cur.x, cur.y, hop_z), Some(p.feed));
     }
