@@ -69,6 +69,24 @@ pub(super) fn prepare(world: &World, by_post: bool) -> Result<PreparedStreams, S
     Ok(PreparedStreams { tool_numbers, afters, changes, plan })
 }
 
+/// #1666: only turning machines state the swept stock radius. The posting
+/// gate (`validate_unit`) and the posted stream (`build_unit`) read it
+/// through this one helper (#8351, review F2): one value from one rule,
+/// so the two readers cannot drift apart.
+fn stock_turn_radius_of(
+    world: &World,
+    setup: Option<&str>,
+    machine: Option<&crate::machine::Machine>,
+    origin: [f64; 3],
+) -> Option<f64> {
+    matches!(
+        crate::machine::kind(machine),
+        crate::machine::Kind::Lathe | crate::machine::Kind::MillTurn
+    )
+    .then(|| crate::stock_turn::turn_radius_for(world, setup, [origin[0], origin[1]]))
+    .flatten()
+}
+
 fn validate_unit(
     world: &World,
     unit: &pattern::Unit,
@@ -101,12 +119,7 @@ fn validate_unit(
     // gate reads the lead the same way `build_unit` posts (#8351): a
     // feed past the stock sweep is air to the lead check.
     let (_, machine) = crate::machine::of_setup(world, setup);
-    let stock_turn_radius = matches!(
-        crate::machine::kind(machine.as_ref()),
-        crate::machine::Kind::Lathe | crate::machine::Kind::MillTurn
-    )
-    .then(|| crate::stock_turn::turn_radius_for(world, setup, [origin[0], origin[1]]))
-    .flatten();
+    let stock_turn_radius = stock_turn_radius_of(world, setup, machine.as_ref(), origin);
     let _posted = nose::posted_path_in(&op.params, &op.tool, &tool, &path, origin, stock_turn_radius)
         .map_err(|e| format!("{display_name}: {e}"))?;
     let _trunnion = crate::setup_trunnion::effective(world, setup)
@@ -181,12 +194,7 @@ impl PreparedStreams {
             .and(boxz.as_ref())
             .map(|a| a.min.z);
         // #1666: only turning machines state the swept stock radius.
-        let stock_turn_radius = matches!(
-            crate::machine::kind(machine.as_ref()),
-            crate::machine::Kind::Lathe | crate::machine::Kind::MillTurn
-        )
-        .then(|| crate::stock_turn::turn_radius_for(world, setup, [origin[0], origin[1]]))
-        .flatten();
+        let stock_turn_radius = stock_turn_radius_of(world, setup, machine.as_ref(), origin);
         let (part_load, part_unload, part_transfer, probe_tol) = match &op.params {
             OpParams::Part {
                 bar_load,
