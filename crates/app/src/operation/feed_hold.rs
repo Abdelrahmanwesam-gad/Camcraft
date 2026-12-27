@@ -126,7 +126,7 @@ pub fn words(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
     };
     let f = |v: f64| units::feed(v, u);
     let differ = |a: f64, b: f64| (a - b).abs() > 1e-6;
-    let mut said = Vec::new();
+    let mut said: Vec<String> = super::shipped_start::words(world, op, tool).into_iter().collect();
     for (n, name) in [(Number::Feed, "feed"), (Number::Plunge, "plunge feed")] {
         if n == Number::Plunge && matches!(op.params, OpParams::Drill { .. } | OpParams::Thread { .. }) {
             continue;
@@ -170,7 +170,9 @@ pub(crate) fn gives_more(world: &World, op: &Operation, cut: &Cut<'_>, u: Unit) 
     if !crate::posting::spins_spindle(cut.tool.kind) || crate::posting::feed_depends_on_spindle(&op.params, Some(cut.tool.kind)) {
         return None;
     }
-    let faster = cut.speed(None).filter(|its| op.spindle_rpm.is_some_and(|now| *its >= now + 1.0));
+    // The general speed of a shipped tool is none for a material that it has no values for.
+    let suggested_start = op.spindle_rpm.is_some() && super::shipped_start::row_for(&op.params, cut).is_some();
+    let faster = cut.speed(None).filter(|_| !suggested_start).filter(|its| op.spindle_rpm.is_some_and(|now| *its >= now + 1.0));
     let mut list: Vec<String> = faster.iter().map(|its| format!("{its:.0} rpm")).collect();
     // A speed and the feeds beside it are one pair: those of the tool at that speed.
     let its = numbers::own(&op.params, op.spindle_rpm.filter(|_| faster.is_none()), cut);

@@ -130,14 +130,22 @@ pub(super) fn seed(p: &mut OpParams, cut: &Cut<'_>) {
 pub(crate) fn own(params: &OpParams, speed: Option<f64>, cut: &Cut<'_>) -> OpParams {
     let mut q = params.clone();
     let start = super::seed_params(params.kind().ordinal());
+    // At a speed of its own a shipped tool without a row for the material gives the feed per
+    // tooth of the suggestion, not that of its general values.
+    let suggested = speed.and_then(usable).and_then(|_| super::shipped_start::row_for(params, cut)).map(|row| {
+        let mut tool = cut.tool.clone();
+        tool.cutting.push(row);
+        tool
+    });
+    let source = Cut { tool: suggested.as_ref().unwrap_or(cut.tool), ..*cut };
     // From the start values of the kind: a feed or a step that the row of
     // another tool or material gave is taken back.
     for n in [Number::Feed, Number::Plunge, Number::Return, Number::Stepover, Number::Stepdown] {
         origins::put(&mut q, n, &start);
     }
-    let at = speed.and_then(usable).zip(cut.tool_speed()).map(|(s, its)| s / its);
+    let at = speed.and_then(usable).zip(source.tool_speed()).map(|(s, its)| s / its);
     // The feed of the typed speed is held below, not that of the tool's speed.
-    take(&mut q, &Cut { hold: if at.is_some() { FeedHold::default() } else { cut.hold }, ..*cut });
+    take(&mut q, &Cut { hold: if at.is_some() { FeedHold::default() } else { cut.hold }, ..source });
     if let Some(k) = at {
         let feed = origins::number(&q, Number::Feed);
         for n in [Number::Feed, Number::Plunge] {

@@ -148,6 +148,13 @@ pub(super) fn add_operation(env: &mut Env, a: &Map<String, Value>) -> Result<Val
     if let Some(act) = after {
         out["after"] = json!(act);
     }
+    let world = env.session.world();
+    if let Some(op) = model::find_by_name(world, &name).and_then(|e| model::operation_of(world, &e))
+        && let Some(t) = model::find_by_name(world, &op.tool).and_then(|e| model::tool_of(world, &e))
+        && let Some(words) = operation::shipped_start::words(world, &op, &t)
+    {
+        (out["spindle_rpm"], out["values_from"]) = (json!(op.spindle_rpm), json!(words));
+    }
     clearance_warning(env, &name, &mut out);
     Ok(out)
 }

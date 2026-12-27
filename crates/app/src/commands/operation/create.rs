@@ -19,6 +19,8 @@ use super::gates::{area_gate, family_gate, heights_gate, infeed_plan_gate, name_
 pub struct CreateOperation {
     name: String,
     pub(super) operation: Operation,
+    /// It as it was asked for, where the suggestion took the place of numbers of its tool.
+    pub(super) asked: Option<Box<Operation>>,
     /// The op's explicit position: the end of its setup's program order
     /// (#167), so the post and the tree run it after every sibling.
     meta: OperationMeta,
@@ -222,7 +224,8 @@ impl CreateOperation {
         let coolant = crate::setup_mount::machine_of(world, setup.as_deref())
             .1
             .map_or_else(Default::default, |m| crate::operation::CoolantMode::new_operation_default(&m));
-        let cmd = CreateOperation {
+        let mut cmd = CreateOperation {
+            asked: None,
             name: name.to_string(),
             meta: OperationMeta { order: Some(order), ..Default::default() },
             reordered,
@@ -236,6 +239,7 @@ impl CreateOperation {
                 spindle_rpm,
             },
         };
+        cmd.with_the_suggestion(world);
         if inspection {
             crate::operation::prepare_inspection(world, &cmd.operation).map_err(CommandError::Invalid)?;
         }

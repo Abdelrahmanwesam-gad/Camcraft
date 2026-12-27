@@ -56,10 +56,28 @@ pub fn remember(world: &World, op: &Operation) -> Operation {
 }
 
 impl CreateOperation {
+    /// A shipped tool without values for the material: the suggestion.
+    pub(super) fn with_the_suggestion(&mut self, world: &World) {
+        let next = crate::operation::shipped_start::made(world, self.operation.clone());
+        let allowed = next.spindle_rpm.is_none_or(|rpm| super::spindle_gate::validate_spindle_rpm(world, &next.tool, &next.params, rpm).is_ok());
+        if allowed && next.spindle_rpm != self.operation.spindle_rpm {
+            self.asked = Some(Box::new(std::mem::replace(&mut self.operation, next)));
+        }
+    }
+
     /// The user gave the numbers `what` (their names in the file) of the new operation, also
     /// where its tool has the same.
     #[must_use]
     pub(crate) fn stating(mut self, what: &[String]) -> Self {
+        if let Some(asked) = self.asked.take() {
+            // A feed that is stated keeps the speed that it was stated for: that of the tool.
+            if what.iter().any(|w| w == "feed" || (w == "plunge_feed" && matches!(asked.params, OpParams::Drill { .. }))) {
+                self.operation = *asked;
+            } else {
+                crate::operation::origins::copy(&mut self.operation.params, &asked.params, Some(what));
+                self.asked = Some(asked);
+            }
+        }
         for what in what {
             self.operation.origins.state(what);
         }
@@ -69,6 +87,9 @@ impl CreateOperation {
     /// Each number of the new operation was given: the settings that somebody saved.
     #[must_use]
     pub(super) fn all_stated(mut self) -> Self {
+        if let Some(asked) = self.asked.take() {
+            self.operation = *asked;
+        }
         for n in crate::operation::origins::read(&self.operation.params).numbers() {
             self.operation.origins.set(n, Origin::Typed);
         }
