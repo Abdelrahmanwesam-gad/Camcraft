@@ -81,7 +81,7 @@ impl Record {
             let Ok(spans) = body.continuous_spans_at(p.x, p.y) else { return Some((p.z, p.z)) };
             let mut thick = spans.into_iter().filter(|(lo, hi)| hi - lo > SAME);
             let first = thick.next()?;
-            Some((first.0, thick.last().unwrap_or(first).1))
+            Some((first.0, thick.next_back().unwrap_or(first).1))
         };
         let (lo, hi) = read(&self.common)?;
         if self.copies.is_empty() {
