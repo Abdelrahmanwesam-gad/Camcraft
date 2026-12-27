@@ -8,7 +8,6 @@ use std::hash::Hasher;
 use flecs_ecs::prelude::World;
 
 use super::across::{Chain, carried_body};
-use super::ahead::digest_of;
 use super::copies::{Seen, V, reach};
 use super::plate::{Plate, Rect};
 use super::stock_state::{self, Keyed, Source};
@@ -45,7 +44,7 @@ pub(super) fn kept(world: &World, setup: Option<&str>, min_r: f64, seen: &[Seen]
             plate.iter().flat_map(Plate::numbers).for_each(|v| h.write_u64(v.to_bits()));
             for s in &chain.segments {
                 h.write(format!("{:?}", s.turn).as_bytes());
-                h.write_u64(digest_of(&s.ops));
+                h.write_u64(stock_state::key_of(&s.ops));
             }
         }
         Some(h.finish())
@@ -73,20 +72,7 @@ impl PriorPlan {
                     None => highest = Some(dex),
                 }
             }
-            let mut highest = highest.ok_or_else(|| "a pattern folder has no copy".to_owned())?;
-            // Where no copy meets the plate nothing stands. It is read down to the bottom: a drill refuses a height that is no number.
-            let plates: Option<Vec<&Plate>> = self.copies.iter().map(|copy| copy.plate.as_ref()).collect();
-            if let Some(plates) = plates.filter(|p| !p.iter().any(|p| p.is_first())) {
-                let bottom = plates.iter().map(|p| p.bottom).fold(f64::INFINITY, f64::min);
-                let boxes: Vec<_> = plates.iter().flat_map(|p| inside(p, highest.cell)).collect();
-                for k in 0..highest.cells() {
-                    let q = highest.center(k % highest.nx, k / highest.nx);
-                    if !boxes.iter().any(|b| q.x > b[0] && q.x < b[1] && q.y > b[2] && q.y < b[3]) {
-                        highest.set(k, bottom);
-                    }
-                }
-            }
-            Ok(highest)
+            highest.ok_or_else(|| "a pattern folder has no copy".to_owned())
         };
         let seen = match self.kept.get(reading as usize) {
             Some(kept) => kept.get_or(highest)?,
@@ -205,7 +191,7 @@ fn on_plate(dex: Dexel, plate: Option<&Plate>) -> Result<Dexel, String> {
 /// Where the centre of a cell stands that a part of the plate reaches.
 fn inside(plate: &Plate, cell: f64) -> Vec<Rect> {
     let h = 0.5 * cell + SAME;
-    plate.parts().into_iter().map(|[x0, x1, y0, y1]| [x0 - h, x1 + h, y0 - h, y1 + h]).collect()
+    plate.parts().iter().map(|&[x0, x1, y0, y1]| [x0 - h, x1 + h, y0 - h, y1 + h]).collect()
 }
 
 /// The body that enters the setup as each copy has it, on one lattice; none when no setup is crossed.

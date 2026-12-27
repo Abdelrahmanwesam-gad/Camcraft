@@ -32,8 +32,12 @@ mod declared;
 mod edges;
 #[path = "pattern_ahead/field.rs"]
 mod field;
+#[path = "pattern_ahead/first.rs"]
+mod first;
 #[path = "pattern_ahead/good.rs"]
 mod good;
+#[path = "pattern_ahead/narrow_9319.rs"]
+mod narrow_9319;
 #[path = "pattern_ahead/rest.rs"]
 mod rest;
 #[path = "pattern_ahead/stale.rs"]
@@ -210,6 +214,17 @@ fn rows() -> Vec<(&'static str, f64, Op, Op)> {
 
 fn part() -> Mesh {
     ts::disc_with_hole(10.5)
+}
+
+/// A part as high as the plate, between the holes and with its middle at Y0: the plate turned over about it is at the same place.
+fn beside() -> Mesh {
+    camcraft_app::geometry::cube(Point3::new(28.0, -2.0, 0.0), Point3::new(32.0, 2.0, TOP))
+}
+
+/// The post holds nothing of the operation: else its path in no folder is the answer in a folder too.
+fn clean(world: &World) {
+    let t = model::toolpath_of(world, &model::find_by_name(world, OP).expect("op")).expect("a path");
+    assert!(t.warnings.is_empty() && t.path.notes.iter().all(|n| !n.contains("declared stock")), "{:?} {:?}", t.warnings, t.path.notes);
 }
 
 /// The copy as the program leaves it: what is ahead cuts it first, or not.
