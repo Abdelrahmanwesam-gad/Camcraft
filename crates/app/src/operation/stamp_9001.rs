@@ -94,6 +94,7 @@ pub(in crate::operation) fn write(
 ) {
     let places = crate::rest::places(world, op_name);
     let copies = write_copies(world, op_name, setup, &places, h);
+    super::stamp_9347::write(world, tool_name, params, copies, h); // #9347: a feed straight down of a tool that does not cut at its centre
     if !skip_salt() && applies(world, tool_name, setup, src, params) {
         // #9049 changed the text: a verdict of the law before it can miss a
         // contact at the corner of a cell.

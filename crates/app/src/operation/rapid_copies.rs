@@ -5,7 +5,8 @@
 //! and a rapid straight down, at each copy by itself. It reads the stock over the first block or beside it, less what the program
 //! cuts there before this copy and less the own cuts of the path.
 //!
-//! - A rapid straight up starts where the move before it ended, and a feed is not read (#3013).
+//! - A rapid straight up starts where the move before it ended. Of the feeds, only one straight down with a tool that does not cut
+//!   at its centre is read ([`super::plunge_copies`], #9347); the others are #3013.
 //! - The traverse from one copy to the next is at the clearance plane. The first-traverse law holds a plane under the stock top.
 //! - A copy more never ends a finding: the blocks, the grid and the cuts of one copy do not depend on which others are on.
 //!
@@ -21,7 +22,7 @@ use crate::verify::{self, Reads, StandingStock, VerifyContext, Warning};
 use super::drill_prior::PriorCell;
 use super::rapid_stack::{self, RawStock, Span, TrueStock, share_a_point};
 
-type V = [f64; 3];
+pub(super) type V = [f64; 3];
 
 /// The stock of a path for the two readings.
 pub(super) struct Stock {
@@ -39,6 +40,8 @@ struct Copies {
     own_error: f64,
     /// What the operations ahead cut at each copy.
     cuts: Option<crate::rest::CutsThere>,
+    /// A feed straight down into stock is a fault of this operation with its tool (#9347).
+    plunges: bool,
 }
 
 /// The most copies that are read one by one, the most blocks near a path, and the most facets of them all.
@@ -48,22 +51,22 @@ const MOST_FACETS: usize = 4_000_000;
 /// Two shifts nearer than this (mm) are one.
 const SAME: f64 = 1e-6;
 
-fn sub(a: V, b: V) -> V {
+pub(super) fn sub(a: V, b: V) -> V {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
 impl Stock {
     /// For the operation; `boxed`: its stock is judged as the box round it.
-    pub(super) fn of(world: &flecs_ecs::prelude::World, op_name: &str, setup: Option<&str>, boxed: bool) -> Self {
+    pub(super) fn of(world: &flecs_ecs::prelude::World, op_name: &str, setup: Option<&str>, boxed: bool, plunges: bool) -> Self {
         let first = TrueStock::of(world, op_name, setup, boxed);
         let places = crate::rest::numbered_places(world, op_name);
         if places.iter().all(|(_, c)| *c == [0.0; 3]) {
-            return Self { first, copies: Copies { places: Vec::new(), one_part: None, own_error: 0.0, cuts: None } };
+            return Self { first, copies: Copies { places: Vec::new(), one_part: None, own_error: 0.0, cuts: None, plunges: false } };
         }
         let part = boxed.then(|| crate::rest::OnePart::of(world, op_name, setup)).filter(crate::rest::OnePart::is_cut);
         let one_part = part.map(|part| places.iter().map(|(_, c)| part.holds(*c, || false)).collect());
         let own_error = if boxed { 0.0 } else { super::contour_stock::allowance(world, setup).unwrap_or(0.0) };
-        Self { first, copies: Copies { places, one_part, own_error, cuts: crate::rest::CutsThere::of(world, op_name, setup).ok() } }
+        Self { first, copies: Copies { places, one_part, own_error, cuts: crate::rest::CutsThere::of(world, op_name, setup).ok(), plunges } }
     }
 }
 
@@ -77,15 +80,17 @@ impl Stock {
             [p.x - zero.x, p.y - zero.y, p.z - zero.z]
         };
         let places = if frame.is_upright() { self.copies.places.iter().map(|(n, c)| (*n, turned(c))).collect() } else { Vec::new() };
-        Self { first: self.first.in_plane(frame), copies: Copies { places, one_part: self.copies.one_part.clone(), own_error: self.copies.own_error, cuts: None } }
+        Self { first: self.first.in_plane(frame), copies: Copies { places, one_part: self.copies.one_part.clone(), own_error: self.copies.own_error, cuts: None, plunges: self.copies.plunges } }
     }
 }
 
 /// The blocks near a path, each one at a place where a copy has it, and for each copy the ones that it has.
 #[derive(Default)]
-struct AtCopies {
-    solids: Vec<Vec<Triangle>>,
-    of: Vec<Vec<usize>>,
+pub(super) struct AtCopies {
+    pub(super) solids: Vec<Vec<Triangle>>,
+    pub(super) of: Vec<Vec<usize>>,
+    /// The solid is a block of the first place, where the path was planned.
+    pub(super) unmoved: Vec<bool>,
 }
 
 impl Copies {
@@ -122,6 +127,7 @@ impl Copies {
                     let to = |p: Point3| Point3::new(p.x - v[0], p.y - v[1], p.z - v[2]);
                     known.insert(key, out.solids.len());
                     mine.push(out.solids.len());
+                    out.unmoved.push(v.iter().all(|x| x.abs() < SAME));
                     out.solids.push(f.iter().map(|t| Triangle::new(to(t.a), to(t.b), to(t.c))).collect());
                 }
             }
@@ -220,12 +226,12 @@ fn widest(cx: &VerifyContext) -> f64 {
     verify::wide_bands(cx.tool, cx.cutter, cx.model_excess).iter().map(|(_, r)| *r).fold(cx.tool.radius + cx.model_excess.max(0.0), f64::max)
 }
 
-/// [`rapid_stack::judge`], and then each rapid of the whole tool at each copy. The note names the first copy where the second
-/// reading finds more.
-pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Range<usize>], raw: &RawStock<'_>, stock: &Stock, prior: Option<&mut PriorCell>, warns: &mut Vec<Warning>) -> Option<String> {
+/// [`rapid_stack::judge`], and then each rapid of the whole tool, and each plunge, at each copy. A note names the first copy where
+/// such a reading finds more.
+pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Range<usize>], raw: &RawStock<'_>, stock: &Stock, prior: Option<&mut PriorCell>, warns: &mut Vec<Warning>) -> Vec<String> {
     rapid_stack::judge(path, cx, bodies, raw, prior, warns);
     let copies = &stock.copies;
-    let first = raw.solid.filter(|_| !copies.places.is_empty())?;
+    let Some(first) = raw.solid.filter(|_| !copies.places.is_empty()) else { return Vec::new() };
     let carried = raw.carried.carried.as_ref();
     let (solids, error) = carried.map_or_else(|| (vec![first], 0.0), |c| (c.solids.iter().map(Vec::as_slice).collect(), c.error));
     // The true side of a round bar stands past the flats of its mesh.
@@ -238,15 +244,21 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
     let solids = if known { solids } else { round.iter().map(Vec::as_slice).collect() };
     let true_shape = known && (carried.is_some() || !raw.carried.boxed);
     let reach = Span::of(path.moves.iter().flat_map(|m| [m.from, m.to])).grown(widest(cx) + 1.0);
-    let near = copies.at_copies(&solids, true_shape, reach);
+    let near = copies.at_copies(&solids, true_shape, reach).filter(|_| bounded && cx.model_excess.is_finite());
+    // Each copy has the box of the first place under it: nothing stands past that box.
+    let all_in_it = |at: &[usize]| cx.model_excess.is_finite() && !raw.carried.boxed && copies.places.iter().all(|(_, c)| c[2] == 0.0) && covers(first, swept(path, cx, at)).is_some();
+    let plunges = copies.plunges.then(|| super::plunge_copies::judge(path, cx, bodies, (&copies.places, copies.cuts.as_ref()), near.as_ref(), &all_in_it, warns)).flatten();
+    rapids(path, cx, bodies, (copies, first), near.as_ref(), &all_in_it, warns).into_iter().chain(plunges).collect()
+}
+
+/// Each rapid of the whole tool at each copy, against the solids `near`; `None` where they cannot be read.
+fn rapids(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Range<usize>], (copies, first): (&Copies, &[Triangle]), near: Option<&AtCopies>, all_in_it: &dyn Fn(&[usize]) -> bool, warns: &mut Vec<Warning>) -> Option<String> {
     let low = verify::rapid_suspects(path, cx, None, Reads::Whole);
     if low.is_empty() {
         return None;
     }
-    let Some(near) = near.filter(|_| bounded && cx.model_excess.is_finite()) else {
-        // Each copy has the box of the first place under it: nothing stands past that box.
-        let all_in_it = cx.model_excess.is_finite() && !raw.carried.boxed && copies.places.iter().all(|(_, c)| c[2] == 0.0) && covers(first, swept(path, cx, &low)).is_some();
-        return if all_in_it { None } else { unread(path, cx, &low, warns) };
+    let Some(near) = near else {
+        return if all_in_it(&low) { None } else { unread(path, cx, &low, warns) };
     };
     let mut hit: Vec<Vec<usize>> = Vec::with_capacity(near.solids.len());
     for s in &near.solids {

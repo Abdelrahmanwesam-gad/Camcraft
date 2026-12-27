@@ -468,7 +468,7 @@ pub(super) fn collect_one(world: &World, op: &Operation, op_name: &str) -> Resul
         stock_cover_allowance = allowance;
         stock_cover_carried = facets.filter(|_| matches!(op.params, OpParams::Contour { .. }));
     }
-    let mut stack_carried = super::rapid_copies::Stock::of(world, op_name, setup, carried.stock.is_some());
+    let mut stack_carried = super::rapid_copies::Stock::of(world, op_name, setup, carried.stock.is_some(), super::plunge_copies::reads(&op.params, &tool));
     if let Some((facets, aabb)) = carried.stock {
         if matches!(op.src, SrcRef::Stock) {
             material.facets = facets.clone();
