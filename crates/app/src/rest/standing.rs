@@ -120,10 +120,12 @@ pub fn clipped_digest(world: &World, name: &str, setup: Option<&str>) -> Option<
 /// The stock that the program sim enters `setup` with, where a cut or another
 /// block stands behind a clip; `None` as for [`clipped_digest`]. The walk starts
 /// on the block of the first segment, also when that setup cuts nothing.
+/// The cell resolves the cutters and `finest`: the radius of the probe that reads
+/// the height (#9266), or infinity.
 ///
 /// # Errors
 /// Each refusal of the program sim.
-pub fn standing_stock(world: &World, name: &str, setup: Option<&str>) -> Result<Option<Dexel>, String> {
+pub fn standing_stock(world: &World, name: &str, setup: Option<&str>, finest: f64) -> Result<Option<Dexel>, String> {
     let Some(segments) = cuts_behind_a_clip(world, name, setup)? else { return Ok(None) };
     let into = segments.last().and_then(|s| s.setup.clone()).ok_or("no setup")?;
     let ops: Vec<_> = segments.iter().flat_map(|s| &s.ops).filter_map(|a| crate::model::find_by_name(world, &a.name).map(|e| (a.name.clone(), e))).collect();
@@ -135,7 +137,7 @@ pub fn standing_stock(world: &World, name: &str, setup: Option<&str>) -> Result<
     let first = planned.first().map(|p| crate::setup::effective(world, p.setup.as_deref()));
     let end = first.and_then(|first| segments.iter().position(|s| s.setup == first)).map_or(segments.len(), |i| i + 1);
     let lead = segments.into_iter().take(end).map(|s| s.setup).collect();
-    carry::walk(world, &planned, lead, Some(&into), false)?.held.into_tops().map(Some)
+    carry::walk(world, &planned, lead, Some(&into), false, finest)?.held.into_tops().map(Some)
 }
 
 fn all_disabled_folders(world: &World, ops: &[(String, flecs_ecs::prelude::Entity)]) -> bool {
@@ -206,10 +208,11 @@ fn carried_placed_ops(world: &World, name: &str, setup: Option<&str>) -> Result<
 
 /// The carried stock body entering `setup` before `name`, expanding active
 /// pattern-folder copies (#9266); `None` when no cuts precede it on the chain.
+/// The cell resolves the cutters and `tool_r`, as in `carried_stock_body`.
 ///
 /// # Errors
 /// Each refusal of pattern placement expansion or program carry simulation.
-pub fn carried_placed_body(world: &World, name: &str, setup: Option<&str>, block: super::Bounds) -> Result<Option<CarriedBody>, String> {
+pub fn carried_placed_body(world: &World, name: &str, setup: Option<&str>, tool_r: f64, block: super::Bounds) -> Result<Option<CarriedBody>, String> {
     let CarriedPlaced { chain, ops, .. } = carried_placed_ops(world, name, setup)?;
     if ops.is_empty() {
         return Ok(None);
@@ -228,7 +231,7 @@ pub fn carried_placed_body(world: &World, name: &str, setup: Option<&str>, block
         .and_then(|first| chain.segments.iter().position(|s| s.setup == first))
         .map_or(chain.segments.len(), |i| i + 1);
     let lead = chain.segments.into_iter().take(end).map(|s| s.setup).collect();
-    let dex = carry::walk(world, &planned, lead, Some(&into), false)?
+    let dex = carry::walk(world, &planned, lead, Some(&into), false, tool_r)?
         .held
         .into_tops()?;
     let bounds = super::bounds_in(&dex, block)

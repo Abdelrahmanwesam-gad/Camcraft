@@ -12,6 +12,18 @@ use flecs_ecs::prelude::World;
 use super::OpParams;
 use crate::model;
 
+#[cfg(test)]
+thread_local!(static BEFORE_9266: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// `true` in a test only, which makes the stamp of a file from before #9266.
+fn law_before_9266() -> bool {
+    #[cfg(test)]
+    let before = BEFORE_9266.get();
+    #[cfg(not(test))]
+    let before = false;
+    before
+}
+
 /// Write the #8755 salt into `h` for the setup probe on a carried stock.
 pub(in crate::operation) fn write(world: &World, op_name: &str, setup: Option<&str>, params: &OpParams, h: &mut std::hash::DefaultHasher) {
     let managed = || model::find_by_name(world, op_name).is_some_and(|e| model::operation_meta_of(world, &e).setup_work_offset_probe);
@@ -25,6 +37,10 @@ pub(in crate::operation) fn write(world: &World, op_name: &str, setup: Option<&s
     if let Some(d) = crate::rest::clipped_digest(world, op_name, setup) {
         h.write(b"setup-probe-after-a-cut-in-the-same-hold-8770");
         h.write_u64(d);
+        // #9266: a height made before it came from a grid with no cell for the probe.
+        if !law_before_9266() {
+            h.write(b"setup-probe-resolved-9266");
+        }
     } else if let Some(d) = crate::rest::carried_placed_digest(world, op_name, setup) {
         // #9266: carried pattern placements ahead of the setup probe.
         h.write(b"setup-probe-carried-pattern-9266");
@@ -118,6 +134,11 @@ mod tests {
             let op = model::operation_of(&world, &e).expect("op");
             let stamp = || current_stamp(&world, &op.tool, &SrcRef::Stock, &op.params, "ProbeWCS1", Some("Setup2"));
             let before_folder = stamp();
+            // With no folder, only the height behind a clip came from another grid before.
+            BEFORE_9266.set(true);
+            let old_file = stamp();
+            BEFORE_9266.set(false);
+            assert_eq!(old_file != before_folder, source == StockSource::Own, "{source:?}: the stamp of a file from before #9266");
             let folder_cmd = CreatePatternFolder::new(
                 &world,
                 &PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: 1.0 },

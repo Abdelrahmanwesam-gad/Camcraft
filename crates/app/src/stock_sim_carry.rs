@@ -231,11 +231,12 @@ pub(crate) struct Walked {
 /// cut), returning the stock it starts from. `lead`: the setups that the stock
 /// passes up to the first cut of `planned`, for a part of the program that
 /// starts on a block with no cut in it (#8911); empty for the program.
+/// `finest`: a radius that the cell resolves beside the cutters (#9266), or infinity.
 pub(crate) fn walk(
     world: &flecs_ecs::prelude::World, planned: &[Planned], lead: Vec<Option<String>>,
-    until: Option<&str>, measure: bool,
+    until: Option<&str>, measure: bool, finest: f64,
 ) -> Result<Walked, String> {
-    let min_r = planned.iter().map(|p| p.radius).fold(f64::INFINITY, f64::min);
+    let min_r = planned.iter().map(|p| p.radius).fold(finest, f64::min);
     let no_cut = planned.is_empty() && !lead.is_empty();
     let mut steps = if no_cut { vec![until.map(str::to_owned)] } else { step_setups(world, planned)? };
     let planned = match until {
@@ -371,7 +372,7 @@ fn judge(
 pub fn incoming_body(world: &flecs_ecs::prelude::World, setup: &str) -> Result<Body, String> {
     let planned = crate::stock_sim::plan_left_standing(world)?;
     crate::stock_sim::refuse_unjudged(&planned)?;
-    let w = walk(world, &planned, Vec::new(), Some(setup), false)?;
+    let w = walk(world, &planned, Vec::new(), Some(setup), false, f64::INFINITY)?;
     w.held.into_carried(world, w.origin.as_deref())?.into_body()
 }
 

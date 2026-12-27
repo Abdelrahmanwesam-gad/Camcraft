@@ -38,7 +38,7 @@ fn copied_ordered(world: &World, member: &str, dir: [f64; 3], (count, spacing): 
     name
 }
 
-fn copied(world: &World, member: &str, dir: [f64; 3], pat: (u32, f64), first_on: bool) {
+pub(super) fn copied(world: &World, member: &str, dir: [f64; 3], pat: (u32, f64), first_on: bool) {
     copied_ordered(world, member, dir, pat, PatternOrder::ByTool, first_on);
 }
 
@@ -125,7 +125,7 @@ fn pocket_at(center: Point2, top_z: f64, bottom_z: f64) -> OpParams {
     }
 }
 
-fn probe_target_z(world: &World) -> f64 {
+pub(super) fn probe_target_z(world: &World) -> f64 {
     let (name, _) = setup::operation_order(world)
         .into_iter()
         .find(|(_, e)| matches!(model::operation_of(world, e).map(|o| o.params), Some(OpParams::Probe { .. })))

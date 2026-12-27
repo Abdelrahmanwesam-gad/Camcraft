@@ -6,6 +6,9 @@
 - Switched `rest::standing::cuts_behind_a_clip`, `rest::standing::standing_stock`, and `rest::standing::clipped_digest` to `all_ahead_placed` and `plan_placed_ops`, hashing pattern placements (`b"pattern-places-9266"`) into `clipped_digest` only when an active pattern folder or shifted placement is present so documents without pattern folders keep identical stamps and `standing_top` keys.
 - Added `rest::standing::carried_placed_body` and `rest::standing::carried_placed_digest`, used by `operation::setup_probe_aim::aim` and `operation::stamp_8755::write` for setup-managed `Probe work offset` in `FromPrevious` setups, so carried probes read active pattern cuts at all copy offsets and old cached probes without the pattern salt read `Stale`.
 - Removed `!off.contains(&op.0)` from `operation::standing_way::entered_uncut` and enforced the same folder-problem and copy/move caps inside `standing_way::walk` so multi-setup `Own` blocks see earlier folder cuts across `FromPrevious` chains and fall back to uncut stock when over cap or invalid.
+- **Repair after the review of PR #9368:** each grid that `setup_probe_aim::aim` reads has a cell for the radius of the probe too (`carry::walk` takes `finest`). With the cutters alone, a cutter of 50 mm gave a cell of 3.125 mm, and a wall 1.5 mm beside the touch was read as the height of the touch (Z20.0 for Z19.6). The other readers of `standing_stock` give infinity: their grid does not change.
+- **With no folder ahead, a carried probe has the reader of before #9266** (`carried_stock_body`), with the same grid. So its height does not change, and an old cache with the same stamp is still right.
+- **A probe behind a clip reads Stale one time** (`setup-probe-resolved-9266` in `stamp_8755`), also with no folder: its grid had no cell for the probe since #8770, so an old height can be wrong there. The salt is not in `clipped_digest`, because `standing_top` uses that as its key.
 
 **Why.**
 `rest::ahead` zeroed out pattern-folder cuts when copy 1 was off and `standing_stock` called `plan_ops` once at copy 1 instead of expanding posted copy shifts, while `entered_uncut` skipped setups whose only cuts had copy 1 off. Expanding active pattern shifts at simulation time and keeping the pattern salt conditional preserves safe-side behavior for rest machining and keeps unfoldered stamps unchanged.
@@ -13,6 +16,8 @@
 **What was considered and dropped.**
 - Modifying `rest::all_ahead`, `rest::cuts_ahead`, and `rest::carried_stock_body` globally was rejected because rest/verification callers require uncut/high stock on the safe side when copy 1 is off.
 - Caching transformed copies back onto each `Operation` entity was rejected because `posting::pattern::placed_sections` and `camcraft_cl::transform::translate` already define the exact posted shifts per folder and order mode.
+- One walk (`carried_placed_body`) for each carried probe, with or without a folder, was dropped: heights could change in a job with no folder while its stamp stays. A cut that is suppressed ahead of a carried probe thus reads as on `main`, and the post holds such a job.
+- A salt only where a cutter is larger than the probe was dropped: one new generation of a probe costs little, and the condition is one more thing to keep right.
 
 **Cost to change later.**
 Low; contained within `crates/app/src/stock_sim_plan_placed.rs`, `crates/app/src/rest/standing.rs`, `crates/app/src/rest/ahead.rs`, and the `setup_probe_aim`, `stamp_8755`, and `standing_way` callers.

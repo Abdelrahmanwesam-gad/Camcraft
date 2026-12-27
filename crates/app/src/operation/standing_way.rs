@@ -225,7 +225,7 @@ pub(super) fn stocks(world: &World, first: &str, before: &[(String, Entity)], se
     for start in entered_uncut(world, before, setup) {
         out.extend(walk(world, before, setup, start)?);
     }
-    out.extend(match crate::rest::standing_stock(world, first, setup) {
+    out.extend(match crate::rest::standing_stock(world, first, setup, f64::INFINITY) {
         Ok(grid) => grid,
         // The sim refuses the clip (a block from a model) or a cut before it.
         // What it cannot cut stands: more stock, never less.

@@ -18,7 +18,9 @@ fn is_setup_probe(world: &World, op_name: &str) -> bool {
 /// Returns the highest top of the stock where cuts stand behind a clip: the
 /// probe is judged on that stock, not on the uncut block of its setup.
 /// `incoming` is the stock carried in, and whether its grid is not to be read.
-pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, distrust_prior): (Option<&Incoming>, bool), _tool_r: f64, params: &mut OpParams, clearance: &mut f64) -> Result<Option<f64>, GenError> {
+/// Each grid read here has a cell for `tool_r`, the radius of the probe: a cell of
+/// a large cutter alone can read a wall beside the touch as its height (#9266).
+pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, distrust_prior): (Option<&Incoming>, bool), tool_r: f64, params: &mut OpParams, clearance: &mut f64) -> Result<Option<f64>, GenError> {
     let OpParams::Probe { target, .. } = params else { return Ok(None) };
     if !is_setup_probe(world, op_name) {
         return Ok(None);
@@ -30,7 +32,7 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
             incoming.origin.as_deref().unwrap_or("prior setup")
         )));
     }
-    let standing = crate::rest::standing_stock(world, op_name, setup).map_err(refuse)?;
+    let standing = crate::rest::standing_stock(world, op_name, setup, tool_r).map_err(refuse)?;
     let highest = |grid: &Dexel| {
         let cols = Columns::of_grid(grid);
         let tops = (0..cols.ny()).flat_map(|iy| (0..cols.nx()).map(move |ix| (ix, iy))).map(|(ix, iy)| cols.top_at(ix, iy));
@@ -42,7 +44,14 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
     if let Some(incoming) = incoming {
         let carried = match &standing {
             Some(grid) => Some((Some(highest(grid)), crate::rest::bounds_in(grid, incoming.block).map(|b| (b, grid.clone())))),
-            None => crate::rest::carried_placed_body(world, op_name, setup, incoming.block).map_err(refuse)?.map(|b| (None, Some(b))),
+            None if crate::rest::carried_placed_digest(world, op_name, setup).is_some() => {
+                crate::rest::carried_placed_body(world, op_name, setup, tool_r, incoming.block).map_err(refuse)?.map(|b| (None, Some(b)))
+            }
+            // No copy of a folder is ahead: the reading, and so the stamp, of before #9266.
+            None if crate::rest::cuts_ahead(world, op_name, setup) => {
+                Some((None, crate::rest::carried_stock_body(world, op_name, setup, tool_r, incoming.block).map_err(refuse)?))
+            }
+            None => None,
         };
         if let Some((judged, body)) = carried {
             let ((bmin, bmax), grid) = body.ok_or_else(|| refuse("setup-managed 'Probe work offset' has no verified incoming carried stock".to_owned()))?;
