@@ -27,6 +27,8 @@ fn the_window_wears_the_palette_of_the_theme_of_the_system() {
         let v = ctx.global_style().visuals.clone();
         assert_eq!((v.dark_mode, v.panel_fill, v.extreme_bg_color), (theme != Some(Theme::Light), t.panel, t.field), "{theme:?}");
         assert_eq!((v.text_color(), look::view_ground(&v)), (t.text, t.viewport_top), "{theme:?}");
+        // The window paints a selected row with the fill of a selection.
+        assert_eq!(v.selection.bg_fill, t.accent_soft, "{theme:?}: the ground of a selected row");
     }
 }
 
