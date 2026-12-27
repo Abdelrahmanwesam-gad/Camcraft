@@ -76,9 +76,7 @@ impl CutLeads {
 /// stated feed start where that is higher, held under `p.clearance_z`.
 pub(super) fn carried_safe_z(p: &ContourParams) -> f64 {
     let ap = &p.links.approach;
-    // Stock that is not stated as the material's top (a tilted frame, or no
-    // rapid down has met it yet) stands in `stock_top` alone.
-    let top = super::contour_arc_lane::stock_ceiling(p);
+    let top = p.entry_top();
     let h = if ap.plunge_height.is_finite() { ap.plunge_height.max(0.0) } else { 0.0 };
     let stated = ap.feed_start.rapid_stop(h, top, p.clearance_z).ok().flatten().filter(|z| z.is_finite());
     stated.map_or(top + h, |z| z.max(top + h)).min(p.clearance_z)
