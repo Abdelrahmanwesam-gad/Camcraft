@@ -28,7 +28,7 @@ pub(super) fn judge(
 ) {
     let solid = stock.filter(|_| known);
     let suspects = verify::rapid_stack_suspects(path, cx, solid);
-    // #9056: the leaning rapids, on the same reading of the stock.
+    // #9056, #9395: the leaning rapids with the whole tool, on the same reading of the stock.
     let leaning = verify::leaning_stack_suspects(path, cx);
     if suspects.is_empty() && leaning.is_empty() {
         return;

@@ -1,0 +1,44 @@
+## #9395 - A leaning rapid is read with its flutes, and what a leaning feed cut is air
+
+**Decided.**
+
+- The law of #9056 (`sim::verify::rapid_stack_lean`) now reads the flutes of a
+  leaning rapid too, at each pose and at each height of the tip. It names the
+  rapid with `RapidInStock`, the word that law (d) has for the cutter, and the
+  post refuses it. Where the shank or the holder is in the stock too, the rapid
+  keeps the one word of #9056, `ShankHit`.
+- The flutes are one convex solid of revolution with the real tip
+  (`Cutter::atoms`): flat, bull, ball or point. A vertical line through it is
+  found by bisection, and its lowest point is read at its own place. A pilot
+  (a counterbore) is read as the plain cylinder that holds it.
+- What the flutes of an earlier leaning feed of this path cut is air
+  (`rapid_stack_flutes::Carved`). The rest model reads such a feed as a vertical
+  disc about its tip, so a rapid back through its own leaning slot met metal that
+  was gone.
+- That air is counted for the shank and the holder too: it is the same metal.
+- On a run up the own axis the far end of the flutes is one more far end. Its
+  finding is `ShankHit`, as for the other bands of that run.
+- Each multi-axis operation that is not a rotary one is stale one time
+  (`stamp_9395`), as in #9056.
+
+**Why.** Law (d) reads the cutter as an upright disc about the tip. For a leaning
+rapid that it convicts, `rapids_posed` reads the centre line of the tool only. So
+the rim was read by no law: beside the tip, under a tip that rides over the
+stock, and where the flutes lean into stock beside which the tip stands.
+
+**Dropped.**
+
+- Discs in `rapids_posed::in_rest`, the first repair that the issue names. That
+  function is asked only after the upright disc convicts, so it can not find a
+  rim under a tip over the stock, or flutes that lean into the stock.
+- The flutes as a plain cylinder: a ball that rides 1 mm over the stock at 45
+  degrees would be refused.
+- The poses of a feed as a full solid model of the stock: exact, and much more
+  work for each rapid. A list of poses for the one column that is in question
+  gives the same answer.
+
+**Not covered.** The disc of a leaning feed can hide metal that its flutes left:
+the column over its tip counts as cut. #9056 has the same limit. A sliver of
+stock thinner than half a cell can pass between the points of the lattice.
+
+**Cost to change.** Small: one module in `sim` and one stamp.

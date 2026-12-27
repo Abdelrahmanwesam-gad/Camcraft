@@ -14,7 +14,7 @@ use super::OpParams;
 use crate::verify::Mode;
 
 /// Whether this op can hold a rapid that #9056 judges.
-fn applies(params: &OpParams) -> bool {
+pub(in crate::operation) fn applies(params: &OpParams) -> bool {
     super::first_traverse_posed::multi_axis(params)
         && !matches!(params.kind().info().mode, Mode::Undercut | Mode::Radial | Mode::Rotary | Mode::Revolve)
 }
