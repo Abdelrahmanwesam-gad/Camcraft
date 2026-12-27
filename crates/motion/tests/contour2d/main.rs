@@ -62,5 +62,6 @@ mod open_comp;
 mod seam_arc_lead;
 mod wear_comp;
 mod contour_transition_core;
+mod contour_transition_pockets;
 mod contour_transition_rise;
 mod contour_transition_tabbed;
