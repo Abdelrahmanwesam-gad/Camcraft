@@ -159,6 +159,35 @@ fn a_patch_with_two_sides_on_a_wall_is_open() {
     in_each_pose("a wall four times between two blocks", &[one, east, wall.clone(), turned(&wall)].concat(), true);
 }
 
+/// Each facet of a small wall is asked at one place only, and all the facets of
+/// a patch there have the same corners. The rounding of a turned mesh puts them
+/// all before that place or all behind it.
+#[test]
+fn a_small_sheet_on_a_closed_body_is_open_in_each_pose() {
+    let one = block([0.0; 3], [2.5; 3]);
+    let wall: Vec<Triangle> = one.iter().filter(|f| [f.a, f.b, f.c].iter().all(|p| p.x == 2.5)).copied().collect();
+    let patch = [one.clone(), wall.clone(), turned(&wall)].concat();
+    // The sheet of 2.5 mm between closed blocks, directly on a plate.
+    let small = |f: &Triangle| {
+        let p = |p: Point3| Point3::new(p.x * 0.125, p.y * 0.125, p.z);
+        Triangle::new(p(f.a), p(f.b), p(f.c))
+    };
+    let on_plate = |closed: bool| {
+        let plate = block([-30.0, -30.0, -10.0], [31.0, 33.0, 0.0]);
+        over(&[], closed).iter().map(small).chain(plate).collect::<Vec<_>>()
+    };
+    for (what, facets, is_open) in [
+        ("patch", patch, true),
+        ("block two times", [one.clone(), one].concat(), false),
+        ("sheet on a plate", on_plate(false), true),
+        ("closed block on a plate", on_plate(true), false),
+    ] {
+        for i in 0..200 {
+            assert_eq!(open_at(&posed(&facets, f64::from(i) * 0.031), TOL).is_some(), is_open, "{what}, turn {i}");
+        }
+    }
+}
+
 /// A closed body with the outline `xz`, from Y0 to Y10.
 fn bar(xz: &[[f64; 2]]) -> Vec<Triangle> {
     let p = |[x, z]: [f64; 2], y: f64| Point3::new(x, y, z);

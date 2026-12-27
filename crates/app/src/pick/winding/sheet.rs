@@ -37,8 +37,8 @@ const AWAY: f64 = 0.2;
 /// are some 5 mm apart, so the part under a gap for a small tool gets one.
 const AREA_OF_A_PLACE: f64 = 12.0;
 
-/// A facet with no side longer than this is asked at its middle only, in mm: the
-/// middles of its neighbours are close enough.
+/// A facet with no side longer than this is asked at one place only, in mm: the
+/// places of its neighbours are close enough.
 const SMALL: f64 = 4.0;
 
 /// The most parts of one side of a facet: the time for one facet has a limit.
@@ -77,9 +77,11 @@ fn at_part(t: &Triangle, u: f64, v: f64) -> Point3 {
     Point3::new(mix(t.a.x, t.b.x, t.c.x), mix(t.a.y, t.b.y, t.c.y), mix(t.a.z, t.b.z, t.c.z))
 }
 
-/// The places to ask on `t`: its middle, and the middles of equal parts of it.
+/// The places to ask on `t`: one close to its middle, and the middles of equal
+/// parts of it. The exact middle can lie on the other diagonal of an equal wall
+/// behind it, and a line through an edge says nothing.
 fn places(t: &Triangle) -> Vec<Point3> {
-    let mut out = vec![at_part(t, 1.0 / 3.0, 1.0 / 3.0)];
+    let mut out = vec![at_part(t, 0.31, 0.36)];
     let [e, f, g] = [t.b - t.a, t.c - t.a, t.c - t.b];
     if [e, f, g].iter().all(|v| v.dot(*v) <= SMALL * SMALL) {
         return out;
@@ -180,7 +182,8 @@ fn too_many_here(line: &[(Meet, &Triangle)], tol: f64) -> bool {
     if line.len() % 2 == 1 || line.iter().any(|(m, _)| m.near) {
         return false;
     }
-    line.iter().filter(|(low, _)| low.at <= 0.0 && low.at >= -tol).any(|(low, first)| {
+    // The rounding can put all the facets at the start a little behind it.
+    line.iter().filter(|(low, _)| low.at.abs() <= tol).any(|(low, first)| {
         let here = || line.iter().filter(|(m, _)| m.at >= low.at && m.at - low.at <= tol);
         let n = first.normal();
         let parallel = |t: &Triangle| {

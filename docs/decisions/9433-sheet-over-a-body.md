@@ -38,6 +38,14 @@ as the stock, or a repaired mesh. Closed bodies alone never give such a wall.
 - Equal facets counted each, always. A mesh that is closed only with equal facets
   counted one time is read in that way here too.
 
+**One place on a small facet.** A facet with no side longer than 4 mm is asked at
+one place. That place is close to the middle, not at it: the exact middle can lie on
+the other diagonal of an equal wall behind it, and a line through an edge says
+nothing. The facets at the start are read up to the tolerance before and behind the
+place, because the rounding of a turned mesh can put all of them behind it. Without
+the first, a patch of 2.5 mm on a wall was missed in 200 of 200 poses; without the
+second, it was missed in 72, and a sheet of 2.5 mm on a plate in 25.
+
 **Time.** A mesh with two facets on each edge still pays nothing. The worst case is
 a closed mesh that is there two times. In a release build a ball that is there two
 times takes 2.2 s for 79 200 facets and 5.4 s for 157 920. The same ball one time
