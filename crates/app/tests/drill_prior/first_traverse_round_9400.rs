@@ -9,11 +9,12 @@
 //! sim::verify (round_bar), app::posting (the gate).
 //! Lane shape: all tests here run in seconds.
 
-use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, SetStock};
+use camcraft_app::commands::{ActivateSetup, AddTool, CreateOperation, CreateSetup, GenerateOperation, History, ImportModel, SetSetupStockSource, SetStock};
 use camcraft_app::geo2d::Point2;
-use camcraft_app::geometry::{Point3, cube, quat_from_axis_angle, quat_mul};
+use camcraft_app::geometry::{Mesh, Point3, Triangle, cube, cylinder, quat_from_axis_angle, quat_mul, transform_point};
 use camcraft_app::operation::{Height, OpParams, SrcRef, Tilt, first_traverse_entity_warnings};
 use camcraft_app::schema::Location;
+use camcraft_app::setup_stock::StockSource;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::Tool;
 use camcraft_app::verify::Warning;
@@ -27,10 +28,14 @@ use super::low_hop_beside_9001::{catalog_tool, drill, long_mill, slot};
 const TURNS: [f64; 2] = [0.0, 5.625];
 const LENGTH: f64 = 120.0;
 
+fn round(dia: f64) -> StockShape {
+    StockShape::Cylinder { diameter: dia, height: LENGTH }
+}
+
 fn world_with(dia: f64, at: Location) -> (World, History) {
     let w = camcraft_app::world::new_world();
     let mut h = History::default();
-    h.execute(&w, SetStock::new(&w, StockShape::Cylinder { diameter: dia, height: LENGTH }, at).expect("stock"));
+    h.execute(&w, SetStock::new(&w, round(dia), at).expect("stock"));
     let thin = Tool { diameter: 6.0, flute_len: 30.0, shank_d: 6.0, shank_len: 30.0, holder_d: 6.0, holder_len: 25.0, ..catalog_tool("DR-0600") };
     h.execute(&w, AddTool::new(&w, "Drill", thin).expect("tool"));
     h.execute(&w, AddTool::new(&w, "Mill", long_mill()).expect("tool"));
@@ -67,13 +72,38 @@ fn check(got: &[Option<f64>; 2], want: Option<f64>, what: &str) {
     }
 }
 
+/// Where the stock of the bar comes from.
+#[derive(Clone, Copy)]
+enum From {
+    Declared,
+    /// A model that is a real prism of 32 sides.
+    Model,
+    /// Setup2 takes the uncut bar of Setup1.
+    SetupBefore,
+}
+
 /// A hole 10 mm outside of the bar, which lies along Y on Z0, with Clearance
 /// `under` mm under its true top.
-fn beside_a_lying_bar(dia: f64, turn: f64, under: f64, of_stock: bool) -> Said {
+fn beside_a_lying_bar(dia: f64, turn: f64, under: f64, of_stock: bool, from: From) -> Said {
     let r = dia / 2.0;
     let lay = quat_from_axis_angle(0, -std::f64::consts::FRAC_PI_2);
     let at = Location { pos: Point3::new(0.0, -LENGTH / 2.0, r), rot: quat_mul(lay, quat_from_axis_angle(2, turn.to_radians())) };
     let (w, mut h) = world_with(dia, at);
+    match from {
+        From::Declared => {}
+        From::Model => {
+            let facets = cylinder(dia, LENGTH, 32).facets.iter().map(|t| Triangle::new(transform_point(t.a, at.pos, at.rot), transform_point(t.b, at.pos, at.rot), transform_point(t.c, at.pos, at.rot))).collect();
+            h.execute(&w, ImportModel::from_mesh("blank", Mesh::from_facets(facets)));
+            h.execute(&w, SetStock::new(&w, StockShape::FromModel { source: "blank".into() }, Location::default()).expect("model stock"));
+        }
+        From::SetupBefore => {
+            h.execute(&w, CreateSetup::new(&w, Some("Setup1"), None).expect("Setup1"));
+            h.execute(&w, SetStock::new(&w, round(dia), at).expect("stock"));
+            h.execute(&w, CreateSetup::new(&w, Some("Setup2"), Some("Setup1")).expect("Setup2"));
+            h.execute(&w, SetSetupStockSource::new(&w, "Setup2", StockSource::FromPrevious).expect("carry"));
+            h.execute(&w, ActivateSetup::new(&w, Some("Setup2")).expect("activate"));
+        }
+    }
     h.execute(&w, ImportModel::from_mesh("part", cube(Point3::new(-10.0, -10.0, r - 5.0), Point3::new(10.0, 10.0, r + 5.0))));
     let params = outside(r + 13.0, r, dia - under);
     let src = if of_stock { SrcRef::Stock } else { SrcRef::Entity("part".into()) };
@@ -99,12 +129,12 @@ fn a_clearance_under_the_true_top_of_a_lying_bar_is_held() {
             for of_stock in [false, true] {
                 let what = |under: f64| format!("{dia} mm turned {turn}, of the stock {of_stock}, {under} mm under the top");
                 for under in [1.0, 0.6, 0.2, 0.1, 0.05] {
-                    let (tops, post) = beside_a_lying_bar(dia, turn, under, of_stock);
+                    let (tops, post) = beside_a_lying_bar(dia, turn, under, of_stock, From::Declared);
                     check(&tops, Some(dia), &what(under));
                     assert!(post.is_some(), "{}: it posts", what(under));
                 }
                 for under in [0.0, -0.05] {
-                    let (tops, post) = beside_a_lying_bar(dia, turn, under, of_stock);
+                    let (tops, post) = beside_a_lying_bar(dia, turn, under, of_stock, From::Declared);
                     check(&tops, None, &what(under));
                     // With the stock as the source, `RapidInStock` holds a rapid
                     // beside the bar also where it is clear (a limit of #9335).
@@ -117,21 +147,43 @@ fn a_clearance_under_the_true_top_of_a_lying_bar_is_held() {
     }
 }
 
-/// A side plane sees an upright round as a bar that lies.
+/// A bar that the setup before leaves uncut is read at its round too.
+#[test]
+fn an_uncut_bar_of_the_setup_before_is_held_at_its_round() {
+    for (under, want) in [(0.6, Some(300.0)), (0.1, Some(300.0)), (-0.05, None)] {
+        let (tops, post) = beside_a_lying_bar(300.0, TURNS[1], under, false, From::SetupBefore);
+        check(&tops, want, &format!("carried, {under} mm under"));
+        assert_eq!(post.is_some(), want.is_some(), "carried, {under} mm under: {post:?}");
+    }
+}
+
+/// A model of 32 flat sides is no round: its top is that of the side.
+#[test]
+fn a_model_of_flat_sides_keeps_its_own_top() {
+    let gap = 150.0 * (1.0 - TURNS[1].to_radians().cos());
+    for (under, want) in [(gap - 0.05, None), (gap + 0.05, Some(300.0 - gap))] {
+        let (tops, post) = beside_a_lying_bar(300.0, TURNS[1], under, false, From::Model);
+        check(&tops, want, &format!("a model, {under} mm under the round"));
+        assert_eq!(post.is_some(), want.is_some(), "a model, {under} mm under the round: {post:?}");
+    }
+}
+
+/// A side plane sees an upright round as a bar that lies. The origin of the plane
+/// moves the heights of the user, and the message has them.
 #[test]
 fn a_clearance_under_the_side_of_an_upright_round_is_held() {
     for r in [50.0, 150.0] {
         for turn in TURNS {
-            for (under, want) in [(0.6, Some(r)), (0.1, Some(r)), (-0.05, None)] {
+            for (under, want, up) in [(0.6, Some(r), 0.0), (0.1, Some(r), 0.0), (0.1, Some(r + 30.0), 30.0), (-0.05, None, 30.0), (-0.05, None, 0.0)] {
                 let (w, mut h) = world_with(2.0 * r, Location { pos: Point3::ZERO, rot: quat_from_axis_angle(2, turn.to_radians()) });
                 let mut params = slot(0.0, 6.0);
                 if let OpParams::Slot { a, b, clearance_z, top_z, bottom_z, tilt, .. } = &mut params {
                     (*a, *b) = (Point2::new(0.0, 50.0), Point2::new(0.0, 70.0));
-                    (*clearance_z, *top_z, *bottom_z) = (Height::fixed(r - under), Height::fixed(r - 1.0), Height::fixed(r - 3.0));
-                    *tilt = Some(Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [0.0; 3] });
+                    (*clearance_z, *top_z, *bottom_z) = (Height::fixed(up + r - under), Height::fixed(up + r - 1.0), Height::fixed(up + r - 3.0));
+                    *tilt = Some(Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [0.0, 0.0, up] });
                 }
                 let (tops, post) = said(&w, &mut h, "Mill", SrcRef::Stock, params);
-                let what = format!("radius {r} turned {turn}, {under} mm under the side");
+                let what = format!("radius {r} turned {turn}, {under} mm under the side, origin Z{up}");
                 check(&tops, want, &what);
                 assert!(want.is_none() || post.is_some(), "{what}: it posts");
             }
