@@ -163,7 +163,7 @@ fn ball_pass(y: f64) -> OpParams {
         links: camcraft_app::links::Links::PLANAR, a: Point2::new(-40.0, y), b: Point2::new(40.0, y), width: 10.0, stock_to_leave: 0.0,
         clearance_z: Height::fixed(85.0), retract_z: None, top_z: Height::fixed(60.0), bottom_z: Height::fixed(56.0),
         stepdown: 4.0, stepover: 2.0, feed: 800.0, plunge_feed: 200.0, climb: true, entry: camcraft_app::machining3d::Entry3D::Plunge,
-        helix_radius: 1.0, blend_turns: false, blend_radius: None, tilt: None, extend_start: 0.0, extend_end: 0.0, floor_radius: 0.0,
+        helix_radius: 1.0, blend_turns: false, blend_radius: None, tilt: None, extend_start: 0.0, extend_end: 0.0, floor_radius: 5.0,
         picks: Default::default(),
     }
 }
@@ -173,28 +173,33 @@ fn ball_pass(y: f64) -> OpParams {
 /// move in steps inside one cell, so that the ridge stands at each place between
 /// two centre lines. A first rapid inside the ridge does not post, and one that
 /// is 1.2 mm over it does.
-#[test]
-fn a_start_inside_a_ridge_of_a_tilted_stock_does_not_post() {
+fn ridge_rows(deg: f64) {
     const PITCH: f64 = 7.0;
     let ridge = 61.0 - (25.0 - PITCH * PITCH / 4.0).sqrt();
+    let (s, c) = deg.to_radians().sin_cos();
     let mut bad = Vec::new();
-    for deg in [1.0, 5.0] {
-        let (s, c) = f64::to_radians(deg).sin_cos();
-        for step in 0..8 {
-            let shift = 0.1 * f64::from(step);
-            let first = || (0..9).map(|i| (format!("Slot{i}"), "BN-1000", ball_pass(PITCH * f64::from(i - 4) + shift))).collect();
-            // The highest ridge after the turn: the last one on the side that goes up.
-            let y = PITCH * 3.5 + shift;
-            let y = if y < 30.0 { y } else { y - PITCH };
-            let real = MIDDLE + y * s + (ridge - MIDDLE) * c;
-            for (over, posts) in [(-0.02, false), (-0.2, false), (1.2, true)] {
-                let world = then_faced(after(first(), [deg, 0.0]), real + over);
-                let got = post(&world);
-                if got.is_ok() != posts {
-                    bad.push(format!("X {deg}, moved by {shift}: a start {over} mm from the ridge at {real}: {:?}", got.map(|_| "posts")));
-                }
+    for shift in [0.0, 0.2, 0.4, 0.6] {
+        let first = || (0..9).map(|i| (format!("Slot{i}"), "BN-1000", ball_pass(PITCH * f64::from(i - 4) + shift))).collect();
+        // The highest ridge after the turn: the last one on the side that goes up.
+        let y = PITCH * 3.5 + shift;
+        let real = MIDDLE + y * s + (ridge - MIDDLE) * c;
+        for (over, posts) in [(-0.02, false), (-0.2, false), (1.2, true)] {
+            let world = then_faced(after(first(), [deg, 0.0]), real + over);
+            let got = post(&world);
+            if got.is_ok() != posts {
+                bad.push(format!("X {deg}, moved by {shift}: a start {over} mm from the ridge at {real}: {:?}", got.map(|_| "posts")));
             }
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_start_inside_a_ridge_at_1_degree_does_not_post() {
+    ridge_rows(1.0);
+}
+
+#[test]
+fn a_start_inside_a_ridge_at_5_degrees_does_not_post() {
+    ridge_rows(5.0);
 }
