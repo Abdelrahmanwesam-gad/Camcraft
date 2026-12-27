@@ -33,6 +33,26 @@ fn a_closed_stock_posts_and_an_open_one_does_not() {
     }
 }
 
+/// The same right job with a gap at each other place, or with a slit wider than
+/// the limit of 0.001 mm. A T-vertex on an edge of the top is no gap.
+#[test]
+fn a_gap_at_each_place_of_the_stock_holds_the_post() {
+    let without = |on: fn(&Point3) -> bool| -> Vec<Triangle> {
+        closed().into_iter().filter(|f| ![f.a, f.b, f.c].iter().all(on)).collect()
+    };
+    for (what, facets, is_open) in [
+        ("a side", without(|p| p.x > 39.0), true),
+        ("the bottom", without(|p| p.z < 1.0), true),
+        ("a slit of 0.002 mm in the top", blank(&[strip(-40.0, 5.0), strip(5.002, 40.0)]), true),
+        ("a T-vertex on two edges of the top", blank(&[strip(-40.0, 5.0), strip(5.0, 40.0)]), false),
+    ] {
+        let j = Job::new(facets, 1).right();
+        let (posted, lines) = (j.post(), named(&j.world));
+        assert_eq!(posted.is_err(), is_open, "{what}: {posted:?}");
+        assert_eq!(lines.len(), usize::from(is_open), "{what}: {lines:?}");
+    }
+}
+
 /// The verdict stays in a saved project, and a box as the stock is a way out.
 #[test]
 fn a_saved_project_keeps_the_hold_and_a_box_ends_it() {

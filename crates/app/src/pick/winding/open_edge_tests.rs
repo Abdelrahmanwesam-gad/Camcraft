@@ -1,4 +1,4 @@
-//! Tests of `closed` (#9328). Provenance: our own synthetic meshes.
+//! Tests of `open_edge` (#9328). Provenance: our own synthetic meshes.
 
 use super::*;
 use crate::geometry::cube;

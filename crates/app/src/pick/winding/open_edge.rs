@@ -100,5 +100,5 @@ fn key(p: Point3) -> Key {
 }
 
 #[cfg(test)]
-#[path = "closed_tests.rs"]
+#[path = "open_edge_tests.rs"]
 mod tests;
