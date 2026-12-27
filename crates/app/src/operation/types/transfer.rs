@@ -33,8 +33,8 @@ pub struct TransferOp {
     /// Step 8: the part goes to the part catcher after the withdraw.
     pub unload: bool,
     /// Step 5 (#4599 b3): the part-off cut that this transfer owns, generated with the Part law
-    /// between the clamp and the withdraw. `None`: the part is already free, and the transfer
-    /// cuts nothing.
+    /// between the clamp and the withdraw. `None`: the transfer cuts nothing. The
+    /// giving chuck still holds the part, and opens before the withdraw.
     pub part_off: Option<super::part_off::PartOffCut>,
 }
 

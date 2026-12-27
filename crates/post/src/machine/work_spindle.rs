@@ -134,6 +134,14 @@ fn parse_one(head: &Value) -> Result<WorkSpindle, String> {
     out.c_axis = opt_word(ws, "c_axis", name)?;
     out.z_sense = z_sense;
     out.transfer = super::transfer_codes::parse(ws.get("transfer"), id)?;
+    // The letters that every lathe uses are refused in `transfer_codes`; these are this spindle's own.
+    if let Some(a) = out.transfer.as_ref().and_then(|t| t.phase_address.as_deref())
+        && [&out.z_axis, &out.c_axis].into_iter().flatten().any(|x| x.eq_ignore_ascii_case(a))
+    {
+        return Err(format!(
+            "machine file: work_spindle '{id}': transfer phase_address '{a}' is an axis of this spindle - the posted angle would move the axis"
+        ));
+    }
     out.spindle_words = super::spindle_codes::parse(ws.get("spindle_words"), id)?;
     Ok(out)
 }

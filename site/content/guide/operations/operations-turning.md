@@ -339,8 +339,10 @@ With **Part-off cut** on, the Transfer cuts the part off itself, with the
 parting blade and the same numbers as a Part operation. The receiving
 spindle grips the part before the cut: the part-transfer step comes
 before the first move of the cut. With **Part-off cut** off, the Transfer
-cuts nothing and its toolpath is empty. Then put it after the Part
-operation in the first setup.
+cuts nothing and its toolpath is empty. The receiving spindle then takes
+the whole workpiece, and the chuck that holds it opens before the
+withdraw. A Part operation ahead of a Transfer in the same setup is
+refused: it cuts the part free before the receiving spindle grips it.
 
 | Tab | Setting | Default |
 |---|---|---|

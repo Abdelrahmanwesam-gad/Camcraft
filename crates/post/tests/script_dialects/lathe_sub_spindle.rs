@@ -224,22 +224,23 @@ fn the_legacy_line_keeps_its_comment_on_the_lathe_post() {
 
 #[test]
 fn the_transfer_block_reads_from_the_machine_file_and_a_bad_one_is_refused() {
-    let file = |block: Value| {
+    let file_on = |axis: &str, block: Value| {
         json!({
             "general": { "model": "SUB LATHE", "vendor": "Camcraft", "kind": "lathe" },
             "kinematics": { "default": { "units": { "length": "mm", "angle": "degrees" }, "parts": [
                 { "id": "bed", "name": "bed", "type": "table", "parts": [
                     { "id": "x", "name": "X", "type": "linear", "parts": [{ "id": "z", "name": "Z", "type": "linear" }] },
                     { "id": "ms", "name": "main", "type": "head", "work_spindle": { "id": "main" }, "spindle": { "max_speed": 4000.0 } },
-                    { "id": "b", "name": "B", "type": "linear", "parts": [
+                    { "id": "b", "name": axis, "type": "linear", "parts": [
                         { "id": "ss", "name": "sub", "type": "head", "spindle": { "max_speed": 4000.0 },
-                          "work_spindle": { "id": "sub", "z_axis": "B", "z_sense": "post", "transfer": block } }
+                          "work_spindle": { "id": "sub", "z_axis": axis, "z_sense": "post", "transfer": block } }
                     ] }
                 ] }
             ] } }
         })
         .to_string()
     };
+    let file = |block: Value| file_on("B", block);
     let m = parse_mch(&file(json!({ "sync_on": "M701", "clamp": "M711", "phase_address": "R" }))).expect("valid");
     let t = m.work_spindles[1].transfer.clone().expect("stated");
     assert_eq!(t.sync_on.as_deref(), Some("M701"));
@@ -262,11 +263,22 @@ fn the_transfer_block_reads_from_the_machine_file_and_a_bad_one_is_refused() {
         (json!({ "phase_address": "M" }), "phase_address"),
         (json!({ "phase_address": "T" }), "phase_address"),
         (json!({ "phase_address": "M25" }), "phase_address"),
+        (json!({ "clamp": "M11", "unclamp": "M011" }), "clamp and unclamp"),
+        (json!({ "clamp": "M" }), "clamp"),
         (json!({ "phase_address": "R2" }), "phase_address"),
     ] {
         let err = parse_mch(&file(bad.clone())).expect_err("refused");
         assert!(err.contains("transfer") && err.contains(word) && err.contains("'sub'"), "{bad}: {err}");
     }
+    // Review 8107175744 of #7357: G and the axis letters make a code or a move of the angle.
+    for a in ["G", "g", "A", "B", "C", "U", "V", "W", "X", "Y", "Z"] {
+        let err = parse_mch(&file(json!({ "phase_address": a }))).expect_err("refused");
+        assert!(err.contains("phase_address") && err.contains("'sub'"), "{a}: {err}");
+    }
+    // The spindle's own axis can have a letter that no other lathe uses for one.
+    let err = parse_mch(&file_on("E", json!({ "phase_address": "E" }))).expect_err("refused");
+    assert!(err.contains("phase_address 'E' is an axis of this spindle"), "{err}");
+    parse_mch(&file_on("E", json!({ "phase_address": "R" }))).expect("R stays free");
     // The valid readings keep their words: R is an address letter, and one word per step.
     let ok = parse_mch(&file(json!({ "clamp": "M711", "unclamp": "M712", "phase_address": "R" }))).expect("valid");
     let t = ok.work_spindles[1].transfer.clone().expect("stated");

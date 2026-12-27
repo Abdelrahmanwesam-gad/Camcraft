@@ -15,7 +15,8 @@
 //! states no words of its own (#7357 item 5): a first spindle that states words is driven by
 //! them, because a select control runs the plain M03 on the selected spindle, not on the one the
 //! section names. An unknown key, or a value that is not one word, is refused when the
-//! file is read.
+//! file is read. So are two steps that state one word: a spindle that turns in the wrong sense, or
+//! starts where the program stops it, gives no message at the machine.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -97,6 +98,19 @@ pub(super) fn parse(v: Option<&Value>, id: &str) -> Result<Option<SpindleCodes>,
                     "machine file: work_spindle '{id}': spindle_words {key} must be one control word (such as M203), not {other}"
                 ));
             }
+        }
+    }
+    for (a, b, pair) in [
+        (&out.forward, &out.reverse, "forward and reverse"),
+        (&out.forward, &out.stop, "forward and stop"),
+        (&out.reverse, &out.stop, "reverse and stop"),
+    ] {
+        if let (Some(x), Some(y)) = (a, b)
+            && super::transfer_codes::same_word(x, y)
+        {
+            return Err(format!(
+                "machine file: work_spindle '{id}': spindle_words {pair} state the same word '{x}' - opposite actions must differ, or the spindle turns in the wrong sense or does not stop"
+            ));
         }
     }
     Ok(Some(out))

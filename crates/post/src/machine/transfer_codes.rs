@@ -13,8 +13,9 @@
 //! refused when the file is read. Two more readings refuse the file too (#7357 item 2): opposite
 //! steps must state different words (`clamp` and `unclamp`, `sync_on` and `sync_off` - one word
 //! for both posts a transfer that fights itself), and `phase_address` must be one address letter
-//! that is not a code letter (`M`, `T`, `S`, `F`): the post writes the angle behind the address,
-//! and `M25.` reads as M code 25, not as an angle.
+//! that is not a code letter (`G`, `M`, `T`, `S`, `F`) and not an axis letter (`A` to `C`, `U` to
+//! `Z`, and the spindle's own axes): the post writes the angle behind the address, so `M25.` reads
+//! as M code 25 and `X25.` as a move while the chucks change the part.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -100,12 +101,27 @@ impl TransferCodes {
     }
 }
 
-/// One control word: letters and digits, with an optional point (`M123`, `M19.1`, `R`).
+/// One control word: letters and digits, with an optional point (`M123`, `M19.1`). A letter alone
+/// is an address with no number, not a word: only `phase_address` states one.
 pub(super) fn is_word(w: &str) -> bool {
+    w.len() >= 2 && is_name(w)
+}
+
+fn is_name(w: &str) -> bool {
     !w.is_empty()
         && w.len() <= 16
         && w.starts_with(|c: char| c.is_ascii_alphabetic())
         && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
+}
+
+/// Two words that a control reads as one: the case and the zeros in front of the number do not
+/// count (`M03` and `m3`).
+pub(super) fn same_word(a: &str, b: &str) -> bool {
+    let plain = |w: &str| {
+        let letters = w.trim_end_matches(|c: char| !c.is_ascii_alphabetic());
+        format!("{}{}", letters.to_ascii_uppercase(), w[letters.len()..].trim_start_matches('0'))
+    };
+    plain(a) == plain(b)
 }
 
 /// Parse the `transfer` block of the work spindle `id`; `None` when the file states none.
@@ -131,7 +147,7 @@ pub(super) fn parse(v: Option<&Value>, id: &str) -> Result<Option<TransferCodes>
         };
         match val {
             Value::Null => {}
-            Value::String(w) if is_word(w.trim()) => *slot = Some(w.trim().to_owned()),
+            Value::String(w) if is_word(w.trim()) || (key == "phase_address" && is_name(w.trim())) => *slot = Some(w.trim().to_owned()),
             other => {
                 return Err(format!(
                     "machine file: work_spindle '{id}': transfer {key} must be one control word (such as M123), not {other}"
@@ -149,7 +165,7 @@ pub(super) fn parse(v: Option<&Value>, id: &str) -> Result<Option<TransferCodes>
         (out.sync_on.as_deref(), out.sync_off.as_deref(), "sync_on and sync_off"),
     ] {
         if let (Some(x), Some(y)) = (a, b)
-            && x.eq_ignore_ascii_case(y)
+            && same_word(x, y)
         {
             return Err(format!(
                 "machine file: work_spindle '{id}': transfer {pair} state the same word '{x}' - opposite actions must differ, or the posted transfer runs one word to do both"
@@ -167,10 +183,12 @@ pub(super) fn parse(v: Option<&Value>, id: &str) -> Result<Option<TransferCodes>
             ));
         }
         let hazard = match a.to_ascii_uppercase().as_str() {
+            "G" => Some("a G code (G90. reads as code 90)"),
             "M" => Some("an M code (M25. reads as code 25)"),
             "T" => Some("a tool call (T25. reads as tool 25)"),
             "S" => Some("a speed word (S25. reads as speed 25)"),
             "F" => Some("a feed word (F25. reads as feed 25)"),
+            "A" | "B" | "C" | "U" | "V" | "W" | "X" | "Y" | "Z" => Some("an axis word (X25. moves an axis to 25)"),
             _ => None,
         };
         if let Some(h) = hazard {

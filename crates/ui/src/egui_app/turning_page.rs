@@ -332,7 +332,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
                 // turned off; a Transfer operation replaces it.
                 if *bar_transfer {
                     check_row(ui, "Transfer to sub-spindle", bar_transfer)
-                        .on_hover_text("legacy: a Transfer operation replaces this flag - add a Transfer after this cut, or give the Transfer its own part-off cut");
+                        .on_hover_text("legacy: a Transfer operation replaces this flag - delete this cut and give the Transfer its own part-off cut");
                     hint(ui, "the handoff step (M5.3 C): after the last cut, the part moves to the machine's second spindle - check the program gate, it names a machine that states no second spindle");
                 }
                 auto_value(ui, "Probe budget", "Off", inspect_tol, "no probe", 0.02, |ui, v| num(ui, u, v));

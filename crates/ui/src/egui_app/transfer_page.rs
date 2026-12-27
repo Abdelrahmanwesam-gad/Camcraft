@@ -56,7 +56,7 @@ fn part_off_fields(ui: &mut Ui, world: &World, part_off: &mut Option<PartOffCut>
     if check_row(ui, "Part-off cut", &mut on).changed() {
         *part_off = if on { PartOffCut::seed() } else { None };
     }
-    hint(ui, "the transfer cuts the part off with the parting blade: the receiving spindle grips the part before the cut and withdraws with it after the cut; off hands over a part that is already free");
+    hint(ui, "the transfer cuts the part off with the parting blade: the receiving spindle grips the part before the cut and withdraws with it after the cut; off cuts nothing: the receiving spindle takes the whole workpiece, and the chuck that holds it opens before the withdraw");
     let Some(cut) = part_off.as_mut() else {
         return;
     };

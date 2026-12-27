@@ -144,6 +144,10 @@ fn a_sub_spindle_states_its_own_start_and_stop_words() {
         (json!({ "forward": "M 203" }), "forward"),
         (json!({ "forward": 203 }), "forward"),
         (json!("M203"), "spindle_words"),
+        (json!({ "forward": "M" }), "forward"),
+        (json!({ "forward": "M203", "reverse": "M203" }), "forward and reverse"),
+        (json!({ "forward": "M203", "stop": "m203" }), "forward and stop"),
+        (json!({ "reverse": "M04", "stop": "M4" }), "reverse and stop"),
     ] {
         let err = parse_mch(&sub_spindle_lathe(json!({ "id": "main" }), sub(bad.clone()))).expect_err("refused");
         assert!(err.contains("'sub'") && err.contains("spindle_words") && err.contains(word), "{bad}: {err}");

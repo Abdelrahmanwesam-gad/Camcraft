@@ -146,7 +146,7 @@ existing rotary chain. It adds no parallel turning system.
 - Both setups mount the same machine file. A stage-2 setup on another machine is refused by name (b2).
 - **The cut (revision 3, b3).** A transfer may state its part-off cut (`part_off`: the parting numbers of a Part
   operation). The transfer then generates that cut with the Part law and its blade, in one section: steps 1-4 before
-  the cut, steps 6-8 after it. A transfer that states no cut hands over a part that is already free. Why: the
+  the cut, steps 6-8 after it. A transfer that states no cut hands over a part that the giving chuck still holds (section 20). Why: the
   sub-spindle must grip before the cut and withdraw after it. Two operations in a row could be reordered or split by
   an edit; one operation cannot.
 - **C phase** is a transfer parameter: phase sync on or off, and the angle. If stage 1 left stock that is not round
@@ -586,9 +586,15 @@ machine file, by the spindle's id, when
   (compared case-insensitively): opposite actions must differ;
 - `phase_address` is not one address letter: the post writes the angle behind the address
   (`R25.`), so a digit, a point or a second letter posts as a wrong word;
-- `phase_address` is `M`, `T`, `S` or `F`: letter plus angle posts as a complete control word
-  with another meaning - `M25.` reads as M code 25, `T25.` as tool 25, `S25.` as speed 25,
-  `F25.` as feed 25 (the four code addresses of the published G-code standards and the
+- one word stands for two of `forward`, `reverse` and `stop` in `spindle_words`
+  (`spindle_codes::parse`): the spindle turns in the wrong sense, or starts where it must stop.
+  Two words are the same when a control reads them as one: `M03` and `m3`;
+- a word is a letter alone, except `phase_address`;
+- `phase_address` is an axis letter (`A`, `B`, `C`, `U` to `Z`, or the letter of the spindle's own
+  axis): the angle posts as a move while the chucks change the part;
+- `phase_address` is `G`, `M`, `T`, `S` or `F`: letter plus angle posts as a complete control word
+  with another meaning - `G90.` reads as G code 90, `M25.` reads as M code 25, `T25.` as tool 25, `S25.` as speed 25,
+  `F25.` as feed 25 (the code addresses of the published G-code standards and the
   machine-tool handbooks).
 
 The pins are the extended refusals in
@@ -605,8 +611,8 @@ early, Prime Directive).
 
 **Dropped:** refusing the equal words only at post time (the post would have to re-check what
 the file already said wrong); and a general allow-list of address letters (`R`, `P`, `Q` only):
-the format is machine data, a control family may state another address letter, and the four
-refused letters are the ones the published standards define as code addresses. Other letters
+the format is machine data, a control family may state another address letter, and the
+refused letters are the ones the published standards define as code and axis addresses. Other letters
 that form code words on some control (for example `H`, `D`, `N`, `O`) are not refused here: the
 item names the code-address class of the lathe standards, and a wider set needs per-family
 knowledge the format does not carry.
