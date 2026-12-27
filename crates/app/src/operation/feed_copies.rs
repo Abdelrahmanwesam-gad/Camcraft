@@ -19,7 +19,7 @@ use crate::verify::{self, FeedsThere, VerifyContext, Warning};
 use super::rapid_copies::{AtCopies, V, past_the_first, side};
 
 /// How each note of this reading goes on after the number of its copy.
-const SAID: &str = " of the pattern folder: the shank or the holder goes into stock on a feed";
+const SAID: &str = " of the pattern folder: the shank or the holder goes into the stock there on a feed";
 const UNREAD: &str = "the stock at the copies of the pattern folder cannot be read, so each feed with the shank or the holder under the stock top is held";
 
 /// The note of this reading on a path, for the text of the refusal.
@@ -84,7 +84,7 @@ pub(super) fn judge(
         };
         let hit = reader.hits(&struck, &Columns::of_grid(&grid));
         if !hit.is_empty() && said.is_none() {
-            said = Some(format!("copy {n}{SAID} that stands there - use a longer tool or a thinner holder, or cut that stock ahead at each copy"));
+            said = Some(format!("copy {n}{SAID} - use a longer tool or a thinner holder, or cut that stock ahead at each copy"));
         }
         open.retain(|i| !hit.contains(i));
         warns.extend(hit.into_iter().map(named));
