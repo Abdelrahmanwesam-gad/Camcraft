@@ -206,6 +206,43 @@ fn circular_retract_ring_link_through_core_names_rapid_in_stock() {
     assert!(posting::post_setup_unwritten(&world).is_err(), "unsafe rapid through core must not post");
 }
 
+/// Case 3, from a comment on #9318: the core stands 6.4 mm over the tip of rapid 7.
+/// The inner ring (moves 9 and 10) then cuts it to Z10, so the later rapids at
+/// Z10.2 (moves 12 and 24) are clear.
+#[test]
+fn a_ring_link_deep_under_the_top_of_the_core_is_held() {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 70.0, dy: 56.0, dz: 17.0 }, Location::default()).expect("stock"));
+    for name in [FACE_TOOL, CIRC_TOOL] {
+        let tool = Tool { flute_len: 25.0, center_cutting: true, ..tool_from_catalog(name) };
+        h.execute(&world, AddTool::new(&world, name, tool).expect("tool"));
+    }
+    let mut face = operation::seed_params(OpType::Face.ordinal());
+    if let OpParams::Face { clearance_z, cut_z, .. } = &mut face {
+        (*clearance_z, *cut_z) = (Height::fixed(40.0), Height::fixed(16.6));
+    }
+    h.execute(&world, CreateOperation::new(&world, "F1", FACE_TOOL, SrcRef::Stock, face).expect("create face"));
+    h.execute(&world, GenerateOperation::new(&world, "F1").expect("generate face"));
+    let mut circ = operation::seed_params(OpType::Circular.ordinal());
+    if let OpParams::Circular { center, radius, vault, stepover, stock_to_leave, clearance_z, retract_z, top_z, bottom_z, stepdown, entry, links, .. } = &mut circ {
+        (*center, *radius, *vault) = (Point2::new(1.0, -1.0), 6.286, false);
+        (*stepover, *stepdown, *stock_to_leave) = (2.85, 6.0, 0.0);
+        (*clearance_z, *retract_z) = (Height::fixed(22.0), Some(Height::fixed(10.2)));
+        (*top_z, *bottom_z) = (Height::fixed(10.0), Height::fixed(4.0));
+        *entry = Entry3D::Plunge;
+        (links.level, links.pass, links.transition) = (Link::Retract, Link::Retract, Some(Entry3D::Helix));
+        links.approach.plunge_height = 15.0;
+    }
+    h.execute(&world, CreateOperation::new(&world, "C1", CIRC_TOOL, SrcRef::Stock, circ).expect("create circular"));
+    h.execute(&world, GenerateOperation::new(&world, "C1").expect("generate circular"));
+    let e = model::find_by_name(&world, "C1").expect("operation");
+    let tp = model::toolpath_of(&world, &e).expect("cached path");
+    let held: Vec<usize> = tp.warnings.iter().filter_map(|w| if let Warning::RapidInStock { at } = w { Some(*at) } else { None }).collect();
+    assert_eq!(held, [7], "{:?}", tp.warnings);
+    assert!(posting::post_setup_unwritten(&world).is_err(), "it must not post");
+}
+
 /// Case 1 on a modeled plate in the same stock. The later re-reads of the rapid
 /// law then run: against the solid of the stock, and against what the Face
 /// ahead left. None of them clears the thin core. A Retract between the faced top
