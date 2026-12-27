@@ -29,9 +29,9 @@ fn rows() -> [(&'static str, Vec<Triangle>, bool); 4] {
     let whole = block(10.0, -10.0);
     let no_top: Vec<Triangle> = whole.iter().filter(|f| [f.a, f.b, f.c].iter().any(|p| p.z < 12.0)).copied().collect();
     [
-        ("closed", five(&[whole.clone()]), false),
+        ("closed", five(std::slice::from_ref(&whole)), false),
         ("closed, two sides", five(&[whole.clone(), other_side(&whole)]), false),
-        ("no top, one side", five(&[no_top.clone()]), true),
+        ("no top, one side", five(std::slice::from_ref(&no_top)), true),
         ("no top, two sides", five(&[no_top.clone(), other_side(&no_top)]), true),
     ]
 }

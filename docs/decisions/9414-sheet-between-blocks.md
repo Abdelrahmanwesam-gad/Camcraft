@@ -40,6 +40,9 @@ two times, because each facet is asked. In a debug build on a busy host, a ball 
 - A sheet with a closed block on each of its outer sides, also below, reads as
   closed. It is then only walls that are there three times, and a pocket of closed
   blocks is the same mesh.
+- A block without a top, with two sides, and a closed block of the same outline on
+  it reads as closed. Its facets are those of a tall block with a low block in it,
+  and these two are closed (a row of `open_edge_tests`).
 - A sheet that no straight way of the list leaves on the two sides (it stands under a
   roof, or in a bent hole) reads as closed.
 - The place in the line is on the sheet under the gap, not on the edge of the gap.
