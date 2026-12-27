@@ -21,6 +21,6 @@
 - To change `DeclaredGaps::of`. The laws of #9139 and #9199 use it, and they are not in this issue.
 - The same change in the law of the holder at a copy (#9212). The reading of the whole tool runs after it and reads the holder too. A test pins that.
 
-**Limits:** This takes the place of the sentence on thin ribs and edges in the limits of #9281. What a cut ahead leaves is still read at the middle of a column: a thin wall between two cuts can be missed, or can be held. The first place of a path is read as before.
+**Limits:** This takes the place of the sentence on thin ribs and edges in the limits of #9281. What a cut ahead leaves is still read by columns, so a wall that is thinner than a column between two cuts is not proved to be seen in each job. A rib of 0.2 mm between two slots is held in the jobs that were run. No test pins the rule for a body that has only the hull of its columns after a turn. The first place of a path is read as before.
 
 **Cost to change later:** one module in the simulation, one term in the stamp. No stored field and no file format changes.

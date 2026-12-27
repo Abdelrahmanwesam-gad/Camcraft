@@ -92,14 +92,26 @@ fn a_drill_in_a_slot_beside_the_rib_posts() {
         named(&drilled(d, "LongDrill", holes(30.0, 63.1 + beside, 31.0), 60.0, &[]), "Op")
     };
     assert_eq!(at(1.0), (0, 0), "1 mm beside the rib");
-    assert_eq!(at(-0.1), (2, 0), "0.1 mm in it");
+    assert_eq!(at(-0.1), (2, 0), "0.1 mm in it, and in the base that the slot leaves beside it");
 }
 
-/// Row E: the hop goes along the rib at copy 2. The cutter is 2.9 mm beside it, and the holder reaches 4 mm past it.
+/// The base is cut away on the two sides, up to the rib or 0.1 mm from it. The rib stands, and the drill goes through it.
+#[test]
+fn a_rib_between_two_slots_is_held() {
+    for edge in [0.1, 0.2] {
+        let mut d = rib(20.0);
+        d.add("Slot", "Mill", SrcRef::Stock, slot(13.0 + edge, 26.0));
+        d.add("Slot2", "Mill", SrcRef::Stock, slot(-13.0 - edge, 26.0));
+        assert_eq!(named(&drilled(d, "LongDrill", holes(30.0, 60.0, 31.0), 60.0, &[]), "Op"), (2, 0), "the slots end at {edge}");
+    }
+}
+
+/// Row E: the hop goes along the rib at copy 2. The cutter is 3 mm beside it, and the holder reaches 3.8 mm past it. The columns of the law
+/// of #9212 begin at the holder, and at this Y the rib is between two of their middles: only the reading of the whole tool sees it.
 #[test]
 fn a_holder_that_hops_through_the_rib_at_a_copy_is_held() {
     let at = |y: f64| named(&drilled(rib(2.0), "Drill", holes(30.0, y, 12.0), 60.0, &[]), "Op");
-    let (cutter, stack) = at(66.0);
+    let (cutter, stack) = at(66.125);
     assert!(cutter == 0 && stack > 0, "the holder is in the rib: {cutter} {stack}");
     assert_eq!(at(71.0), (0, 0), "0.9 mm beside it");
 }
