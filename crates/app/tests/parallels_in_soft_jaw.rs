@@ -44,6 +44,13 @@ struct Setup {
     up: f64,
     /// All of the job turned by 90 degrees round Z.
     quarter: bool,
+    /// The soft jaw on the +y side, and the one on the -y side, face the other
+    /// way: a plain jaw is the same steel then.
+    back: [bool; 2],
+    /// How far the part stands in the nest of each soft jaw.
+    pocket: f64,
+    /// How far the soft jaws are drawn into the jaws of the vise.
+    sunk: f64,
 }
 
 struct Job {
@@ -72,10 +79,13 @@ fn job_of(size: &str, width: f64, set: Setup) -> Job {
     let cmd = InsertVise::new(&j.world, &p, None, VisePlacement::At(j.spot(0.0, y, 0.0, 0.0))).expect("vise");
     j.vise = cmd.name().to_owned();
     j.h.execute(&j.world, cmd);
-    for (side, deg) in [(1.0, 0.0), (-1.0, 180.0)] {
+    let thickness = THICK + set.pocket;
+    for (side, deg, back) in [(1.0, 0.0, set.back[0]), (-1.0, 180.0, set.back[1])] {
         let spec = JawSpec { nest: set.nest.clone(), ..Default::default() };
-        let soft = Accessory::SoftJaw { width, height: UNDER + 10.0, thickness: THICK, spec };
-        let at = j.spot(0.0, side * HALF, set.up, deg);
+        let soft = Accessory::SoftJaw { width, height: UNDER + 10.0, thickness, spec };
+        let face = HALF - set.pocket + set.sunk;
+        let (y, deg) = if back { (face + thickness, deg + 180.0) } else { (face, deg) };
+        let at = j.spot(0.0, side * y, set.up, deg);
         j.insert(&soft, at);
     }
     j
@@ -188,7 +198,7 @@ fn a_pair_between_the_soft_jaws_is_no_finding() {
 #[test]
 fn the_hold_starts_at_the_face_of_the_soft_jaw() {
     for size in [FIXED, CENTRED] {
-        for (y, held) in [(5.01, false), (-5.01, false), (5.05, true), (-5.05, true), (6.0, true), (-6.0, true)] {
+        for (y, held) in [(5.01, false), (-5.01, false), (5.03, true), (-5.03, true), (5.05, true), (-5.05, true), (6.0, true), (-6.0, true)] {
             let mut j = job(size, 100.0);
             j.pair(34.0, y);
             assert_eq!(!j.found().is_empty(), held, "{size}, a pair of 34 at {y}: {:?}", j.found());
@@ -209,7 +219,7 @@ fn a_pair_that_runs_across_the_soft_jaws_is_held() {
 /// A short soft jaw stops nothing beside it: there the vise's own jaw does.
 #[test]
 fn a_pair_beside_a_short_soft_jaw_is_read_against_the_vise() {
-    for (y, held) in [(0.0, false), (15.0, false), (30.0, true)] {
+    for (y, held) in [(0.0, false), (15.0, false), (-15.0, false), (30.0, true), (-30.0, true)] {
         let mut j = job(CENTRED, 40.0);
         j.pair(44.0, 0.0);
         let short = j.pair_at(34.0, 20.0, j.spot(40.0, y, 0.0, 0.0));
@@ -264,4 +274,106 @@ fn no_word_and_no_seat_covers_a_pair_in_a_soft_jaw() {
     assert!(ConfirmHang::new(&j.world, &j.vise).is_err(), "the word was taken");
     let why = SeatFixture::new(&j.world, &j.vise).err().expect("the seat went through").to_string();
     assert!(why.contains("stand the parallels between the jaws"), "{why}");
+}
+
+/// A plain soft jaw that faces the other way is the same steel, so the pair is
+/// read against the same face.
+#[test]
+fn a_soft_jaw_that_faces_the_other_way_is_the_same_steel() {
+    for size in [FIXED, CENTRED] {
+        for back in [[true, false], [false, true], [true, true]] {
+            let set = Setup { back, ..Default::default() };
+            let mut j = job_of(size, 100.0, set.clone());
+            j.pair(44.0, 0.0);
+            assert!(j.found().is_empty(), "{size}, {back:?}: {:?}", j.found());
+            assert!(j.hole(0.0).expect("clear of the pair").contains("M30"), "{size}, {back:?}");
+            for y in [19.999, 10.0, -10.0, -19.999] {
+                let case = format!("{size}, {back:?}, pair at {y}");
+                let mut j = job_of(size, 100.0, set.clone());
+                let pair = j.pair(44.0, y);
+                let said = j.hold();
+                assert!(said.contains(&pair) && said.contains(&format!("{:.3} mm in the soft jaw", y.abs())), "{case}: {said}");
+                assert!(j.hole(-15.5 * y.signum()).is_err(), "{case}: the post went through");
+            }
+        }
+    }
+}
+
+/// A pocket over 62 mm of the jaw, `pocket` deep, down to `depth` from its top.
+fn pocket(pocket: f64, depth: f64) -> Setup {
+    let loops = vec![vec![[-31.0, -1.0], [31.0, -1.0], [31.0, pocket], [-31.0, pocket]]];
+    Setup { nest: Some(Nest { shape: NestShape::Outline { loops }, depth, clearance: 0.0 }), pocket, ..Default::default() }
+}
+
+/// A nest that is cut through has no steel under the part: a bar has room up to
+/// its wall, and only over its length.
+#[test]
+fn a_pair_has_the_room_of_a_nest_that_is_cut_through() {
+    let through = UNDER + 10.0;
+    for size in [FIXED, CENTRED] {
+        for (deep, wide) in [(5.0, 44.0), (5.0, 38.0), (5.0, 34.5), (10.0, 44.0)] {
+            let mut j = job_of(size, 100.0, pocket(deep, through));
+            j.pair(wide, 0.0);
+            assert!(j.found().is_empty(), "{size}, {deep} deep, {wide}: {:?}", j.found());
+            assert!(j.hole(0.0).expect("clear of the pair").contains("M30"), "{size}, {deep} deep, {wide}");
+        }
+        // Past the back of the pocket, past its end, and over its floor.
+        for (set, length, y, says) in [
+            (pocket(5.0, through), 60.0, 1.0, "1.000 mm in the soft jaw"),
+            (pocket(5.0, through), 60.0, -1.0, "1.000 mm in the soft jaw"),
+            (pocket(5.0, through), 64.0, 0.0, "5.000 mm in the soft jaw"),
+            (pocket(5.0, through - 1.0), 60.0, 0.0, "5.000 mm in the soft jaw"),
+        ] {
+            let mut j = job_of(size, 100.0, set);
+            let pair = j.pair_at(44.0, length, j.spot(0.0, y, 0.0, 0.0));
+            let found = j.found();
+            assert!(found.iter().any(|f| f.0 == Level::Hold && f.1.contains(&pair) && f.1.contains(says)), "{size}, {says}: {found:?}");
+            assert!(j.hole(0.0).is_err(), "{size}, {says}: the post went through");
+        }
+    }
+}
+
+/// Soft jaws that are wider than the vise: a pair beyond the end of the vise's
+/// jaws is in them, and one beyond the soft jaws is not.
+#[test]
+fn a_pair_beyond_the_vise_is_read_in_a_wide_soft_jaw() {
+    for size in [FIXED, CENTRED] {
+        for (x, held) in [(90.0, true), (95.0, true), (154.0, true), (156.0, false)] {
+            for side in [1.0, -1.0] {
+                let mut j = job(size, 250.0);
+                j.pair(44.0, 0.0);
+                let far = j.pair_at(44.0, 60.0, j.spot(side * x, side * 15.0, 0.0, 0.0));
+                let found = j.found();
+                let named = found.iter().any(|f| f.0 == Level::Hold && f.1.contains(&far) && f.1.contains("15.000 mm in the soft jaw"));
+                assert_eq!(named, held, "{size}, a pair at {x} on side {side}: {found:?}");
+                assert!(held || found.is_empty(), "{size}, a pair at {x} on side {side}: {found:?}");
+            }
+        }
+    }
+}
+
+/// The real soft jaw stands against the vise's jaw. One that is drawn into it
+/// has its face where its thickness ends.
+#[test]
+fn a_soft_jaw_that_is_drawn_too_deep_does_not_give_room() {
+    for (size, y, held) in [(FIXED, 0.0, false), (CENTRED, 0.0, false), (FIXED, 1.0, true), (CENTRED, -1.0, true)] {
+        let mut j = job_of(size, 100.0, Setup { sunk: 5.0, ..Default::default() });
+        j.pair(44.0, y);
+        let found = j.found();
+        let named = found.iter().any(|f| f.0 == Level::Hold && f.1.contains("1.000 mm in the soft jaw"));
+        assert_eq!(named, held, "{size}, a pair at {y}: {found:?}");
+    }
+}
+
+/// A pair that is wider than the room cannot be moved right: the advice says how
+/// wide it can be.
+#[test]
+fn the_advice_for_a_wide_pair_names_the_room() {
+    for (wide, y, narrower) in [(84.0, 0.0, true), (44.0, 10.0, false)] {
+        let mut j = job(CENTRED, 100.0);
+        j.pair(wide, y);
+        let why = SeatFixture::new(&j.world, &j.vise).err().expect("the seat went through").to_string();
+        assert!(why.contains("stand the parallels between the jaws, along them"), "{why}");
+        assert_eq!(why.contains("a narrower pair, at most 44.000 mm over both bars"), narrower, "{wide}: {why}");
+    }
 }
