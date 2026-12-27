@@ -14,7 +14,7 @@ pub fn generate(
     op: &Operation,
     op_name: &str,
 ) -> Result<(Toolpath, Vec<Warning>), GenError> {
-    let job = collect_job(world, op, op_name).inspect_err(|e| {
+    let job = collect_generating(world, op, op_name).inspect_err(|e| {
         tracing::warn!(op = op_name, kind = %op.params.kind(), "generation refused before it ran: {e}");
     })?;
     super::run_job(job)
@@ -26,6 +26,8 @@ mod shank; // the 400-line law: the tool-above-the-ball builder
 mod flow_lead; // #6762 1b: the lead with a stepdown or a leave, refused
 use shank::shank_of;
 pub(super) mod v2;
+pub(super) mod shadow; // #8351: main's decision kept for a turned op
+pub use shadow::{collect_generating, kept_note, MAIN_KEPT};
 mod leave;
 pub(crate) use leave::stock_to_leave_of;
 pub(super) use run_job::run_one;
@@ -126,7 +128,12 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         has_marking_head,
         sinker_pass,
         sinker_wear,
+        walk,
+        shadow: _,
     } = job;
+    // #8351: the way a nose ride cuts - the insert's, or the one a
+    // shadow job asks for (`generate::shadow`: main's walk).
+    let way = walk.map_or_else(|| crate::posting::nose::cut_way(&tool), |w| w.way);
     let avoid_ok = avoid.transpose()?;
     // The sinker burn (#541) is its own law: one electrode plunged to a
     // depth read from its datum; no milling law has an electrode to
@@ -392,7 +399,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // `stock_doubt` into its LevelStock: the thin-stock readings after
     // the closure judge on this bit too.
     let doubted = stock_doubt.is_some();
-    let (region, path, relief_zones, turn_note, thread_round, mut broke, lk, finish_scope, open_centerline, proved_plunge_holes) = match (|| -> Result<_, GenError> {
+    let (region, path, relief_zones, turn_note, thread_round, mut broke, mut lk, finish_scope, open_centerline, proved_plunge_holes) = match (|| -> Result<_, GenError> {
     let stock_region = &stock_region_gen;
     let m_gen = material_local.as_ref().unwrap_or(&material);
     // #6125: a thread under a counterbore starts at its step floor - the
@@ -462,9 +469,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // #2004: the stock top in the generator's frame - where stock stands
     // over Top Z the level law keeps a level at Top Z (the old ladder).
     lk.approach.stock_top = stock_top_in_frame(&material.facets, material.top, stock_aabb, frame.as_ref());
-    // #4131: the stock cap stops a clipped rapid only in a tilted frame.
-    // An upright frame, including one at the world origin, keeps the
-    // scalar entry stop. `stock_top` itself stays set for the level law.
+    // #4131: the stock cap stops a clipped rapid only in a tilted frame, not in an upright one.
+    lk.approach.tab_lift_held = super::tab_stock::held(&params); // #8648: raised below, as the last change of the path
     lk.approach.rapid_at_stock_cap = frame.as_ref().is_some_and(|f| !f.is_upright());
     // #1559, #5641, #6555: the stock at the start of this op as the 2D
     // ladders read it - the carried top, the lowered top and the level
@@ -729,7 +735,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         st.lay(&mut cp.links.approach);
                         let mut carry = |reach: &Region, candidate: &Toolpath| ls.carry_need(reach, candidate, prior);
                         super::contour_sketch::generate_plan(plan.clone(), &cp, *side, *climb, a.clone(), d, comp_name, avoid_spec.as_ref(), &mut carry)
-                    }, |g| &g.1)? { Some(g) => { (got, refused) = (g, None); lk.approach.stock_top = cp.links.approach.stock_top; } None => cp.links.approach.stock_top = raw }
+                    }, |g| &g.1)? { Some(g) => { (got, refused) = (g, None); (lk.approach.stock_top, lk.approach.stay_down_top) = (cp.links.approach.stock_top, cp.links.approach.stay_down_top); } None => cp.links.approach.stock_top = raw }
                 }
                 if let Some(e) = refused { return Err(e); } // #9115: the stock is not proved lower.
                 let (reg, path, mat_top, cut_tabs) = got;
@@ -737,7 +743,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 lk.approach.material_top = mat_top;
                 (reg, path)
             } else if contour_open {
-                tabs_cut = false;
+                tabs_cut = 0;
                 // The open boundary replaces the selection's own path:
                 // the selection's area only says which side is Inside,
                 // and is what the verify keeps the tool out of.
@@ -1100,8 +1106,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     (region, path)
                 }
             } };
-            path.notes.extend(lv);
-            path.notes.extend(if tabs_cut {
+            path.notes.extend(lv); lk.approach.tab_lift_held = lk.approach.tab_lift_held.map(|_| (tabs_cut, ls.over_box(&path, &mut verify_prior)));
+            path.notes.extend(if tabs_cut > 0 {
                 super::tab_stock::note(tab_under, *tab_height, tab_bottom, unit)
             } else {
                 super::tab_stock::none_cut(*tab_count, *tab_height)
@@ -3446,7 +3452,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         // `vcarve_op`, where the Tool is visible.
         OpParams::VCarve { .. } => {
             let region = region_for_job(&mut picked_region, &mut section_z, &src, &params, m_gen, frame.as_ref())?;
-            let path = super::vcarve_op::carve(&region, &tool, &tool_name, &hl, &params)?;
+            let path = super::vcarve_op::carve(&region, &src, &m_gen.facets, &tool, &tool_name, &hl, &params)?;
             (region, path)
         }
         // The 2D chamfer (M2.4 B): a cone ride on the picked edge.
@@ -3954,12 +3960,12 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             };
             (region, path)
         }
-        // M2.4 C: standalone boring - circular interpolation, the
-        // ride M1.6's Bore cycle declines to be. The per-hole entry
-        // and floor are the model's (the drill's law); `bottom_z`
-        // overrides every floor at once when authored. A hole no
-        // wider than the cutter, and a counterbore fold, are the
-        // kernel's refusals - named at its doors, not guessed past.
+        // M2.4 C: standalone boring. #4889: the V2 path planner has its own arm. The old one: `bottom_z` overrides the model's floor of every hole; a hole no wider than the cutter and a counterbore fold are the refusals of the kernel.
+        OpParams::Bore { .. } if planner.engine() == camcraft_motion::pathkernel::PlannerEngine::New => {
+            let gen_v2 = v2::circular::Gen { d, hl, links: lk, tool: &tool, framed: frame.is_some(), yawed: yaw_ctx.is_some(), planner: &planner, avoid: avoid_spec.as_ref().is_some_and(|s| !s.is_empty()), picked: false, unit, aabb: stock_aabb, stack: verify::steel_stack(&steel_geom, &holder, spindle), fixtures: &fixtures, names: &fixture_names, unread: &unread_steel };
+            let (region, path, tips) = v2::bore::plan(&params, gen_v2, (&ls, &mut verify_prior), || region_for_job(&mut picked_region, &mut section_z, &src, &params, m_gen, frame.as_ref()))?;
+            broke = tips; (region, path)
+        }
         OpParams::Bore {
             stock_to_leave,
             stepdown,
@@ -4164,7 +4170,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 m_gen,
                 frame.as_ref(),
             )?;
-            let path = crate::turning::profile_rough_in(
+            let path = crate::turning::profile_rough_way(
                 &material.facets,
                 &crate::turning::ProfileRoughParams {
                     clearance_z: hl.clearance,
@@ -4177,7 +4183,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     nose_radius: tool.nose_radius,
                     tolerance: *tolerance,
                 },
-                turn_stock,
+                turn_stock, way,
             )?;
             // #3331: the user's start and exit picks, in the lathe (Z, X) plane.
             let law = crate::turning::PickLaw { kind: "Profile Rough", nose: tool.nose_radius, leave: *stock_to_leave, tolerance: *tolerance };
@@ -4204,7 +4210,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 m_gen,
                 frame.as_ref(),
             )?;
-            let path = crate::turning::profile_finish_in(
+            let path = crate::turning::profile_finish_way(
                 &material.facets,
                 &crate::turning::ProfileFinishParams {
                     clearance_z: hl.clearance,
@@ -4215,7 +4221,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     nose_radius: tool.nose_radius,
                     tolerance: *tolerance,
                 },
-                turn_stock,
+                turn_stock, way,
             )?;
             // #3331: the user's start and exit picks, in the lathe (Z, X) plane.
             let law = crate::turning::PickLaw { kind: "Profile Finish", nose: tool.nose_radius, leave: 0.0, tolerance: *tolerance };
@@ -4467,7 +4473,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 m_gen,
                 frame.as_ref(),
             )?;
-            let path = crate::turning::chamfer_in(
+            let path = crate::turning::chamfer_way(
                 &material.facets,
                 &crate::turning::ChamferParams {
                     clearance_z: hl.clearance,
@@ -4479,7 +4485,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     nose_radius: tool.nose_radius,
                     tolerance: *tolerance,
                 },
-                turn_stock,
+                turn_stock, way,
             )?;
             // #3331: the user's start and exit picks, in the lathe (Z, X) plane.
             let law = crate::turning::PickLaw { kind: "Chamfering", nose: tool.nose_radius, leave: 0.0, tolerance: *tolerance };
@@ -4508,7 +4514,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 m_gen,
                 frame.as_ref(),
             )?;
-            let path = crate::turning::taper_in(
+            let path = crate::turning::taper_way(
                 &material.facets,
                 &crate::turning::TaperParams {
                     clearance_z: hl.clearance,
@@ -4521,7 +4527,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     nose_radius: tool.nose_radius,
                     tolerance: *tolerance,
                 },
-                turn_stock,
+                turn_stock, way,
             )?;
             // #3331: the user's start and exit picks, in the lathe (Z, X) plane.
             let law = crate::turning::PickLaw { kind: "Taper Turning", nose: tool.nose_radius, leave: 0.0, tolerance: *tolerance };
@@ -4554,7 +4560,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 m_gen,
                 frame.as_ref(),
             )?;
-            let path = crate::turning::multi_pass_in(
+            let path = crate::turning::multi_pass_way(
                 &material.facets,
                 &crate::turning::MultiPassParams {
                     clearance_z: hl.clearance,
@@ -4568,7 +4574,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     nose_radius: tool.nose_radius,
                     tolerance: *tolerance,
                 },
-                turn_stock,
+                turn_stock, way,
             )?;
             // #3331: the user's start and exit picks, in the lathe (Z, X) plane.
             let law = crate::turning::PickLaw { kind: "Multi-Pass Turning", nose: tool.nose_radius, leave: *stock_to_leave, tolerance: *tolerance };
@@ -4649,7 +4655,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 m_gen,
                 frame.as_ref(),
             )?;
-            let path = crate::turning::bore(
+            let path = crate::turning::bore_way(
                 &material.facets,
                 &crate::turning::BoreParams {
                     tolerance: *tolerance,
@@ -4663,7 +4669,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     // approach and retract (#103).
                     head_d: tool.diameter,
                     shank_d: tool.shank_d,
-                },
+                }, way,
             )?;
             let path = crate::turning::with_radial_picks(
                 path, &material.facets, stock_facets.as_deref(), picks, crate::turning::RadialCut::Bore, tool.width, *tolerance,
@@ -4692,7 +4698,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         keep_parts = saved.keep_parts;
         neighbour_parts = saved.neighbour_parts;
         avoid_spec = saved.avoid_spec;
-        verify_prior.clear_yaw();
+        verify_prior.clear_yaw(); lk.approach.tab_lift_held = super::tab_stock::held_turned(lk.approach.tab_lift_held, &path, |p| yw.exit_path(p, machining2d::ARC_FIT_TOL)); // #8648
         if let Some(b) = &mut broke {
             b.tip = yw.exit_point(b.tip);
         }
@@ -4702,6 +4708,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     } else {
         (region, path, relief_zones, finish_scope)
     };
+    // #8351: a walk of the program ahead is read for its cuts only.
+    if walk.is_some_and(|w| w.only) {
+        return Ok((path, Vec::new()));
+    }
     let judged_stock = super::material_source::judged_stock(stock_facets.as_deref(), &src, &params, &material);
     let stock_region = if was_yaw {
         judged_stock
@@ -4787,20 +4797,21 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // a mill-turn (#3083): the post gate judges each of its links against
     // the steel (`fixture_struck::op_hits`) and refuses a struck one, so
     // no link posts unjudged; routing them would change its program.
+    let wh = verify::Workholding { a_turn_short, turning: &workholding.0, fixed: &workholding.1, axis: rotary_axis , chain: None};
     let mut path = if frame.is_none() && rotary_axis.is_none() && is_mill && !lathe_tool {
         let named: Vec<_> = fixture_names.iter().cloned().zip(fixture_boxes.iter().copied()).collect();
         let stack = verify::steel_stack(&steel_geom, &holder, spindle);
         let steel = super::fixture_route::LinkSteel { boxes: &named, stack: &stack, ceiling: z_ceiling };
-        // The re-judge is the post gate's own per-op law over the same
-        // per-setup inputs (#482's `fixture_struck`), so a routed link
-        // posts exactly when the gate would pass it.
-        let wh = verify::Workholding { a_turn_short, turning: &workholding.0, fixed: &workholding.1, axis: rotary_axis , chain: None};
+        // Re-judged by the post gate's own per-op law (#482's `fixture_struck`): a routed link posts.
         super::fixture_route::plan_links(path, &steel, |p| {
             !crate::fixture_struck::path_hits(p, (&steel_geom, &holder), &wh, spindle, mesh_steel).is_empty()
         })?
     } else {
         path
     };
+    if let Some(lift) = super::tab_stock::lift_of(&params, &hl, &lk, stock_aabb.filter(|_| frame.is_none())) {
+        path = super::tab_lift_last::last(path, lift, &super::tab_lift_last::Judge { tool: (&steel_geom, &holder), wh, spindle, meshes: mesh_steel, unread: !unread_steel.is_empty() || machine_rotaries.as_ref().is_some_and(|(_, axes)| super::tab_lift_last::turned(&params, axes)), avoid: avoid_spec.as_ref(), frame: frame.as_ref(), places: stack_carried.shifts(), swell: crate::smoothing::of(&params).map_or(0.0, |s| s.tol_mm) }, z_ceiling);
+    }
     // Judge the final Trace, Finish3D, Slot or 2D Chamfer after fixture routing, in the same frame as
     // the protected geometry. All following laws see any elevated links.
     let kind = params.kind();
@@ -5317,7 +5328,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             super::drill_size::undersize_into(&mut warns, &path, &tool, &params);
             // #3035: Adaptive areas cut by Offset rings - a warning, not
             // only a note; advisory (the rings are verified above).
-            warns.extend(strategy_fallback(&path));
+            warns.extend(path_warnings::noted(&path));
             // #3849: trochoidal clean-up passes that still exceed the
             // engagement limit - advisory (verified path, load risk).
             warns.extend(cleanup_engagement_warning(&path));
