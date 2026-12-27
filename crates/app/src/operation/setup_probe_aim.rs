@@ -18,7 +18,7 @@ fn is_setup_probe(world: &World, op_name: &str) -> bool {
 /// Returns the highest top of the stock where cuts stand behind a clip: the
 /// probe is judged on that stock, not on the uncut block of its setup.
 /// `incoming` is the stock carried in, and whether its grid is not to be read.
-pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, distrust_prior): (Option<&Incoming>, bool), tool_r: f64, params: &mut OpParams, clearance: &mut f64) -> Result<Option<f64>, GenError> {
+pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, distrust_prior): (Option<&Incoming>, bool), _tool_r: f64, params: &mut OpParams, clearance: &mut f64) -> Result<Option<f64>, GenError> {
     let OpParams::Probe { target, .. } = params else { return Ok(None) };
     if !is_setup_probe(world, op_name) {
         return Ok(None);
@@ -39,20 +39,21 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
     // A column that is cut through keeps the depth of the cutter: a finite top
     // at or below the floor, where no material stands.
     let top_at = |grid: &Dexel, x: f64, y: f64, floor: f64| Columns::of_grid(grid).top_over(Point2::new(x, y)).filter(|z| z.is_finite() && *z > floor + 1e-6);
-    if let Some(incoming) = incoming.filter(|_| standing.is_some() || crate::rest::cuts_ahead(world, op_name, setup)) {
-        let judged = standing.as_ref().map(highest);
-        let body = match standing {
-            Some(grid) => crate::rest::bounds_in(&grid, incoming.block).map(|b| (b, grid)),
-            None => crate::rest::carried_stock_body(world, op_name, setup, tool_r, incoming.block).map_err(refuse)?,
+    if let Some(incoming) = incoming {
+        let carried = match &standing {
+            Some(grid) => Some((Some(highest(grid)), crate::rest::bounds_in(grid, incoming.block).map(|b| (b, grid.clone())))),
+            None => crate::rest::carried_placed_body(world, op_name, setup, incoming.block).map_err(refuse)?.map(|b| (None, Some(b))),
         };
-        let ((bmin, bmax), grid) = body.ok_or_else(|| refuse("setup-managed 'Probe work offset' has no verified incoming carried stock".to_owned()))?;
-        let cx = 0.5 * (bmin.x + bmax.x);
-        let cy = 0.5 * (bmin.y + bmax.y);
-        let top_z = top_at(&grid, cx, cy, bmin.z)
-            .ok_or_else(|| refuse(format!("incoming carried stock has no solid top surface at probe center ({cx:.2}, {cy:.2})")))?;
-        *target = [cx, cy, top_z];
-        *clearance = clearance.max(top_z + 25.0);
-        return Ok(judged);
+        if let Some((judged, body)) = carried {
+            let ((bmin, bmax), grid) = body.ok_or_else(|| refuse("setup-managed 'Probe work offset' has no verified incoming carried stock".to_owned()))?;
+            let cx = 0.5 * (bmin.x + bmax.x);
+            let cy = 0.5 * (bmin.y + bmax.y);
+            let top_z = top_at(&grid, cx, cy, bmin.z)
+                .ok_or_else(|| refuse(format!("incoming carried stock has no solid top surface at probe center ({cx:.2}, {cy:.2})")))?;
+            *target = [cx, cy, top_z];
+            *clearance = clearance.max(top_z + 25.0);
+            return Ok(judged);
+        }
     }
     let (mut at, stock_top) = crate::commands::setup_probe::stock_surface_target(world, setup).map_err(refuse)?;
     let mut judged = None;

@@ -258,10 +258,16 @@ fn entered_uncut(world: &World, before: &[(String, Entity)], setup: Option<&str>
         .filter_map(|op| Some((index(crate::program_entry::effective_setup(world, &op.1))?, op)))
         .filter(|(at, _)| *at >= fresh)
         .collect();
-    // An undercut has no moves in the plan: it takes no column down. What a pattern
-    // folder cuts at its other copies only is no cut for the simulation (#9101).
-    let off = crate::pattern_folder::off_their_place(world, None);
-    let cuts = |op: &(String, Entity)| !off.contains(&op.0) && plan_ops(world, std::slice::from_ref(op)).is_ok_and(|planned| planned.iter().any(|p| !p.moves.is_empty()));
+    // An undercut has no moves in the plan: it takes no column down. A pattern
+    // folder with an active copy still cuts at that copy's place (#9266).
+    let cuts = |op: &(String, Entity)| {
+        let folder_skips = crate::stock_sim::active_folder_of(world, &op.0).is_some_and(|(_, def)| {
+            crate::pattern_folder::member_problem(world, &op.0, &op.1).is_some()
+                || crate::pattern_folder::enabled_offsets(&def).is_empty()
+        });
+        !folder_skips
+            && plan_ops(world, std::slice::from_ref(op)).is_ok_and(|planned| planned.iter().any(|p| !p.moves.is_empty()))
+    };
     let first_cut = entered.iter().find(|(_, op)| cuts(op)).map_or(last, |(at, _)| *at);
     let mut out: Vec<usize> = Vec::new();
     for (at, _) in entered.iter().take_while(|(at, _)| *at < first_cut) {
@@ -282,13 +288,37 @@ fn walk(world: &World, before: &[(String, Entity)], setup: Option<&str>, start: 
     let index = |name: Option<&str>| names.iter().position(|n| Some(n.as_str()) == name);
     let Some(last) = index(setup) else { return Ok(None) };
     let mut cuts = Vec::new();
+    let mut copies_by_name = std::collections::HashMap::<String, usize>::new();
+    let mut folder_moves: usize = 0;
     for (name, e, shifts) in placed_sections(world, before) {
         let at = index(crate::program_entry::effective_setup(world, &e).as_deref()).ok_or("an operation has no setup")?;
         if at < start {
             continue;
         }
+        // #9266: keep unsafe or over-cap pattern expansions uncut (safe side).
+        if let Some((_, def)) = crate::stock_sim::active_folder_of(world, &name)
+            && (crate::pattern_folder::member_problem(world, &name, &e).is_some()
+                || crate::pattern_folder::enabled_offsets(&def).is_empty())
+        {
+            continue;
+        }
+        let count = copies_by_name.entry(name.clone()).or_insert(0);
+        *count += shifts.len();
+        if *count > crate::stock_sim::MOST_PLACED_COPIES {
+            continue;
+        }
         // An operation with no plan leaves its material.
-        cuts.push((at, plan_ops(world, &[(name, e)]).unwrap_or_default(), shifts));
+        let planned = plan_ops(world, &[(name, e)]).unwrap_or_default();
+        let is_folder = shifts.len() > 1 || shifts.iter().any(|s| *s != [0.0; 3]);
+        if is_folder {
+            let moves_per_copy: usize = planned.iter().map(|p| p.moves.len()).sum();
+            let add = moves_per_copy.saturating_mul(shifts.len());
+            if folder_moves.saturating_add(add) > crate::stock_sim::MOST_PLACED_MOVES {
+                continue;
+            }
+            folder_moves += add;
+        }
+        cuts.push((at, planned, shifts));
     }
     let radius = cuts.iter().flat_map(|(_, planned, _)| planned).map(|p| p.radius).fold(f64::INFINITY, f64::min);
     let mut way = Way::new(world, &names, radius, start);
