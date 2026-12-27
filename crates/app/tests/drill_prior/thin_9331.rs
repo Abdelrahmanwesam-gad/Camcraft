@@ -51,8 +51,8 @@ fn drilled(mut d: Doc, tool: &str, op: OpParams, by: f64, off: &[u32]) -> Doc {
     d
 }
 
-/// The folder of "Op" shows a block more, so the operations ahead of it are out of date one time (#9299). They are made again, and "Op"
-/// after them.
+/// The folder of "Op" shows a block more, so the operations ahead of it are out of date one time, in its setup (#9299) and in the setups
+/// before it (#9356). They are made again, and "Op" after them.
 fn make_the_program_ahead_again(d: &mut Doc) {
     let ahead = camcraft_app::setup::operation_order(&d.world).into_iter().map(|(n, _)| n).take_while(|n| n != "Op");
     let stale: Vec<String> = ahead.filter(|n| !d.fresh(n)).collect();
@@ -189,6 +189,7 @@ fn a_turn_about_z_changes_no_proof_of_one_part() {
         // Near the end of the part at X-45, so the disc is clear of the box round the turned part too: that box is read at the first place.
         d.add("Op", "Mill", SrcRef::Stock, disc_at(-45.0 * cos - y * sin, -45.0 * sin + y * cos));
         put_in_folder(&mut d, &["Op"], ([sin, -cos, 0.0], 2, by), PatternOrder::ByTool, &[]);
+        make_the_program_ahead_again(&mut d);
         named(&d, "Op")
     };
     assert_eq!(at(-30.0, 15.0), (0, 0), "one part, and in front of it");
