@@ -24,7 +24,8 @@ fn on_edge(setup: &str) -> Doc {
     standing(full(100.0, 60.0, 60.0), 45.0, Point3::new(0.0, EDGE * 0.5, 26.0 - EDGE * 0.5), setup)
 }
 
-/// A hop at Z`tip` along the front of a stock that ends at Y`edge`, with the cutter `deep` mm in it. Of the tool only the
+/// A hop at Z`tip` along the front of a stock that ends at Y`edge`, with the cutter `deep` mm in it. The holes are past the box
+/// round each stock here, the turned one too (X64.5). Of the tool only the
 /// holder is wider than the cutter, and it is 20 mm wide from 12 mm over the tip, or `slim`: as wide as the cutter.
 fn hop(d: &mut Doc, (edge, tip, deep): (f64, f64, f64), slim: bool) -> (Vec<Warning>, usize, Result<(), String>) {
     let w = &d.world;
@@ -34,7 +35,7 @@ fn hop(d: &mut Doc, (edge, tip, deep): (f64, f64, f64), slim: bool) -> (Vec<Warn
     let mut params = drill(0.0, tip, 3.0);
     if let OpParams::Drill { holes, clearance_z, .. } = &mut params {
         *clearance_z = Height::fixed(OVER);
-        for (hole, x) in holes.iter_mut().zip([-61.0, 61.0]) {
+        for (hole, x) in holes.iter_mut().zip([-71.0, 71.0]) {
             hole.xy = Point2::new(x, edge + 3.0 - deep);
         }
     }
