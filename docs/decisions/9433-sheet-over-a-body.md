@@ -52,12 +52,21 @@ first it started at four times the tolerance, and a plate 0.0011 to 0.0039 mm be
 the sheet posted. A wider place in the second rule was dropped: it holds a closed
 plate of 0.0011 mm that is there two times.
 
-**Time.** A mesh with two facets on each edge still pays nothing. The worst case is
-a closed mesh that is there two times. In a release build a ball that is there two
-times takes 2.2 s for 79 200 facets and 5.4 s for 157 920. The same ball one time
-takes 0.1 s for 39 600 facets, because a place with one facet ends at the first
-line. Three blocks of up to 600 x 400 mm that touch take 0.15 s. The answer is kept
-for each mesh content.
+**Time.** A mesh with two facets on each edge still pays nothing. The time follows
+the number of places that have two facets or more, not the number of facets. So a
+mesh that is there two times is slow, and one with large facets is slower for each
+facet. #9477 measured the numbers again (release build, a Mac with other builds):
+
+| Mesh | Facets | Time |
+|---|---|---|
+| `qa-q01-plate.obj`, two times | 4 136 | 7.6 s |
+| `hole-work.obj`, two times | 9 984 | 6.1 s |
+| ball, two times | 28 320 | 1.2 s |
+| ball, two times | 155 680 | 7.8 s |
+| each of the two models, one time | 2 068 and 4 992 | 0.2 s |
+
+This is a wait for a rare mesh, and the answer is kept for each mesh content. A limit
+on the places for one mesh can follow; a mesh over that limit must be held.
 
 **Known limits.**
 

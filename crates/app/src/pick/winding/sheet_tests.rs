@@ -158,6 +158,7 @@ fn a_sheet_on_a_plate_with_more_bodies_is_open() {
         ("plate of two layers", vec![wide(-5.0, 0.0), wide(-10.0, -5.0)]),
         ("plate of three layers", vec![wide(-5.0, 0.0), wide(-10.0, -5.0), wide(-15.0, -10.0)]),
         ("plate of two layers, lid", vec![wide(-5.0, 0.0), wide(-10.0, -5.0), lid]),
+        ("plate of two layers, the top one 0.003 mm", vec![wide(-0.003, 0.0), wide(-10.0, -0.003)]),
         ("two layers of the same size", vec![same(-5.0, 0.0), same(-10.0, -5.0)]),
         ("plate on a wider plate", vec![same(-5.0, 0.0), wide(-10.0, -5.0)]),
         ("plate in a wider plate", vec![wide(-10.0, 0.0), same(-8.0, -2.0)]),

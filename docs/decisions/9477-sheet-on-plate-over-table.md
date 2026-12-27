@@ -42,10 +42,17 @@ one: that permits more counts, never fewer.
 - Read the direction of the facets. The check does not read it on purpose: the
   simulation does not read it, and a facet that faces the wrong way is no gap.
 
+**Time.** About the same as with the old rule (release build, the same Mac): 9.4 s
+and 7.6 s before for `qa-q01-plate.obj` two times, 6.0 s and 6.1 s for
+`hole-work.obj` two times, 8.5 s and 7.8 s for a ball of 155 680 facets.
+
 **Known limits.**
 
 - If each way to the side is in doubt, or passes more bodies, the counts can have a
   number in common, and the sheet is missed. Such a mesh reads as closed, as before.
+  A sheet on a plate of two layers, with one more plate 2 mm over the whole gap, was
+  missed in 11 of 12 poses. A job with a Face through that upper plate does not
+  post: the Face refuses the mesh by name. No job that posts was found.
 - The limits of #9433 for the distance of the places, for a body that is not thicker
   than 0.001 mm, and for the time stay.
 - The rows are synthetic. No mesh of a real exporter was read.
