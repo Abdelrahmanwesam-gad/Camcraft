@@ -13,7 +13,9 @@ The second case is for a whole-model contour. With less than one stepdown of car
 
 **Also decided:** A lifted link goes over the carried stock also where only `stock_top` states it (`contour_arc_lane::lift_plane`). The retract plane can be under that stock. The old deep feed must not become a rapid through the stock. A path with both values keeps its hop.
 
-**Relation to the old test:** Each link that passes now also passed before. The change can only lift a link or refuse an operation; it does not post a job that was refused.
+**Relation to the old test:** Each link that passes now also passed before, apart from the slack of 0.000001 mm: two levels that are closer than that count as one. So the change can only lift a link or refuse an operation; it does not post a job that was refused.
+
+**Known limit:** A lifted link comes down to one plunge height over its first proven stock. Casting with a height between can stand there. An upright operation reads its rapids against the stock and plans again. An operation in a tilted frame does not plan again, also on `main`.
 
 **Considered and dropped:**
 
