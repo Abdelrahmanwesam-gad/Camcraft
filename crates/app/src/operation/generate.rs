@@ -5046,7 +5046,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             super::clearance_stock::acquit(&path, mode, &reread, Some(&mut verify_prior), &mut warns);
             let clearance_note = super::clearance_stock::note(&path, hl.clearance, stock_top_z, false, &warns);
             // #9001: the shank and the holder over a cutter that is in air.
-            super::rapid_stack::judge(&path, &ctx, &material.bodies, &super::rapid_stack::RawStock { solid: super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets), known: stock_fidelity_known, excess: stack_excess, carried: &stack_carried }, Some(&mut verify_prior), &mut warns);
+            path.notes.extend(super::rapid_copies::judge(&path, &ctx, &material.bodies, &super::rapid_stack::RawStock { solid: super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets), known: stock_fidelity_known, excess: stack_excess, carried: &stack_carried.first }, &stack_carried, Some(&mut verify_prior), &mut warns));
             // #5680: a vertical rapid through the skin the program ahead
             // left on a wall is a rapid in stock; no prior grid acquits it
             // (the skin is thinner than its cell), so it is judged last.
@@ -5321,9 +5321,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // #104: explain the height mismatch, without replacing any move-level
             // verdict. Tilted, rotary and turning heights are not world-Z tops.
             // #1559: a ladder that carried the stock says so instead.
-            super::top_stock::carried_note(&mut path, hl.top, lk.approach.material_top);
+            let over = super::top_stock::carried_over(&params, hl.top, &lk.approach);
+            super::top_stock::carried_note(&mut path, hl.top, over);
             if stock_aabb.is_some()
-                && lk.approach.material_top.is_none()
+                && over.0.is_none()
                 && matches!(params.kind().info().section, Section::Mill2D | Section::Mill3D)
             {
                 super::top_stock::note(
@@ -5444,7 +5445,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // #9001: the same in the plane's frame, on the raw stock.
             let stack_stock = super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets).map(|t| f.local_facets(t));
             let carried = stack_carried.in_plane(f);
-            super::rapid_stack::judge(&path, &ctx_plane, &m_gen.bodies, &super::rapid_stack::RawStock { solid: stack_stock.as_deref(), known: stock_fidelity_known, excess: stack_excess, carried: &carried }, None, &mut warns);
+            let clearance_note: Vec<String> = clearance_note.into_iter().chain(super::rapid_copies::judge(&path, &ctx_plane, &m_gen.bodies, &super::rapid_stack::RawStock { solid: stack_stock.as_deref(), known: stock_fidelity_known, excess: stack_excess, carried: &carried.first }, &carried, None, &mut warns)).collect();
             // #2901: the first traverse, read along the plane's tool axis.
             // #2987: the table read where the tool can meet it.
             let over = super::first_traverse::Over { stock_top: st_local, fixtures: &fixture_boxes, names: &fixture_names, rotaries: super::first_traverse::rotaries_of(machine_rotaries.as_ref()), turned, clearance: hl.clearance, z_stroke };
