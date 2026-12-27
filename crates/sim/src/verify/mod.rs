@@ -272,7 +272,7 @@ mod probe_meridian_tests;
 mod rapids;
 mod rapids_capsule;
 // #9001: the shank and the holder on a lateral rapid.
-mod rapid_stack;
+mod rapid_shadow; mod rapid_stack;
 mod rapids_posed;
 mod rapids_radial;
 // #9289: the true circle of a round stock.

@@ -94,6 +94,8 @@ mod circular_vault_helix;
 // #9318: lifted Circular ring links across the uncut centre core.
 #[path = "operations/circular_core_rapid.rs"]
 mod circular_core_rapid;
+#[path = "operations/circular_vault_neighbor_helix.rs"]
+mod circular_vault_neighbor_helix;
 #[path = "operations/contour_dive_carried.rs"]
 mod contour_dive_carried;
 #[path = "operations/carried_stock_depths.rs"]
