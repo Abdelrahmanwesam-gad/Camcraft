@@ -6,22 +6,30 @@
 use super::own_block_in_standing_stock::{Job, drill, face, generate, held_at, low_tops, post};
 use super::standing_stock_gaps::{next, no_cut};
 use super::{CreateOperation, CreateSetup, Height, History, OpParams, SrcRef, add_tool, box_stock, new_world};
-use camcraft_app::commands::{AlignPartToSetup, ImportModel, SetSetupStockSource};
+use camcraft_app::commands::{ActivateSetup, AlignPartToSetup, DeleteOperation, ImportModel, SetSetupStockSource, SetStock};
 use camcraft_app::geometry::{Point3, cube};
 use camcraft_app::operation::Tilt;
 use camcraft_app::setup_align::AlignPreset;
 use camcraft_app::setup_stock::StockSource;
+use camcraft_app::stock::StockShape;
 use flecs_ecs::prelude::World;
+
+const BLOCK: StockShape = StockShape::Box { dx: 60.0, dy: 60.0, dz: 60.0 };
 
 /// Setup1: a block of 60 x 60 x 60 with one drilled hole, and a face to 58 when
 /// `faced`. Setup2 takes what Setup1 leaves, and is active. The part is 50 high.
 fn carried(faced: bool) -> (World, History) {
+    carried_from(BLOCK, faced)
+}
+
+/// The same with another stock in Setup1, 60 high.
+fn carried_from(stock: StockShape, faced: bool) -> (World, History) {
     let (world, mut h) = (new_world(), History::default());
     add_tool(&world, &mut h, "EM-0400-2FL");
     add_tool(&world, &mut h, "DR-0400");
     h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 50.0))));
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
-    box_stock(&world, &mut h, 60.0, 60.0, 60.0);
+    h.execute(&world, SetStock::new(&world, stock, Default::default()).expect("the stock of Setup1"));
     h.execute(&world, CreateOperation::new(&world, "Drill1", "DR-0400", SrcRef::Stock, drill(10.0, 60.0)).expect("drill"));
     generate(&world, &mut h, "Drill1");
     if faced {
@@ -140,4 +148,79 @@ fn a_tilted_plane_on_the_carried_stock_is_held() {
         low_tops(&world, "Face2")
     };
     held_on_its_top("a tilted plane", tops, 50.0);
+}
+
+/// The part is turned by `angles` about the middle of the part (Z25), and Setup2
+/// faces `src` from the clearance `z`: the first-traverse tops, and the world.
+fn turned(faced: bool, angles: [f64; 3], src: &SrcRef, z: f64) -> (Vec<f64>, World) {
+    let (world, mut h) = carried(faced);
+    h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", angles).expect("turn"));
+    face_in(&world, &mut h, "Face2", src.clone(), face(Height::fixed(z), 40.0));
+    (low_tops(&world, "Face2"), world)
+}
+
+/// The top of the block after a turn about X, when its own top is at `high`: the
+/// corner at Y30 goes round the middle of the part at Z25.
+fn top_about_x(deg: f64, high: f64) -> f64 {
+    let (s, c) = deg.to_radians().sin_cos();
+    25.0 + 30.0 * s + (high - 25.0) * c
+}
+
+/// After a tilted turn an edge of the stock stands over the cells of the body.
+/// Its exact top is held, for the stock and for a model as the source, and a step
+/// over it is free.
+#[test]
+fn a_start_on_a_carried_stock_after_a_tilted_turn_is_held() {
+    for (src, deg) in [(SrcRef::Stock, 30.0), (part(), 30.0), (part(), 45.0)] {
+        let top = top_about_x(deg, 60.0);
+        for (over, held) in [(0.0, true), (0.001, true), (0.01, false)] {
+            let what = format!("{src:?}, {deg} degrees, {over} over {top}");
+            let (tops, world) = turned(false, [deg, 0.0, 0.0], &src, top + over);
+            assert_eq!(tops.len(), usize::from(held), "{what}: {tops:?}");
+            assert!(tops.iter().all(|t| (t - top).abs() < 1e-6), "{what}: {tops:?}");
+            assert!(!held || post(&world).is_err(), "{what}: posts");
+        }
+    }
+}
+
+/// #9351: the body of a stock that was faced to 58 reads low after the turn, and a
+/// start just inside the real stock was free. The uncut top holds it.
+#[test]
+fn a_start_inside_a_faced_stock_after_a_tilted_turn_is_held() {
+    let z = top_about_x(30.0, 58.0) - 0.005;
+    let (tops, world) = turned(true, [30.0, 0.0, 0.0], &part(), z);
+    assert_eq!(tops.len(), 1, "{tops:?}");
+    assert!(post(&world).is_err(), "a start inside the stock posts");
+}
+
+/// A round bar on its side: its highest line is between two cells. On its end the
+/// top is flat, and the cut of Setup1 counts.
+#[test]
+fn a_round_carried_stock_is_read_uncut_only_on_its_side() {
+    let round = || StockShape::Cylinder { diameter: 60.0, height: 60.0 };
+    for (over, held) in [(0.0, true), (0.001, true), (0.01, false)] {
+        let (world, mut h) = carried(false);
+        // A large tool has large cells: the reading is 0.0023 under the bar. The
+        // small drill of Setup1 goes out for it.
+        add_tool(&world, &mut h, "EM-1200-2FL");
+        h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [90.0, 0.0, 0.0]).expect("on its side"));
+        // The stock that Setup2 shows is a copy, and a round one is not turned on
+        // its side. So Setup1 gets the bar after the turn.
+        h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("Setup1"));
+        h.execute(&world, DeleteOperation::new(&world, "Drill1").expect("delete the drill"));
+        h.execute(&world, SetStock::new(&world, round(), Default::default()).expect("a round bar"));
+        h.execute(&world, CreateOperation::new(&world, "Face1", "EM-1200-2FL", SrcRef::Stock, face(Height::fixed(85.0), 60.0)).expect("a face"));
+        generate(&world, &mut h, "Face1");
+        h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("Setup2"));
+        h.execute(&world, CreateOperation::new(&world, "Face2", "EM-1200-2FL", part(), face(Height::fixed(55.0 + over), 40.0)).expect("a face"));
+        generate(&world, &mut h, "Face2");
+        let tops = low_tops(&world, "Face2");
+        assert_eq!(tops.len(), usize::from(held), "on its side, {over} over the top: {tops:?}");
+    }
+    for (z, held) in [(58.0, true), (58.01, false), (60.0, false)] {
+        let (world, mut h) = carried_from(round(), true);
+        face_in(&world, &mut h, "Face2", part(), face(Height::fixed(z), 49.0));
+        let tops = low_tops(&world, "Face2");
+        assert_eq!(tops.len(), usize::from(held), "on its end, clearance {z}: {tops:?}");
+    }
 }

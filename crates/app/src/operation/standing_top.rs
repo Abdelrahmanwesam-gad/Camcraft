@@ -193,7 +193,7 @@ fn left_of(world: &World, from: &str, into: &str, corners: [Point3; 8], clips: &
 
 /// The own block of `setup` when it fills the box round it: a box with its sides
 /// along the axes, or a model of one.
-fn upright_box(world: &World, setup: &str) -> Option<Aabb> {
+pub(super) fn upright_box(world: &World, setup: &str) -> Option<Aabb> {
     let e = crate::setup::stock_entity(world, Some(setup))?;
     let volume = match crate::model::stock_def_of(world, &e)? {
         StockShape::Box { dx, dy, dz } => dx * dy * dz,

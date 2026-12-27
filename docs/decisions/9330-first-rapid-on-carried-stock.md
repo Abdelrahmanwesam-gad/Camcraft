@@ -21,13 +21,19 @@ an earlier setup left, and the operation does not show it.
   finding on it is final, and the cuts are not simulated. On a finding, the body
   that the setup is entered with is read, and only its finding counts. So a stock
   that Setup1 faced from 60 to 58 does not hold a start at 60.
+- The body is a grid that is read at the middle of each cell, so an edge or a round
+  side that slants over a cell stands higher than the reading (up to 0.29 mm in the
+  rows of the review, with a mill of 12 mm). The uncut block alone is judged after a
+  tilted turn, for a round stock that is on its side or is turned on it, and for a
+  model stock that is not a box.
 - A body that cannot be read keeps its uncut block: too much stock is the safe side.
 - The rest chain does not stop in a setup that only a probe runs in. The block of
   that setup stands uncut, so it is read as it is. When no operation runs in an
   earlier setup, the program starts in this one, and it is judged as a job with one
   setup.
 - A block that the setup declares over the carried stock is not read as carried. A
-  start on its top is judged as before.
+  start on its top is judged as before, if it is higher than the carried one. Where
+  the two tops are equal, the carried stock is there and the start is held.
 - Only the live law changes. No stamp changes, and a path that was generated before
   is held with no new generation.
 
@@ -36,8 +42,15 @@ an earlier setup left, and the operation does not show it.
 - The law reads the stock as the setup is entered. After a face in Setup2, a later
   operation of Setup2 that starts at the old top is held. The law for a start under
   that top does the same.
-- After a tilted turn of the part, the carried body can be read some cells too
-  large. The start is then held at that larger top, which is on the safe side.
+- Where the uncut block is judged (above), a start over a stock that an earlier setup
+  faced is held up to the old top. That is the safe side.
+- A slope or a round side that a *cut* of an earlier setup made is still read at the
+  middle of the cells, also with no turn. The top can then read too low, for this
+  law and for the one of a start under the top. #9351 is about the readers of that
+  body.
+- A block that is only probed is read as the box round it. For a round bar and a
+  rotary operation that is the corner of the box, which is over the bar: a clear
+  start can be held.
 
 **Considered and dropped.**
 

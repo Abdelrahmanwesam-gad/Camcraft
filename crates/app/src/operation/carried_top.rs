@@ -3,6 +3,10 @@
 //! uncut block, which is cheap and never too low, and the body that the cuts
 //! left, which is read only where the block gives a finding.
 //!
+//! The body is a grid that is read at the middle of each cell. After a tilted
+//! turn, and where the uncut stock has a slope or a round side up, the real stock
+//! stands over that reading. The uncut block is then the only one that is judged.
+//!
 //! The declared stock of the setup is not in it: a start on the setup's own
 //! block is the choice of the user.
 //!
@@ -11,7 +15,9 @@
 
 use flecs_ecs::prelude::World;
 
-use crate::geometry::Point3;
+use crate::geometry::{Point3, transform_point};
+use crate::stock::StockShape;
+use crate::stock_sim::CarryTurn;
 
 /// An axis-aligned box, `(min, max)`.
 type Bounds = (Point3, Point3);
@@ -30,7 +36,8 @@ pub(super) enum Uncut {
     Nothing,
     /// The block of the rest chain. The cuts ahead can have made it lower.
     Block(Bounds),
-    /// Blocks that no cut of the program ahead touched: it only probes there.
+    /// Blocks that are judged as they are: no cut of the program ahead touched
+    /// them, or the body that the cuts left can read lower than it is.
     Whole(Vec<Point3>),
 }
 
@@ -48,6 +55,7 @@ impl Uncut {
 impl Carried<'_> {
     pub(super) fn uncut(&self) -> Uncut {
         match crate::rest::carried_stock_block(self.world, self.op_name, self.setup) {
+            Ok(Some((origin, block))) if self.reads_low(&origin) => Uncut::Whole(corners_of(block)),
             Ok(Some((_, block))) => Uncut::Block(block),
             // The rest chain does not stop in a setup that only a probe runs in,
             // and a refused carry has no block: the blocks as they stand.
@@ -56,6 +64,18 @@ impl Carried<'_> {
                 if points.is_empty() { Uncut::Nothing } else { Uncut::Whole(points) }
             }
         }
+    }
+
+    /// Can the body be lower than the stock that really comes in? `origin` is the
+    /// setup whose block it is cut from. A flat top is read as it is; an edge or a
+    /// round side that slants over a cell is not.
+    fn reads_low(&self, origin: &str) -> bool {
+        let Ok(turns) = crate::rest::carried_turns(self.world, self.op_name, self.setup) else { return true };
+        if turns.iter().any(|t| matches!(t, CarryTurn::Tilted(_))) {
+            return true;
+        }
+        let stays_up = turns.iter().all(|t| !t.re_read());
+        super::standing_top::upright_box(self.world, origin).is_none() && !(stays_up && is_upright_round(self.world, origin))
     }
 
     /// The corners of the stock that really comes in. A body that cannot be
@@ -70,6 +90,17 @@ impl Carried<'_> {
             }
         }
     }
+}
+
+/// Is the stock of `setup` a round bar that stands on its end? Its top is flat.
+fn is_upright_round(world: &World, setup: &str) -> bool {
+    let Some(e) = crate::setup::stock_entity(world, Some(setup)) else { return false };
+    if !matches!(crate::model::stock_def_of(world, &e), Some(StockShape::Cylinder { .. })) {
+        return false;
+    }
+    let rot = crate::model::transform_of(world, &e).unwrap_or_default().rot;
+    let up = transform_point(Point3::new(0.0, 0.0, 1.0), Point3::new(0.0, 0.0, 0.0), rot);
+    up.z.abs() >= 1.0 - 1e-12
 }
 
 fn corners_of((lo, hi): Bounds) -> Vec<Point3> {

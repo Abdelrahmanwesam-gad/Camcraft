@@ -366,6 +366,14 @@ pub fn cuts_ahead(world: &World, name: &str, setup: Option<&str>) -> bool {
     chain_of(world, name, setup, false).map_or(true, |c| c.ops().any(|a| a.cut))
 }
 
+/// #9330: the turns that the body takes on its way into the setup of `name`.
+///
+/// # Errors
+/// A refused carry.
+pub fn carried_turns(world: &World, name: &str, setup: Option<&str>) -> Result<Vec<CarryTurn>, String> {
+    Ok(chain_of(world, name, setup, false)?.segments.iter().filter_map(|s| s.turn).collect())
+}
+
 /// #6387: does the chain ahead of `name` cross a carried boundary, or does
 /// its carry refuse? Then its digest term holds more than the program
 /// ahead (the origin stock, the turns, the refusal text).
