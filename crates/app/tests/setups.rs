@@ -27,6 +27,8 @@ mod probe_carried_stock;
 #[path = "setups/own_block_path.rs"] mod own_block_path; // #9175
 #[path = "setups/own_block_way.rs"] mod own_block_way; // #9175
 #[path = "setups/own_block_copies.rs"] mod own_block_copies; // #9210
+#[path = "setups/own_block_probed.rs"] mod own_block_probed; // #9220
+#[path = "setups/own_block_copy_off.rs"] mod own_block_copy_off; // #9249
 // #6884: the finite and range laws live in the command constructors.
 #[path = "setups/finite_placement.rs"]
 mod finite_placement;
@@ -37,6 +39,7 @@ mod own_block_in_standing_stock;
 #[path = "setups/standing_stock_kinds.rs"] mod standing_stock_kinds; // #9164
 #[path = "setups/on_standing_top.rs"] mod on_standing_top; // #9272
 #[path = "setups/on_carried_top.rs"] mod on_carried_top; // #9330
+#[path = "setups/rotary_start_under_bar.rs"] mod rotary_start_under_bar; // #9329
 
 use flecs_ecs::prelude::World;
 

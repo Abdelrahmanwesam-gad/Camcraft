@@ -323,7 +323,7 @@ mod pass_start_stock;
 mod corner_relief_sim;
 mod contour_stock;
 mod job;
-pub use job::*;
+pub use job::*; mod member; pub use member::{collect_job, run_job};
 mod generate;
 pub mod body_judged;
 /// #339 slice 5: links routed over the setup's fixtures.
@@ -413,7 +413,7 @@ mod top_stock; mod contour_exit; mod contour_first_plan; mod contour_travel;
 mod tab_stock;
 mod stock_top_law;
 // #9001: the shank and the holder on a lateral rapid.
-mod rapid_stack;
+mod rapid_copies; mod rapid_stack;
 // #266: a tap judged at its thread's core.
 mod tap_core;
 pub mod tap_pair;

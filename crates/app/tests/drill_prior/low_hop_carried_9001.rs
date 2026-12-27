@@ -32,6 +32,18 @@ use super::low_hop_beside_9001::{catalog_tool, drill};
 
 type Hole = (f64, f64);
 
+// #9212: the same at each copy of a pattern folder.
+#[path = "low_hop_copies_9212.rs"]
+mod copies;
+// #9212: copies on a stock that an earlier setup cut.
+#[path = "cut_carry_copies_9212.rs"]
+mod cut_carry;
+#[path = "trim_edited_9281.rs"]
+mod trim_edited;
+// #9281: each rapid of the whole tool at each copy.
+#[path = "plunge_copies_9281.rs"]
+mod plunges;
+
 /// In front of the round: the holder is `deep` mm in it at the middle of the hop.
 fn front(deep: f64) -> [Hole; 2] {
     [(-61.0, 60.0 - deep), (61.0, 60.0 - deep)]

@@ -28,6 +28,8 @@ mod playback;
 mod indexed_play;
 // #2587: the machine at the playhead.
 mod machine_pose;
+// #9060: the tool length between the tip and the spindle nose.
+mod gauge;
 #[cfg(feature = "window")]
 mod window;
 #[cfg(feature = "window")]
@@ -87,6 +89,9 @@ pub const TOOLS: &str = "T1=10:flute=20:holder=40x50:center-cut";
 
 // #4723: the `--passive-m` flag.
 mod passive_m;
+
+// #9044: the corner smoothing words in the report.
+mod smoothing;
 
 // #5091: the `--indexed-a` flag.
 mod indexed_a;
