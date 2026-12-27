@@ -35,22 +35,21 @@ tool (`operation::tool_seed`):
   Trochoidal slot) is no step: it stays a fixed start value, and a cutter that is
   too small for it is refused by name.
 
-**Tool change (O7).** Without a driver field in the parameters, a tool change
-(`EditOperationLinks` and the page's draft, through `retargeted_params`) moves a
-number only while it is still exactly what the old tool proposed; a number that
-differs is a typed one and stays. So the percentages follow a tool change, and
-the operation file format does not change.
+**Tool change (O7).** The steps of the tool follow another tool; a typed number
+stays. The first design compared a number with what the old tool proposed. An
+operation now stores which numbers were typed: the rule is in
+`8143-typed-numbers-are-remembered.md`, and that of the speed and the feeds in
+`8151-tool-change-keeps-vc-and-fz.md`.
 
 **Saved projects.** Nothing runs on load and no generator changed: the same
-stored parameters give the same path. `GENERATOR_OUTPUT_VERSION` is not bumped,
-and no golden output changes (no golden is made through the seed chain).
+stored parameters give the same path, so `GENERATOR_OUTPUT_VERSION` is not bumped.
+One golden program changes, because its test makes its operations new
+(`multiaxis_deburr_tilthead.nc`).
 
 **Dropped.** Percent drivers stored in the parameters (a new field in every
-kind, a file format change and a page change; the "still the proposal" rule
-gives the same behaviour for the common case). Changing the Auto peck law in the
+kind and a page change). Changing the Auto peck law in the
 motion crate (it would move the path of every saved Drill with peck 0 and need
 a version bump). An arc lead that shrinks to the room (E4).
 
 **Cost to change later.** The shares are constants at the top of
-`operation/tool_seed.rs`. Drivers can replace the "still the proposal" rule
-without touching the seeds.
+`operation/tool_seed.rs`. Drivers can come without touching the seeds.
