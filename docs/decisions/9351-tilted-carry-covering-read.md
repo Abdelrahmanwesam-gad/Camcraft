@@ -30,8 +30,12 @@ issue. A first rapid 0.05 mm inside the stock then posted with no finding.
 - A path whose stock came through such a turn reads Stale one time
   (`stamp_9351`). Other paths keep their stamps.
 - #9336 moves the sides of the box out to the rim of the uncut stock. Its measure
-  of the uncut stock (`round_rim::seen`) keeps the exact read: that one ends further inside the rim, so more sides move out. The rim repairs
-  the box only. The columns that the other laws read need this change.
+  of the uncut stock (`round_rim::seen`) keeps the exact read: that one ends
+  further inside the rim, so more sides move out. The rim repairs the box only.
+  The columns that the other laws read need this change.
+- The covering columns go up to two cells past the metal. The box over them ends at
+  the rim, because no metal stands past the uncut stock. Without that limit a
+  clear rapid beside a round that is turned about Z was refused (a pin of #9336).
 
 **Considered and dropped.**
 
