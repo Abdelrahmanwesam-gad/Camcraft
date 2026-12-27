@@ -151,6 +151,23 @@ fn a_part_that_fits_into_the_first_one_is_read() {
     assert_eq!(at(-28.0, 15.0), (0, 0), "one part, and in front of it");
 }
 
+/// The same in a Setup2 that is turned by 30 degrees about Z, with a mill, and with the copies turned too. Such a turn hides no hollow.
+#[test]
+fn a_turn_about_z_changes_no_proof_of_one_part() {
+    let (sin, cos) = 30.0_f64.to_radians().sin_cos();
+    let at = |y: f64, by: f64| {
+        let mut d = forked();
+        let w = &d.world;
+        d.history.execute(w, AlignPartToSetup::angles(w, "Setup2", [0.0, 0.0, 30.0]).expect("turn"));
+        // Near the end of the part at X-45, so the disc is clear of the box round the turned part too: that box is read at the first place.
+        d.add("Op", "Mill", SrcRef::Stock, disc_at(-45.0 * cos - y * sin, -45.0 * sin + y * cos));
+        put_in_folder(&mut d, &["Op"], ([sin, -cos, 0.0], 2, by), PatternOrder::ByTool, &[]);
+        named(&d, "Op")
+    };
+    assert_eq!(at(-30.0, 15.0), (0, 0), "one part, and in front of it");
+    assert!(at(-33.0, 27.0).0 > 0, "in the web of the second part");
+}
+
 /// Row H: Setup1 cut Y5 to Y20 away through the whole height, and the drill goes down there at each copy along X. The post holds a rapid
 /// under the uncut top there in no folder too, and the copies add nothing to that.
 #[test]

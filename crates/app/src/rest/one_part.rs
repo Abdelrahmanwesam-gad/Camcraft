@@ -2,8 +2,8 @@
 //!
 //! Two blocks cannot stand in each other. So a shift that is shorter than the uncut block proves one block, as long as nothing cut
 //! it before this setup. After an earlier setup it proves nothing: the parts can be narrower. Then the part as the earlier setups left
-//! it is laid over itself with the shift, and where it meets itself it is one part. After a turn on its side or by an angle the part can
-//! have a hollow that the columns do not show, so there only a body with its exact cuts is a proof (#9331). One owner for the two readers: the program
+//! it is laid over itself with the shift, and where it meets itself it is one part. After a turn that tips the part, on its side or by an angle, it can
+//! have a hollow that the columns do not show, so there only a body with its exact cuts is a proof (#9331). A turn about Z hides none. One owner for the two readers: the program
 //! ahead (`rest::copies`) and the rapids at a copy (`operation::rapid_copies`).
 //!
 //! Provenance: our own document model of the pattern folders (#3012).
@@ -43,8 +43,8 @@ impl OnePart {
         let chain = &Chain { segments: laid };
         let min_r = chain.ops().map(|a| a.radius).fold(f64::INFINITY, f64::min);
         let body = Some(min_r).filter(|r| r.is_finite()).and_then(|r| carried_body(world, chain, r, false).ok());
-        let off_the_lattice = chain.segments.iter().filter_map(|s| s.turn.as_ref()).any(|t| !matches!(t, CarryTurn::Lattice(_)));
-        let body = body.filter(|b| !off_the_lattice || !b.is_hull());
+        let tipped = chain.segments.iter().filter_map(|s| s.turn.as_ref()).any(CarryTurn::tips);
+        let body = body.filter(|b| !tipped || !b.is_hull());
         let uncut = turned_facets(world, chain, crate::setup::effective(world, chain.origin()).as_deref());
         Self::Cut(body.zip(uncut.ok()).map(|(b, uncut)| Solid::of(&b, &uncut)))
     }
