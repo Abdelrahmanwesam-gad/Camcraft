@@ -26,6 +26,9 @@ slices; each slice adds its choices here.
   its `surface_ink`, and weak text its `text_dim`. The palette's `warning` is
   2.4:1 on the light panel, so it is not used. A test measures each text at
   4.5:1 or more in the two themes. On a selected row all text has the ink of
-  a selection.
+  a selection. A contrast does not say which colour it is, so a second test
+  holds each of these colours in the two themes.
+- **Font sizes.** Each theme takes the sizes of its own palette. The two
+  palettes have the same sizes at this revision.
 - **The ground of the 3D view** is the viewport colour of the palette, not
   the colour of a field.

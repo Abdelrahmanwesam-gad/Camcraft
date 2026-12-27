@@ -38,10 +38,11 @@ fn each_text_is_in_the_fonts_and_the_sizes_of_the_look() {
     let faces = |family: &FontFamily| ctx.fonts(|f| f.definitions().families[family].clone());
     assert_eq!(faces(&FontFamily::Proportional)[0], "plex-sans");
     assert_eq!(faces(&FontFamily::Monospace)[0], "plex-mono");
-    let t = Tokens::dark();
-    for theme in [Theme::Light, Theme::Dark] {
+    // Each theme has the sizes of its own palette.
+    for (theme, t) in [(Theme::Light, Tokens::light()), (Theme::Dark, Tokens::dark())] {
         let style = ctx.style_of(theme);
         let size = |name: TextStyle| style.text_styles[&name].size;
-        assert_eq!([size(TextStyle::Body), size(TextStyle::Monospace), size(TextStyle::Small), size(TextStyle::Heading)], [t.font_body, t.font_body, t.font_small, t.font_heading], "{theme:?}");
+        let sizes = [size(TextStyle::Body), size(TextStyle::Button), size(TextStyle::Monospace), size(TextStyle::Small), size(TextStyle::Heading)];
+        assert_eq!(sizes, [t.font_body, t.font_body, t.font_body, t.font_small, t.font_heading], "{theme:?}");
     }
 }

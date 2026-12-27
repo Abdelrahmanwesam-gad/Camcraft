@@ -3,7 +3,7 @@
 //! Provenance: our own glue over the public API of `solidcraft-theme` and
 //! `solidcraft-look`; the licence record is `RECOMMENDED.md`, #655.
 
-use egui::{Color32, Context, FontId, TextStyle, ThemePreference, Visuals};
+use egui::{Color32, Context, FontId, TextStyle, Theme, ThemePreference, Visuals};
 use solidcraft_theme::Tokens;
 
 use crate::check::report::Kind;
@@ -17,20 +17,22 @@ pub fn install(ctx: &Context) {
         solidcraft_theme::apply(ctx);
         solidcraft_look::fonts::install(ctx);
     }
-    let t = Tokens::dark();
-    ctx.all_styles_mut(|style| {
-        for (name, font) in [
-            (TextStyle::Body, FontId::proportional(t.font_body)),
-            (TextStyle::Button, FontId::proportional(t.font_body)),
-            (TextStyle::Small, FontId::proportional(t.font_small)),
-            (TextStyle::Monospace, FontId::monospace(t.font_body)),
-        ] {
-            style.text_styles.insert(name, font);
-        }
-        if let Some(heading) = style.text_styles.get_mut(&TextStyle::Heading) {
-            heading.size = t.font_heading;
-        }
-    });
+    // Each theme takes the sizes of its own palette.
+    for (theme, t) in [(Theme::Light, Tokens::light()), (Theme::Dark, Tokens::dark())] {
+        ctx.style_mut_of(theme, |style| {
+            for (name, font) in [
+                (TextStyle::Body, FontId::proportional(t.font_body)),
+                (TextStyle::Button, FontId::proportional(t.font_body)),
+                (TextStyle::Small, FontId::proportional(t.font_small)),
+                (TextStyle::Monospace, FontId::monospace(t.font_body)),
+            ] {
+                style.text_styles.insert(name, font);
+            }
+            if let Some(heading) = style.text_styles.get_mut(&TextStyle::Heading) {
+                heading.size = t.font_heading;
+            }
+        });
+    }
     // `apply` holds the window on one theme: give it back to the system.
     ctx.set_theme(ThemePreference::System);
 }

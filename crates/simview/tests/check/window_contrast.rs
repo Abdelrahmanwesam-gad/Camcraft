@@ -109,6 +109,44 @@ fn each_kind() -> Report {
     r
 }
 
+/// Whether a text starts with `head`, and each text that does is in `ink`.
+fn each_in(all: &[Painted], head: &str, ink: Color32) -> bool {
+    let mut with = all.iter().filter(|p| p.text.starts_with(head)).peekable();
+    with.peek().is_some() && with.all(|p| p.ink == ink)
+}
+
+/// #9456: a contrast of 4.5:1 does not say which colour it is. Each kind has
+/// its colour of the look, and so has each text on a selected row.
+#[test]
+fn each_kind_and_each_selected_row_is_in_its_ink_of_the_look() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let t = if theme == Theme::Dark { solidcraft_theme::Tokens::dark() } else { solidcraft_theme::Tokens::light() };
+        let plain = texts(theme, checked(each_kind()), None);
+        for (head, ink, name) in [
+            ("result: FAILED", t.form_error, "form_error"),
+            ("FAIL", t.form_error, "form_error"),
+            ("NOT JUDGED", t.surface_ink, "surface_ink"),
+            ("note", t.text_dim, "text_dim"),
+            ("PASS", t.text, "text"),
+        ] {
+            let seen: Vec<_> = plain.iter().filter(|p| p.text.starts_with(head)).map(|p| (&p.text, p.ink)).collect();
+            assert!(each_in(&plain, head, ink), "{theme:?}: {head:?} is not in {name} ({ink:?}): {seen:?}");
+        }
+        let mut unjudged = Report::default();
+        unjudged.not_judged("stock", "line 1: no stock");
+        assert!(each_in(&texts(theme, checked(unjudged), None), "result: NOT JUDGED", t.surface_ink), "{theme:?}: the result");
+        // Finding 3 is the first FAIL: its row and its NC line are selected.
+        let selected = texts(theme, checked(each_kind()), Some(3));
+        let on_row: Vec<_> = selected.iter().filter(|p| p.ground == t.accent_soft).collect();
+        for head in ["FAIL  stock  (line 3)", "line 3: the rapid", "G1 X3"] {
+            assert!(on_row.iter().any(|p| p.text.starts_with(head)), "{theme:?}: {head:?} is not on a selected row");
+        }
+        for p in on_row {
+            assert_eq!(p.ink, t.selected_ink, "{theme:?}: {:?} on a selected row", p.text);
+        }
+    }
+}
+
 #[test]
 fn each_text_of_the_window_reads_in_both_themes() {
     for theme in [Theme::Light, Theme::Dark] {
