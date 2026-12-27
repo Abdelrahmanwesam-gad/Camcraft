@@ -27,8 +27,14 @@
 //! its level section gets narrow to nothing at the top, at each angle and in a
 //! turn about the tool axis too. A ramp leaves a slanted floor. So the second
 //! bound is only for a body whose record proves that each face is level or
-//! upright (`Body::level_faced`). All other bodies take the first one: also a
-//! body with no record of its cuts, and a stock from a mesh.
+//! upright (`Body::level_faced`). All other bodies take the first one, also a
+//! body with no record of its cuts. A stock from a mesh has the proof when
+//! each facet is level or upright.
+//!
+//! The second bound also needs the exact read of the record. The column hull
+//! that stands in for it (`carry_tilt`) can miss the tip of a level face whose
+//! corner is turned in the plan view, so it takes the first bound. A mesh is
+//! read exactly in a turn about the tool axis only.
 //!
 //! In both cases that column is at most two cells from the cell of `p` along
 //! each axis. So each column takes the highest top and the lowest floor of its
@@ -68,7 +74,8 @@ impl CarriedStock {
     pub fn carry_read(self, turn: &CarryTurn, read: TiltRead) -> Result<CarriedStock, String> {
         match (turn, self) {
             (CarryTurn::Tilted(t), CarriedStock::Column(b)) if read == TiltRead::Covering => {
-                let over = b.carry_tilted(t)?.covering(cells_under(t, b.level_faced()))?;
+                let (seen, exact) = b.tilted_and_exact(t)?;
+                let over = seen.covering(cells_under(t, exact && b.level_faced()))?;
                 Ok(CarriedStock::Column(over.remember(b.memory_through(Frame::tilted(t), true))))
             }
             (_, stock) => stock.carry_through(turn),
@@ -77,7 +84,8 @@ impl CarriedStock {
 }
 
 /// The bound of the module law, in cells. `level`: each face of the body is
-/// level or upright before the turn. Only the first bound is true without it.
+/// level or upright before the turn, and the turn read them exactly. Only the
+/// first bound is true without it.
 fn cells_under(turn: &TiltTurn, level: bool) -> f64 {
     let any = 1.5_f64.sqrt();
     let cos = turn.r[2][2].abs().min(1.0);
@@ -108,7 +116,7 @@ fn records_level(h: &History) -> bool {
         tops.next().is_none_or(|first| tops.all(|z| z == first))
     };
     h.record
-        && h.mesh.is_none()
+        && h.mesh.as_ref().is_none_or(|m| upright(h.frame) && m.level_faced())
         && h.laid.is_none()
         && (h.cylinder.is_none() || upright(h.frame))
         && h.cuts.iter().all(cuts_level)

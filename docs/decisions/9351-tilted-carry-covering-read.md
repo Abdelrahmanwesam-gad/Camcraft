@@ -18,13 +18,23 @@ issue. A first rapid 0.05 mm inside the stock then posted with no finding.
   is proven level or upright. The proof is in the module text of
   `stock_sim/carry_cover.rs`.
 - The proof of level faces is the record of the cuts: only flat end mills, that
-  move level or straight down, in a block or an upright round. A cone, a ball, a
-  corner radius, a ramp, a stock from a mesh and a body with no record take the
-  first margin at each angle. A ridge between two passes of a ball or a cone has no
+  move level or straight down, in a block, an upright round, or a closed mesh with
+  only level and upright facets. A cone, a ball, a corner radius, a ramp, each other
+  mesh and a body with no record take the first margin at each angle. A ridge between two passes of a ball or a cone has no
   level face at its top. With the small margin, a first rapid up to 0.3 mm inside
   such a ridge posted at tilts of 1 to 10 degrees (found in the pre-reads of #9428).
+- The smaller margin also needs the exact read of that record. The column hull that
+  stands in for it (past the read budget, and for a mesh in a turn that slants) can
+  miss the tip of a level land whose corner is turned in the plan view. It takes the
+  first margin.
+- A mesh had the first margin always, at first. After #9373 a hop 0.05 mm over a rib
+  was then refused in a job that only turns about Z (a pin of #9373). A mesh is read
+  exactly in that turn, so its level tops are not raised now.
 - A turn about the tool axis raises nothing on a body with level faces. A quarter
   turn is not changed at all.
+- #9330 judges the uncut block for a first rapid after a tilted turn. So a first rapid
+  that is clear of the carried body, but under the top of the uncut block, is held by
+  that law. The covering read still gives the finding inside the stock, with its height.
 - The bodies that a carry keeps from before the turns still clip the result. So a
   part that is turned back is as tight as it was.
 - The covering read is for: the stock of the job (`carried_stock`), the standing

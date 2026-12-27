@@ -171,8 +171,10 @@ fn ball_pass(y: f64) -> OpParams {
 /// Setup1 cuts the whole top with a ball, 7 mm from pass to pass. Between two
 /// passes stands a ridge with flanks of 45 degrees and no level top. The passes
 /// move in steps inside one cell, so that the ridge stands at each place between
-/// two centre lines. A first rapid inside the ridge does not post, and one that
-/// is 1.2 mm over it does.
+/// two centre lines. A first rapid inside the ridge does not post, and the finding
+/// has the top of the ridge. 1.2 mm over the ridge that read is free, and only the
+/// law of #9330 holds the start: after a tilted turn it judges the uncut block. A
+/// start over that block posts.
 fn ridge_rows(deg: f64) {
     const PITCH: f64 = 7.0;
     let ridge = 61.0 - (25.0 - PITCH * PITCH / 4.0).sqrt();
@@ -183,11 +185,16 @@ fn ridge_rows(deg: f64) {
         // The highest ridge after the turn: the last one on the side that goes up.
         let y = PITCH * 3.5 + shift;
         let real = MIDDLE + y * s + (ridge - MIDDLE) * c;
-        for (over, posts) in [(-0.02, false), (-0.2, false), (1.2, true)] {
-            let world = then_faced(after(first(), [deg, 0.0]), real + over);
-            let got = post(&world);
-            if got.is_ok() != posts {
-                bad.push(format!("X {deg}, moved by {shift}: a start {over} mm from the ridge at {real}: {:?}", got.map(|_| "posts")));
+        let uncut = top_of(60.0, [deg, 0.0]);
+        assert!(uncut > real + 1.3, "the uncut block at {uncut} and the ridge at {real} are two tops");
+        let (on_ridge, on_block) = (real..real + 1.2, uncut - 1e-6..uncut + 1e-6);
+        // The start, and the top that its finding has.
+        for (start, top) in [(real - 0.02, Some(&on_ridge)), (real - 0.2, Some(&on_ridge)), (real + 1.2, Some(&on_block)), (uncut + 0.01, None)] {
+            let world = then_faced(after(first(), [deg, 0.0]), start);
+            let (tops, got) = (low_tops(&world, "Face2"), post(&world).map(|_| "posts"));
+            let right = top.map_or(tops.is_empty(), |r| !tops.is_empty() && tops.iter().all(|t| r.contains(t)));
+            if !right || got.is_ok() != top.is_none() {
+                bad.push(format!("X {deg}, moved by {shift}: a start at {start}, the ridge at {real}, the block at {uncut}: {tops:?}, {got:?}"));
             }
         }
     }

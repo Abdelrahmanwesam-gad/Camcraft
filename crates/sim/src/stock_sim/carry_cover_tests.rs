@@ -56,8 +56,28 @@ type Tip = (bool, Option<f64>, Option<f64>);
 const FLAT: Tip = (false, None, None);
 
 /// The whole block cut by one tool of 12 mm along `lines`: it keeps its record.
-fn cut(lines: &[[[f64; 3]; 2]], (ball, cone, corner): Tip) -> Body {
-    let mut made = block(0.75);
+fn cut(lines: &[[[f64; 3]; 2]], tip: Tip) -> Body {
+    cut_in(block(0.75), lines, tip)
+}
+
+/// The whole block as a stock from a mesh, with the middle of its top `up` higher.
+fn meshed(up: f64) -> Body {
+    let mut mesh = crate::geometry::cube(Point3::new(LO[0], LO[1], LO[2]), Point3::new(HI[0], HI[1], HI[2])).facets.to_vec();
+    if up > 0.0 {
+        // The top as a tent: four slanted facets in place of two level ones.
+        mesh.retain(|t| [t.a, t.b, t.c].iter().any(|p| p.z < HI[2]));
+        let tip = Point3::new(12.0, 9.0, HI[2] + up);
+        let ring = [(LO[0], LO[1]), (HI[0], LO[1]), (HI[0], HI[1]), (LO[0], HI[1])].map(|(x, y)| Point3::new(x, y, HI[2]));
+        mesh.extend((0..4).map(|i| crate::geometry::Triangle::new(ring[i], ring[(i + 1) % 4], tip)));
+    }
+    let dex = Dexel::block(LO[0], LO[1], HI[0], HI[1], HI[2] + up, 0.75).expect("block");
+    let made = Body::on_mesh(dex, &mesh);
+    assert!(made.dex.history.as_ref().is_some_and(|h| h.mesh.is_some()), "a closed mesh");
+    made
+}
+
+/// `made` cut by one tool of 12 mm along `lines`.
+fn cut_in(mut made: Body, lines: &[[[f64; 3]; 2]], (ball, cone, corner): Tip) -> Body {
     let at = |p: [f64; 3]| Point3::new(p[0], p[1], p[2]);
     let moves: Vec<Move> = lines.iter().map(|[a, b]| Move::new(MoveKind::Feed, at(*a), at(*b), Some(300.0))).collect();
     super::super::cut::simulate(&mut made.dex, &[SimOp { moves: &moves, radius: 6.0, ball, cone, corner }]).expect("the cut");
@@ -157,15 +177,37 @@ fn the_highest_edge_at_30_degrees_is_held() {
     assert!(over >= real && over < real + 0.75, "the covering read {over}, the edge {real}");
 }
 
-/// A turn about the tool axis tilts no level face: no height changes.
+/// A turn about the tool axis tilts no level face: no height changes. A stock from
+/// a mesh with level and upright facets is the same (a pin of #9373).
 #[test]
 fn a_turn_about_the_tool_axis_raises_nothing() {
     // One level pass along Y, up to the step.
     let x = STEP.0 + 6.0;
-    let made = cut(&[[[x, -8.0, STEP.1], [x, 26.0, STEP.1]]], FLAT);
-    let over = body(CarriedStock::Column(made).carry_read(&turn(about(2, 30.0)), TiltRead::Covering).expect("carry"));
-    let heights: Vec<f64> = (0..over.dex.nx * over.dex.ny).filter(|k| !over.empty_at(*k)).map(|k| over.dex.top_at(k)).collect();
-    assert!(heights.iter().all(|z| (z - HI[2]).abs() < 1e-9 || (z - STEP.1).abs() < 1e-9), "{heights:?}");
+    for made in [block(0.75), meshed(0.0)] {
+        let made = cut_in(made, &[[[x, -8.0, STEP.1], [x, 26.0, STEP.1]]], FLAT);
+        let over = body(CarriedStock::Column(made).carry_read(&turn(about(2, 30.0)), TiltRead::Covering).expect("carry"));
+        let heights: Vec<f64> = (0..over.dex.nx * over.dex.ny).filter(|k| !over.empty_at(*k)).map(|k| over.dex.top_at(k)).collect();
+        assert!(heights.iter().all(|z| (z - HI[2]).abs() < 1e-9 || (z - STEP.1).abs() < 1e-9), "{heights:?}");
+    }
+}
+
+/// The column hull stands in where the record cannot be read along a slanted line.
+/// The small bound is not proven for it, so the margin is the one for any turn,
+/// also for a body with level faces.
+#[test]
+fn the_column_hull_takes_the_bound_for_any_turn() {
+    let t = turn(about(0, 3.0));
+    let CarryTurn::Tilted(tilt) = &t else { panic!("a tilted turn") };
+    let small = 1.7071 * 3.0_f64.to_radians().tan();
+    for (made, exact, cells) in [(block(0.75), true, small), (meshed(0.0), false, 1.5_f64.sqrt())] {
+        assert!(made.level_faced());
+        let (seen, was) = made.tilted_and_exact(tilt).expect("carry");
+        assert_eq!(was, exact);
+        let top = |b: &Body| b.bounds().expect("bounds").1.z;
+        let over = body(CarriedStock::Column(made).carry_read(&t, TiltRead::Covering).expect("carry"));
+        let margin = (top(&over) - top(&seen)) / 0.75;
+        assert!((margin - cells).abs() < 1e-4, "read exactly {exact}: a margin of {margin} cells, and {cells} is right");
+    }
 }
 
 /// Turned back, the part stands no higher than it did before the tilt.
@@ -276,6 +318,9 @@ fn only_a_record_of_level_cuts_proves_level_faces() {
         ("no record", stepped(0.75), false),
         ("a dropped record", dropped, false),
         ("a pass that lies on its side", side, false),
+        ("a mesh with level and upright facets", cut_in(meshed(0.0), &[level], FLAT), true),
+        ("that mesh, cut by a ball", cut_in(meshed(0.0), &[level], (true, None, None)), false),
+        ("a mesh with a tent as its top", meshed(2.0), false),
     ];
     for (what, made, want) in rows {
         assert_eq!(made.level_faced(), want, "{what}");
