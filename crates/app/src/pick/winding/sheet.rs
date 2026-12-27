@@ -149,6 +149,23 @@ impl Held {
         Self { lo, hi: self.hi + facets }
     }
 
+    /// The counts behind all of `walls`, from the one with the largest distance on.
+    /// Facets at one place are counted together only if they are parallel: counted
+    /// one by one they permit more, so a doubt here permits more too. A body that is
+    /// thicker than `tol` never has its two walls at one place.
+    fn past_all(self, mut walls: Vec<(f64, &Triangle)>, tol: f64) -> Self {
+        walls.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+        let same = |(a, t): &(f64, &Triangle), (b, u): &(f64, &Triangle)| a - b <= tol && parallel(u, t.normal());
+        let mut held = self;
+        let mut rest = walls.as_slice();
+        while let Some(wall) = rest.first() {
+            let facets = rest.iter().take_while(|w| same(wall, w)).count().max(1);
+            held = held.past(facets);
+            rest = rest.get(facets..).unwrap_or_default();
+        }
+        held
+    }
+
     /// The counts that are in the two. One of them is odd and the other is even
     /// only when a way missed a facet, and then the two say nothing.
     fn and(self, other: Self) -> Option<Self> {
@@ -188,7 +205,10 @@ impl Mesh {
         if here.len() < 2 {
             return Reads::Closed;
         }
-        let [above, below] = [1.0, -1.0].map(|s| self.held(o, n, s));
+        let [above, below] = [1.0, -1.0].map(|s| {
+            let last = here.iter().map(|(m, _)| m.at * s).filter(|at| *at <= tol).fold(0.0, f64::max);
+            self.held(o, n, s, last)
+        });
         if above.into_iter().chain(below).any(Held::impossible) {
             return Reads::NoCount;
         }
@@ -198,7 +218,8 @@ impl Mesh {
         }
         // The count of facets is in doubt at an edge, and at the sharp edge of a body.
         let sure = here.iter().all(|(m, t)| !m.near && parallel(t, n));
-        if sure && above.past(here.len()).and(below).is_some_and(Held::impossible) {
+        let walls = here.iter().map(|(m, t)| (m.at, *t)).collect();
+        if sure && above.past_all(walls, tol).and(below).is_some_and(Held::impossible) {
             return Reads::NoCount;
         }
         Reads::Closed
@@ -207,9 +228,10 @@ impl Mesh {
     /// How many closed bodies can hold the place directly beside `o`, on the side
     /// `s` of the facet with the normal `n`? No body when a straight way leaves the
     /// mesh: the normal, the six axes, or one of four flat ways. If none leaves,
-    /// ways are read from half of the free distance along the normal: along the
-    /// facet, along the axes and on along the normal. `None` if that is in doubt.
-    fn held(&self, o: Point3, n: Point3, s: f64) -> Option<Held> {
+    /// ways are read from a place on the normal: along the facet, along the axes and
+    /// on along the normal. That place is in the middle between the next facet and
+    /// `last`, the last one of those at the start. `None` if that is in doubt.
+    fn held(&self, o: Point3, n: Point3, s: f64, last: f64) -> Option<Held> {
         let (u, w) = square_to(n);
         let up = along(Point3::ZERO, n, s);
         let flat = [(u, 1.0), (u, -1.0), (w, 1.0), (w, -1.0)]
@@ -219,14 +241,15 @@ impl Mesh {
         if straight.any(|d| self.first(o, d, n).is_none()) {
             return Some(Held::NONE);
         }
-        // A facet closer than this is at the start.
-        if free <= self.tol {
+        // A facet closer than this is at the start. The place needs room on its two sides.
+        let room = free - last;
+        if free <= self.tol || room <= 0.5 * self.tol {
             return None;
         }
         // These ways are clear of the facet at each end of the first. The corners
         // are on one point each, so a closed body has no gap for a thinner way.
-        let tol = self.tol.min(0.25 * free);
-        let turn = along(o, up, 0.5 * free);
+        let tol = self.tol.min(0.25 * room);
+        let turn = along(o, up, last + 0.5 * room);
         let half = std::f64::consts::FRAC_1_SQRT_2;
         let around = [(1.0, 0.0), (half, half), (0.0, 1.0), (-half, half), (-1.0, 0.0), (-half, -half), (0.0, -1.0), (half, -half)]
             .map(|(a, b)| along(along(Point3::ZERO, u, a), w, b));
@@ -243,8 +266,7 @@ impl Mesh {
 
     /// How many closed bodies can hold `o`, read from the outside along the way
     /// `d` from `o`? `o` is on no facet. `None` if the way passes within `tol` of
-    /// an edge. Facets at one place are counted together only if they are parallel:
-    /// counted one by one they permit more, so a doubt here permits more too.
+    /// an edge.
     fn held_along(&self, o: Point3, d: Point3, tol: f64) -> Option<Held> {
         let mut walls: Vec<(f64, &Triangle)> = Vec::new();
         for (_, t) in ray_index::facets_near(&self.tris, o, d, 2.0 * tol) {
@@ -254,16 +276,7 @@ impl Mesh {
                 _ => {}
             }
         }
-        walls.sort_by(|(a, _), (b, _)| b.total_cmp(a));
-        let same = |(a, t): &(f64, &Triangle), (b, u): &(f64, &Triangle)| a - b <= self.tol && parallel(u, t.normal());
-        let mut held = Held::NONE;
-        let mut rest = walls.as_slice();
-        while let Some(wall) = rest.first() {
-            let facets = rest.iter().take_while(|w| same(wall, w)).count().max(1);
-            held = held.past(facets);
-            rest = rest.get(facets..).unwrap_or_default();
-        }
-        Some(held)
+        Some(Held::NONE.past_all(walls, self.tol))
     }
 
     /// The distance from `o` along `d` that has no crossing; `None` if the way

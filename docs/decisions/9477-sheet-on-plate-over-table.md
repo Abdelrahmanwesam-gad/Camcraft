@@ -31,6 +31,13 @@ read. When two ways give an odd and an even count, one of them missed a facet, a
 the place is not judged. Facets at one place that are not parallel are counted one by
 one: that permits more counts, never fewer.
 
+**At one place** means not more than the tolerance (0.001 mm) apart, also for the facets
+at the start. Those can be from 0.001 mm before the place to 0.001 mm behind it, so a
+plate of 0.0015 mm about the wall of a block has its two walls there. They are counted
+as two walls. The place beside the facet is behind the last facet of the start. If the
+next facet leaves less than 0.0005 mm of room there, the place is not judged. (Found by
+the pre-read of PR #9529: two closed meshes read as open.)
+
 **Considered and dropped.**
 
 - Read each body that shares no edge with the sheet alone, and leave it out of the

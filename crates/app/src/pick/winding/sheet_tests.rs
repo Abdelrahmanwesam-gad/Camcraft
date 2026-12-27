@@ -4,6 +4,9 @@
 use crate::geometry::{Point3, Triangle, cube};
 use crate::pick::winding::open_at;
 
+#[path = "sheet_near_tests.rs"]
+mod near;
+
 const TOL: f64 = 1e-3;
 
 fn block(lo: [f64; 3], hi: [f64; 3]) -> Vec<Triangle> {
@@ -183,7 +186,7 @@ fn two_ways_with_no_count_in_common_show_a_sheet() {
     let up = Point3::new(0.0, 0.0, 1.0);
     for y in [4.0, 6.0] {
         let o = Point3::new(4.0, y, 0.0);
-        assert!(mesh.held(o, up, 1.0).is_some_and(super::Held::impossible), "Y{y}");
+        assert!(mesh.held(o, up, 1.0, 0.0).is_some_and(super::Held::impossible), "Y{y}");
         assert!(matches!(mesh.reads(o, up), super::Reads::NoCount), "Y{y}");
     }
 }
