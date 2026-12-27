@@ -106,11 +106,15 @@ pub(super) struct Job {
     pub(super) third: bool,
     /// So many of the first `cuts` run with a bull mill: no cut of it is a proof of air.
     pub(super) bull: usize,
+    /// The same for a ball mill, before the ones of the bull mill.
+    pub(super) ball: usize,
+    /// The point angle of the drill; 180 is a flat end.
+    pub(super) point: f64,
 }
 
 impl Job {
     pub(super) fn new(cutter: f64, on: &[On]) -> Self {
-        Job { on: on.to_vec(), cuts: vec![(20.0, cutter, 10.0)], cutter, turn: [0.0; 3], copies: 1, pin: None, shell: Vec::new(), third: false, bull: 0 }
+        Job { on: on.to_vec(), cuts: vec![(20.0, cutter, 10.0)], cutter, turn: [0.0; 3], copies: 1, pin: None, shell: Vec::new(), third: false, bull: 0, ball: 0, point: 118.0 }
     }
 
     /// A drill that hops at `z` from `a` to `b` in Setup2: is the hop named as a rapid
@@ -123,15 +127,18 @@ impl Job {
         h.execute(&w, SetStock::new(&w, StockShape::FromModel { source: "blank".into() }, Location::default()).expect("stock"));
         h.execute(&w, SetStockSourceOnly::new(&w, true).expect("raw stock only"));
         let d = self.cutter;
-        let thin = Tool { diameter: d, flute_len: 30.0, shank_d: d, shank_len: 30.0, holder_d: d, holder_len: 25.0, ..catalog_tool("DR-0600") };
+        let thin = Tool { diameter: d, flute_len: 30.0, shank_d: d, shank_len: 30.0, holder_d: d, holder_len: 25.0, tip_angle: self.point, ..catalog_tool("DR-0600") };
         let mill = Tool { diameter: d, shank_d: d, ..long_mill() };
-        for (name, tool) in [("Drill", thin), ("Bull", Tool { kind: ToolKind::BullNose, corner_r: 1.0, ..mill.clone() }), ("Mill", mill)] {
+        for (name, tool) in [("Drill", thin), ("Bull", Tool { kind: ToolKind::BullNose, corner_r: 1.0, ..mill.clone() }), ("Ball", Tool { kind: ToolKind::BallNose, corner_r: d / 2.0, ..mill.clone() }), ("Mill", mill)] {
             h.execute(&w, AddTool::new(&w, name, tool).expect("tool"));
         }
         h.execute(&w, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 6.0))));
         for (i, (x, width, bottom)) in self.cuts.iter().enumerate() {
             let mut p = slot(*x, *width);
-            let OpParams::Slot { a, b, bottom_z, top_z, .. } = &mut p else { panic!("a slot") };
+            let OpParams::Slot { a, b, bottom_z, top_z, floor_radius, .. } = &mut p else { panic!("a slot") };
+            if i < self.ball {
+                *floor_radius = d / 2.0;
+            }
             *bottom_z = Height::fixed(*bottom);
             *top_z = Height::fixed(self.on.iter().map(|o| o[4]).fold(30.0, f64::max));
             if *bottom > 10.0 {
@@ -139,7 +146,7 @@ impl Job {
                 (a.y, b.y) = (-50.0, 50.0);
             }
             let name = format!("Slot{}", i + 1);
-            h.execute(&w, CreateOperation::new(&w, &name, if i < self.bull { "Bull" } else { "Mill" }, SrcRef::Stock, p).expect("slot"));
+            h.execute(&w, CreateOperation::new(&w, &name, if i < self.ball { "Ball" } else if i < self.ball + self.bull { "Bull" } else { "Mill" }, SrcRef::Stock, p).expect("slot"));
             h.execute(&w, GenerateOperation::new(&w, &name).expect("slot path"));
         }
         h.execute(&w, CreateSetup::new(&w, Some("Setup2"), Some("Setup1")).expect("Setup2"));
