@@ -176,9 +176,7 @@ fn a_link_raised_beside_a_tabbed_level_still_goes_over_the_clamp_with_the_gap() 
     plant_clamp(&world, &mut h, 24.0);
     h.execute(&world, GenerateOperation::new(&world, "Contour1").expect("regenerate"));
     let after = path_of(&world);
-    for m in crossings(&after) {
-        assert!(m.from.z >= 24.0 + ROUTE_GAP - 1e-6, "over the clamp: {m:?}");
-    }
+    assert!(crossings(&after).iter().all(|m| m.from.z >= 24.0 + ROUTE_GAP - 1e-6), "over the clamp: {:?}", crossings(&after));
     assert!(after.notes.iter().any(|n| n.contains("2 link(s) raised over the workholding") && n.contains("Clamp1")), "{:?}", after.notes);
     assert!(after.is_chained());
     assert!(posting::verification_gate(&world).is_empty(), "{:?}", posting::verification_gate(&world));
