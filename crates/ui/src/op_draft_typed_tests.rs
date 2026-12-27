@@ -76,6 +76,7 @@ fn a_feed_typed_back_to_the_number_of_before_lands_as_typed() {
     state.put_speed_in_draft(Some(8000.0));
     assert_eq!(feeds(&state.op_ui.params), (2400.0, 600.0));
     type_in(&mut state, "Feed", 1200.0);
+    state.sync_ops_ui();
     let shown = (state.op_ui.spindle_rpm, state.op_ui.params.clone());
     let op = apply(&mut state);
     assert_eq!((op.spindle_rpm, op.params.clone()), shown, "what the page shows");
