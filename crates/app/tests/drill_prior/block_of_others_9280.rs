@@ -238,6 +238,19 @@ fn a_tool_that_gets_no_credit_shows_its_block_too() {
     }
 }
 
+/// The Face alone clears the first block. Copy 1 of the slot is off, so its path gets no credit, and its copy 3 shows the second block
+/// all the same: copy 2 of the drill is 18 mm under its top.
+#[test]
+fn an_operation_whose_copy_1_is_off_shows_its_block_too() {
+    for setup in ["Setup1", "Setup2"] {
+        for holder in [6.0, 14.0] {
+            let job = |slot| Between { faced: true, holder, ..Between::on(setup, slot, &[1, 2]) };
+            assert!(!drill_is_held(job(&[1])).1, "{setup}, {holder}: one block, clear");
+            assert!(drill_is_held(job(&[3])).1, "{setup}, {holder}");
+        }
+    }
+}
+
 /// With copies 1 and 2 the slot cuts each copy of the drill in the same way, and with copy 1 alone it does not.
 #[test]
 fn a_copy_of_another_folder_that_is_switched_on_makes_the_drill_stale() {
