@@ -79,8 +79,12 @@ fn judge(moves: Vec<Move>) -> Vec<Warning> {
 
 /// The verdict in a square block of half side `half`.
 fn judge_in(half: f64, moves: Vec<Move>) -> Vec<Warning> {
+    judge_on(&rect(half), moves)
+}
+
+/// The verdict in a stock with the outline `region`.
+fn judge_on(region: &Region, moves: Vec<Move>) -> Vec<Warning> {
     let p = Toolpath { moves, cycles: Vec::new(), notes: Vec::new(), comps: Vec::new(), threads: Vec::new(), probes: Vec::new(), breaks: Vec::new(), plasma: None, skipped: 0, lost: Vec::new() };
-    let region = rect(half);
     let tool = ToolGeom {
         radius: R,
         nose_radius: 0.0,
@@ -91,8 +95,8 @@ fn judge_in(half: f64, moves: Vec<Move>) -> Vec<Warning> {
         holder_len: 1.0,
     };
     let cx = VerifyContext {
-        region: &region,
-        stock: Some(&region),
+        region,
+        stock: Some(region),
         model: None,
         tool: &tool,
         cutter: None,
@@ -260,6 +264,66 @@ fn a_link_with_too_many_squares_is_refused_and_a_short_one_is_read() {
     let (w, link) = link_along_a_seam(4000.0);
     assert!(w.contains(&Warning::RapidInStock { at: link }), "over the cap: {w:?}");
     assert!(start.elapsed().as_secs() < 30, "the cap bounds the time: {:?}", start.elapsed());
+}
+
+/// A closed loop of radius `r` about (0, 0), 256 chords.
+fn round(r: f64) -> Loop {
+    let pts = (0..256).map(|k| std::f64::consts::TAU * f64::from(k) / 256.0).map(|t| Point2::new(r * t.cos(), r * t.sin()));
+    Loop::new(pts.collect()).expect("round")
+}
+
+fn region(loops: Vec<Loop>) -> Region {
+    Region::new(loops).expect("region")
+}
+
+/// One rapid at the floor in a stock that nothing has cut.
+fn held_on(stock: &Region, a: (f64, f64), b: (f64, f64)) -> bool {
+    let w = judge_on(stock, vec![at(MoveKind::Rapid, (a.0, a.1, FLOOR), (b.0, b.1, FLOOR))]);
+    w.contains(&Warning::RapidInStock { at: 0 })
+}
+
+#[test]
+fn a_low_rapid_in_open_air_inside_the_box_of_the_stock_is_clean() {
+    // #9338 pre-read: the read divided the air beside a stock that is no box
+    // until it had no squares left, and held the rapid.
+    let bar = region(vec![round(50.0)]);
+    let ring = region(vec![round(50.0), round(30.0)]);
+    let l = |x: f64, y: f64| Point2::new(x, y);
+    let bay = region(vec![Loop::new(vec![l(-50.0, -50.0), l(50.0, -50.0), l(50.0, 0.0), l(0.0, 0.0), l(0.0, 50.0), l(-50.0, 50.0)]).expect("L")]);
+    let long = region(vec![Loop::new(vec![l(-2000.0, -50.0), l(2000.0, -50.0), l(2000.0, 50.0), l(1900.0, 50.0), l(1900.0, 0.0), l(-1900.0, 0.0), l(-1900.0, 50.0), l(-2000.0, 50.0)]).expect("U")]);
+    let air = [
+        ("bar", &bar, (42.0, 42.0), (49.0, 35.0)),
+        ("ring", &ring, (-15.0, 0.0), (15.0, 0.0)),
+        ("L", &bay, (10.0, 10.0), (22.0, 10.0)),
+        ("L, the rim on the wall", &bay, (R, 10.0), (R, 40.0)),
+        ("U, the rim on the wall for 3.7 m", &long, (-1850.0, R), (1850.0, R)),
+    ];
+    for (name, stock, a, b) in air {
+        assert!(!held_on(stock, a, b), "{name}: open air");
+    }
+    // Out of a cut in the wall and on through the air of the bay.
+    for (x, held) in [(-1.0, false), (-1.0 - 0.2, true)] {
+        let mut moves = vec![
+            at(MoveKind::Plunge, (-1.0, 10.0, 26.0), (-1.0, 10.0, FLOOR)),
+            at(MoveKind::Feed, (-1.0, 10.0, FLOOR), (-1.0, 40.0, FLOOR)),
+        ];
+        moves.push(at(MoveKind::Rapid, (x, 25.0, FLOOR), (22.0, 25.0, FLOOR)));
+        let w = judge_on(&bay, moves);
+        assert_eq!(w.contains(&Warning::RapidInStock { at: 2 }), held, "out of the wall from X {x}: {w:?}");
+    }
+    // A pin of 0.06 mm between the samples of the march: only the squares find it.
+    let pin = |x: f64, y: f64| Loop::new(vec![l(x, y), l(x + 0.06, y), l(x + 0.06, y + 0.06), l(x, y + 0.06)]).expect("pin");
+    let pins = region(vec![round(50.0), round(30.0), pin(0.57, 1.23)]);
+    let solid = [
+        ("ring with a thin pin in the bore", &pins, (-15.0, 0.0), (15.0, 0.0)),
+        ("bar, 0.1 mm in the rim", &bar, (52.9, -10.0), (52.9, 10.0)),
+        ("ring, into the bore wall", &ring, (-15.0, 0.0), (27.2, 0.0)),
+        ("L, 0.1 mm in the wall", &bay, (R - 0.1, 10.0), (R - 0.1, 40.0)),
+        ("L, from the two walls at the corner", &bay, (R - 0.5, R - 0.5), (22.0, 22.0)),
+    ];
+    for (name, stock, a, b) in solid {
+        assert!(held_on(stock, a, b), "{name}: stock");
+    }
 }
 
 #[test]

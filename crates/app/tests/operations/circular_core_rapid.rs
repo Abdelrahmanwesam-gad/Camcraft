@@ -8,8 +8,10 @@
 use super::common::solid_part::{cap, circle, rect, walls};
 
 use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, SetStock, SetUnits};
+use camcraft_app::cl::MoveKind;
+use camcraft_app::drilling::Hole;
 use camcraft_app::geo2d::Point2;
-use camcraft_app::geometry::Mesh;
+use camcraft_app::geometry::{Mesh, Point3, cube};
 use camcraft_app::links::Link;
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::operation::{self, Height, OpParams, OpType, SrcRef};
@@ -241,6 +243,37 @@ fn a_ring_link_deep_under_the_top_of_the_core_is_held() {
     let held: Vec<usize> = tp.warnings.iter().filter_map(|w| if let Warning::RapidInStock { at } = w { Some(*at) } else { None }).collect();
     assert_eq!(held, [7], "{:?}", tp.warnings);
     assert!(posting::post_setup_unwritten(&world).is_err(), "it must not post");
+}
+
+/// #9338 pre-read: a hop below the top of a round bar, through the open air at a
+/// corner of its box, is clean. A hop from one corner to the next goes through
+/// the bar and is held.
+#[test]
+fn a_low_hop_through_the_air_beside_a_round_bar_is_clean() {
+    for (name, a, b, held) in [("air", (42.0, 42.0), (49.0, 35.0), false), ("bar", (42.0, 42.0), (42.0, -42.0), true)] {
+        let world = new_world();
+        let mut h = History::default();
+        // The law reads the outline of the stock for a part source.
+        h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 10.0))));
+        h.execute(&world, SetStock::new(&world, StockShape::Cylinder { diameter: 100.0, height: 20.0 }, Location::default()).expect("stock"));
+        h.execute(&world, AddTool::new(&world, "DR-0600", tool_from_catalog("DR-0600")).expect("tool"));
+        let mut drill = operation::seed_params(OpType::Drill.ordinal());
+        if let OpParams::Drill { clearance_z, retract_z, top_z, bottom_z, holes, .. } = &mut drill {
+            (*clearance_z, *retract_z) = (Height::fixed(35.0), Some(Height::fixed(12.0)));
+            (*top_z, *bottom_z) = (Height::fixed(10.0), Some(Height::fixed(4.0)));
+            *holes = [a, b]
+                .map(|(x, y)| Hole { xy: Point2::new(x, y), radius: 3.0, entry_z: 10.0, floor_z: 4.0, through: false, stepped: false })
+                .to_vec();
+        }
+        h.execute(&world, CreateOperation::new(&world, "D1", "DR-0600", SrcRef::Entity("part".into()), drill).expect("create drill"));
+        h.execute(&world, GenerateOperation::new(&world, "D1").expect("generate drill"));
+        let e = model::find_by_name(&world, "D1").expect("operation");
+        let tp = model::toolpath_of(&world, &e).expect("cached path");
+        let low = |m: &camcraft_app::cl::Move| m.kind == MoveKind::Rapid && m.from.z.max(m.to.z) < 20.0 && (m.from.y - m.to.y).abs() > 1.0;
+        assert!(tp.path.moves.iter().any(low), "{name}: the job has a sideways rapid below the top of the bar");
+        assert_eq!(tp.warnings.iter().any(|w| matches!(w, Warning::RapidInStock { .. })), held, "{name}: {:?}", tp.warnings);
+        assert_eq!(posting::post_setup_unwritten(&world).is_err(), held, "{name}: {:?}", tp.warnings);
+    }
 }
 
 /// Case 1 on a modeled plate in the same stock. The later re-reads of the rapid

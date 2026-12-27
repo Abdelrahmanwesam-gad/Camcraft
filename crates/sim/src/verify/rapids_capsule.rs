@@ -15,6 +15,9 @@
 //! wider here. At the usual 0.01 mm a core has to be wider than about 0.05 mm
 //! to be found; one that thin is a burr, not stock.
 //!
+//! Air: a square with no edge of the stock outline in it is all stock or all
+//! air, so the open air beside a round, hollow or bent stock is dropped at once.
+//!
 //! Bounded: a rapid that needs more than [`MAX_SQUARES`] squares fails closed
 //! and is convicted, as one with too many stations is. The generation job's
 //! stop flag ([`crate::stop`]) ends the read early; the job is then refused as
@@ -26,12 +29,12 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::laws::dist2_seg;
+use super::laws::{dist2_seg, dist2_segs};
 use super::probe::Cutter;
 use super::rest::{Cut, Rest};
 use super::slice_index::IndexedSlice;
 
-use crate::geo2d::Point2;
+use crate::geo2d::{Point2, Region};
 
 /// Smallest quadtree half-side, mm; keeps leaf centers dense enough to hit
 /// any core wider than `2 * MIN_HALF` while capping work on tangent seams.
@@ -118,10 +121,14 @@ pub(super) fn uncut_in_capsule(
     let root_cy = 0.5 * (y0 + y1);
     let cap_box = (Point2::new(x0, y0), Point2::new(x1, y1));
     let mut islands: HashMap<u64, Option<IslandView>> = HashMap::new();
-    let mut stack = vec![(root_cx, root_cy, root_half, local)];
+    let Some(walls) = stock_walls(stock_region, a, b, d, Point2::new(root_cx, root_cy), root_half * std::f64::consts::SQRT_2)
+    else {
+        return false;
+    };
+    let mut stack = vec![(root_cx, root_cy, root_half, local, walls)];
 
     let mut squares = 0_usize;
-    while let Some((px, py, half, chords)) = stack.pop() {
+    while let Some((px, py, half, chords, walls)) = stack.pop() {
         if squares.is_multiple_of(STOP_EVERY) && crate::stop::requested() {
             return false;
         }
@@ -140,8 +147,14 @@ pub(super) fn uncut_in_capsule(
             continue;
         }
 
+        // No wall of the stock comes into the square: it is all stock or all air.
+        let in_stock = rest.in_stock(p);
+        if !in_stock && walls.is_empty() {
+            continue;
+        }
+
         let d_seg = d2_seg.sqrt();
-        if d_seg <= d && rest.in_stock(p) {
+        if d_seg <= d && in_stock {
             let tip = low + cutter.lift_at(d_seg);
             if tip < cx.stock_top_z {
                 let cleared = highest(cuts, &chords, p, tip, r2)
@@ -191,10 +204,36 @@ pub(super) fn uncut_in_capsule(
                         .is_some_and(|c| dist2_seg(q, c.0, c.1) <= child_reach2)
                 })
                 .collect();
-            stack.push((cx_q, cy_q, child_half, child_chords));
+            let child_walls = walls_near(&walls, q, child_half * std::f64::consts::SQRT_2);
+            stack.push((cx_q, cy_q, child_half, child_chords, child_walls));
         }
     }
     false
+}
+
+/// One edge of the stock outline.
+type Wall = (Point2, Point2);
+
+/// The edges of `stock` that come into the disc of radius `reach` about `c`,
+/// or `None` where the whole capsule of radius `d` along `a -> b` is in air:
+/// no edge comes into it, and it starts outside the stock. That answer keeps a
+/// long rapid with its rim on a wall from a row of small squares.
+fn stock_walls(stock: &Region, a: Point2, b: Point2, d: f64, c: Point2, reach: f64) -> Option<Vec<Wall>> {
+    let mut all = Vec::new();
+    for lp in stock.loops() {
+        let pts = lp.points();
+        all.extend(pts.iter().copied().zip(pts.iter().copied().cycle().skip(1)));
+    }
+    if !stock.contains(a) && all.iter().all(|&(p, q)| dist2_segs(a, b, p, q) > d * d) {
+        return None;
+    }
+    Some(walls_near(&all, c, reach))
+}
+
+/// The edges of `walls` that come into the disc of radius `reach` about `c`.
+fn walls_near(walls: &[Wall], c: Point2, reach: f64) -> Vec<Wall> {
+    let reach = reach + 1e-9;
+    walls.iter().copied().filter(|&(p, q)| dist2_seg(c, p, q) <= reach * reach).collect()
 }
 
 /// The highest cut at or under `tip` that reaches `p`. It alone decides: the
@@ -221,7 +260,8 @@ fn clear_of_island(
     let entry = islands.entry(key).or_insert_with(|| {
         let slice = rest.island_slice(f, c.2, c.3)?;
         let (lo, hi) = cap_box;
-        let pad = (hi.x - lo.x).max(hi.y - lo.y);
+        // The root square is never under two smallest squares wide.
+        let pad = (hi.x - lo.x).max(hi.y - lo.y).max(8.0 * MIN_HALF);
         let mut edges = Vec::new();
         for lp in slice.region().loops() {
             let pts = lp.points();

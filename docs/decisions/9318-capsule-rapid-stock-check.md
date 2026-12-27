@@ -19,6 +19,10 @@ repair in the law finds it for each operation, not for `Circular` only.
   be wider than about 0.05 mm to be found. The march does not change.
 - **Limit of work.** A rapid that needs more than 262,144 squares is held. A
   read that did not end proves nothing, so it must not pass.
+- **Open air.** The stock can be a round bar, a ring or a casting with a bay. A
+  square outside the stock with no edge of its outline in it is air and is
+  dropped. A rapid that starts in air and meets no edge is clean at once. Without
+  this, 60 mm2 of air used up the limit of work, and a clean rapid was held.
 - **Cancel.** The read asks for the stop flag at each 256 squares. A job that is
   stopped is refused as a whole, so its result is never used as clean.
 - **One cut decides for a square.** It is the highest one that reaches the square
