@@ -17,6 +17,8 @@ mod job_shapes;
 mod linuxcnc_dialect;
 // #4124: the shipped machine files that nest their head under Z.
 mod shipped_nested;
+// #9517: a part of the generated machine model that has no body.
+mod model_bodies;
 // #3641: a `.mch` that states a URDF machine model.
 mod urdf;
 mod urdf_mill;
