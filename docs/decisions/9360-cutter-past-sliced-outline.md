@@ -38,7 +38,10 @@ change. #9358 has its own test for a stock with one section
 **Known limits.**
 
 - The distance between two samples of law (d) is as before.
-- A lying round is read to its mesh, not to its true circle (#9335).
+- This reading takes a lying round to its mesh. A declared bar is read to its true
+  round by #9335, beside this reading: a rapid that one of the two holds is held.
+- A rapid with a leaning tool that this law holds can be cleared by the second
+  read in `rapids_posed`, which reads the axis of the tool only (#9395).
 - A lateral rapid of a kind that is not read again against the program before
   it can be refused in this metal, although an earlier operation cut it. It is
   so inside the outline already.
