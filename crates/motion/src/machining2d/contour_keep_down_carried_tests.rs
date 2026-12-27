@@ -1,15 +1,18 @@
 //! #8596 regression pins: 2D Contour pass link Keep down with carried stock
 //! (`stock_top > top_z`). When `stock_top` stands over `top_z`, the first
 //! level is `top_z` itself (`levels::cut_levels_under`), so the second level
-//! (`top_z - stepdown`) must NOT skip the `cut_above` proof.
+//! (`top_z - stepdown`) must NOT skip the `cut_above` proof. A level at most
+//! one stepdown under the raw stock needs none: a whole-model ring of a later
+//! depth band can start there, under Top Z (`contour_whole_reach`).
 //! Provenance: our own height-grid reading of the issue's pocket+island case.
 
 use super::{UNCUT_ABOVE, cut_above};
 use crate::approach::KEEP_DOWN_DIVE_REFUSAL;
-use crate::cl::MoveKind;
+use crate::cl::{MoveKind, Toolpath};
 use crate::geo2d::{Loop, Point2, Region};
+use crate::geometry::{Point3, Triangle, slice::slice};
 use crate::links::{Link, Links};
-use crate::machining2d::{ContourParams, Lead, Side, contour};
+use crate::machining2d::{ContourParams, Lead, Side, contour, contour_whole_bodies};
 use crate::machining3d::Entry3D;
 
 const PITCH: f64 = 0.5;
@@ -66,8 +69,14 @@ fn params(carried: f64, stepdown: f64, entry: Entry3D, transition: Option<Entry3
 fn deepest_below_top(p: &ContourParams) -> (usize, f64, bool) {
     let tp = contour(&pocket_with_island(), p).expect("contour");
     let refused = tp.notes.iter().any(|n| n.starts_with(KEEP_DOWN_DIVE_REFUSAL));
-    let lo = -30.0;
-    let n = ((60.0 / PITCH).ceil() as usize) + 1;
+    let (at, deep) = deepest(&tp, p, 30.0);
+    (at, deep, refused)
+}
+
+/// The move and the depth of that engagement, on a grid to `half` each way.
+fn deepest(tp: &Toolpath, p: &ContourParams, half: f64) -> (usize, f64) {
+    let lo = -half;
+    let n = ((2.0 * half / PITCH).ceil() as usize) + 1;
     let top = p.entry_top();
     let mut h = vec![top; n * n];
     let r = p.tool_diameter * 0.5 - 0.05;
@@ -99,7 +108,7 @@ fn deepest_below_top(p: &ContourParams) -> (usize, f64, bool) {
             }
         }
     }
-    (worst.0, worst.1, refused)
+    worst
 }
 
 #[test]
@@ -135,4 +144,65 @@ fn keep_down_second_level_under_carried_stock_never_cuts_deeper_than_one_stepdow
             "expected lift note or refusal"
         );
     }
+}
+
+#[test]
+fn cut_above_reads_the_top_of_the_raw_stock_by_each_value_that_states_it() {
+    let (a, e) = (Point2::new(0.1, -22.0), Point2::new(-7.9, -8.0));
+    // Top Z 0, stepdown 3, 1 mm carried: Z -2 is one stepdown under the stock.
+    for (stock_top, material_top) in [(Some(1.0), Some(1.0)), (Some(1.0), None)] {
+        let mut p = params(1.0, 3.0, Entry3D::Ramp, None, 0.1);
+        (p.links.approach.stock_top, p.links.approach.material_top) = (stock_top, material_top);
+        assert!(cut_above(&p, &[], a, e, -2.0), "{stock_top:?} {material_top:?}: 3 mm of stock");
+        assert!(!cut_above(&p, &[], a, e, -2.01), "{stock_top:?} {material_top:?}: 3.01 mm of stock");
+    }
+    // The higher value counts: 5 mm carried, one of the two values low or not there.
+    for (stock_top, material_top) in [(Some(5.0), None), (Some(5.0), Some(0.5)), (Some(0.5), Some(5.0))] {
+        let mut p = params(5.0, 3.0, Entry3D::Ramp, None, 0.1);
+        (p.links.approach.stock_top, p.links.approach.material_top) = (stock_top, material_top);
+        assert!(!cut_above(&p, &[], a, e, -2.0), "{stock_top:?} {material_top:?}: 7 mm of stock");
+    }
+}
+
+/// A square stem (half side `h`, Z 0 to 15) on a square foot (to Z 10) at `c`.
+fn stem_on_foot(c: (f64, f64), h: f64, foot: f64) -> Vec<Triangle> {
+    let sq = |h: f64, z: f64| [(-h, -h), (h, -h), (h, h), (-h, h)].map(|(x, y)| Point3::new(c.0 + x, c.1 + y, z));
+    let mut f = Vec::new();
+    let mut quad = |q: [Point3; 4]| f.extend([Triangle::new(q[0], q[1], q[2]), Triangle::new(q[0], q[2], q[3])]);
+    let (b, ledge, neck, top) = (sq(foot, 0.0), sq(foot, 10.0), sq(h, 10.0), sq(h, 15.0));
+    quad([b[0], b[3], b[2], b[1]]);
+    for (lo, hi) in [(b, ledge), (ledge, neck), (neck, top)] {
+        (0..4).for_each(|i| quad([lo[i], lo[(i + 1) % 4], hi[(i + 1) % 4], hi[i]]));
+    }
+    quad(top);
+    f
+}
+
+#[test]
+fn keep_down_links_the_rings_that_a_whole_model_starts_one_stepdown_under_the_stock() {
+    // Top Z 15, stock to 17, stepdown 3: the rings of the two feet start at
+    // Z 14, not on a level of the ladder, and no level above them cut.
+    let mut facets = stem_on_foot((0.0, 0.0), 5.0, 10.0);
+    let n = facets.len();
+    facets.extend(stem_on_foot((-30.0, -11.0), 5.0, 10.0));
+    let bodies = [0..n, n..facets.len()];
+    let top = slice(&facets, 15.0 - 1e-3).expect("section");
+    let mut p = params(2.0, 3.0, Entry3D::Plunge, None, 2.0);
+    (p.side, p.top_z, p.bottom_z, p.clearance_z, p.retract_z) = (Side::Outside, 15.0, 0.0, 30.0, 20.0);
+    (p.links.approach.stock_top, p.links.approach.material_top) = (Some(17.0), Some(17.0));
+    let tp = contour_whole_bodies(&top, &facets, &bodies, &p).expect("no refusal");
+    // The link crosses the gap between the feet (X -20 to -10) at Z 14.
+    let link = |z: f64| {
+        tp.moves.iter().any(|m| {
+            m.kind == MoveKind::Feed
+                && (m.from.z - z).abs() < 1e-6
+                && (m.to.z - z).abs() < 1e-6
+                && m.from.x.min(m.to.x) < -15.0
+                && m.from.x.max(m.to.x) > -15.0
+                && (m.from.x - m.to.x).abs() > 1.0
+        })
+    };
+    assert!(link(14.0), "the link at Z 14 stays down");
+    let (at, deep) = deepest(&tp, &p, 50.0);
+    assert!(deep <= p.stepdown + 0.05, "move {at} cuts {deep:.3} mm deep");
 }

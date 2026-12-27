@@ -1,8 +1,9 @@
 //! #8368: the depth law of a 2D Contour keep-down pass link. A ring-to-ring
 //! feed at a level stays down only where the stock above it is at most one
-//! stepdown thick: on the path's first level (the drop from the entry top,
-//! with any stock carried above Top Z), or where a level above already fed
-//! the same way within one stepdown. Elsewhere the level above lifted on
+//! stepdown thick: on the path's first level (Top Z itself with stock
+//! carried over it, else one stepdown under it), where the raw stock is no
+//! thicker than that, or where a level above already fed the same way
+//! within one stepdown. Elsewhere the level above lifted on
 //! that way (or took another one), the stock there stands at full height,
 //! and the link lifts and dives at the next ring's lead-in `e2`, whose
 //! column the level above opened (`lifted_dive`). Provenance: our own law
@@ -29,16 +30,10 @@ const SLACK: f64 = 1e-6;
 /// stepdown thick? `moves` is the path so far.
 pub(super) fn cut_above(p: &ContourParams, moves: &[Move], a: Point2, e: Point2, z: f64) -> bool {
     let step = p.stepdown + SLACK;
-    // The path's first level: Top Z when stock stands over it (#2004, #8596),
-    // else one stepdown under Top Z (any carried material_top above Top Z
-    // is cut by that first level too, #8368).
-    let span = (p.top_z - p.bottom_z).max(0.0);
-    let first = if super::levels::stock_over(p.top_z, p.links.approach.stock_top, span * 1e-9) {
-        p.top_z
-    } else {
-        p.top_z - p.stepdown
-    };
-    if z >= first - SLACK {
+    // The first level: Top Z itself with stock carried over it (#8596). And
+    // a level at most one stepdown under the top of that stock: a ring of a
+    // later depth band can start there, under Top Z (`upper_levels`).
+    if z >= p.first_cut_z() - SLACK || p.raw_stock_top() - z <= step {
         return true;
     }
     let near = |q: Point3, r: Point2| (q.x - r.x).hypot(q.y - r.y) <= SAME;
