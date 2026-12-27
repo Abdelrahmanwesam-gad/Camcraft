@@ -52,6 +52,9 @@ an earlier setup left, and the operation does not show it.
   middle of the cells, also with no turn. The top can then read too low, for this
   law and for the one of a start under the top. #9351 is about the readers of that
   body.
+- Half a cell is enough for a wall along an axis. Where two cuts leave a corner that
+  is sharp in the plan view, the cells can end more than half a cell before its tip,
+  so a leaned plane or a rotary kind can still read that tip too short.
 - A block that is only probed is read as the box round it. For a round bar and a
   rotary operation that is the corner of the box, which is over the bar: a clear
   start can be held.

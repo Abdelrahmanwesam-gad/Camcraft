@@ -197,12 +197,13 @@ fn a_start_inside_a_faced_stock_after_a_tilted_turn_is_held() {
 /// Setup1 is faced to 58.1, which is between two cells of 0.25, and Setup2 has the
 /// part on its side. The faced top is then a side at Y-33.1, and the cells end at
 /// Y-33. A 3+2 plane that leans to it reads that side: the start on the real top is
-/// held, and so is one 0.05 inside. The other lean reads the uncut side.
+/// held, and so is one 0.05 inside. The other lean reads the uncut side: the bottom
+/// of the block, which is at Y25 after the turn about the middle of the part (Z25).
 #[test]
 fn a_leaned_plane_reads_the_whole_side_that_a_cut_left() {
     for a_deg in [45.0, -45.0] {
         let f = TiltedFrame::from_angles(Point3::ZERO, a_deg, 0.0).expect("frame");
-        let top = [(-33.1, 55.0), (30.0, 55.0)].map(|(y, z)| f.z_local(Point3::new(0.0, y, z))).into_iter().fold(f64::NEG_INFINITY, f64::max);
+        let top = [(-33.1, 55.0), (25.0, 55.0)].map(|(y, z)| f.z_local(Point3::new(0.0, y, z))).into_iter().fold(f64::NEG_INFINITY, f64::max);
         for (over, held) in [(-0.05, true), (0.0, true), (0.05, false)] {
             let (world, mut h) = carried_from(BLOCK, Some(58.1));
             h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [90.0, 0.0, 0.0]).expect("on its side"));
