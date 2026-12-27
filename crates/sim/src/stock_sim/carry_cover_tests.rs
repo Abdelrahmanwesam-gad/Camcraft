@@ -72,16 +72,19 @@ fn body(stock: CarriedStock) -> Body {
 }
 
 /// How far the worst of `points` stands outside the column of its cell, over
-/// its top or under its floor; infinite where the column holds nothing.
+/// its top or under its floor, or past the last column; infinite where the
+/// column holds nothing.
 fn outside(body: &Body, t: &CarryTurn, points: &[Point3]) -> f64 {
     let d = &body.dex;
     let cell = |v: f64, o: f64, n: usize| (((v - o) / d.cell).floor().max(0.0) as usize).min(n - 1);
+    let past = |v: f64, o: f64, n: usize| (o - v).max(v - (o + n as f64 * d.cell));
     points
         .iter()
         .map(|p| t.apply(*p))
         .map(|p| {
             let k = cell(p.x, d.x0, d.nx) + cell(p.y, d.y0, d.ny) * d.nx;
-            if body.empty_at(k) { f64::INFINITY } else { (p.z - d.top_at(k)).max(body.floor_at(k) - p.z) }
+            let wide = past(p.x, d.x0, d.nx).max(past(p.y, d.y0, d.ny));
+            if body.empty_at(k) { f64::INFINITY } else { (p.z - d.top_at(k)).max(body.floor_at(k) - p.z).max(wide) }
         })
         .fold(f64::NEG_INFINITY, f64::max)
 }
