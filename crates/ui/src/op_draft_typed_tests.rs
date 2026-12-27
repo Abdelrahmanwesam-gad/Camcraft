@@ -79,7 +79,7 @@ fn a_feed_typed_back_to_the_number_of_before_lands_as_typed() {
     let shown = (state.op_ui.spindle_rpm, state.op_ui.params.clone());
     let op = apply(&mut state);
     assert_eq!((op.spindle_rpm, op.params.clone()), shown, "what the page shows");
-    assert_eq!((op.spindle_rpm, feeds(&op.params)), (Some(8000.0), (1200.0, 600.0)));
+    assert_eq!((op.spindle_rpm, feeds(&op.params)), (Some(8000.0), (1200.0, 300.0)));
     assert_eq!((op.origins.of(Number::Feed), op.origins.of(Number::Plunge)), (Origin::Typed, Origin::Given));
 }
 
@@ -255,4 +255,86 @@ fn a_typed_feed_never_goes_over_what_was_typed() {
     type_in(&mut state, "Feed", 700.0);
     state.put_tool_in_draft("T");
     assert_eq!(feeds(&state.op_ui.params).0, 700.0, "typed on two teeth, and never over it");
+}
+
+/// The plunge feed that nobody typed goes with the feed that is typed on the page, before
+/// Apply and up and down: a quarter of it, and never more than the tool gives. What was
+/// typed itself stands.
+#[test]
+fn the_plunge_feed_follows_the_typed_feed_on_the_page() {
+    let mut state = page(OpType::Pocket, &[("T", mill(10.0, 4, 5800.0, 3000.0)), ("U", mill(10.0, 4, 5800.0, 1000.0))]);
+    for (feed, plunge) in [(200.0, 50.0), (1002.0, 250.0), (8000.0, 750.0), (203.0, 50.0)] {
+        type_in(&mut state, "Feed", feed);
+        state.sync_ops_ui();
+        assert_eq!(feeds(&state.op_ui.params), (feed, plunge));
+    }
+    state.put_tool_in_draft("U");
+    assert_eq!(feeds(&state.op_ui.params), (203.0, 50.0), "another tool");
+    state.put_tool_in_draft("T");
+    let op = apply(&mut state);
+    assert_eq!((feeds(&op.params), op.origins.of(Number::Plunge)), ((203.0, 50.0), Origin::Given), "what the page shows");
+    // The document has F203 and 50 now: the page goes up with a higher number, and Esc back.
+    type_in(&mut state, "Feed", 1000.0);
+    state.sync_ops_ui();
+    assert_eq!(feeds(&state.op_ui.params), (1000.0, 250.0));
+    state.discard_page_edits();
+    assert_eq!(feeds(&state.op_ui.params), (203.0, 50.0));
+    let OpParams::Pocket { plunge_feed, .. } = &mut *state.op_ui.by_user() else { panic!("a pocket") };
+    *plunge_feed = 600.0;
+    type_in(&mut state, "Feed", 100.0);
+    state.sync_ops_ui();
+    assert_eq!(feeds(&apply(&mut state).params), (100.0, 600.0), "typed");
+    state.history.undo(&state.world);
+    assert_eq!(feeds(&live(&state, "Op").params), (203.0, 50.0));
+}
+
+/// A number that is typed after Apply was clicked, and before the document has it, is an
+/// edit of the page, and it is the user's.
+#[test]
+fn a_number_typed_after_apply_was_sent_stays() {
+    let mut state = page(OpType::Pocket, &[("T", mill(10.0, 4, 4000.0, 1200.0)), ("U", mill(10.0, 4, 4000.0, 3000.0))]);
+    type_in(&mut state, "Feed", 1100.0);
+    state.apply_operation_params("Op");
+    type_in(&mut state, "Feed", 900.0);
+    state.drain_actions();
+    state.sync_ops_ui();
+    assert_eq!((feeds(&live(&state, "Op").params).0, feeds(&state.op_ui.params).0), (1100.0, 900.0));
+    state.put_tool_in_draft("U");
+    assert_eq!(feeds(&state.op_ui.params).0, 900.0, "it does not follow the tool");
+    state.put_tool_in_draft("T");
+    let op = apply(&mut state);
+    assert_eq!((feeds(&op.params).0, op.origins.of(Number::Feed)), (900.0, Origin::Typed));
+}
+
+/// The feed that stands, typed for a lower speed: Apply stores it as the page shows it, and
+/// does not take it down with the speed again.
+#[test]
+fn apply_stores_the_feed_that_was_typed_for_the_speed_of_the_page() {
+    let mut state = page(OpType::Pocket, &[("T", mill(10.0, 4, 4000.0, 1200.0))]);
+    state.put_speed_in_draft(Some(2000.0));
+    assert_eq!(feeds(&state.op_ui.params).0, 600.0);
+    type_in(&mut state, "Feed", 1200.0);
+    state.sync_ops_ui();
+    let shown = feeds(&state.op_ui.params);
+    assert_eq!(shown, (1200.0, 150.0), "the tool gives 150 at S2000");
+    let op = apply(&mut state);
+    assert_eq!((op.spindle_rpm, feeds(&op.params)), (Some(2000.0), shown));
+}
+
+/// The page says beside the cutting data what the tool gives more, so the line on a change of
+/// the material does not say it again.
+#[test]
+fn the_line_on_a_material_does_not_say_what_the_tool_gives_more() {
+    let steel = Some(camcraft_app::tools::WorkMaterial::MildSteel);
+    let rows = vec![camcraft_app::tool_cutting_rows::CuttingRow::plain(steel, 6000.0, 1800.0)];
+    let mut state = page(OpType::Pocket, &[("T", Tool { cutting: rows, ..mill(10.0, 4, 4000.0, 1200.0) })]);
+    type_in(&mut state, "Feed", 1000.0);
+    apply(&mut state);
+    state.pending.push_back(crate::state::CommandKind::SetStockMaterial(steel));
+    state.drain_actions();
+    state.sync_ops_ui();
+    assert!(state.status.contains("the tool gives 6000 rpm"), "{}", *state.status);
+    assert!(state.kept_words().is_none_or(|w| !w.contains("the tool gives")), "{:?}", state.kept_words());
+    let op = live(&state, "Op");
+    assert!(state.feed_notes("Op", &op).iter().any(|w| w.contains("the tool gives 6000 rpm")));
 }

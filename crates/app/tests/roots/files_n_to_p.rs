@@ -16,6 +16,8 @@ mod f0_neighbour_law;
 mod f0_never_up;
 #[path = "../number_doors.rs"]
 mod f0_number_doors;
+#[path = "../number_shares.rs"]
+mod f0_number_shares;
 #[path = "../obj_vertex_records.rs"]
 mod f0_obj_vertex_records;
 #[path = "../one_wcs.rs"]
