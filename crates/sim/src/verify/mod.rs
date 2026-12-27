@@ -270,6 +270,7 @@ mod probe;
 #[cfg(test)]
 mod probe_meridian_tests;
 mod rapids;
+mod rapids_capsule;
 // #9001: the shank and the holder on a lateral rapid.
 mod rapid_shadow; mod rapid_stack; mod sliced_stock; pub use sliced_stock::outline_is_exact; // #9360: metal that the outline misses
 mod rapids_posed;
@@ -358,8 +359,8 @@ mod undercut;
 // #3679: the feed plunge depth law (d3).
 mod plunge_depth;
 // #5681: law (d4), descents into thin stock the prism footprint misses.
-mod thin_stock;
-pub use thin_stock::ThinStock;
+mod thin_stock; mod plunge_there;
+pub use {thin_stock::ThinStock, plunge_there::{PlungesThere, StockThere, feeds_straight_down}};
 // #5447: the ramp limit law (d5).
 mod ramp_limit;
 mod upright;
