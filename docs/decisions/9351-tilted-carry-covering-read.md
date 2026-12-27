@@ -29,6 +29,10 @@ issue. A first rapid 0.05 mm inside the stock then posted with no finding.
   itself where the part does not.
 - A path whose stock came through such a turn reads Stale one time
   (`stamp_9351`). Other paths keep their stamps.
+- Stacked on #9336, which moves the sides of the box out to the rim of the uncut
+  stock. Its measure of the uncut stock (`round_rim::seen`) keeps the exact read:
+  that one ends further inside the rim, so more sides move out. The rim repairs
+  the box only. The columns that the other laws read need this change.
 
 **Considered and dropped.**
 
