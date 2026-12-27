@@ -41,8 +41,13 @@ issue. A first rapid 0.05 mm inside the stock then posted with no finding.
 - A finer grid. It makes the error smaller, and not zero.
 
 **Limits.** A web that is thinner than 1.42 cells can fall between the centre
-lines, as it can before the turn. A start that is less than about one cell over a
-tilted stock can now be held when it is clear. The finding names the height.
+lines, as it can before the turn. A start that is clear, but close over a tilted
+stock, can now be held. On a slanted face the read is up to `3.71 * tan(tilt)`
+cells over the stock (2.1 cells at 30 degrees), and up to `2 * tan(tilt) + 1.22`
+cells where the margin for any turn applies. An example: the drill of #5435 at 30
+degrees had its R plane 0.57 mm over the stock, with a cell of 0.25 mm. It is now
+refused by 0.04 mm. Its test now has the R plane 0.3 mm higher. The finding names
+the height.
 
 **Cost to change.** Small: the bound is in one module, and each reader names its
 read at one call.

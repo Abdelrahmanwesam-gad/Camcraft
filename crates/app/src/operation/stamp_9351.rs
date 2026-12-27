@@ -18,8 +18,9 @@ use crate::stock_sim::carry::{Entry, entry};
 fn applies(world: &World, setup: Option<&str>) -> bool {
     let names = crate::setup::names(world);
     let Some(setup) = crate::setup::effective(world, setup) else { return false };
-    let at = names.iter().position(|n| *n == setup).unwrap_or(0);
-    names[..=at.min(names.len().saturating_sub(1))]
+    // A setup that is not in the document (#8206 refuses it) is entered through nothing.
+    let Some(ahead) = names.iter().position(|n| *n == setup).and_then(|at| names.get(..=at)) else { return false };
+    ahead
         .windows(2)
         .rev()
         .map(|w| entry(world, Some(&w[0]), Some(&w[1])))
@@ -92,5 +93,13 @@ mod tests {
         assert!(!stale(30.0, StockSource::FromPrevious, "Setup1"), "Setup1 stands before the turn");
         assert!(!stale(90.0, StockSource::FromPrevious, "Setup2"), "a quarter turn is read as before");
         assert!(!stale(30.0, StockSource::Own, "Setup2"), "a new block is carried through nothing");
+    }
+
+    /// An opened project can name a setup that it does not hold (#8206).
+    #[test]
+    fn a_setup_that_is_not_in_the_document_is_no_panic() {
+        assert!(!stale(30.0, StockSource::FromPrevious, "Gone"), "with other setups");
+        let bare = crate::world::new_world();
+        assert!(!applies(&bare, Some("Gone")), "with no setup at all");
     }
 }
