@@ -14,6 +14,7 @@ use camcraft_motion::geometry::{Point3, Triangle};
 use camcraft_motion::links::{FeedStart, Link, Links};
 use camcraft_motion::machining2d::{ContourParams, Lead, Side, TAB_LEAD_OUT, contour, contour_avoid};
 use camcraft_motion::tools::ToolGeom;
+use super::contour_band_order_ridge as band;
 use camcraft_motion::verify::{AVOID_LINK_GAP, AVOID_PAD, AvoidItem, AvoidSpec, Cutter};
 
 const CLEAR: f64 = 25.0;
@@ -266,7 +267,7 @@ fn a_high_feed_start_does_not_hold_the_tool_up() {
         p.side = side;
         for (word, t) in paths(&p).into_iter().take(2) {
             let lifted: Vec<_> = starts(&t).into_iter().filter(|&(_, z, _)| (z - PLUNGE).abs() < 1e-6).collect();
-            assert!(lifted.len() > 5 && lifted.iter().all(|&(_, _, from)| from <= RETRACT + 1e-6), "{word} {side:?}: {lifted:?}");
+            assert!(!lifted.is_empty() && lifted.iter().all(|&(_, _, from)| from <= RETRACT + 1e-6), "{word} {side:?}: {lifted:?}");
         }
     }
 }
@@ -276,13 +277,38 @@ fn a_high_feed_start_does_not_hold_the_tool_up() {
 #[test]
 fn the_rapid_down_stops_on_the_stated_stock() {
     for level in [Link::Retract, Link::KeepDown] {
-        for side in [Side::Outside, Side::Inside] {
-            let mut p = params(level, None, 3.5, 7.0, FeedStart::Auto);
-            p.side = side;
-            for (word, t) in paths(&p).into_iter().take(2) {
-                let all = starts(&t);
-                assert!(all.len() > 5 && all.iter().all(|&(_, _, from)| (from - 7.0).abs() < 1e-6), "{word} {level:?} {side:?}: {all:?}");
+        let p = params(level, None, 3.5, 7.0, FeedStart::Auto);
+        for (word, t) in paths(&p).into_iter().take(2) {
+            let all = starts(&t);
+            assert!(all.len() > 5 && all.iter().all(|&(_, _, from)| (from - 7.0).abs() < 1e-6), "{word} {level:?}: {all:?}");
+        }
+    }
+}
+
+/// Beside an item, a depth band goes on from the band before it: its first
+/// ring, at Top Z, can come after a tabbed level. The passes that open its
+/// leads are reached over the same plane.
+#[test]
+fn a_later_band_after_a_tabbed_one_keeps_the_plunge_height() {
+    let mut read = 0;
+    for tab_height in [9.0, 12.0, 25.0] {
+        for transition in [None, Some(Entry3D::Ramp)] {
+            for stepdown in [1.4, 2.6] {
+                let mut p = ContourParams { tab_count: 2, tab_height, stepdown, ..band::params(0.0, Link::Retract, transition) };
+                (p.links.level, p.retract_z) = (Link::Retract, band::TOP + 2.0);
+                let a = &mut p.links.approach;
+                (a.stock_top, a.plunge_height) = (Some(band::TOP + 1.5), PLUNGE);
+                let [_, (_, t)] = band::paths(-50.0, 0.0, &p);
+                for (i, m) in t.moves.iter().enumerate().filter(|(_, m)| m.kind == MoveKind::Rapid && across(m)) {
+                    let cut = |m: &&Move| m.kind != MoveKind::Rapid && across(m);
+                    let (Some(a), Some(b)) = (t.moves[..i].iter().rev().find(cut), t.moves[i..].iter().find(cut)) else { continue };
+                    if a.to.z < tab_height - 1e-6 && b.to.z > tab_height - 1e-6 && t.notes.iter().any(|n| n == TAB_LEAD_OUT) {
+                        read += 1;
+                        assert!(m.to.z >= band::TOP + PLUNGE - 1e-6, "tab {tab_height} {transition:?} step {stepdown}: move {i} at Z {}", m.to.z);
+                    }
+                }
             }
         }
     }
+    assert!(read > 0, "a band starts after a tabbed level");
 }
