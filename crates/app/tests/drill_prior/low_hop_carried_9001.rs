@@ -38,6 +38,9 @@ mod copies;
 // #9212: copies on a stock that an earlier setup cut.
 #[path = "cut_carry_copies_9212.rs"]
 mod cut_carry;
+// #9350: a stock that does not stand square to the tool.
+#[path = "low_hop_leaning_9350.rs"]
+mod leaning;
 #[path = "trim_edited_9281.rs"]
 mod trim_edited;
 // #9281: each rapid of the whole tool at each copy.
@@ -60,11 +63,17 @@ fn corner(side: f64) -> [Hole; 2] {
 /// The findings, the hop, and what the post says. The drill reads the part: on
 /// the Stock it has no outline, and each low rapid is named for its cutter.
 fn hop(d: &mut Doc, holes: [Hole; 2]) -> (Vec<Warning>, usize, Result<(), String>) {
+    hop_from(d, holes, 55.0)
+}
+
+/// The same with the first and the last rapid at Z`clearance`.
+fn hop_from(d: &mut Doc, holes: [Hole; 2], clearance: f64) -> (Vec<Warning>, usize, Result<(), String>) {
     let w = &d.world;
     let tool = Tool { diameter: 6.0, flute_len: 8.0, shank_d: 6.0, shank_len: 4.0, holder_d: 20.0, holder_len: 25.0, ..catalog_tool("DR-0600") };
     d.history.execute(w, AddTool::new(w, "Drill", tool).expect("tool"));
     let mut params = drill(0.0, 12.0, 3.0);
-    if let OpParams::Drill { holes: at, .. } = &mut params {
+    if let OpParams::Drill { holes: at, clearance_z, .. } = &mut params {
+        *clearance_z = Height::fixed(clearance);
         for (hole, (x, y)) in at.iter_mut().zip(holes) {
             hole.xy = Point2::new(x, y);
         }
@@ -80,7 +89,10 @@ fn hop(d: &mut Doc, holes: [Hole; 2]) -> (Vec<Warning>, usize, Result<(), String
 
 /// The hop alone is named, and the post refuses it.
 fn refused(what: &str, mut d: Doc, holes: [Hole; 2]) {
-    let (warns, link, posted) = hop(&mut d, holes);
+    is_refused(what, hop(&mut d, holes));
+}
+
+fn is_refused(what: &str, (warns, link, posted): (Vec<Warning>, usize, Result<(), String>)) {
     assert_eq!(warns, vec![Warning::ShankHit { at: link, part: false, point: None, short_mm: 0.0 }], "{what}");
     assert!(posted.is_err_and(|e| e.contains(&format!("shank/holder at move {link}"))), "{what}");
 }

@@ -271,7 +271,7 @@ mod probe;
 mod probe_meridian_tests;
 mod rapids;
 // #9001: the shank and the holder on a lateral rapid.
-mod rapid_stack;
+mod rapid_shadow; mod rapid_stack;
 mod rapids_posed;
 mod rapids_radial;
 mod reach;
