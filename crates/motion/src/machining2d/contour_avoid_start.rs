@@ -310,7 +310,7 @@ fn step_down(
             rzi: usize::from(prev.is_some()),
             shallow: c.arm == Entry3D::Helix && p.entry != Entry3D::Helix,
             traverse: Some(plane),
-            carried_lift: None,
+            carried_lift: (sink.prev_dropped_out && !sink.first_entry && prev.is_none()).then(|| super::tab_leads::carried_safe_z(p)),
         };
         engage_level(b, eng, &step, c.lead, c.walk, &mut sink.said, arc);
         sink.first_entry = false;
