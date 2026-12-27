@@ -51,7 +51,8 @@ the corners of a box are. A round that comes from a setup before with a cut ther
 is judged as a box over its grid (#9336). A rapid down that is in the round by
 less than one cell diagonal is held also where a cut ahead opened that place, if
 the cut is not wider than the tool by about one and a half diagonals (#9337). The
-laws for a feed and for the shank and the holder read the mesh as before (#9258).
+same is true at each depth where the centre of the tool is past an end of the bar,
+or less than one diagonal in from it. This is on the safe side. The laws for a feed and for the shank and the holder read the mesh as before (#9258).
 A rapid with a leaning tool that law (d) holds is read again by `rapids_posed`,
 where the operation has a model. That reading takes the axis of the tool and the
 outline of the mesh, not the bar, so it can clear a contact of the rim.
