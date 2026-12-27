@@ -7,7 +7,7 @@
 //!
 //! - A rapid straight up starts where the move before it ended, and a feed is not read (#3013).
 //! - The traverse from one copy to the next is at the clearance plane. The first-traverse law holds a plane under the stock top.
-//! - A place where only an operation of another folder cuts, ahead or later in the setup, shows a block too (#9280, #9299). So a path
+//! - A place where only an operation of another folder cuts, ahead or later in the program, shows a block too (#9280, #9299, #9356). So a path
 //!   in no folder is read here when there is such a place: it has one copy, at its own place.
 //! - A copy more never ends a finding: the blocks, the grid and the cuts of one copy do not depend on which others are on.
 //!
@@ -61,8 +61,8 @@ fn sub(a: V, b: V) -> V {
 
 impl Stock {
     /// For the operation; `boxed`: its stock is judged as the box round it.
-    pub(super) fn of(world: &flecs_ecs::prelude::World, op_name: &str, setup: Option<&str>, boxed: bool) -> Self {
-        let first = TrueStock::of(world, op_name, setup, boxed);
+    pub(super) fn of(world: &flecs_ecs::prelude::World, op_name: &str, setup: Option<&str>, src: &super::SrcRef, boxed: bool) -> Self {
+        let first = TrueStock::of(world, op_name, setup, src, boxed);
         let places = crate::rest::numbered_places(world, op_name);
         let mut others = crate::rest::places_of_others(world, op_name, setup).ok();
         if places.iter().all(|(_, c)| *c == [0.0; 3]) && others.as_ref().is_some_and(Vec::is_empty) {
@@ -80,6 +80,11 @@ impl Stock {
 }
 
 impl Stock {
+    /// The shift of each place where the program cuts the path (#8648).
+    pub(super) fn shifts(&self) -> Vec<V> {
+        if self.copies.places.is_empty() { vec![[0.0; 3]] } else { self.copies.places.iter().map(|(_, c)| *c).collect() }
+    }
+
     /// The same in the frame of a 3+2 plane, without the cuts: they are upright. The post writes a tilted path at no copy, so the
     /// second reading is for an index of A0 B0, and for the own place beside a block of another folder (#9280).
     pub(super) fn in_plane(&self, frame: &crate::cl::TiltedFrame) -> Self {
@@ -206,7 +211,7 @@ fn past_the_first(path: &Toolpath, cx: &VerifyContext, (at, cell): (&[usize], f6
     let mut all: Option<DeclaredGaps> = None;
     for solid in solids {
         camcraft_motion::cancel::check_inner().map_err(|e| e.to_string())?;
-        all = match (all, DeclaredGaps::of(&lattice, solid, first)?) {
+        all = match (all, crate::rest::gaps_between(&lattice, solid, first)?) {
             (Some(all), Some(here)) => Some(all.and(&here)?),
             (all, here) => all.or(here),
         };

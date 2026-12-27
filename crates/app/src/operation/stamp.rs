@@ -247,7 +247,7 @@ fn stamp_full(
     super::stamp_7026::write(params, &mut h); // #7026: contour seam arc
     super::stamp_7122::write(params, &mut h); // #7122: a rest leg reads its coarse leg
     super::stamp_7117::write(params, &mut h); // #7117: tab rides
-    super::stamp_8369::write(params, &mut h); // #8369: tab leads
+    super::stamp_8369::write(params, &mut h); super::stamp_8648::write(world, setup, params, &mut h); // #8369, #8648: tab leads, and the traverse after a dropped one
     super::stamp_8471::write(params, &mut h); // #8471: tabs with Blend turns
     super::stamp_9043::write(params, &mut h); // #9043: a stay-down arc's chord on the second level under carried stock
     super::stamp_7342::write(params, &mut h); // #7342: lean and shift
@@ -260,8 +260,10 @@ fn stamp_full(
     }
     face_sweep::write(params, &mut h); // #8152: a Face reads the stock under its tool's swept disc
     super::stamp_8398::write(params, &mut h); // #8398: the bore side's straight Ramp chord meets at most one step of stock
+    super::stamp_9374::write(params, &mut h); // #9374: a ramp to depth after another entry starts over the top
     super::stamp_9133::write(params, &mut h); // #9133: the bore side of a Contour under stock that only `stock_top` states
     super::stamp_7498::write(params, &mut h); // #7498: the ladder's entry descent at the plunge feed
+    super::stamp_9382::write(params, &mut h); // #9382: the rapid to a Ramp level transition of that ladder
     super::stamp_6594::write(world, src, params, &mut h); // #6594: exact edge loops
     super::stamp_8105::write_picks(src, params, &mut h); // #8105: the finish clip keeps arcs
     super::failure::lost_salt(params, &mut h); // #7072: lost-coverage notes
@@ -289,6 +291,7 @@ fn stamp_full(
     super::stamp_9000::write(world, tool_name, setup, src, params, &mut h); // #9000: a wide shank or holder in open stock on a feed
     super::stamp_9073::write(world, op_name, setup, &mut h); // #9073: a declared block over the carried stock
     super::stamp_8488::write(src, params, &mut h); // #8488: 3D paths on picked faces - the face map of another facet order
+    super::stamp_9318::write(world, setup, src, params, &mut h); // #9318: a lateral rapid through a core thinner than a ring of the march
     super::stamp_8995::write(params, &mut h); // #8995: the tabs of one depth band, cut by the next one
     super::stamp_8137::write(params, &mut h); // #8137: every Trochoidal Slot - the cusp law reads the channel width too
     super::stamp_8835::write(params, &mut h); // #8835: a Contour's Helix transition into a new column
@@ -300,6 +303,7 @@ fn stamp_full(
     super::stamp_9237::write(params, &mut h); // #9237: an Auto vault steps the core the outer ring left
     super::stamp_9122::write(params, &mut h); // #9122: a Thread with no turn below its top
     super::stamp_9142::write(params, &mut h); // #9142: the default run past the exit of a Thread with more than 4 starts
+    super::stamp_9391::write(params, &mut h); // #9391: the feed of the arcs into and out of a Thread
     // #3406: turning the part changes generation and verification (the axial Drill law too). A mode edit invalidates the cache.
     if crate::part_in_spindle::of(world, setup).is_some() {
         h.write(crate::part_in_spindle::work_kind(world, setup).word().as_bytes());
