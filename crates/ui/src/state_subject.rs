@@ -36,18 +36,20 @@ pub struct Seen {
     picked: Option<Thing>,
     /// The newest step of the document.
     top: Option<u64>,
-    /// The thing of the page is not there: the step that it went or comes with.
+    /// The thing of the page is not there: how it comes.
     lost: Lost,
 }
 
 /// How the thing of a page comes: it is there, a queued command makes it, or it comes
-/// back with the undo or the redo of the step that it went with.
+/// back when the document stands at the step again where it was seen last (`None`: before
+/// the first step). An agent can do several steps between two looks, so the step that took
+/// it away is not known; at any other step a thing with its name is another one.
 #[derive(Clone, Debug, Default, PartialEq)]
 enum Lost {
     #[default]
     No,
     Made,
-    With { step: u64, done: bool },
+    At(Option<u64>),
 }
 
 /// The subject as it stood, for a step that is rolled back.
@@ -254,7 +256,6 @@ impl State {
             return;
         }
         let of_a_name = matches!(self.ui_target, UiTarget::Operation(_) | UiTarget::Model(_) | UiTarget::ModelGroup(_));
-        let done = |step: u64| self.history.done_entry_ids().contains(&step);
         // The thing that the page is of now is not the one that it was of.
         let came = now.own.is_some() && was.own.as_ref().map(|t| t.name_and_id()) != now.own.as_ref().map(|t| t.name_and_id());
         let mine = match (&was.own, &was.lost) {
@@ -269,7 +270,7 @@ impl State {
                 }
             }
             (None, Lost::Made) => true,
-            (None, Lost::With { step, done: then }) => done(*step) != *then,
+            (None, Lost::At(top)) => now.top == *top,
             (None, Lost::No) => false,
         };
         if of_a_name && came && !mine {
@@ -277,9 +278,8 @@ impl State {
         }
         if now.own.is_some() {
             now.lost = Lost::No;
-        } else if let Some(step) = was.own.as_ref().and(was.top) {
-            // An undo took it away with the step that was the newest, or a new step did.
-            now.lost = if done(step) { now.top.map_or(Lost::No, |step| Lost::With { step, done: true }) } else { Lost::With { step, done: false } };
+        } else if was.own.is_some() {
+            now.lost = Lost::At(was.top);
         }
         self.subject_seen = now.clone();
         // The operation of the page is gone while another one is picked: that one is the
@@ -333,7 +333,7 @@ impl State {
         here.then(|| match picked.kind {
             Kind::Stock => "Stock".to_owned(),
             Kind::Zero => "Work zero".to_owned(),
-            Kind::Operation => model::operation_label(w, &picked.name, &e),
+            Kind::Operation | Kind::Folder => model::operation_label(w, &picked.name, &e),
             _ => picked.name,
         })
     }

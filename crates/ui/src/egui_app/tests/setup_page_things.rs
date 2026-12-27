@@ -75,7 +75,7 @@ fn a_delete_does_not_go_to_a_project_that_opens() {
     let _ = std::fs::remove_file(&path);
 }
 
-fn agent(h: &mut H, act: impl FnOnce(&mut State)) {
+pub(super) fn agent(h: &mut H, act: impl FnOnce(&mut State)) {
     let s = st(h);
     act(s);
     s.doc_version += 1;
