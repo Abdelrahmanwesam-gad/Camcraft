@@ -14,7 +14,7 @@ use crate::geometry::Point3;
 use crate::links::{CLEARANCE_PLANE, Link, LinkTally, NOT_PROVED};
 
 use super::arcs::Seg;
-use super::circular_helix::{first_on_orbit, over_a_high_floor, over_a_steeper_turn, ring_descent_clear};
+use super::circular_helix::{first_on_orbit, one_turn_more, over_a_high_floor, over_a_steeper_turn, ring_descent_clear};
 use super::descent::{Cuts, Descent, Lvl, entry_restart, feed_down, plan, push, restart, start};
 use super::descent_dive::moves_clear;
 use super::link_proofs::{feed_meets_a_ring, link_proof, through_cut, RING_CROSSING};
@@ -151,6 +151,11 @@ fn push_lifted(b: &mut PathBuilder, arm: Entry3D, zig: bool, l: &Lvl, leg: Point
     let d0 = plan(arm, zig, l, leg, lv.z, lv.prev_z, m);
     let high = vault && over_a_high_floor(b.moves(), &d0, lv.prev_z, lv.z);
     if high || (clear && stand_down(&d0) >= stand_down(&d)) || !clears(b, &d0) {
+        // #9269: one try with one turn more before a crossing refuses the op.
+        // Where that one crosses too, the plan as it was names the crossing.
+        if let (true, false, Some(step)) = (vault, clear, m.level_step) {
+            d = one_turn_more(d, lv.z, step, |d| clears(b, d));
+        }
         return push(b, &d, l, lv.z, tz, m);
     }
     let n0 = b.moves_len();

@@ -179,6 +179,30 @@ pub(super) fn over_a_steeper_turn(done: &[Move], d: Descent, z: f64, stepdown: f
     }
 }
 
+/// #9269: the helix `d` onto `z`, which crosses an earlier ring, with one turn
+/// more, where that plan is `clear`. Another count of turns moves the depth at
+/// which two orbits meet. The turn must drop at most one `stepdown`: that is
+/// safe over each floor. Else `d` comes back as it was.
+pub(super) fn one_turn_more(mut d: Descent, z: f64, stepdown: f64, clear: impl Fn(&Descent) -> bool) -> Descent {
+    fn helix(d: &mut Descent) -> Option<&mut Hel> {
+        match d {
+            Descent::Helix(h) => Some(h),
+            Descent::Named(inner, _) => helix(inner),
+            _ => None,
+        }
+    }
+    let Some(turns) = helix(&mut d).map(|h| h.turns).filter(|t| t.is_finite()) else { return d };
+    let set = |d: &mut Descent, n: f64| helix(d).map(|h| {
+        h.turns = n;
+        (h.from - z) / n
+    });
+    let drop = set(&mut d, turns + 1.0);
+    if !(drop.is_some_and(|drop| drop <= stepdown + TOUCH) && clear(&d)) {
+        set(&mut d, turns);
+    }
+    d
+}
+
 /// The descents flown so far, ring by ring.
 #[derive(Default)]
 pub(super) struct Descents {

@@ -16,7 +16,7 @@ use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, Histor
 use camcraft_app::geometry::Mesh;
 use camcraft_app::links::Link;
 use camcraft_app::machining3d::Entry3D;
-use camcraft_app::operation::{OpParams, SrcRef};
+use camcraft_app::operation::{Height, OpParams, SrcRef};
 use camcraft_app::schema::{Location, Toolpath};
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
@@ -94,7 +94,7 @@ fn vault(j: Job) -> Result<Toolpath, String> {
         links.transition = j.then_helix.then_some(Entry3D::Helix);
         links.helix_pitch = j.pitch;
         if let Some(over) = j.retract {
-            *retract_z = Some(TOP + over);
+            *retract_z = Some(Height::fixed(TOP + over));
             links.level = Link::Retract;
         }
     }
