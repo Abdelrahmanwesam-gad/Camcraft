@@ -196,7 +196,12 @@ fn forked() -> Doc {
     let arms = [[0, 1, 12], [0, 12, 13], [10, 11, 8], [10, 8, 9]];
     let web = [[1, 2, 3], [1, 3, 12], [12, 3, 6], [12, 6, 11], [11, 6, 7], [11, 7, 8]];
     let caps = [&arms[..], &web, &[[3, 4, 5], [3, 5, 6]]].concat();
-    let mut d = Doc::carrying(Some(along_x(&outline, &caps)), StockShape::FromModel { source: "blank".into() }, Location::default());
+    with_a_room(along_x(&outline, &caps))
+}
+
+/// The raw stock `mesh` with the room that Setup1 makes in its web, and Setup2 active.
+fn with_a_room(mesh: Mesh) -> Doc {
+    let mut d = Doc::carrying(Some(mesh), StockShape::FromModel { source: "blank".into() }, Location::default());
     let w = &d.world;
     let long = Tool { flute_len: 60.0, shank_d: 6.0, ..catalog_tool("DR-0600") };
     d.history.execute(w, AddTool::new(w, "LongDrill", long).expect("tool"));
@@ -219,6 +224,37 @@ fn a_part_that_fits_into_the_first_one_is_read() {
     assert_eq!(at(-33.0, 27.0), (2, 0), "in the web of the second part");
     assert_eq!(at(-51.0, 27.0), (0, 0), "in front of the two parts");
     assert_eq!(at(-28.0, 15.0), (0, 0), "one part, and in front of it");
+}
+
+/// The forked part as four closed bodies, with the ones of `inside_out` wound the other way: lower arm, upper arm, web, tongue.
+fn forked_in_four(inside_out: &[usize]) -> Doc {
+    let bodies = [(-20.0, -9.0, 0.0, 4.0), (-20.0, -9.0, 26.0, 30.0), (-8.9, 5.9, 0.0, 30.0), (6.0, 17.0, 13.0, 17.0)];
+    let facets = bodies.iter().enumerate().flat_map(|(i, &(y0, y1, z0, z1))| {
+        let body = camcraft_app::geometry::cube(Point3::new(-50.0, y0, z0), Point3::new(50.0, y1, z1)).facets.to_vec();
+        let flip = inside_out.contains(&i);
+        body.into_iter().map(move |t| if flip { Triangle::new(t.a, t.c, t.b) } else { t })
+    });
+    with_a_room(Mesh::from_facets(facets.collect()))
+}
+
+/// Rows F and G for a stock of more than one closed body: one that is inside out does not make the air between the arms solid.
+#[test]
+fn bodies_that_are_wound_in_two_ways_do_not_prove_one_part() {
+    for inside_out in [&[][..], &[0], &[1], &[0, 1, 2, 3]] {
+        let at = |y: f64, by: f64| named(&drilled(forked_in_four(inside_out), "LongDrill", holes(30.0, y, 31.0), by, &[]), "Op");
+        assert_eq!(at(-33.0, 27.0), (2, 0), "in the web of the second part, inside out {inside_out:?}");
+        assert_eq!(at(-28.0, 15.0), (0, 0), "one part, and in front of it, inside out {inside_out:?}");
+    }
+}
+
+/// Row G for a mesh with a missing facet in the lower arm: nothing tells where its material is, so no copy is proved to be on the first part.
+#[test]
+fn a_mesh_that_is_not_surely_closed_does_not_prove_one_part() {
+    let bodies = forked_in_four(&[]);
+    let facets = model::find_by_name(&bodies.world, "blank").and_then(|e| camcraft_app::model::world_facets(&bodies.world, &e)).expect("the blank");
+    assert_eq!(facets.len(), 48);
+    let d = drilled(with_a_room(Mesh::from_facets(facets[1..].to_vec())), "LongDrill", holes(30.0, -28.0, 31.0), 15.0, &[]);
+    assert!(named(&d, "Op").0 > 0, "held at the copy");
 }
 
 /// The same in a Setup2 that is turned by 30 degrees about Z, with a mill, and with the copies turned too. Such a turn hides no hollow.

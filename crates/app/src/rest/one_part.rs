@@ -16,8 +16,9 @@ use flecs_ecs::prelude::World;
 use super::across::{Chain, Segment, carried_body, chain_of};
 use super::ahead::{Ahead, digest_of};
 use super::copies::{MOST_MOVES, Placing, V, all_places, moved, places};
-use super::declared_past::turned_facets;
+use super::declared_past::{CLOSE_TOL, turned_facets};
 use super::stock_state::load_moves;
+use crate::pick::winding::closed_bodies;
 use crate::stock_sim::CarryTurn;
 use crate::stock_sim::carry_overlap::Solid;
 
@@ -46,7 +47,9 @@ impl OnePart {
         let tipped = chain.segments.iter().filter_map(|s| s.turn.as_ref()).any(CarryTurn::tips);
         let body = body.filter(|b| !tipped || !b.is_hull());
         let uncut = turned_facets(world, chain, crate::setup::effective(world, chain.origin()).as_deref());
-        Self::Cut(body.zip(uncut.ok()).map(|(b, uncut)| Solid::of(&b, &uncut)))
+        // Nothing tells where the material of a mesh that is not surely closed is, so it proves nothing.
+        let uncut = uncut.ok().and_then(|uncut| closed_bodies(&uncut, CLOSE_TOL));
+        Self::Cut(body.zip(uncut).map(|(b, uncut)| Solid::of(&b, &uncut)))
     }
 
     /// For the operation `name`; a chain that is refused proves nothing.

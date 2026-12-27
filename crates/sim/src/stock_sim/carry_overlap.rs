@@ -5,13 +5,15 @@
 //! columns is, where all of them are solid at one height in the two bodies.
 //!
 //! A column has one bottom and one top, and a part with two arms has air between them (#9331). There a second part can have its tongue.
-//! So a height counts only where the uncut stock is solid too, and each arm is a layer by itself. The caller asks nothing of a body
+//! So a height counts only where the uncut stock is solid too, and each arm is a layer by itself. The closed bodies of that stock are
+//! read one by one, each with its own winding: a mesh can have one body outward and the next one inside out, and one winding for all
+//! of them makes the air between two arms solid. The caller asks nothing of a body
 //! whose hollows a turn filled (`Body::is_hull`): what was cut out of it is not known.
 //!
 //! Provenance: our own reading of the column body; no vendor material.
 
 use super::carry::Body;
-use super::declared_layers::layers;
+use super::declared_layers::sure_layers;
 use crate::geometry::Triangle;
 
 /// The least height that the two bodies have in common, mm.
@@ -59,9 +61,9 @@ pub struct Solid {
 }
 
 impl Solid {
-    /// `uncut`: the facets of the stock that the body was cut from, in the frame of the body.
+    /// `uncut`: the closed bodies of the stock that the body was cut from, in the frame of the body.
     #[must_use]
-    pub fn of(body: &Body, uncut: &[Triangle]) -> Self {
+    pub fn of(body: &Body, uncut: &[Vec<Triangle>]) -> Self {
         let (nx, ny, cell) = (body.dex.nx, body.dex.ny, body.dex.cell);
         let half = if cell.is_finite() && cell > 0.0 { ((PATCH_MM / cell).ceil() as usize).max(PATCH) } else { usize::MAX };
         let columns = columns(body, uncut);
@@ -102,12 +104,12 @@ impl Solid {
 }
 
 /// The layers of each column of `body`: where the column has material, and the uncut stock has it at the centre of the column.
-fn columns(body: &Body, uncut: &[Triangle]) -> Vec<Layers> {
+fn columns(body: &Body, uncut: &[Vec<Triangle>]) -> Vec<Layers> {
     let (nx, ny) = (body.dex.nx, body.dex.ny);
     let xs: Vec<f64> = (0..nx).map(|i| body.dex.center(i, 0).x).collect();
     let ys: Vec<f64> = (0..ny).map(|j| body.dex.center(0, j).y).collect();
     let mut out = vec![Layers::default(); nx * ny];
-    for column in layers(uncut, &xs, &ys).chunk_by(|a, b| a.0 == b.0) {
+    for column in sure_layers(uncut, &xs, &ys).chunk_by(|a, b| a.0 == b.0) {
         let Some(k) = column.first().map(|l| l.0).filter(|k| !body.empty_at(*k)) else { continue };
         let stock = Layers::of(column.iter().map(|(_, top, bottom)| (*bottom, *top)));
         // A cavity that the exact read of a turn found; what it cannot read is no proof.
@@ -133,7 +135,7 @@ mod tests {
         let dex = Dexel::block(0.0, 0.0, 40.0, 40.0, 20.0, 0.5).expect("a grid");
         let air = |k: usize| { let x = dex.center(k % dex.nx, k / dex.nx).x; x > end || x > gap[0] && x < gap[1] };
         let tops: Vec<f64> = (0..dex.nx * dex.ny).map(|k| if air(k) { f64::NEG_INFINITY } else { 20.0 }).collect();
-        Solid::of(&Body::on_floor(dex.with_tops(&tops), 0.0), &block([0.0; 3], [40.0, 40.0, 20.0]))
+        Solid::of(&Body::on_floor(dex.with_tops(&tops), 0.0), &[block([0.0; 3], [40.0, 40.0, 20.0])])
     }
 
     #[test]
@@ -154,20 +156,24 @@ mod tests {
     }
 
     /// Two arms (Y0 to Y11, at Z0 to Z4 and Z26 to Z30), a web (Y11 to Y26) and a tongue (Y26 to Y37, Z13 to Z17): the tongue of one
-    /// part goes between the arms of the next one, 27 away.
+    /// part goes between the arms of the next one, 27 away. Each of the four is a closed body, and each one can be inside out.
     #[test]
     fn a_tongue_between_two_arms_is_not_in_them() {
         let parts = [([0.0, 0.0, 0.0], [40.0, 11.0, 4.0]), ([0.0, 0.0, 26.0], [40.0, 11.0, 30.0]), ([0.0, 11.0, 0.0], [40.0, 26.0, 30.0]), ([0.0, 26.0, 13.0], [40.0, 37.0, 17.0])];
-        let uncut: Vec<Triangle> = parts.iter().flat_map(|(lo, hi)| block(*lo, *hi)).collect();
         let dex = Dexel::block(0.0, 0.0, 40.0, 37.0, 30.0, 0.5).expect("a grid");
         let at = |k: usize| { let y = dex.center(0, k / dex.nx).y; if y < 26.0 { (0.0, 30.0) } else { (13.0, 17.0) } };
         let tops: Vec<f64> = (0..dex.nx * dex.ny).map(|k| at(k).1).collect();
         let floors: Vec<f64> = (0..dex.nx * dex.ny).map(|k| at(k).0).collect();
-        let part = Solid::of(&Body::from_parts(dex.with_tops(&tops), floors, false).expect("a floor for each column"), &uncut);
-        assert!(!part.meets_itself([0.0, 27.0]) && !part.meets_itself([0.0, -27.0]), "two parts");
-        assert!(part.meets_itself([0.0, 12.0]), "the web is in the web");
-        assert!(part.meets_itself([0.0, 20.0]), "the tongue is in the web");
-        assert!(part.meets_itself([20.0, 0.0]), "along X each layer meets itself");
+        let body = Body::from_parts(dex.with_tops(&tops), floors, false).expect("a floor for each column");
+        for inside_out in 0..16_u32 {
+            let flipped = |i: usize, f: Vec<Triangle>| if (inside_out >> i) & 1 == 1 { f.iter().map(|t| Triangle::new(t.a, t.c, t.b)).collect() } else { f };
+            let uncut: Vec<Vec<Triangle>> = parts.iter().enumerate().map(|(i, (lo, hi))| flipped(i, block(*lo, *hi))).collect();
+            let part = Solid::of(&body, &uncut);
+            assert!(!part.meets_itself([0.0, 27.0]) && !part.meets_itself([0.0, -27.0]), "two parts, {inside_out:04b}");
+            assert!(part.meets_itself([0.0, 12.0]), "the web is in the web, {inside_out:04b}");
+            assert!(part.meets_itself([0.0, 20.0]), "the tongue is in the web, {inside_out:04b}");
+            assert!(part.meets_itself([20.0, 0.0]), "along X each layer meets itself, {inside_out:04b}");
+        }
     }
 
     #[test]

@@ -8,6 +8,7 @@
 - In a column with too many facets to compare, all that the stock has there counts. A first block that is no closed shell takes nothing away.
 - The two readings of a column take one shape. A stock that is not surely closed is its solid outer box in the two, as #9293 decided for the reading at the middle. This is stricter than the check for a closed shell: two walls that are less than 0.001 mm apart are one wall there.
 - The proof that two copies stand on one part, after a cut of an earlier setup, now reads up to three layers of material in a column, and only what is in the uncut mesh too (`stock_sim::carry_overlap`). Two parts with hollows that fit into each other are two parts. Before, the space between two arms counted as solid, and the second part was not read.
+- That proof reads each closed body of the raw stock with its own winding. A mesh can have one body outward and the next one inside out, and one winding for all of them made the air between two arms solid. A height counts where one body alone has it: a body in another one can be the skin of a cavity. A mesh that is not surely closed proves nothing. So a clear job with overlapping bodies or with an open mesh can be held after a cut of an earlier setup.
 - After a turn that tips the part, on its side or by an angle, a body that has only the hull of its columns proves nothing. Each turn by an angle leaves such a body. A turn about Z, by each angle, hides no hollow, so the proof stands there.
 - The note at a copy names the height that was read, with the mesh error of the stock.
 

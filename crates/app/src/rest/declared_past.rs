@@ -37,7 +37,7 @@ const BAR_TOL: f64 = 1e-5;
 /// The slack of the two bottoms, mm: that of `DeclaredGaps`.
 const BOTTOM_TOL: f64 = 1e-5;
 /// The gaps of a mesh that are no hole, mm: as `setup_stock_stated` (#9252).
-const CLOSE_TOL: f64 = 1e-3;
+pub(super) const CLOSE_TOL: f64 = 1e-3;
 
 /// A declared block, and the uncut carried stock that can leave a part of its
 /// own bounds empty or that the block goes under, in the consumer's frame.
