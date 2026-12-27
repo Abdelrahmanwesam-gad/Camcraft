@@ -85,6 +85,8 @@ mod carry_cut;
 mod cut_reach_index;
 // #5435: what a carried body held before a turn bounds what it holds after.
 mod carry_memory;
+// #9319: a body that meets itself when it is moved is one part.
+pub mod carry_overlap;
 mod carry_profile;
 mod carry_capsule;
 // #874: the side-on quarter turns.
@@ -108,6 +110,8 @@ mod dexel_tip;
 mod dexel_outline;
 mod declared_gaps;
 mod declared_layers;
+mod declared_shells;
+mod declared_walls;
 mod deviate;
 // #7192: how far a convicted gouge reaches into the part.
 mod overcut;
