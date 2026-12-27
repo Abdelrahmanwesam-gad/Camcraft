@@ -22,11 +22,11 @@ It is in its release tests.
 
 Safety first, then the work that is already written, so that the number of open pull requests goes down.
 
-- Train 35-01 (safety): P1: unsafe or wrong output [simulation] (8)
+- Train 35-01 (safety): P1: unsafe or wrong output [simulation, other] (8)
 - Train 35-02 (safety): P1: unsafe or wrong output [simulation] (8)
-- Train 35-03 (safety): P1: unsafe or wrong output [simulation] (8)
+- Train 35-03 (safety): P1: unsafe or wrong output [simulation] (9)
 - Train 35-04 (safety): P1: unsafe or wrong output [simulation, G-code, 3D, 2D] (8)
-- Train 35-05 (safety): P1: unsafe or wrong output [2D, simulation] (3)
+- Train 35-05 (safety): P1: unsafe or wrong output [2D, simulation, other] (5)
 - Train 35-06 (safety): P2: main broken, or a regression with no workaround [simulation, G-code, multi-axis, 2D] (8)
 - Train 35-07 (safety): P2: main broken, or a regression with no workaround [2D] (3)
 - Train 35-08: P2: main broken, or a regression with no workaround [build] (2)
@@ -50,7 +50,6 @@ Safety first, then the work that is already written, so that the number of open 
 - Train 35-26 (safety): Bugs without a pull request: a correct job is refused, does not end, or cannot be set up [2D] (3)
 - Train 35-27: Bugs without a pull request: a correct job is refused, does not end, or cannot be set up [app, MCP] (7)
 - Train 35-28 (safety): V2 path planner: complete 2D Contour [2D] (4)
-- Train 35-29 (safety): Added after the plan [other] (3)
 
 ## Cut 0.36.0
 
@@ -141,9 +140,9 @@ These need the kernel stages of the cuts before.
 
 Open issues that no cut has, by subject, then by priority, then the oldest first. Parked issues are not worked. An issue gets a cut when the plan of the next cut is written.
 
-- Path kernel and 2D milling (34, and 33 parked)
+- Path kernel and 2D milling (35, and 33 parked)
 - Safe G-code for the common controls (80, and 25 parked)
-- Simulation and verify that tell the truth (35, and 17 parked)
+- Simulation and verify that tell the truth (37, and 17 parked)
 - Finish a job in the app: import, setup, workspace (51, and 33 parked)
 - 3D pocket and finish (14, and 7 parked)
 - Turning and mill-turn (3, and 6 parked)

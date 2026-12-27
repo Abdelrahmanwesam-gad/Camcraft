@@ -49,8 +49,8 @@ exit_criteria = [
 
 [[area.milestone]]
 id = "cut-0-35-0-t01"
-name = "Train 35-01 (safety): P1: unsafe or wrong output [simulation]"
-issues = [8395, 8587, 9056, 9059, 9259, 9266, 9331, 9460]
+name = "Train 35-01 (safety): P1: unsafe or wrong output [simulation, other]"
+issues = [8395, 8587, 9056, 9059, 9259, 9266, 9331, 9067]
 
 [[area.milestone]]
 id = "cut-0-35-0-t02"
@@ -60,7 +60,7 @@ issues = [9360, 9365, 9351, 9377, 9392, 9395, 9400, 9402]
 [[area.milestone]]
 id = "cut-0-35-0-t03"
 name = "Train 35-03 (safety): P1: unsafe or wrong output [simulation]"
-issues = [9404, 9406, 9415, 9432, 9433, 9434, 9445, 9447]
+issues = [9404, 9406, 9415, 9432, 9433, 9434, 9445, 9447, 9460]
 
 [[area.milestone]]
 id = "cut-0-35-0-t04"
@@ -69,8 +69,8 @@ issues = [9470, 9477, 6696, 9407, 7377, 7469, 9116, 9342]
 
 [[area.milestone]]
 id = "cut-0-35-0-t05"
-name = "Train 35-05 (safety): P1: unsafe or wrong output [2D, simulation]"
-issues = [9310, 9441, 9412]
+name = "Train 35-05 (safety): P1: unsafe or wrong output [2D, simulation, other]"
+issues = [9310, 9441, 9412, 9077, 9092]
 
 [[area.milestone]]
 id = "cut-0-35-0-t06"
@@ -186,11 +186,6 @@ issues = [8396, 8410, 9427, 9464, 9469, 9465, 9466]
 id = "cut-0-35-0-t28"
 name = "Train 35-28 (safety): V2 path planner: complete 2D Contour [2D]"
 issues = [7928, 8185, 8310, 8324]
-
-[[area.milestone]]
-id = "cut-0-35-0-t29"
-name = "Train 35-29 (safety): Added after the plan [other]"
-issues = [9067, 9077, 9092]
 
 # ---------------------------------------------------------------- 3
 [[area]]
@@ -611,7 +606,7 @@ exit_criteria = []
 [[area.milestone]]
 id = "later-pathkernel-2d"
 name = "Path kernel and 2D milling"
-issues = [3373, 3375, 6034, 9483, 3197, 3198, 4582, 6483, 6806, 6807, 7107, 7466, 7486, 8125, 8132, 8781, 8794, 8888, 9295, 9296, 9297, 9298, 47, 6689, 7020, 7553, 8689, 8690, 8791, 9160, 9191, 9197, 9201, 9468]
+issues = [9501, 3373, 3375, 6034, 9483, 3197, 3198, 4582, 6483, 6806, 6807, 7107, 7466, 7486, 8125, 8132, 8781, 8794, 8888, 9295, 9296, 9297, 9298, 47, 6689, 7020, 7553, 8689, 8690, 8791, 9160, 9191, 9197, 9201, 9468]
 
 [[area.parked]]
 issues = [3323, 5799]
@@ -669,7 +664,7 @@ exit_criteria = []
 [[area.milestone]]
 id = "later-sim-verify"
 name = "Simulation and verify that tell the truth"
-issues = [9490, 2622, 2630, 2631, 3371, 3013, 3014, 3017, 4125, 8109, 8500, 9248, 3534, 4128, 7598, 7599, 7602, 7975, 8939, 9011, 9045, 9079, 9081, 9089, 9121, 9158, 9159, 9227, 9265, 9267, 9268, 9323, 9409, 9420, 9424]
+issues = [9499, 9490, 9500, 2622, 2630, 2631, 3371, 3013, 3014, 3017, 4125, 8109, 8500, 9248, 3534, 4128, 7598, 7599, 7602, 7975, 8939, 9011, 9045, 9079, 9081, 9089, 9121, 9158, 9159, 9227, 9265, 9267, 9268, 9323, 9409, 9420, 9424]
 
 [[area.parked]]
 issues = [3239, 5406]
