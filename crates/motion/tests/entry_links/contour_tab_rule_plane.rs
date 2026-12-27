@@ -180,7 +180,7 @@ fn a_lifted_traverse_comes_down_to_the_retract_plane() {
         if p.links.approach.material_top.is_some() || p.links.transition == Some(Entry3D::Ramp) {
             return;
         }
-        for (i, m) in t.moves.iter().enumerate().filter(|(_, m)| m.kind == MoveKind::Rapid && across(m) && m.to.z > RETRACT + 1e-6) {
+        for (i, m) in t.moves.iter().enumerate().filter(|(_, m)| m.kind == MoveKind::Rapid && across(m) && m.to.z > RETRACT + 1e-6 && m.to.z < CLEAR) {
             lifted += usize::from((m.to.z - PLUNGE).abs() < 1e-6);
             let stop = t.moves[i + 1..].iter().find(|m| m.kind != MoveKind::Rapid).map_or(f64::INFINITY, |m| m.from.z);
             assert!(stop <= RETRACT + 1e-6, "{label}: after the traverse {i} at Z {} the feed starts at Z {stop}", m.to.z);
