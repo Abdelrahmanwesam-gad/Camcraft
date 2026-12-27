@@ -334,3 +334,23 @@ fn a_tool_that_is_added_is_held_with_its_row() {
     d.add("2D Pocket", "T");
     assert_eq!((camcraft_app::posting::posted_rpm_in(&d.w, &d.op(), &t), d.feeds().0), (6000.0, 600.0));
 }
+
+/// A tool states a speed and a feed per tooth: its speed alone, edited inside the limits,
+/// takes its feed along, up and down, in the tool and in a row. An operation that nobody
+/// typed a feed of follows.
+#[test]
+fn the_speed_of_a_tool_alone_takes_its_feed_along() {
+    let tool = with(mill(6.0, 2, 12000.0, 1200.0), &[CuttingRow::plain(Some(STEEL), 3000.0, 150.0)]);
+    let mut d = Doc::new(&[("T", tool)], None, None);
+    d.add("2D Pocket", "T");
+    for (rpm, feeds) in [(6000.0, (600.0, 150.0)), (9000.0, (900.0, 225.0))] {
+        d.edit("T", |t| t.rpm = rpm);
+        assert_eq!((d.tool("T").feed, d.feeds()), (feeds.0, feeds), "S{rpm}");
+    }
+    d.material(Some(STEEL));
+    d.edit("T", |t| t.cutting.iter_mut().filter(|r| r.material == Some(STEEL)).for_each(|r| r.rpm = 1500.0));
+    assert_eq!(d.feeds(), (75.0, 18.0), "the row");
+    // A feed typed beside the speed is the word of the user.
+    d.edit("T", |t| (t.rpm, t.feed) = (6000.0, 1000.0));
+    assert_eq!((d.tool("T").rpm, d.tool("T").feed), (6000.0, 1000.0));
+}
