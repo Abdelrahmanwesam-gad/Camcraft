@@ -124,7 +124,7 @@ pub(crate) fn body(ui: &mut Ui, state: &mut State, provider: &dyn StageProvider)
     let id = super::pages::page_id::named(state, &name);
     let layout = &mut state.op_graph_layout;
     match super::fields::owner::owned(ui, &id, &name, |ui| view::show(ui, &trace, layout, Some(cx))) {
-        Some(edit::Typed::Other(params)) => state.pending.push_back(CommandKind::EditOperationParams { name, params }),
+        Some(edit::Typed::Other(params)) => state.pending.push_back(CommandKind::EditOperationParams { name, params: *params }),
         // The number that stood there is the user's now. One that he typed before is no edit.
         Some(edit::Typed::Again(what)) if op.origins.gives(&what) => {
             let mut origins = op.origins;

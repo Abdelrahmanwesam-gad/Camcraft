@@ -38850,7 +38850,15 @@
             "Rotary Parallel: the stock goes on 19.050 mm past the end of the model at (-31.750, 0.000, 0.000) - that end face is left, and the tool stops at its plane"
           ]
         },
-        "setup": "Setup1", "origins": { "tool": ["feed", "speed"], "gave": { "feed": 203.2 }, "typed": ["plunge_feed"], "intent": { "plunge_feed": { "typed": 50.8, "per": 0.00635, "teeth": 2, "top": 50.8 } } }
+        "setup": "Setup1",
+        "origins": {
+          "tool": [
+            "feed"
+          ],
+          "typed": [
+            "plunge_feed"
+          ]
+        }
       }
     },
     {

@@ -206,6 +206,6 @@ pub(crate) fn remove_at(state: &mut State, name: &str, index: usize) {
             new_source: None,
         }));
     } else {
-        let _ = remove_from(&mut *state.op_ui.by_user());
+        let _ = remove_from(&mut state.op_ui.by_user());
     }
 }

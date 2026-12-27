@@ -35,7 +35,7 @@ pub(crate) fn refusal_text(err: &impl core::fmt::Display) -> String {
 /// What the user typed in a row.
 pub(crate) enum Typed {
     /// Another value: the parameters with it.
-    Other(OpParams),
+    Other(Box<OpParams>),
     /// The number that stood there, by its name in the file.
     Again(String),
 }

@@ -3,7 +3,7 @@
 **What was decided** (owner, 23 to 27 Dec):
 
 1. **Outside of the open page no number of an existing operation goes up by itself**,
-   whoever gave it: speed, cutting feed, plunge feed, each other feed and the steps. An edit
+   whoever gave it: speed, cutting feed, plunge feed and each other feed. An edit
    of a tool or a row, another material, another tool by a command, a move, a paste, another
    machine, Generate, a file that opens and an edit of something else give the lower of two
    numbers: the one of the rule and the one that stands.
@@ -27,7 +27,8 @@
    its limits. Generate takes the numbers that stand.
 8. A tool states a speed and a feed per tooth: where its speed alone is given, its feed
    follows, up and down. A speed and a feed that are given together are one pair. It is held
-   as a pair to the machine of each setup that runs it.
+   as a pair to the machine of each setup that runs it. Where an edit leaves the feed as it was
+   ("Hold feed"), the feed stands, and never at more for each tooth than the tool had.
 9. A Drill and a Thread get at most what their tool states: the post refuses more.
 10. The maximum chip load that a tool states (#6137) holds each feed that the program gives.
    A typed feed over it stays, and the post names it: a warning, and a refusal over two times
@@ -50,13 +51,19 @@ number. The compiler refuses another way.
 **Taken unattended, inside those rules:**
 - An operation that runs the speed of its tool gets that speed as its own where a change that
   states no speed would raise it: another material, a row that goes, another tool, a copy in
-  another setup. The page shows it as the speed of the operation, with "Clear".
+  another setup. The smallest example: a tool with S5800 and a steel row of S1500, a pocket in
+  steel, and then the material of the stock is cleared. The pocket runs S1500 as before, now as
+  its own speed, and the page says that the tool gives 5800. The file marks it as a speed of the
+  tool: a slower tool ends it (the tool edited to S1000: the pocket runs S1000 and has no speed
+  of its own), and "Apply suggestion" writes the row of the tool, which the pocket then runs.
 - The speed that an edit states for a tool or a row reaches the operations that run it. Their
   feeds do not go up with it.
 - "Clear" of the operation's own speed, and `spindle_rpm: null`, state the speed of the tool.
 - A tapping cycle and a lathe operation run the speed of their tool and take none of their own
-  (#5172), so another material can raise it, as before. The feed of a tap goes with it.
-- The steps count as numbers too: a wider tool raises no stepover of an existing operation.
+  (#5172), so another material can raise it, as before. The feed of a tap is its pitch times the
+  speed that really runs.
+- The steps are no matter of this rule: one that nobody typed follows the tool and the material,
+  a typed one stays.
 - A typed number lands as it is typed, also over a limit, and the post names it, as before.
 - Under 1 mm/min nothing is made up: the edit of a tool is refused, also a speed alone, and
   the post names the operation.

@@ -127,7 +127,7 @@ pub(crate) fn show(ui: &mut Ui, trace: &StageTrace, layout: &mut Layout, edit: O
             *slot = info.pos;
         }
     }
-    view.edit.and_then(|cx| cx.commit.map(edit::Typed::Other).or(cx.again.map(edit::Typed::Again)))
+    view.edit.and_then(|cx| cx.commit.map(|p| edit::Typed::Other(Box::new(p))).or(cx.again.map(edit::Typed::Again)))
 }
 
 /// The colour of a node's status line: red for a refusal, dim for "not

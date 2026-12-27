@@ -164,11 +164,11 @@ fn a_number_typed_after_a_tool_change_stays_at_the_next_one() {
         *stepdown = v.unwrap_or(*stepdown);
         *stepdown
     };
-    step(&mut *st.op_ui.by_user(), Some(0.7));
+    step(&mut st.op_ui.by_user(), Some(0.7));
     st.put_tool_in_draft("EM-0800-4FL");
-    assert_eq!(step(&mut *st.op_ui.by_user(), None), 0.7, "typed on the page");
+    assert_eq!(step(&mut st.op_ui.by_user(), None), 0.7, "typed on the page");
     st.put_tool_in_draft(&first);
-    assert_eq!(step(&mut *st.op_ui.by_user(), None), 0.7);
+    assert_eq!(step(&mut st.op_ui.by_user(), None), 0.7);
 }
 
 /// A typed feed stays with a smaller, faster tool. The page says

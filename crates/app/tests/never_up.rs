@@ -277,7 +277,7 @@ fn a_tap_is_judged_by_the_feed_that_it_runs() {
             let mut d = Doc::new(&[("T", tap(most))]);
             let mut p = seed_params(KindInfo::ALL.iter().position(|k| k.label == "Drill").expect("kind"));
             if let OpParams::Drill { cycle: c, feed, plunge_feed, .. } = &mut p {
-                (*c, *feed, *plunge_feed) = (cycle.clone(), stated, stated);
+                (*c, *feed, *plunge_feed) = (cycle, stated, stated);
             }
             d.h.execute(&d.w, CreateOperation::new(&d.w, "Op", "T", SrcRef::Stock, p).expect("tap"));
             let found = chip_pair::of_entity(&d.w, &model::find_by_name(&d.w, "Op").expect("op")).map(|f| (f.factor * 100.0).round() / 100.0);

@@ -210,14 +210,14 @@ fn a_saved_project_remembers_and_an_old_one_asks_no_number() {
         History::default().execute(&back, cmd);
         (numbers(&op(&back, "Op")).0, kept)
     };
-    let more = |list: &str| format!("the tool gives 12000 rpm{list} (type it or use the suggestion)");
+    let more = "the tool gives 12000 rpm, feed 2400, plunge feed 600 mm/min (type it or use the suggestion)";
     let line = |words: String| vec![("Op".to_owned(), words)];
-    assert_eq!(saved(None, false), (1800.0, line(more(""))), "the feed of the row at the speed that stays");
-    assert_eq!(saved(Some(1200.0), false), (1200.0, line(more(", feed 1800 mm/min"))));
+    assert_eq!(saved(None, false), (1800.0, line(more.into())), "the feed of the row at the speed that stays");
+    assert_eq!(saved(Some(1200.0), false), (1200.0, line(more.into())));
     // Without the memory each number counts as typed: it stays, and the line has the step of
     // the tool that is lower.
-    for (feed, stands, list) in [(None, 1800.0, ""), (Some(1111.0), 1111.0, ", feed 1800 mm/min"), (Some(1200.0), 1200.0, ", feed 1800 mm/min")] {
-        let words = format!("stepdown 3.000 mm kept, the file does not say if it was typed (the tool: stepdown 1.000 mm) \u{b7} {}", more(list));
+    for (feed, stands) in [(None, 1800.0), (Some(1111.0), 1111.0), (Some(1200.0), 1200.0)] {
+        let words = format!("stepdown 3.000 mm kept, the file does not say if it was typed (the tool: stepdown 1.000 mm) \u{b7} {more}");
         assert_eq!(saved(feed, true), (stands, line(words)));
     }
 }
@@ -261,10 +261,10 @@ fn a_typed_speed_takes_the_feed_per_tooth_of_the_new_material() {
         h.execute(&w, EditOperationParams::with_spindle_rpm(&w, "Op", Some(1500.0)).expect("typed speed"));
         let steel = numbers(&op(&w, "Op"));
         assert_eq!((steel.0, steel.1), (120.0, 30.0));
-        // F2400 at S12000 is 0.05 per tooth, F300 at S1500: more than what stands.
+        // The line names the pair of the tool, and not its feed at the speed that stands.
         let kept = set(&w, &mut h, alu);
         assert_eq!((op(&w, "Op").spindle_rpm, numbers(&op(&w, "Op"))), (Some(1500.0), steel), "document: {document}");
-        assert_eq!(kept, [("Op".to_owned(), "the tool gives 12000 rpm, feed 300, plunge feed 75 mm/min (type it or use the suggestion)".to_owned())]);
+        assert_eq!(kept, [("Op".to_owned(), "the tool gives 12000 rpm, feed 2400, plunge feed 600 mm/min (type it or use the suggestion)".to_owned())]);
         h.undo(&w);
         assert_eq!((op(&w, "Op").spindle_rpm, numbers(&op(&w, "Op"))), (Some(1500.0), steel), "one undo step");
         // The other way round it goes down.
@@ -304,7 +304,7 @@ fn a_typed_drill_speed_takes_the_feed_per_revolution_of_the_new_material() {
     };
     assert_eq!(feeds(&w), (150.0, 150.0), "0.1 per revolution is F200 at S2000, and the steel row states 150");
     let cmd = SetStockMaterial::new(&w, alu).expect("aluminium");
-    assert_eq!(cmd.kept()[0].1, "the tool gives 6000 rpm, feed 400 mm/min (type it or use the suggestion)");
+    assert_eq!(cmd.kept()[0].1, "the tool gives 6000 rpm, feed 1200 mm/min (type it or use the suggestion)");
     h.execute(&w, cmd);
     assert_eq!(feeds(&w), (150.0, 150.0), "it does not go up");
     // One that is made in aluminium goes down in steel.
@@ -338,7 +338,7 @@ fn a_typed_feed_keeps_its_feed_per_tooth_at_the_speed_of_the_new_material() {
     assert!(camcraft_app::chip_pair::problem(&w, "Op", &o, &tool(&w, "T"), rpm).is_some(), "the check of the post says it too");
     assert_eq!(kept, [("Op".to_owned(), "0.042 mm/tooth kept: F250, chip load x1.04 of the Mild steel table".to_owned())]);
     let cmd = SetStockMaterial::new(&w, alu).expect("aluminium");
-    assert_eq!(cmd.kept(), [("Op".to_owned(), "the tool gives 12000 rpm, feed 300, plunge feed 75 mm/min (type it or use the suggestion)".to_owned())]);
+    assert_eq!(cmd.kept(), [("Op".to_owned(), "the tool gives 12000 rpm, feed 2400, plunge feed 600 mm/min (type it or use the suggestion)".to_owned())]);
     h.execute(&w, cmd);
     assert_eq!(numbers(&op(&w, "Op")).0, 250.0);
 }

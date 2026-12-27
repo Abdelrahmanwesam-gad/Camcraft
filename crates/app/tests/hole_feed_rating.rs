@@ -251,8 +251,10 @@ fn setting_a_new_tool_takes_its_feed_and_undo_restores_the_old_one() {
     let mut c = setup(&dir);
     c.ok("add_tool", json!({ "catalog": "DR-0300" }));
     let before = c.feeds("D");
-    c.ok("set_tool", json!({ "operation": "D", "tool": "DR-0300" }));
-    assert_eq!(c.feeds("D"), (420.0, 420.0), "the drill takes DR-0300's 420 mm/min in the same step");
+    let out = c.ok("set_tool", json!({ "operation": "D", "tool": "DR-0300" }));
+    // DR-0300 states 420 mm/min: no feed goes up by itself, and the agent hears it.
+    assert_eq!((before, c.feeds("D")), ((115.0, 115.0), (115.0, 115.0)), "{out}");
+    assert!(out["kept"].as_str().is_some_and(|k| k.contains("the tool gives") && k.contains("feed 420")), "{out}");
     c.ok("undo", json!({}));
     assert_eq!(c.feeds("D"), before);
     // A typed feed does not go up by itself. The Ø3 drill turns 1.6

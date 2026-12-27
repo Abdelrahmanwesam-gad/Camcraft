@@ -211,7 +211,8 @@ fn a_stated_speed_is_not_held_twice() {
     let e = EditOperationParams::with_params_and_spindle_rpm(&w, "Op", op(&w).params, Some(4500.0), false).expect("speed");
     h.execute(&w, e);
     assert_eq!(pocket(&w).0, 1170.0, "0.26 mm for each revolution at S4500");
-    assert_eq!(words(&w), None);
+    // Nothing is held. The words name the pair of the tool on this machine.
+    assert_eq!(words(&w).as_deref(), Some("the tool gives 5000 rpm, feed 1300, plunge feed 325 mm/min (type it or use the suggestion)"));
     // The limit is for the feed of that speed: 5000 at S10000 is 2250 at S4500.
     let t = Tool { rpm: 4000.0, ..mill(800.0, &[CuttingRow::plain(STEEL, 10000.0, 5000.0)]) };
     let (w, mut h) = doc_at(&[("T", t.clone())], None);

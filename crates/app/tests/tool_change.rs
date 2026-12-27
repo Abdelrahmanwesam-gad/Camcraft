@@ -169,7 +169,7 @@ fn a_feed_per_tooth_that_the_new_tool_cannot_take_gives_way_to_its_own() {
     // S2000 does not go up to the Vc 101 of 16 mm; the tool's own 0.010 mm per tooth is F40.
     let got = numbers(&w, &op, &small);
     assert_eq!((got.0, got.1), (2000.0, 40.0), "{kept:?}");
-    assert_eq!(kept.as_deref(), Some("S2000 kept, not raised to 10666 (Vc 101) · 0.110 mm/tooth is too much for NEW: 0.010 mm/tooth taken, F40 · the tool gives 12000 rpm (type it or use the suggestion)"));
+    assert_eq!(kept.as_deref(), Some("S2000 kept, not raised to 10666 (Vc 101) · 0.110 mm/tooth is too much for NEW: 0.010 mm/tooth taken, F40 · the tool gives 12000 rpm, feed 240, plunge feed 60 mm/min (type it or use the suggestion)"));
     assert!(got.2 <= got.1, "the plunge feed gives way too: {}", got.2);
     assert_eq!(camcraft_app::chip_pair::problem(&w, "Op", &op, &small, got.0), None);
 }
@@ -203,7 +203,7 @@ fn a_typed_feed_does_not_give_way_for_the_plunge_feed() {
     let (_, feed, plunge) = numbers(&w, &op, &small);
     assert_eq!(feed, 96.0, "{kept:?}");
     assert!(plunge < 960.0, "the plunge gives way: {plunge}");
-    assert_eq!(kept, Some(format!("F96 kept, not raised to F240 (0.010 mm/tooth) · plunge feed too much for NEW: F{plunge:.0} taken · the tool gives feed 240 mm/min (type it or use the suggestion)")));
+    assert_eq!(kept, Some(format!("F96 kept, not raised to F240 (0.010 mm/tooth) · plunge feed too much for NEW: F{plunge:.0} taken")));
 }
 
 /// The other cutting feeds that the operation states go with the feed; an

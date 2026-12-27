@@ -20,49 +20,6 @@ use crate::state::OpUi;
 /// The name of the operation's own speed in the project file.
 const SPEED: &str = "speed";
 
-/// The parameters and the speed of the draft: a value that only the setters of this file
-/// write. In the tests of this crate it is the plain value, so that they can make a page
-/// that no door makes; what the program itself is built of has no way around the setters.
-#[cfg(not(test))]
-mod value {
-    #[derive(Clone, Debug, PartialEq)]
-    pub struct ReadOnly<T>(T);
-
-    impl<T> std::ops::Deref for ReadOnly<T> {
-        type Target = T;
-        fn deref(&self) -> &T {
-            &self.0
-        }
-    }
-
-    pub(super) fn new<T>(v: T) -> ReadOnly<T> {
-        ReadOnly(v)
-    }
-
-    pub(super) fn read<T>(v: &ReadOnly<T>) -> &T {
-        &v.0
-    }
-
-    pub(super) fn write<T>(v: &mut ReadOnly<T>) -> &mut T {
-        &mut v.0
-    }
-}
-#[cfg(test)]
-mod value {
-    pub type ReadOnly<T> = T;
-
-    pub(super) fn new<T>(v: T) -> T {
-        v
-    }
-
-    pub(super) fn read<T>(v: &T) -> &T {
-        v
-    }
-
-    pub(super) fn write<T>(v: &mut T) -> &mut T {
-        v
-    }
-}
 pub use value::ReadOnly;
 use value::{read, write};
 
@@ -208,5 +165,49 @@ impl OpUi {
     pub(super) fn drafted(&self, op: Operation) -> Operation {
         let Fields { tool, src, params, area, coolant, spindle_rpm } = Fields::of_draft(self);
         Operation { tool, src, params, area, coolant, spindle_rpm, origins: self.marks.clone(), ..op }
+    }
+}
+
+/// The parameters and the speed of the draft: a value that only the setters of this file
+/// write. In the tests of this crate it is the plain value, so that they can make a page
+/// that no door makes; what the program itself is built of has no way around the setters.
+#[cfg(not(test))]
+mod value {
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ReadOnly<T>(T);
+
+    impl<T> std::ops::Deref for ReadOnly<T> {
+        type Target = T;
+        fn deref(&self) -> &T {
+            &self.0
+        }
+    }
+
+    pub(super) fn new<T>(v: T) -> ReadOnly<T> {
+        ReadOnly(v)
+    }
+
+    pub(super) fn read<T>(v: &ReadOnly<T>) -> &T {
+        &v.0
+    }
+
+    pub(super) fn write<T>(v: &mut ReadOnly<T>) -> &mut T {
+        &mut v.0
+    }
+}
+#[cfg(test)]
+mod value {
+    pub type ReadOnly<T> = T;
+
+    pub(super) fn new<T>(v: T) -> T {
+        v
+    }
+
+    pub(super) fn read<T>(v: &T) -> &T {
+        v
+    }
+
+    pub(super) fn write<T>(v: &mut T) -> &mut T {
+        v
     }
 }

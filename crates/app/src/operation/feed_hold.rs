@@ -168,8 +168,10 @@ pub(crate) fn gives_more(op: &Operation, cut: &Cut<'_>, u: Unit) -> Option<Strin
     if !crate::posting::spins_spindle(cut.tool.kind) || crate::posting::feed_depends_on_spindle(&op.params, Some(cut.tool.kind)) {
         return None;
     }
-    let mut list: Vec<String> = cut.speed(None).filter(|its| op.spindle_rpm.is_some_and(|now| *its >= now + 1.0)).map(|its| format!("{its:.0} rpm")).into_iter().collect();
-    let its = numbers::own(&op.params, op.spindle_rpm, cut);
+    let faster = cut.speed(None).filter(|its| op.spindle_rpm.is_some_and(|now| *its >= now + 1.0));
+    let mut list: Vec<String> = faster.iter().map(|its| format!("{its:.0} rpm")).collect();
+    // A speed and the feeds beside it are one pair: those of the tool at that speed.
+    let its = numbers::own(&op.params, op.spindle_rpm.filter(|_| faster.is_none()), cut);
     let holes = matches!(op.params, OpParams::Drill { .. } | OpParams::Thread { .. });
     for (n, name) in [(Number::Feed, "feed"), (Number::Plunge, "plunge feed")] {
         let (Some(now), Some(its)) = (origins::number(&op.params, n), origins::number(&its, n)) else { continue };
