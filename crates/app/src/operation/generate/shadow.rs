@@ -46,7 +46,7 @@ pub const MAIN_KEPT: &str = "Held for safety:";
 /// [`super::collect_job`] for a generation: with the shadow of a turned
 /// op. Only generation runs it; post-time readers never use it.
 pub fn collect_generating(world: &World, op: &Operation, op_name: &str) -> Result<GenJob, GenError> {
-    let mut job = super::super::job::collect_walk(world, op, op_name, None)?;
+    let mut job = super::super::collect_job(world, op, op_name)?;
     job.shadow = of(world, op, op_name, &job);
     Ok(job)
 }
