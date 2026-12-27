@@ -65,6 +65,7 @@ mod arc_true;
 // #6555: the stock at the start of one operation, and the first-level law.
 mod at_start;
 mod at_start_level;
+mod swept_top;
 mod backend;
 mod backend_build;
 mod backend_edit;
@@ -85,6 +86,8 @@ mod carry_cut;
 mod cut_reach_index;
 // #5435: what a carried body held before a turn bounds what it holds after.
 mod carry_memory;
+// #9319: a body that meets itself when it is moved is one part.
+pub mod carry_overlap;
 mod carry_profile;
 mod carry_capsule;
 // #874: the side-on quarter turns.
@@ -208,6 +211,7 @@ pub use carry_side::{CarryTurn, SideTurn, FIELD_SIDE_CARRY_REFUSAL};
 pub use carry_tilt::{TiltTurn, FIELD_TILT_CARRY_REFUSAL};
 pub use at_start::{first_level_top, region_top, ProgramAhead, StockAtStart};
 pub use at_start_level::{LevelTop, Unproven, STOCK_AT_START_NOTE};
+pub use swept_top::{swept_top, Capsule, SweptTop};
 pub use columns::Columns;
 pub use partial::{clamp_frac, partial_move, PartialCut};
 pub use cut::{auto_cell, first_posed, simulate, SimOp, POSED_REFUSAL};
