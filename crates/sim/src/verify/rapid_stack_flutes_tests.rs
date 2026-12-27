@@ -177,26 +177,51 @@ fn a_wall_that_no_cut_touched_gets_no_scrape() {
     }
 }
 
+/// The findings of this law alone on `moves`, with no part.
+fn alone(moves: Vec<Move>, flute_len: f64, model_excess: f64) -> Vec<Warning> {
+    let ((solid, outline), t, path) = (bar(), tool(flute_len), Toolpath::new(moves));
+    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), prior: None };
+    let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, model_excess, ..Default::default() };
+    let mut w = Vec::new();
+    leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
+    w
+}
+
 /// The rapid and the cut are read with the same excess, so it refuses no rapid
 /// back through the slot, and still one into its wall.
 #[test]
 fn the_model_excess_is_on_the_cut_too() {
-    let ((solid, outline), t) = (bar(), tool(10.0));
-    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), prior: None };
+    let (start, end) = ((-15.0, 0.0, 16.0), (10.0, 0.0, 16.0));
     for model_excess in [0.0, 0.0115, 0.0125, 0.015, 0.05, 0.1, 0.2] {
-        let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, model_excess, ..Default::default() };
-        let after = |to: P| {
-            let path = Toolpath::new(vec![
-                go(MoveKind::Feed, (-15.0, 0.0, 16.0), (10.0, 0.0, 16.0), lean(-30.0)),
-                go(MoveKind::Rapid, (10.0, 0.0, 16.0), to, lean(-30.0)),
-            ]);
-            let mut w = Vec::new();
-            leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
-            w
+        let after = |rapids: &[(P, P)]| {
+            let mut moves = vec![go(MoveKind::Feed, start, end, lean(-30.0))];
+            moves.extend(rapids.iter().map(|&(from, to)| go(MoveKind::Rapid, from, to, lean(-30.0))));
+            alone(moves, 10.0, model_excess)
         };
-        assert_eq!(after((-15.0, 0.0, 16.0)), vec![], "back through the slot, excess {model_excess}");
-        assert_eq!(after((10.0, 0.5, 16.0)), vec![Warning::RapidInStock { at: 1 }], "into its wall, excess {model_excess}");
+        // No cut ends where the second one starts, so it may not scrape.
+        assert_eq!(after(&[(end, start), (start, end)]), vec![], "back and forth in the slot, excess {model_excess}");
+        assert_eq!(after(&[(end, (10.0, 0.5, 16.0))]), vec![Warning::RapidInStock { at: 1 }], "into its wall, excess {model_excess}");
     }
+}
+
+/// A cut that leans into the side of the bar, then one in the air over it. The
+/// rapid out of the second one goes down the axis to the place of the first, and
+/// gets no scrape there.
+#[test]
+fn the_wall_of_an_earlier_cut_gets_no_scrape() {
+    let run = |deep: f64| {
+        let (y, up) = (-8.5 + deep, 5.0 + 40.0 * 30f64.to_radians().cos());
+        let mut w = alone(vec![
+            go(MoveKind::Feed, (0.0, -8.5, 5.0), (20.0, -8.5, 5.0), lean(30.0)),
+            go(MoveKind::Rapid, (20.0, -8.5, 5.0), (0.0, y + 20.0, up), lean(30.0)),
+            go(MoveKind::Feed, (0.0, y + 20.0, up), (20.0, y + 20.0, up), lean(30.0)),
+            go(MoveKind::Rapid, (20.0, y + 20.0, up), (20.0, y, 5.0), lean(30.0)),
+        ], 20.0, 0.0);
+        w.retain(|w| !matches!(w, Warning::RapidInStock { at: 1 }));
+        w
+    };
+    assert_eq!(run(0.0), vec![], "the first cut made this room");
+    assert_eq!(run(0.1), vec![Warning::RapidInStock { at: 3 }], "0.1 mm past its wall");
 }
 
 /// Run time, by hand: `--ignored --nocapture`. No rapid is named, the slow case.
