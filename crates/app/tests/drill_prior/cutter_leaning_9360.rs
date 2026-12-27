@@ -2,6 +2,7 @@
 //! the stock is joined from slices and ends inside the metal there, so the hop read as air and the program posted.
 //! Provenance: our own synthetic fixtures; the job of the issue.
 
+use camcraft_app::geometry::Mesh;
 use camcraft_app::schema::Location;
 
 use super::*;
@@ -109,19 +110,32 @@ fn a_block_in_a_turned_setup_stays_held() {
     clear("0.3 mm clear", turned(-0.3));
 }
 
-/// A round of 100 mm length along X, with a corner of its mesh at the front.
+/// A round of 100 mm length along X, with a corner of its mesh at the front. The true round of #9335 holds the declared one too.
+/// The same mesh as a model has no true round, so only the reading of #9360 holds it.
 #[test]
 fn a_cutter_in_a_round_that_lies_holds_the_post() {
-    let lying = || {
+    let declared = || {
         let at = Location { pos: Point3::new(-50.0, 0.0, 26.0), rot: [0.5; 4] };
         let mut d = Doc::carrying(None, StockShape::Cylinder { diameter: 300.0, height: 100.0 }, at);
         d.activate("Setup1");
         d
     };
-    for deep in [0.1, 0.25, 1.0] {
-        held(&format!("{deep}"), hop(&mut lying(), (150.0, HOP, deep), true));
+    let facets = camcraft_app::setup_stock::effective_stock_facets(&declared().world, Some("Setup1")).expect("stock");
+    let model = || {
+        let mesh = Mesh::from_facets(facets.to_vec());
+        let mut d = Doc::carrying(Some(mesh), StockShape::FromModel { source: "blank".into() }, Location::default());
+        d.activate("Setup1");
+        // The model is the raw stock, and not the finished part.
+        let w = &d.world;
+        d.history.execute(w, camcraft_app::commands::SetStockSourceOnly::new(w, true).expect("raw stock"));
+        d
+    };
+    for (what, lying) in [("declared", &declared as &dyn Fn() -> Doc), ("a model", &model)] {
+        for deep in [0.1, 0.25, 1.0] {
+            held(&format!("{what}, {deep}"), hop(&mut lying(), (150.0, HOP, deep), true));
+        }
+        clear(&format!("{what}, 0.3 mm clear"), hop(&mut lying(), (150.0, HOP, -0.3), true));
     }
-    clear("0.3 mm clear", hop(&mut lying(), (150.0, HOP, -0.3), true));
 }
 
 #[test]

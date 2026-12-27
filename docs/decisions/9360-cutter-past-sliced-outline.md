@@ -45,3 +45,6 @@ change. #9358 has its own test for a stock with one section
 - A lateral rapid of a kind that is not read again against the program before
   it can be refused in this metal, although an earlier operation cut it. It is
   so inside the outline already.
+- On a box that leans, this is so for each kind, an upright Drill too: such a
+  box has no simulation grid, so no operation ahead can clear this metal. The
+  refusal is visible and on the safe side.
