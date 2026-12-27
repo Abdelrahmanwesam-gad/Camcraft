@@ -31,6 +31,7 @@ fn a_hop_into_a_block_that_only_another_folder_shows_is_held() {
             ("in no folder", alone(setup, &[1, 3], -32.0)),
             ("in no folder, at the place of copy 2", alone(setup, &[1, 3], -52.0)),
             ("in no folder, and copy 1 of the slot is off", alone(setup, &[3], -52.0)),
+            ("in no folder, the cutter alone", Between { holder: 6.0, ..alone(setup, &[1, 3], -25.0) }),
         ] {
             let why = job.run().1.expect_err(what);
             assert!(names_a_hit(&why), "{setup}, {what}: {why}");
@@ -118,6 +119,14 @@ fn the_three_jobs_of_the_search_are_held() {
 
 /// "Slot" in Setup1 with 3 copies along Y-, and only copy 1 on.
 fn slot_row() -> Doc {
+    let mut d = slot_in(&PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: 20.001 });
+    [2, 3].into_iter().for_each(|n| switch_of(&mut d, "Slot", n, false));
+    d.generate("Slot");
+    d
+}
+
+/// "Slot" in Setup1, in a folder of the kind.
+fn slot_in(kind: &PatternKind) -> Doc {
     let mut d = Doc::new(30.0, None);
     d.activate("Setup1");
     let mut slot = super::super::super::super::declared_over_9073::channel();
@@ -126,10 +135,7 @@ fn slot_row() -> Doc {
     }
     d.add("Slot", "Mill", SrcRef::Stock, slot);
     let w = &d.world;
-    let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: 20.001 };
-    d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Slot".to_owned()]).expect("folder"));
-    [2, 3].into_iter().for_each(|n| switch_of(&mut d, "Slot", n, false));
-    d.generate("Slot");
+    d.history.execute(w, CreatePatternFolder::new(w, kind, Default::default(), &["Slot".to_owned()]).expect("folder"));
     d
 }
 
@@ -164,6 +170,25 @@ fn a_block_that_stands_higher_along_the_tool_makes_the_path_stale() {
         assert!(posting::post_setup_unwritten(&d.world).is_err(), "{turn}: the old path");
         d.generate("Drill1");
         assert_eq!(is_hit(&d, "Drill1"), over, "{turn}: the new path");
+    }
+}
+
+/// More copies of the slot than the law reads one by one. They stand higher along the tilted tool than the first block, so its rapids
+/// are clear over that one only. What is not read is held, and does not count as air.
+#[test]
+fn too_many_blocks_that_stand_higher_along_the_tool_are_held() {
+    for (count1, held) in [(1, false), (600, true)] {
+        let lean = Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [0.0; 3] };
+        let kind = PatternKind::Grid { dir1: [0.0, -1.0, 0.0], count1, spacing1: 20.001, dir2: [1.0, 0.0, 0.0], count2: 2, spacing2: 200.0 };
+        let mut d = slot_in(&kind);
+        d.generate("Slot");
+        let mut disc = disc_at(0.0, lean.frame().expect("frame").to_local(Point3::new(0.0, 0.0, 15.0)).y);
+        if let OpParams::Circular { tilt, clearance_z, retract_z, top_z, bottom_z, .. } = &mut disc {
+            (*tilt, *clearance_z, *retract_z) = (Some(lean), Height::fixed(80.0), Some(Height::fixed(25.0)));
+            (*top_z, *bottom_z) = (Height::fixed(24.0), Height::fixed(21.0));
+        }
+        d.add("Disc", "Short", SrcRef::Stock, disc);
+        assert_eq!(is_hit(&d, "Disc"), held, "{count1} rows");
     }
 }
 
@@ -235,6 +260,19 @@ fn a_tool_that_gets_no_credit_shows_its_block_too() {
         assert!(d.fresh("Drill1"));
         switch_of(&mut d, "Under", 3, true);
         assert!(!d.fresh("Drill1"), "a block more stands there");
+    }
+}
+
+/// The Face alone clears the first block. Copy 1 of the slot is off, so its path gets no credit, and its copy 3 shows the second block
+/// all the same: copy 2 of the drill is 18 mm under its top.
+#[test]
+fn an_operation_whose_copy_1_is_off_shows_its_block_too() {
+    for setup in ["Setup1", "Setup2"] {
+        for holder in [6.0, 14.0] {
+            let job = |slot| Between { faced: true, holder, ..Between::on(setup, slot, &[1, 2]) };
+            assert!(!drill_is_held(job(&[1])).1, "{setup}, {holder}: one block, clear");
+            assert!(drill_is_held(job(&[3])).1, "{setup}, {holder}");
+        }
     }
 }
 

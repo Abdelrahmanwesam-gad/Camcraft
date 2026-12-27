@@ -69,7 +69,8 @@ impl Stock {
             return Self { first, copies: Copies { places: Vec::new(), others, one_part: None, own_error: 0.0, cuts: None } };
         }
         let part = boxed.then(|| crate::rest::OnePart::of(world, op_name, setup)).filter(crate::rest::OnePart::is_cut);
-        if let (Some(part), Some(others)) = (&part, &mut others) {
+        // Too many of them stay whole: they are not read, but how high they stand is (`judge`).
+        if let (Some(part), Some(others)) = (&part, others.as_mut().filter(|o| o.len() <= MOST_OTHERS)) {
             others.retain(|c| !part.holds(*c, || false));
         }
         let one_part = part.map(|part| places.iter().map(|(_, c)| part.holds(*c, || false)).collect());
@@ -158,6 +159,9 @@ impl Copies {
 
 /// The block of the first place, when it is a box: all of an area over it is then in it. Its bottom and its top.
 fn covers(first: &[Triangle], area: Span) -> Option<(f64, f64)> {
+    if !verify::closed_solids(&[first.to_vec()]) {
+        return None;
+    }
     let b = crate::setup_align::bounds(first.iter().flat_map(|t| [t.a, t.b, t.c]))?;
     let corner = |p: Point3| {
         let at = |v: f64, lo: f64, hi: f64| (v - lo).abs() < SAME || (v - hi).abs() < SAME;
@@ -270,7 +274,8 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
     }
     let Some(near) = near.filter(|_| bounded && cx.model_excess.is_finite()) else {
         // Each copy has the box of the first place under it: nothing stands past that box.
-        let all_in_it = !raw.carried.boxed && copies.places.iter().map(|(_, c)| c).chain(copies.others.iter().flatten()).all(|c| c[2] == 0.0) && copies.others.is_some() && covers(first, swept(path, cx, &low)).is_some();
+        let on_its_level = copies.others.as_ref().is_some_and(|o| copies.places.iter().map(|(_, c)| c).chain(o).all(|c| c[2] == 0.0));
+        let all_in_it = cx.model_excess.is_finite() && !raw.carried.boxed && on_its_level && covers(first, swept(path, cx, &low)).is_some();
         return if all_in_it { None } else { unread(path, cx, &low, warns) };
     };
     let mut hit: Vec<Vec<usize>> = Vec::with_capacity(near.solids.len());

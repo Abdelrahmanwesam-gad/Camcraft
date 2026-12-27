@@ -6,8 +6,6 @@
 //!
 //! Provenance: our own document model of the pattern folders (#3012).
 
-use std::hash::Hasher;
-
 use flecs_ecs::prelude::World;
 
 use super::across::chain_of;
@@ -62,24 +60,6 @@ impl CutsThere {
         match stock_sim::simulate_sure(&mut out, &ops) {
             Ok(_) => out,
             Err(_) => dex,
-        }
-    }
-}
-
-/// All the operations ahead, for the stamp of a path that is read at each copy: the state of each, its path and where it cuts. One that
-/// does not count (a folder with copy 1 off) is in it too, for it can end the proof of one part (`rest::one_part`).
-pub(crate) fn write_places_ahead(world: &World, name: &str, setup: Option<&str>, h: &mut std::hash::DefaultHasher) {
-    let Ok(chain) = chain_of(world, name, setup, false) else { return h.write(b"the program ahead is refused") };
-    let placing = Placing::of_each(world, name);
-    for s in &chain.segments {
-        h.write_usize(s.ops.len());
-        for a in &s.ops {
-            h.write(a.name.as_bytes());
-            h.write(&[0, u8::from(a.suppressed), u8::from(a.cut)]);
-            h.write_u64(a.path);
-            let places = placing.places(a);
-            h.write_usize(places.len());
-            places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
         }
     }
 }
