@@ -53,6 +53,38 @@ fn bodies_that_are_closed_are_closed_together() {
     }
 }
 
+/// A block with one more corner M on the diagonal of its top, at `part` of its
+/// length and `off` mm to one side. A needle closes the place between them.
+fn with_needle(part: f64, off: f64) -> Vec<Triangle> {
+    let at = |x: f64, y: f64| Point3::new(x, y, 10.0);
+    let (a, b, c, d) = (at(0.0, 0.0), at(10.0, 0.0), at(10.0, 10.0), at(0.0, 10.0));
+    let to = off * std::f64::consts::FRAC_1_SQRT_2;
+    let m = at(10.0 * part + to, 10.0 * part - to);
+    let top = [Triangle::new(a, b, c), Triangle::new(a, c, m), Triangle::new(m, c, d), Triangle::new(a, m, d)];
+    [without(&block(0.0, 10.0, 10.0), 10.0), top.to_vec()].concat()
+}
+
+/// A needle lies in the plane of its neighbour, so its side is only rounding.
+#[test]
+fn a_closed_mesh_with_a_needle_is_closed() {
+    for part in [0.02, 0.1, 0.5] {
+        for off in [-0.0009, -0.0001, -0.000_001, 0.000_001, 0.0001, 0.0009] {
+            let one = with_needle(part, off);
+            assert_eq!(open_at(&one, TOL), None, "M at {part}, {off} mm");
+            // The corners of a binary STL, with the block turned about Z.
+            for turn in 0..40 {
+                let (sin, cos) = (f64::from(turn) * 0.157).sin_cos();
+                let put = |p: Point3| {
+                    let [x, y, z] = [p.x * cos - p.y * sin, p.x * sin + p.y * cos, p.z].map(|v| f64::from(v as f32));
+                    Point3::new(x, y, z)
+                };
+                let turned: Vec<Triangle> = one.iter().map(|f| Triangle::new(put(f.a), put(f.b), put(f.c))).collect();
+                assert_eq!(open_at(&turned, TOL), None, "M at {part}, {off} mm, turn {turn}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_gap_is_found() {
     let one = block(0.0, 10.0, 10.0);

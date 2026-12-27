@@ -33,6 +33,9 @@ bounds of the stock show the block, but only the first operation is judged on th
   a repaired mesh, or a box or a cylinder as the stock.
 - An open sheet with two sides passes when its two sides are curved and have
   different diagonals: the facets at the free edge are then not on the same side.
+  It passes also when each part of its free edge has a needle (a facet with a
+  height up to 0.001 mm). A needle is not read for a fold, because exporters
+  close a T-vertex with one, and its side is only rounding.
 - A mesh that has a facet two times, and also two bodies with an equal facet, is held.
 - A program that the simulation does not cut (a wire, a torch, a jet) is not read.
 - The import of the model gives no note. The line comes at the post check.

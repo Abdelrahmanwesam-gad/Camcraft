@@ -11,7 +11,8 @@
 //!   there two times is no gap). Each way alone shows a closed surface.
 //! - **A fold is an edge with all its facets on the same side.** A sheet with
 //!   two sides uses its free edge in the two directions, but it has no solid
-//!   behind it. The two sides can have different diagonals.
+//!   behind it. The two sides can have different diagonals. A needle (a facet
+//!   with a height up to the tolerance) shows no fold.
 //!
 //! Gaps and T-vertices up to the tolerance are closed first ([`healed`]).
 //!
@@ -81,6 +82,15 @@ fn side_of(p: Point3, q: Point3, far: Point3) -> Option<Point3> {
     unit(to - Point3::new(along.x * t, along.y * t, along.z * t))
 }
 
+/// A facet with a height up to `tol` on its longest side. It lies in the plane
+/// of a neighbour and its side is only rounding, so it shows no fold.
+fn is_needle(t: &Triangle, tol: f64) -> bool {
+    let len2 = |v: Point3| v.dot(v);
+    let area = (t.b - t.a).cross(t.c - t.a);
+    let longest = len2(t.b - t.a).max(len2(t.c - t.b)).max(len2(t.a - t.c));
+    len2(area) <= tol * tol * longest
+}
+
 fn same_side(a: Point3, b: Point3) -> bool {
     let off = a.cross(b);
     a.dot(b) > 0.0 && off.dot(off) < SAME_SIDE * SAME_SIDE
@@ -102,13 +112,14 @@ fn read(tris: &[Triangle], tol: f64) -> Option<Point3> {
         // The same facet can start at each of its corners.
         let turned = [[a, b, c], [b, c, a], [c, a, b]].into_iter().min().unwrap_or([a, b, c]);
         let new = seen.insert(turned);
+        let needle = is_needle(t, tol);
         for (p, q, ends) in [(a, b, (t.a, t.b, t.c)), (b, c, (t.b, t.c, t.a)), (c, a, (t.c, t.a, t.b))] {
             let side = side_of(ends.0, ends.1, ends.2);
             let e = edges.entry((p.min(q), p.max(q))).or_insert(Uses { all: 0, once: 0, side, solid: false });
             let way = if p < q { 1 } else { -1 };
             e.all = e.all.saturating_add(way);
             e.once = e.once.saturating_add(if new { way } else { 0 });
-            e.solid |= e.side.zip(side).is_some_and(|(a, b)| !same_side(a, b));
+            e.solid |= needle || e.side.zip(side).is_some_and(|(a, b)| !same_side(a, b));
             e.side = e.side.or(side);
         }
     }
