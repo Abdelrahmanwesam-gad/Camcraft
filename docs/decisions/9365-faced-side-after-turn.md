@@ -24,6 +24,11 @@ exact record of the cuts (`rest::across::round_rim::cut_side`).
 #9336. The rule stands beside the rim rule of #9336, and the outer one of the two
 sides counts.
 
+**The note for a stock that Setup2 declares.** The body can end past the last column
+now, so the reach test of `CARRIED_OUTSIDE_DECLARED` reads the last columns out to the
+side of the body. Without that, a feed in that metal had the note "clear of every feed
+move".
+
 **What was dropped.**
 
 - Half a cell on each side, as the issue proposes. It is never short, but a clear
@@ -47,6 +52,9 @@ sides counts.
   (#9351).
 - A rib that is thinner than a cell and stands between all the centres. #9373 is
   about such a rib on a stock that is not turned.
+- A side with cusps, a ridge or a slope (#9392). Each grid line is read at its centre,
+  and the highest place can stand between two lines. A rapid up to 0.2 mm in the
+  cusps of a 12 mm ball posts. The box of before was shorter there.
 - A clear rapid of an operation in a pattern folder. The law for the copies
   (`rapid_copies`, #9281) held one 1.9 mm clear of the faced side, and it does so
   without this change too. The box itself is exact there, and a unit test pins it.
