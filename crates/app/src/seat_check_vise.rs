@@ -320,19 +320,28 @@ fn steps(f: &mut Finding, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[Shim]
         f.steps.push(Step::Vise(v.name.clone(), Box::new(closed.clone())));
     }
     f.steps.push(Step::Move(v.name.clone(), at));
+    // Two pairs that must move would stand in one place after the seat, which
+    // the machine does not allow: the seat refuses by name (#9461).
+    let movers = shims.iter().filter(|t| matches!(t.kind, Kind::Bars { .. }) && (!to.1 || t.jaw > TOL)).count();
+    if movers > 1 {
+        f.refusal = Some("two pairs of parallels would stand in one place: move one pair aside by hand, then seat again".to_owned());
+    }
     for t in shims {
         let mut pose = t.steel.at;
         pose.pos.z = to.0;
-        if let Kind::Bars { rails: Rails { thickness, length, along }, spacing, .. } = t.kind {
+        if let Kind::Bars { rails: Rails { thickness, length, along }, spacing, .. } = t.kind && (!to.1 || t.jaw > TOL) {
             // The seat moves the pair to the middle of the jaws, also when they
             // touch the stock already: a pair that stood in a jaw must leave it
-            // (#9447), else the seat button does not end the hold.
+            // (#9447), else the seat button does not end the hold. A pair that
+            // stands right keeps its place when the jaws touch already.
             let jaws = vise_grip::jaws(p);
             let mid = if to.1 { 0.5 * (jaws.0 + jaws.1) } else { 0.5 * (on.0 + on.1) };
             (pose.pos.x, pose.pos.y) = plan.world(along, mid);
             // A pair that spans the opening stands against both jaws again; one
-            // wider than the opening is made to fit it, so the seat ends the hold.
-            if spacing + 2.0 * thickness > p.opening + TOL || (!to.1 && (spacing + 2.0 * thickness - p.opening).abs() <= TOL) {
+            // wider than the opening is made to fit it, so the seat ends the
+            // hold. The span is read against the opening after the close: a pair
+            // that fits the jaws now fits the closed vise too.
+            if spacing + 2.0 * thickness > closed.opening + TOL || (!to.1 && (spacing + 2.0 * thickness - p.opening).abs() <= TOL) {
                 let pair = Accessory::Parallels { height: t.height, thickness, length, spacing: closed.opening - 2.0 * thickness };
                 if let Err(why) = pair.check() {
                     f.refusal = Some(why);
