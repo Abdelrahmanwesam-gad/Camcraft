@@ -58,6 +58,7 @@ fn a_drill_into_a_sheet_at_one_more_body_does_not_post() {
     let body = |lo: [f64; 3], hi: [f64; 3]| cube(Point3::new(lo[0], lo[1], lo[2]), Point3::new(hi[0], hi[1], hi[2])).facets.to_vec();
     let more = [
         ("plate directly below", body([-10.0, -30.0, -10.0], [50.0, 30.0, 0.0]), -7.0),
+        ("plate 0.002 mm below", body([-10.0, -30.0, -10.0], [50.0, 30.0, -0.002]), -7.0),
         ("plate 1 mm below", body([-10.0, -30.0, -10.0], [50.0, 30.0, -1.0]), -7.0),
         ("pad", body([14.0, -6.0, -10.0], [26.0, 6.0, 0.0]), -7.0),
         ("lid to Y3.6", body([10.0, -10.0, 12.0], [30.0, 3.6, 16.0]), 6.9),

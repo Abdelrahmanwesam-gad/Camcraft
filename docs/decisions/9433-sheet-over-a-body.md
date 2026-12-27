@@ -41,10 +41,16 @@ as the stock, or a repaired mesh. Closed bodies alone never give such a wall.
 **One place on a small facet.** A facet with no side longer than 4 mm is asked at
 one place. That place is close to the middle, not at it: the exact middle can lie on
 the other diagonal of an equal wall behind it, and a line through an edge says
-nothing. The facets at the start are read up to the tolerance before and behind the
-place, because the rounding of a turned mesh can put all of them behind it. Without
-the first, a patch of 2.5 mm on a wall was missed in 200 of 200 poses; without the
-second, it was missed in 72, and a sheet of 2.5 mm on a plate in 25.
+nothing. So a floor in cells of 2.5 mm on a plate with the other diagonals was
+missed in each pose. The facets at the start are read up to the tolerance before and
+behind the place, because the rounding of a turned mesh can put all of them behind.
+
+**No distance between the two rules.** The second rule reads facets up to the
+tolerance (0.001 mm) as one place. The second leg starts at each larger distance,
+and the way is then thinner than the tolerance where the distance asks for it. At
+first it started at four times the tolerance, and a plate 0.0011 to 0.0039 mm below
+the sheet posted. A wider place in the second rule was dropped: it holds a closed
+plate of 0.0011 mm that is there two times.
 
 **Time.** A mesh with two facets on each edge still pays nothing. The worst case is
 a closed mesh that is there two times. In a release build a ball that is there two
@@ -57,7 +63,7 @@ for each mesh content.
 
 - A sheet directly on a plate, with one more body under or over it on the same
   line, reads as closed: there are then as many facets elsewhere as at the sheet
-  (a pinned row).
+  (a pinned row). A Drill into the gap of such a stock posts. It did so before.
 - The part of the gap that is open must have a place in it. The places are some
   5 mm apart, on a facet of more than about 12 000 mm2 or on a long thin facet
   they are farther apart.

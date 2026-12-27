@@ -130,6 +130,10 @@ fn a_sheet_on_or_over_a_closed_body_is_open() {
         ("plate of the same size directly below", plate(0.0, 0.0)),
         ("plate 1 mm below", plate(-1.0, 60.0)),
         ("plate 0.05 mm below", plate(-0.05, 60.0)),
+        ("plate 0.0039 mm below", plate(-0.0039, 60.0)),
+        ("plate 0.002 mm below", plate(-0.002, 60.0)),
+        ("plate 0.0011 mm below", plate(-0.0011, 60.0)),
+        ("plate 0.0005 mm below", plate(-0.0005, 60.0)),
         ("pad", block([4.0, 4.0, -10.0], [16.0, 16.0, 0.0])),
         ("lid with 6.4 mm open", lid(13.6)),
         ("lid with 3 mm open", lid(17.0)),
@@ -184,6 +188,44 @@ fn a_small_sheet_on_a_closed_body_is_open_in_each_pose() {
     ] {
         for i in 0..200 {
             assert_eq!(open_at(&posed(&facets, f64::from(i) * 0.031), TOL).is_some(), is_open, "{what}, turn {i}");
+        }
+    }
+}
+
+/// A block with each face in `n` x `n` cells; `flip` takes the other diagonal.
+fn grid_block(lo: [f64; 3], hi: [f64; 3], n: usize, flip: bool) -> Vec<Triangle> {
+    let at = |i: usize, axis: usize| lo[axis] + (hi[axis] - lo[axis]) * i as f64 / n as f64;
+    let mut out = Vec::new();
+    for axis in 0..3 {
+        let (u, w) = ((axis + 1) % 3, (axis + 2) % 3);
+        for (end, i, j) in [lo[axis], hi[axis]].into_iter().flat_map(|e| (0..n * n).map(move |k| (e, k / n, k % n))) {
+            let p = |i: usize, j: usize| {
+                let mut v = [0.0; 3];
+                (v[axis], v[u], v[w]) = (end, at(i, u), at(j, w));
+                Point3::new(v[0], v[1], v[2])
+            };
+            let [a, b, c, d] = [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)];
+            out.extend(if flip { [Triangle::new(a, b, d), Triangle::new(b, c, d)] } else { [Triangle::new(a, b, c), Triangle::new(a, c, d)] });
+        }
+    }
+    out
+}
+
+/// A plate with the same cells as the sheet on it, and the same or the other
+/// diagonals: the line at the middle of each small facet passes an edge.
+#[test]
+fn a_fine_sheet_on_a_fine_plate_is_open() {
+    for n in [5, 8] {
+        for flip in [false, true] {
+            let blocks = [(-20.0, 0.0), (20.0, 0.0), (0.0, -20.0), (0.0, 20.0)]
+                .iter()
+                .flat_map(|(x, y)| grid_block([*x, *y, 0.0], [x + 20.0, y + 20.0, 10.0], n, false));
+            let around: Vec<Triangle> = blocks.chain(grid_block([0.0, 0.0, -10.0], [20.0, 20.0, 0.0], n, flip)).collect();
+            let middle = grid_block([0.0; 3], [20.0, 20.0, 10.0], n, false);
+            let cup: Vec<Triangle> = middle.iter().filter(|f| [f.a, f.b, f.c].iter().any(|p| p.z != 10.0)).copied().collect();
+            let what = format!("{n} cells, other diagonals: {flip}");
+            in_each_pose(&what, &[around.clone(), cup.clone(), turned(&cup)].concat(), true);
+            in_each_pose(&format!("{what}, closed block"), &[around, middle].concat(), false);
         }
     }
 }

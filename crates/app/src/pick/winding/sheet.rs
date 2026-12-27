@@ -81,7 +81,7 @@ fn at_part(t: &Triangle, u: f64, v: f64) -> Point3 {
 /// parts of it. The exact middle can lie on the other diagonal of an equal wall
 /// behind it, and a line through an edge says nothing.
 fn places(t: &Triangle) -> Vec<Point3> {
-    let mut out = vec![at_part(t, 0.31, 0.36)];
+    let mut out = vec![at_part(t, 0.27, 0.40)];
     let [e, f, g] = [t.b - t.a, t.c - t.a, t.c - t.b];
     if [e, f, g].iter().all(|v| v.dot(*v) <= SMALL * SMALL) {
         return out;
@@ -144,31 +144,35 @@ impl Mesh {
         let up = along(Point3::ZERO, n, s);
         let flat = [(u, 1.0), (u, -1.0), (w, 1.0), (w, -1.0)]
             .map(|(e, v)| along(along(Point3::ZERO, up, 0.25), e, v * (1.0_f64 - 0.25 * 0.25).sqrt()));
-        let mut straight = std::iter::once(up).chain(axes()).chain(flat).filter(|d| d.dot(up) >= AWAY);
-        if straight.any(|d| self.first(o, d, Some(n)).is_none()) {
+        let Some(free) = self.first(o, up, Some(n), self.tol) else { return true };
+        let mut straight = axes().chain(flat).filter(|d| d.dot(up) >= AWAY);
+        if straight.any(|d| self.first(o, d, Some(n), self.tol).is_none()) {
             return true;
         }
-        let Some(free) = self.first(o, up, Some(n)) else { return true };
-        // The second leg must start clear of the facet at each end of the first.
-        if free <= 4.0 * self.tol {
+        // A facet closer than this is at the start: `too_many_here` reads it.
+        if free <= self.tol {
             return false;
         }
+        // The second leg is clear of the facet at each end of the first. The corners
+        // are on one point each, so a closed body has no gap for a thinner way.
+        let tol = self.tol.min(0.25 * free);
         let turn = along(o, up, 0.5 * free);
         let half = std::f64::consts::FRAC_1_SQRT_2;
         let around = [(1.0, 0.0), (half, half), (0.0, 1.0), (-half, half), (-1.0, 0.0), (-half, -half), (0.0, -1.0), (half, -half)]
             .map(|(a, b)| along(along(Point3::ZERO, u, a), w, b));
-        around.into_iter().chain(axes()).any(|d| self.first(turn, d, None).is_none())
+        around.into_iter().chain(axes()).any(|d| self.first(turn, d, None, tol).is_none())
     }
 
     /// The distance from `o` along `d` that has no crossing; `None` if the way
     /// leaves the mesh. With `start`, the normal of the facet that `o` is on, a
     /// facet in that plane is the start itself or its other side: the way leaves
-    /// that plane at once. Without it, `o` is on no facet.
-    fn first(&self, o: Point3, d: Point3, start: Option<Point3>) -> Option<f64> {
+    /// that plane at once. Without it, `o` is on no facet. A facet within `tol` of
+    /// the way is a crossing.
+    fn first(&self, o: Point3, d: Point3, start: Option<Point3>, tol: f64) -> Option<f64> {
         let in_start = |t: &Triangle| start.is_some_and(|n| [t.a, t.b, t.c].iter().all(|p| (*p - o).dot(n).abs() <= self.tol));
-        ray_index::facets_near(&self.tris, o, d, 2.0 * self.tol)
+        ray_index::facets_near(&self.tris, o, d, 2.0 * tol)
             .filter(|(_, t)| !in_start(t))
-            .filter_map(|(_, t)| meet(t, o, d, self.tol))
+            .filter_map(|(_, t)| meet(t, o, d, tol))
             .filter(|m| m.at > 0.0 || (start.is_none() && m.near && m.hi > 0.0))
             .map(|m| if m.near { m.lo.max(0.0) } else { m.at })
             .reduce(f64::min)
