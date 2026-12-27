@@ -14,7 +14,7 @@ use camcraft_motion::geometry::{Point3, Triangle};
 use camcraft_motion::links::{FeedStart, Link, Links};
 use camcraft_motion::machining2d::{ContourParams, Lead, Side, TAB_LEAD_OUT, contour, contour_avoid};
 use camcraft_motion::tools::ToolGeom;
-use camcraft_motion::verify::{AvoidItem, AvoidSpec, Cutter};
+use camcraft_motion::verify::{AVOID_LINK_GAP, AVOID_PAD, AvoidItem, AvoidSpec, Cutter};
 
 const CLEAR: f64 = 25.0;
 const RETRACT: f64 = 2.0;
@@ -79,28 +79,36 @@ fn plate(x: f64) -> AvoidSpec {
     AvoidSpec { items: vec![AvoidItem { label: "plate".into(), tris: vec![tri], edges: vec![] }], cutter: Cutter::flat(&tool), clearance: 1.0 }
 }
 
-fn paths(p: &ContourParams) -> [(&'static str, Toolpath); 3] {
+fn paths(p: &ContourParams) -> [(&'static str, Toolpath); 4] {
     let reg = squares();
-    let trimmed = contour_avoid(&reg, p, &plate(82.0)).unwrap();
-    assert!(trimmed.notes.iter().any(|n| n.contains("trimmed blocked contour")), "the plate trims the right square: {:?}", trimmed.notes);
-    [("plain", contour(&reg, p).unwrap()), ("far item", contour_avoid(&reg, p, &plate(300.0)).unwrap()), ("trimmed", trimmed)]
+    let trimmed = |x: f64| {
+        let t = contour_avoid(&reg, p, &plate(x)).unwrap();
+        assert!(t.notes.iter().any(|n| n.contains("trimmed blocked contour")), "the plate trims a square: {:?}", t.notes);
+        t
+    };
+    [("plain", contour(&reg, p).unwrap()), ("far item", contour_avoid(&reg, p, &plate(300.0)).unwrap()), ("right", trimmed(82.0)), ("left", trimmed(-9.0))]
 }
 
 fn across(m: &Move) -> bool {
     (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 1e-6
 }
 
-/// The planes of the rapids across that leave a tabbed level. The hop at one
+/// The planes of the rapids across that leave a tabbed level, and of those
+/// that go to a piece of one beside the plate, which has no lead. The hop at one
 /// millimetre over a tab, along the cuts of the levels above, is its own law
 /// (#3685) and does not count.
-fn planes_after_tabs(t: &Toolpath) -> Vec<(usize, f64)> {
+fn planes_after_tabs(word: &str, t: &Toolpath) -> Vec<(usize, f64)> {
     let tab_top = BOTTOM + TAB;
+    let to_piece = |i: usize| {
+        let cut = t.moves[i..].iter().find(|m| m.kind != MoveKind::Rapid && across(m));
+        cut.is_some_and(|m| m.to.z < tab_top - 1e-6 && (word == "right" && m.to.x > 40.0 || word == "left" && m.to.x < 40.0))
+    };
     let mut tabbed = false;
     let mut out = Vec::new();
     for (i, m) in t.moves.iter().enumerate().filter(|(_, m)| across(m)) {
         if m.kind != MoveKind::Rapid {
             tabbed = m.to.z < tab_top - 1e-6;
-        } else if tabbed && (m.to.z - (tab_top + 1.0)).abs() > 1e-6 {
+        } else if (tabbed || to_piece(i)) && (m.to.z - (tab_top + 1.0)).abs() > 1e-6 {
             out.push((i, m.from.z.min(m.to.z)));
         }
     }
@@ -110,7 +118,7 @@ fn planes_after_tabs(t: &Toolpath) -> Vec<(usize, f64)> {
 fn sweep(mut each: impl FnMut(&str, &ContourParams, &str, &Toolpath)) {
     for level in [Link::Retract, Link::Clearance, Link::Auto, Link::KeepDown] {
         for transition in [None, Some(Entry3D::Arc), Some(Entry3D::Ramp)] {
-            for (stepdown, carried) in [(3.5, 0.0), (1.4, 1.5), (3.5, 7.0)] {
+            for (stepdown, carried) in [(3.5, 0.0), (1.4, 1.5), (3.5, 1.5), (3.5, 7.0)] {
                 for feed_start in [FeedStart::Auto, FeedStart::AboveMaterial(0.4)] {
                     let p = params(level, transition, stepdown, carried, feed_start);
                     for (word, t) in paths(&p) {
@@ -131,7 +139,7 @@ fn a_traverse_after_a_dropped_lead_keeps_the_plunge_height_over_the_stock() {
     sweep(|label, p, word, t| {
         assert!(t.notes.iter().any(|n| n == TAB_LEAD_OUT), "{label}: a lead-out is dropped");
         let rule = (p.links.approach.material_top.unwrap_or(p.top_z) + PLUNGE).min(CLEAR);
-        for (i, z) in planes_after_tabs(t) {
+        for (i, z) in planes_after_tabs(word, t) {
             *read.entry(word.to_string()).or_insert(0) += 1;
             if z < rule - 1e-6 {
                 bad.push(format!("{label}: move {i} at Z {z}, the rule is Z {rule}"));
@@ -139,16 +147,17 @@ fn a_traverse_after_a_dropped_lead_keeps_the_plunge_height_over_the_stock() {
         }
     });
     assert!(bad.is_empty(), "{} traverses are low: {:#?}", bad.len(), &bad[..bad.len().min(12)]);
-    assert!(read.len() == 3 && read.values().all(|&n| n > 100), "each emitter is read: {read:?}");
+    assert!(read.len() == 4 && read.values().all(|&n| n > 100), "each emitter is read: {read:?}");
 }
 
 /// The lift moves the traverse, not the entry: the first arc onto the second
-/// square starts at the retract plane, as after a whole level.
+/// square starts at the retract plane, as after a whole level. Under stock over
+/// Top Z the first level is at Top Z, and only that plane holds its arc down.
 #[test]
 fn the_wall_arc_after_a_dropped_lead_starts_where_it_did() {
     let mut arcs = 0;
     sweep(|label, p, _, t| {
-        if p.links.transition != Some(Entry3D::Arc) || p.stepdown < 3.0 || p.links.approach.stock_top.is_some() {
+        if p.links.transition != Some(Entry3D::Arc) || p.stepdown < 3.0 || p.links.approach.material_top.is_some() {
             return;
         }
         for m in t.moves.iter().filter(|m| m.kind != MoveKind::Rapid && across(m) && m.to.z < m.from.z) {
@@ -160,22 +169,23 @@ fn the_wall_arc_after_a_dropped_lead_starts_where_it_did() {
 }
 
 /// The application finds stock that stands over Top Z by a rapid down into
-/// it. That rapid stops at the retract plane also after a lifted traverse:
-/// a higher stop hides stock that is lower than the plunge height, and the
-/// other traverses of the path then stay under it.
+/// it, and generates the path again with the top of that stock. So a lifted
+/// traverse comes down to the retract plane before the feed: a higher stop
+/// hides stock that is lower than the plunge height, and the other traverses
+/// of the path then stay under it. A ramp starts on its own plane.
 #[test]
-fn the_rapid_down_after_a_lifted_traverse_stops_where_it_did() {
-    let mut after_lift = 0;
+fn a_lifted_traverse_comes_down_to_the_retract_plane() {
+    let mut lifted = 0;
     sweep(|label, p, _, t| {
-        if p.links.approach.material_top.is_some() || p.links.approach.feed_start != FeedStart::Auto {
+        if p.links.approach.material_top.is_some() || p.links.transition == Some(Entry3D::Ramp) {
             return;
         }
-        for w in t.moves.windows(2).filter(|w| w.iter().all(|m| m.kind == MoveKind::Rapid) && across(&w[0]) && !across(&w[1]) && w[1].to.z < w[1].from.z) {
-            after_lift += usize::from((w[0].to.z - PLUNGE).abs() < 1e-6);
-            assert!(w[1].to.z <= RETRACT + 1e-6, "{label}: the rapid down stops at Z {}", w[1].to.z);
+        for w in t.moves.windows(2).filter(|w| w[0].kind == MoveKind::Rapid && across(&w[0]) && w[0].to.z > RETRACT + 1e-6) {
+            lifted += usize::from((w[0].to.z - PLUNGE).abs() < 1e-6);
+            assert!(w[1].kind == MoveKind::Rapid && !across(&w[1]) && w[1].to.z <= RETRACT + 1e-6, "{label}: after the traverse at Z {} comes {:?} to Z {}", w[0].to.z, w[1].kind, w[1].to.z);
         }
     });
-    assert!(after_lift > 100, "rapids down from the lifted plane are read: {after_lift}");
+    assert!(lifted > 100, "lifted traverses are read: {lifted}");
 }
 
 /// Stock over the retract plane and lower than the plunge height is not in
@@ -188,8 +198,50 @@ fn the_lift_never_lowers_the_traverse_to_a_wall_arc() {
     let p = params(Link::KeepDown, Some(Entry3D::Arc), 3.5, stock, FeedStart::Auto);
     for (word, t) in paths(&p).into_iter().take(2) {
         let to_whole = |i: usize| t.moves[i..].iter().find(|m| m.kind != MoveKind::Rapid && across(m)).is_some_and(|m| m.to.z > tab_top + 1e-6);
-        let planes: Vec<f64> = planes_after_tabs(&t).into_iter().filter(|&(i, _)| to_whole(i)).map(|(_, z)| z).collect();
+        let planes: Vec<f64> = planes_after_tabs(word, &t).into_iter().filter(|&(i, _)| to_whole(i)).map(|(_, z)| z).collect();
         assert!(!planes.is_empty(), "{word}: the second square starts after a tabbed level");
         assert!(planes.iter().all(|&z| z >= stock + PLUNGE - 1e-6), "{word}: the traverse to the arc is at {planes:?}");
     }
+}
+
+/// A retract plane over the plunge height stays, and no lift goes over clearance.
+#[test]
+fn the_lift_stays_between_the_level_plane_and_clearance() {
+    for level in [Link::Retract, Link::KeepDown] {
+        for transition in [None, Some(Entry3D::Arc)] {
+            let mut high = params(level, transition, 3.5, 0.0, FeedStart::Auto);
+            high.retract_z = 8.0;
+            let mut low = params(level, transition, 3.5, 0.0, FeedStart::Auto);
+            low.clearance_z = 4.0;
+            for ((word, a), (_, b)) in paths(&high).into_iter().zip(paths(&low)) {
+                let planes = planes_after_tabs(word, &a);
+                assert!(!planes.is_empty() && planes.iter().all(|&(_, z)| z >= 8.0 - 1e-6), "{word} {level:?} {transition:?}: under the retract plane {planes:?}");
+                let top = b.moves.iter().filter(|m| across(m)).map(|m| m.to.z).fold(f64::NEG_INFINITY, f64::max);
+                assert!((top - 4.0).abs() < 1e-6, "{word} {level:?} {transition:?}: the highest move is at Z {top}");
+            }
+        }
+    }
+}
+
+/// Without the lift, the hop beside this block meets it at the retract plane
+/// and goes over it with the link gap. The lifted plane clears the block with
+/// less than that gap: it keeps the gap too.
+#[test]
+fn a_lifted_hop_beside_an_item_keeps_the_link_gap() {
+    let reg = Region::new(vec![Loop::new([(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0)].map(|(x, y)| Point2::new(x, y)).to_vec()).unwrap()]).unwrap();
+    let c = |x: f64, y: f64, z: f64| Point3::new(41.0 + 4.0 * x, 18.0 + 4.0 * y, -12.0 + 16.0 * z);
+    let quads = [[(0., 0., 0.), (0., 1., 0.), (1., 1., 0.), (1., 0., 0.)], [(0., 0., 1.), (1., 0., 1.), (1., 1., 1.), (0., 1., 1.)], [(0., 0., 0.), (1., 0., 0.), (1., 0., 1.), (0., 0., 1.)],
+        [(1., 0., 0.), (1., 1., 0.), (1., 1., 1.), (1., 0., 1.)], [(1., 1., 0.), (0., 1., 0.), (0., 1., 1.), (1., 1., 1.)], [(0., 1., 0.), (0., 0., 0.), (0., 0., 1.), (0., 1., 1.)]];
+    let tris = quads.iter().flat_map(|q| {
+        let v = q.map(|(x, y, z)| c(x, y, z));
+        [Triangle::new(v[0], v[1], v[2]), Triangle::new(v[0], v[2], v[3])]
+    });
+    let mut spec = plate(0.0);
+    spec.items = vec![AvoidItem { label: "block".into(), tris: tris.collect(), edges: vec![] }];
+    let mut p = params(Link::Retract, None, 3.5, 0.0, FeedStart::Auto);
+    p.side = Side::Inside;
+    let t = contour_avoid(&reg, &p, &spec).unwrap();
+    let beside: Vec<f64> = t.moves.iter().filter(|m| m.kind == MoveKind::Rapid && across(m) && m.from.x > 36.0 && m.to.x > 36.0).map(|m| m.to.z).collect();
+    let gap = 4.0 + 1.0 + AVOID_PAD + AVOID_LINK_GAP;
+    assert!(!beside.is_empty() && beside.iter().all(|&z| z >= gap - 1e-6), "hops beside the block at {beside:?}, the gap is Z {gap}");
 }

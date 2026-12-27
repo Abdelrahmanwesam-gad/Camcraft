@@ -37,7 +37,6 @@ fn clipped_rapid_cap(p: &ContourParams, lead: &[Seg], inside: bool) -> Option<f6
 /// it starts and ends beside a tab or the item, where the levels above left
 /// the stock at its full height, and the tab fit did not measure a lead there.
 /// Only the second reason is true where no level of the ring is whole (#8600).
-/// Returns `(entry, lead, lead_off, dropped_in, dropped_out)` (#8648).
 fn piece_leads(
     walk: &[Seg],
     sub: &[Point2],
@@ -45,20 +44,18 @@ fn piece_leads(
     p: &ContourParams,
     legal: &Legal,
     notes: &mut Vec<String>,
-) -> (Point2, Vec<Seg>, Vec<Seg>, bool, bool) {
+) -> (Point2, Vec<Seg>, Vec<Seg>) {
     if tabbed {
-        let dropped = p.lead != Lead::None;
-        if dropped && first_tabbed {
+        if p.lead != Lead::None && first_tabbed {
             say(notes, TAB_LEAD_BESIDE.into());
-        } else if dropped {
+        } else if p.lead != Lead::None {
             say(notes, TAB_LEAD_IN.into());
             say(notes, TAB_LEAD_OUT.into());
         }
-        return (sub[0], Vec::new(), Vec::new(), dropped, dropped);
+        return (sub[0], Vec::new(), Vec::new());
     }
     let (entry, lead, lead_off) = seam_leads(walk, sub, p, legal, notes);
-    let (entry, lead, lead_off) = extend_leads(entry, lead, lead_off, walk, sub, p, legal, notes);
-    (entry, lead, lead_off, false, false)
+    extend_leads(entry, lead, lead_off, walk, sub, p, legal, notes)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -109,7 +106,7 @@ pub(in crate::machining2d) fn push_open_piece(
                 sink.tally.add(t);
             }
         }
-        let (mut entry, mut lead, mut lead_off, dropped_in, dropped_out) =
+        let (mut entry, mut lead, mut lead_off) =
             piece_leads(&walk, &sub, (tabbed, first_tabbed), p, legal_entry, &mut sink.lead_notes);
         if !segs_clear_of(entry, &lead, ko_cut) || ko_entry.contains(entry) || segs_cross_prior(entry, &lead, prior_z) {
             lead.clear();
@@ -143,7 +140,9 @@ pub(in crate::machining2d) fn push_open_piece(
         // meets the part. Stop the rapid at the cap. A lead that fitted
         // starts out in the air, and keeps the scalar stop.
         let rapid_cap = clipped_rapid_cap(p, &lead, inside);
-        let safe_carried = carried_safe_z(p);
+        // #8648: a piece of a tabbed level has no lead, thus no way to it and no
+        // way from it is opened, as between two tab windows of a ring.
+        let (_, link_hop) = carried_link_hop(hop_z, carried_safe_z(p), sink.prev_dropped_out, tabbed);
         let mut lifted = None;
         if !sink.first_entry {
             // #8397: this piece can start, run or end where the levels above
@@ -173,12 +172,10 @@ pub(in crate::machining2d) fn push_open_piece(
             let p = lifted.as_ref().unwrap_or(p);
             for (i, pz) in planes.into_iter().enumerate() {
                 let cap = if i == 0 { rapid_cap } else { None };
-                let (_, pass_hop) = carried_link_hop(hop_z, safe_carried, sink.prev_dropped_out, i == 0 && dropped_in);
-                ring_link(b, p, legal_cut, &[&band.plan, &link_leads, prior_z], e2, pz, pass_hop, tabbed, &mut sink.lifted, false, Some(arm), cap);
+                ring_link(b, p, legal_cut, &[&band.plan, &link_leads, prior_z], e2, pz, link_hop, tabbed, &mut sink.lifted, false, Some(arm), cap);
                 push_segs(b, &lead, pz, lf);
                 push_segs(b, &walk, pz, p.feed);
                 push_segs(b, &lead_off, pz, p.feed);
-                sink.prev_dropped_out = dropped_out;
             }
         }
 
@@ -186,7 +183,6 @@ pub(in crate::machining2d) fn push_open_piece(
             let p = lifted.as_ref().unwrap_or(p);
             let cut_dives = if dives.0.to_bits() == z.to_bits() { dives.1.as_slice() } else { &[] };
             // #6254: the dive into a later piece names its stand-in for `arm`.
-            let (_, link_hop) = carried_link_hop(hop_z, safe_carried, sink.prev_dropped_out, dropped_in);
             ring_link(b, p, legal_cut, &[&band.plan, cut_dives, &link_leads, prior_z], e2, z, link_hop, tabbed, &mut sink.lifted, false, Some(arm), rapid_cap);
             if rapid_cap.is_none() && b.at().z > lead_top + 1e-9 {
                 guard(b, p, e2, lead_top, p.entry_top(), "the dive onto clipped contour");
@@ -233,7 +229,7 @@ pub(in crate::machining2d) fn push_open_piece(
             }
         }
         sink.first_entry = false;
-        sink.prev_dropped_out = dropped_out;
+        sink.prev_dropped_out = tabbed && p.lead != Lead::None;
         sink.said.ridges.lead_in(b, &lead, e2, z, lf); // #8925
         push_segs(b, &walk, z, p.feed);
         push_segs(b, &lead_off, z, p.feed);
