@@ -69,6 +69,8 @@ mod declared_past;
 mod highest;
 pub use declared_over::{DeclaredReach, declared_reach};
 pub(crate) use declared_past::{carried_solids, declared_gaps, stands_past};
+mod behind_clip;
+pub(crate) use behind_clip::BehindClip;
 mod others;
 pub(crate) use others::places_of_others;
 pub(crate) mod pilots;

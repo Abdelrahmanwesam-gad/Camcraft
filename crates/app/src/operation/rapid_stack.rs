@@ -7,6 +7,7 @@ use crate::verify::{self, StandingStock, VerifyContext, Warning};
 
 use super::drill_prior::PriorCell;
 use super::material::FOOTPRINT_SAMPLES;
+use super::rapid_clip::ClippedBlocks;
 
 /// The raw stock that [`judge`] reads, in the frame of the path.
 pub(super) struct RawStock<'a> {
@@ -37,6 +38,8 @@ pub(super) struct TrueStock {
     cut_before: bool,
     /// What the operations ahead cut at each copy in the same way.
     cuts: Option<crate::rest::SharedCuts>,
+    /// The blocks that stand where the setup declares a stock of another size.
+    pub(super) behind: ClippedBlocks,
 }
 
 /// The most copies, and the most blocks near a path, that are read one by one.
@@ -51,10 +54,10 @@ impl TrueStock {
         let places = crate::rest::places(world, op_name);
         let too_many = places.len() > MOST_COPIES;
         if places == [[0.0; 3]] || too_many {
-            return Self { carried, boxed, places: Vec::new(), too_many, cut_before: false, cuts: None };
+            return Self { carried, boxed, places: Vec::new(), too_many, cut_before: false, cuts: None, behind: ClippedBlocks::NONE };
         }
         let cut_before = boxed && crate::rest::cut_before(world, op_name, setup);
-        Self { carried, boxed, places, too_many, cut_before, cuts: crate::rest::SharedCuts::of(world, op_name, setup).ok() }
+        Self { carried, boxed, places, too_many, cut_before, cuts: crate::rest::SharedCuts::of(world, op_name, setup).ok(), behind: ClippedBlocks::NONE }
     }
 
     /// The same in the frame of a 3+2 plane, without the cuts: they are upright.
@@ -64,7 +67,7 @@ impl TrueStock {
             let p = frame.to_local(Point3::new(c[0], c[1], c[2]));
             [p.x - zero.x, p.y - zero.y, p.z - zero.z]
         };
-        Self { carried: self.carried.as_ref().map(|c| c.in_plane(frame)), boxed: self.boxed, places: self.places.iter().map(turned).collect(), too_many: self.too_many, cut_before: self.cut_before, cuts: None }
+        Self { carried: self.carried.as_ref().map(|c| c.in_plane(frame)), boxed: self.boxed, places: self.places.iter().map(turned).collect(), too_many: self.too_many, cut_before: self.cut_before, cuts: None, behind: self.behind.in_plane(frame) }
     }
 
     /// How the places see the blocks: the shift of each place from each block.
@@ -97,7 +100,7 @@ impl TrueStock {
         if self.too_many {
             return None;
         }
-        let shifts = self.shifts(|v| true_shape && !self.cut_before && solids.iter().any(|a| solids.iter().any(|b| share_a_point(a, b, v))));
+        let shifts = self.shifts(|v| true_shape && !self.cut_before && self.behind.shared(v) && solids.iter().any(|a| solids.iter().any(|b| share_a_point(a, b, v))));
         let mut out = Vec::new();
         for f in solids {
             let own = Span::of(f.iter().flat_map(|t| [t.a, t.b, t.c]));

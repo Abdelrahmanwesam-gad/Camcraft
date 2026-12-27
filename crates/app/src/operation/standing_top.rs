@@ -120,13 +120,7 @@ pub(super) struct Block {
 pub(super) fn blocks(world: &World, op_name: &str, into: &str) -> Vec<Block> {
     let order = crate::setup::names(world);
     let rank = |s: &str| crate::setup::rank(&order, Some(s));
-    let entered = crate::setup::operation_order(world)
-        .iter()
-        .take_while(|(n, _)| n != op_name)
-        .filter(|(_, e)| !crate::active_program::is_suppressed(world, e))
-        .filter_map(|(_, e)| crate::program_entry::effective_setup(world, e))
-        .map(|s| rank(&s))
-        .min();
+    let entered = first_entered(world, op_name);
     // Where the law does not read, only a block that was set counts, as stock and
     // as a clip.
     let mut read = true;
@@ -158,6 +152,18 @@ pub(super) fn blocks(world: &World, op_name: &str, into: &str) -> Vec<Block> {
     out
 }
 
+/// The first setup that the program ahead of `op_name` runs in: its place in the setup order.
+pub(crate) fn first_entered(world: &World, op_name: &str) -> Option<usize> {
+    let order = crate::setup::names(world);
+    crate::setup::operation_order(world)
+        .iter()
+        .take_while(|(n, _)| n != op_name)
+        .filter(|(_, e)| !crate::active_program::is_suppressed(world, e))
+        .filter_map(|(_, e)| crate::program_entry::effective_setup(world, e))
+        .map(|s| crate::setup::rank(&order, Some(&s)))
+        .min()
+}
+
 /// Whether `setup` has a block of its own when the program runs no operation in it
 /// (#9357): its own stock was set there, or it is the first setup. A copy
 /// that nobody edited is no block of its own: the block that it was made of
@@ -168,7 +174,7 @@ fn is_set(world: &World, setup: &str) -> bool {
         && (setup_stock::previous(world, setup).is_none() || setup_stock::has_declared_stock(world, Some(setup)))
 }
 
-fn corners_of(b: &Aabb) -> [Point3; 8] {
+pub(crate) fn corners_of(b: &Aabb) -> [Point3; 8] {
     std::array::from_fn(|i| Point3::new([b.min.x, b.max.x][i & 1], [b.min.y, b.max.y][(i >> 1) & 1], [b.min.z, b.max.z][i >> 2]))
 }
 
@@ -196,7 +202,7 @@ fn left_of(world: &World, from: &str, into: &str, corners: [Point3; 8], clips: &
 
 /// The own block of `setup` when it fills the box round it: a box with its sides
 /// along the axes, or a model of one.
-fn upright_box(world: &World, setup: &str) -> Option<Aabb> {
+pub(crate) fn upright_box(world: &World, setup: &str) -> Option<Aabb> {
     let e = crate::setup::stock_entity(world, Some(setup))?;
     let volume = match crate::model::stock_def_of(world, &e)? {
         StockShape::Box { dx, dy, dz } => dx * dy * dz,
