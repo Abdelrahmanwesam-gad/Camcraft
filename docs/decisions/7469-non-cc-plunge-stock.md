@@ -244,7 +244,11 @@ jobs that main posts. The repair, taken as measured:
   row that would hold the first (a Waterline Pocket with a
   centre-cutting tool ahead, then a Zigzag Pocket with Stock to leave
   0.5 and the other tool) is recorded here for a follow-up, not taken
-  before the push.
+  before the push. Since #9224 one of the two is held: the pin
+  `on_its_own_stock_the_narrowest_proved_hole_posts_by_the_staged_hole_alone`
+  (`predrilled_entry/carried_gate.rs`) is red when the acquittal in a
+  proved hole is lost. The first one, the acquittal by the program
+  ahead (`acquit_center_cut_by_prior`), still has no app-level pin.
 
 **Review repair (ORDER 189089, corrected by ORDER 189415).** The review
 of the draft head named four points; the fix set below was taken in the
@@ -328,11 +332,11 @@ review of #9154 (Setup1 drills, Setup2 takes the stock, drills the Ø6
 hole and cuts the pocket with the Ø4 end mill `EM-0400-NC`, which goes
 straight down the hole, so law (d4) reads it):
 `on_a_carried_stock_the_plunge_down_a_hole_of_the_same_setup_is_refused`
-(Zigzag and Waterline Pocket) and `the_adaptive_arm_holds_the_same_gate`
-go red when the gate is open, and
+(Zigzag and Waterline Pocket), `the_adaptive_arm_holds_the_same_gate`
+and `the_slot_arm_holds_the_same_gate` go red when the gate is open, and
 `on_its_own_stock_the_narrowest_proved_hole_posts_by_the_staged_hole_alone`
 goes red when it is shut. `docs/decisions/9224-carried-stock-gate-pins.md` has the
-arms that no pin reaches. The deviation from that earlier pre-read's proposal (the
+arm that no pin reaches. The deviation from that earlier pre-read's proposal (the
 catalog has no EM-0400-4FL; the built fixture used DR-0900 + EM-0800-4FL)
 is recorded here so the removal reads as measured, not skipped.
 

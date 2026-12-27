@@ -39,13 +39,15 @@ enum Stock {
     CarriedUncut,
 }
 
-/// What Setup1 drills (with `DR-0400`, tip at Z 14, in the pocket's air).
+/// What Setup1 drills, in the pocket's air.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Earlier {
-    /// At (6, 6): away from the plunge.
+    /// `DR-0400` to Z 14 at (6, 6): away from the plunge.
     Away,
-    /// At the pocket's centre: where the plunge goes down.
+    /// `DR-0400` to Z 14 at the pocket's centre: where the plunge goes down.
     AtThePlunge,
+    /// `DR-0600` to Z 5 at the pocket's centre: the hole of the proof itself.
+    TheWideHole,
 }
 
 /// The generated operation `P1` and what the post says to the job.
@@ -83,7 +85,8 @@ fn run(stock: Stock, earlier: Earlier, centre_drill: bool, tool: &str, p: OpPara
     let (world, mut h) = world_nc();
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
     if stock != Stock::CarriedUncut {
-        drilled(&world, &mut h, "D0", "DR-0400", earlier_drill(earlier));
+        let (tool, p) = if earlier == Earlier::TheWideHole { ("DR-0600", drill(5.0, 3.0)) } else { ("DR-0400", earlier_drill(earlier)) };
+        drilled(&world, &mut h, "D0", tool, p);
     }
     if stock != Stock::Own {
         h.execute(&world, CreateSetup::new(&world, None, Some("Setup1")).expect("Setup2"));
@@ -143,6 +146,21 @@ fn adaptive() -> OpParams {
     (*top_z, *bottom_z) = (Height::fixed(TOP), Height::fixed(FLOOR));
     (*climb, *entry, *method) = (true, Entry3D::Helix, AdaptiveMethod::Spiral);
     *links = Links { approach: Approach { predrilled: true, ..Approach::DEFAULT }, ..Links::PLANAR };
+    p
+}
+
+/// The Slot of `operations/predrilled_slot.rs` (10 mm wide, along X
+/// through the centre, flat floor, pre-drilled entry on).
+fn slot() -> OpParams {
+    let mut p = camcraft_app::operation::seed_params(kind_of("Slot"));
+    let OpParams::Slot { a, b, width, stock_to_leave, clearance_z, retract_z, top_z, bottom_z, stepdown, stepover, entry, helix_radius, links, floor_radius, .. } = &mut p else {
+        panic!("the seed of Slot is a Slot");
+    };
+    (*a, *b, *width, *stock_to_leave) = (Point2::new(-5.0, 0.0), Point2::new(5.0, 0.0), 10.0, 0.0);
+    (*clearance_z, *retract_z) = (Height::fixed(TOP + 15.0), Some(Height::fixed(TOP + 2.0)));
+    (*top_z, *bottom_z, *stepdown, *stepover) = (Height::fixed(TOP), Height::fixed(FLOOR), 4.0, 1.6);
+    (*entry, *helix_radius, *floor_radius) = (Entry3D::Helix, 1.0, 0.0);
+    links.approach.predrilled = true;
     p
 }
 
@@ -249,9 +267,11 @@ fn a_centre_cutting_tool_on_the_carried_stock_posts() {
 /// A hole that only the earlier setup drilled is no proved hole (the
 /// proof reads the drills of the operation's own setup): nothing is
 /// staged, no plunge goes down it, and the helix job posts as on `main`.
+/// The hole is the Ø6 one, wide enough for the proof: were the earlier
+/// setup's drill read, the planner would plunge down it.
 #[test]
 fn a_hole_that_only_the_earlier_setup_drilled_is_not_plunged() {
-    let r = run(Stock::Carried, Earlier::AtThePlunge, false, NC, pocket_of(PocketStrategy::Zigzag));
+    let r = run(Stock::Carried, Earlier::TheWideHole, false, NC, pocket_of(PocketStrategy::Zigzag));
     assert!(centre_plunges(&r.path).is_empty(), "{:?}", r.path.notes);
     assert!(helix_moves(&r.path) > 0, "{:?}", r.path.notes);
     assert!(noted(&r.path, "no drilling operation ahead of this operation in its setup has made a hole"), "{:?}", r.path.notes);
@@ -262,12 +282,24 @@ fn a_hole_that_only_the_earlier_setup_drilled_is_not_plunged() {
 /// The 2D Adaptive arm has its own call of the gate: the same two jobs.
 #[test]
 fn the_adaptive_arm_holds_the_same_gate() {
-    let carried = run(Stock::Carried, Earlier::Away, true, NC, adaptive());
+    an_arm_holds_the_gate(adaptive());
+}
+
+/// The Slot arm has its own call of the gate: the same two jobs.
+#[test]
+fn the_slot_arm_holds_the_same_gate() {
+    an_arm_holds_the_gate(slot());
+}
+
+/// The carried job with `p` is refused for its two plunges down the hole
+/// of the same setup; the same operations on their own stock post.
+fn an_arm_holds_the_gate(p: OpParams) {
+    let carried = run(Stock::Carried, Earlier::Away, true, NC, p.clone());
     assert!(plunges_down_the_hole(&carried), "{:?}", carried.path.notes);
     assert_eq!(refused_centre_plunges(&carried), vec![16.0, FLOOR], "carried: each plunge down the hole keeps its conviction");
     let err = carried.post.expect_err("carried: the post is refused");
     assert!(err.contains("post blocked - 2 warning(s)") && err.contains("tool EM-0400-NC, plunge at X0.000 Y0.000 Z16.000"), "{err}");
-    let own = run(Stock::Own, Earlier::Away, true, NC, adaptive());
+    let own = run(Stock::Own, Earlier::Away, true, NC, p);
     assert!(plunges_down_the_hole(&own), "{:?}", own.path.notes);
     assert_eq!(own.warnings, vec![], "own stock: the plunges down the proved hole are clean");
     assert!(own.post.is_ok(), "{:?}", own.post);

@@ -19,8 +19,10 @@ acquittal only where the program ahead has a sure grid. The pins are in
   - Open by mistake (`prior.sure().is_some()` removed, or read as
     `prior.get()` or `prior.setup_sure()`): the carried job posts.
     `on_a_carried_stock_the_plunge_down_a_hole_of_the_same_setup_is_refused`
-    (Zigzag and Waterline) and `the_adaptive_arm_holds_the_same_gate` go
-    red.
+    (Zigzag and Waterline), `the_adaptive_arm_holds_the_same_gate` and
+    `the_slot_arm_holds_the_same_gate` go red. The Pocket, the 2D Adaptive
+    and the Slot arm each have their own call of the gate, and each call
+    alone, when opened, turns its own pin red.
   - Shut by mistake (always `false`): the pin is
     `on_its_own_stock_the_narrowest_proved_hole_posts_by_the_staged_hole_alone`,
     with a Ø4.2 drill (the Ø4 tool plus 0.1 mm a side, the least that the
@@ -37,19 +39,20 @@ acquittal only where the program ahead has a sure grid. The pins are in
   a carried stock that nothing cut (the sure grid is still there), the
   centre-cutting Ø4 end mill on the carried stock (law (d4) does not read
   it), and a hole that only the earlier setup drilled (no proved hole, so
-  the helix).
+  the helix). That hole is the Ø6 one, wide enough for the proof: when the
+  proof also reads the drills of the earlier setup, the planner plunges
+  down it and the pin is red.
   **Why:** they show that the refusal comes from the gate and from nothing
   else in the job, and that the carried job is refused only for the hole of
   its own setup.
-- **Dropped:** a pin for the Pocket3D arm. Measured on this block: a 3D
-  Pocket with a tool that is not centre-cutting does not use the proved
-  hole ("pre-drilled entry not used - the tool is not centre-cutting"), so
-  no plunge goes down it and its call of the gate changes no result here.
-- **Dropped:** a pin for the Slot arm. Its fixture is in another test
-  binary (`operations/predrilled_slot.rs`), and the four arms call one
-  helper: the mutation of the issue is in the helper, and the pins hold it.
-  A change of the call in the Pocket3D arm or in the Slot arm alone stays
-  green (the mutation table of the PR has the two rows).
+- **Dropped:** a pin for the Pocket3D arm. No job can show its call of the
+  gate today: the motion code (`machining3d/predrilled.rs`, `seat`) refuses
+  each proved hole for a tool that is not centre-cutting, on each job, with
+  the note "pre-drilled entry not used - the tool is not centre-cutting".
+  No plunge goes down a hole, so law (d4) has nothing to convict there and
+  the staged list has nothing to clear. A change of that call alone stays
+  green (the mutation table of the PR has the row). When that refusal goes,
+  the arm needs its pin in the shape of the other three.
 - **Dropped:** a second setup that is not linked to the first. On this
   block its program cuts the part (the post refuses it for a gouge), so it
   is no clean control. The one-setup job is the own-stock side.
