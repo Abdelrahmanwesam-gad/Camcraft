@@ -25,6 +25,11 @@ not stand upright at its true round. #9289 did the same for an upright round.
   re-read at Clearance then had the mesh alone and cleared a hop in the metal over
   it (found by a pre-read of the PR). It gets the solid of the bar there too. The
   re-read of a rapid down gets none there, as before, so it clears no more.
+- The re-read of a rapid down on the grid of the cuts ahead takes the disc of the
+  tool alone only where the contact is deep **and** the centre of the tool is in
+  from each end of the bar by one cell diagonal. The bound that says "deep" knows
+  no ends. Past an end face it cleared a drill 0.42 mm in uncut metal (found by a
+  pre-read and the first review of the PR).
 - A stored path on a declared cylinder that does not stand along the tool, with a
   tip height under the true top, reads Stale one time (`stamp_9335`).
 

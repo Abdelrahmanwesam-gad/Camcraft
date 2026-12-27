@@ -169,6 +169,39 @@ fn the_cuts_ahead_clear_a_dive_only_where_they_cut() {
     }
 }
 
+/// No dive into an uncut bar is cleared, at each place along it: past an end face,
+/// on it, one cell in from it, and in the middle. The metal under the tool is the
+/// exact round at the point of the disc that is nearest to the axis.
+#[test]
+fn an_uncut_bar_clears_no_dive_at_its_ends() {
+    let bar = RoundBar { start: Point3::ZERO, axis: Point3::new(1.0, 0.0, 0.0), length: 120.0, radius: 50.0 };
+    let grid = Dexel::laid_cylinder(100.0, 120.0, true, 0.4).expect("grid");
+    let prior = Columns::of_grid(&grid);
+    let r = 3.0;
+    let mut seen = 0;
+    for past in [2.95, 2.75, 2.5, 2.0, 1.0, 0.1, 0.0, -0.1, -0.5, -0.6, -3.0, -60.0] {
+        // How far the disc goes to the side where it meets the end face.
+        let reach = if past > 0.0 { f64::sqrt(r * r - past * past) } else { r };
+        for (x, k) in [-past, 120.0 + past].into_iter().flat_map(|x| (-52..=52).map(move |k| (x, k))) {
+            let y = f64::from(k);
+            let near = (y.abs() - reach).max(0.0);
+            if near >= 50.0 {
+                continue;
+            }
+            let top = f64::sqrt(2500.0 - near * near);
+            for deep in [0.05, 0.2, 0.42, 1.0, 2.1, 5.0] {
+                let z = top - deep;
+                let path = Toolpath { moves: vec![Move::new(MoveKind::Rapid, Point3::new(x, y, 80.0), Point3::new(x, y, z), None)], ..Toolpath::default() };
+                let mut warns = vec![Warning::RapidInStock { at: 0 }];
+                bar.acquit_by_prior(&path, &prior, r, 1e-6, &mut warns);
+                assert!(!warns.is_empty(), "cleared at X{x} Y{y} Z{z}, {deep} mm in it");
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 10_000, "{seen} dives");
+}
+
 /// A round loop is not what the law needs: with the outline of the bar in the
 /// context, the verdict over and beside it is that of the bar too.
 #[test]

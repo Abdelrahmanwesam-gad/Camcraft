@@ -211,13 +211,17 @@ impl RoundBar {
     /// [`super::RoundStock::acquit_by_prior`] is for an upright round. A
     /// contact that a tool thinner by one cell diagonal does not have can have no
     /// column centre under the tool, so it is read wider by that diagonal. A
-    /// deeper dive is read as before. A bar that is not level is always read
-    /// wider.
+    /// deeper dive is read as before, where the centre of the tool is in from the
+    /// ends of the bar by that diagonal: [`Self::top_under`] knows no ends, and past
+    /// one the metal that the rim meets can have no column centre under the tool.
+    /// A bar that is not level is always read wider.
     pub fn acquit_by_prior(&self, path: &Toolpath, prior: &Columns<'_>, tool_r: f64, z_tol: f64, warns: &mut Vec<Warning>) {
         let diagonal = prior.cell() * std::f64::consts::SQRT_2;
         let level = self.axis.z.abs() <= LEVEL;
         acquit_dives_under(path, z_tol, warns, |q, tip| {
-            let deep = level && tool_r > diagonal && self.top_under(q, tool_r - diagonal).is_some_and(|top| tip < top);
+            let on_axis = (q.x - self.start.x) * self.axis.x + (q.y - self.start.y) * self.axis.y;
+            let inside = (diagonal..=self.length - diagonal).contains(&on_axis);
+            let deep = level && inside && tool_r > diagonal && self.top_under(q, tool_r - diagonal).is_some_and(|top| tip < top);
             prior_surface(prior, q, if deep { tool_r } else { tool_r + diagonal })
         });
     }

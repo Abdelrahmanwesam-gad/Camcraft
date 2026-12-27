@@ -45,6 +45,8 @@ enum Way {
     DownHigh,
     /// The hop across the bar, over its top.
     Over,
+    /// The rapid down at X, Y to this height. The ends of the bar are at Y -60 and 60.
+    At(f64, f64, f64),
 }
 
 struct Job {
@@ -115,6 +117,7 @@ fn held(job: &Job) -> (bool, bool) {
         Way::Beside => (r - 5.0, r - 6.0, vec![Point2::new(edge(0.0), -80.0), Point2::new(edge(0.0), 80.0)]),
         Way::Down => (r - 6.0, r - 6.0, vec![Point2::new(edge(0.0), 0.0)]),
         Way::DownHigh => (r + high, r + high, vec![Point2::new(edge(high), 0.0)]),
+        Way::At(x, y, z) => (z, z, vec![Point2::new(x, y)]),
         // Of the stock, a Top under the bar's own is held for the feed down to it.
         Way::Over => (job.dia - job.deep, if job.of_stock { job.dia - job.deep } else { r - 6.0 }, vec![Point2::new(-r - 10.0, -40.0), Point2::new(r + 10.0, -40.0)]),
     };
@@ -191,6 +194,21 @@ fn a_rapid_down_into_the_bar_is_held() {
         for cut_ahead in [false, true] {
             assert_eq!(held(&Job { way: Way::Down, cut_ahead, ..bar(dia, SIDE, -0.05) }), (false, false), "{dia} mm, clear, a cut ahead {cut_ahead}");
         }
+    }
+}
+
+/// Beside an end face, the rim alone meets the bar. The grid of the cuts ahead
+/// cleared the rapid down there, 0.16 to 0.42 mm in uncut metal.
+#[test]
+fn a_rapid_down_past_an_end_face_is_held() {
+    let job = |x, y, z| Job { way: Way::At(x, y, z), cut_ahead: true, ..bar(100.0, CORNER, 0.0) };
+    for (x, z) in [(49.5, 62.5), (48.0, 67.35), (45.0, 73.95)] {
+        for y in [-62.75, 62.75] {
+            assert_eq!(held(&job(x, y, z)), (true, true), "X{x} Y{y}, down to Z{z}");
+        }
+    }
+    for y in [-64.0, 64.0] {
+        assert_eq!(held(&job(49.5, y, 62.5)), (false, false), "Y{y}, 1 mm clear of the end");
     }
 }
 
