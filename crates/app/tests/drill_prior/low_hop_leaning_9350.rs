@@ -82,7 +82,7 @@ fn a_holder_in_a_round_that_lies_holds_the_post() {
     }
 }
 
-/// An operation ahead gives a grid of what stands: it answers in place of the outline.
+/// A shallow cut ahead along the top edge, far from the hop, changes neither answer.
 #[test]
 fn an_operation_ahead_hides_no_strike_in_a_leaning_block() {
     let cut = || {

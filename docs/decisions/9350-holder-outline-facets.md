@@ -16,7 +16,8 @@ their stamp. In a 3+2 plane that is not square to the setup the word is always w
 box there.
 
 **Dropped.**
-- More slices: the gap gets smaller and stays. In the run of the issue with the most slices that `slice` permits (64), the
+- More slices: the gap gets smaller and stays. With 64, the most that `slice` permits, the run of the issue held the block
+  on its edge from 1 mm only.
 - `geometry::stock_cover::footprint`: it is the convex hull, so a clear hop beside a hollow side would be held.
 - A union of the projected facets as a `Region`: many polygon operations for each stock, and an answer that is no more exact
   than the lattice that reads it.
