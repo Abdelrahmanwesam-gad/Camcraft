@@ -158,3 +158,22 @@ fn the_wall_arc_after_a_dropped_lead_starts_where_it_did() {
     });
     assert!(arcs > 100, "the arcs are read: {arcs}");
 }
+
+/// The application finds stock that stands over Top Z by a rapid down into
+/// it. That rapid stops at the retract plane also after a lifted traverse:
+/// a higher stop hides stock that is lower than the plunge height, and the
+/// other traverses of the path then stay under it.
+#[test]
+fn the_rapid_down_after_a_lifted_traverse_stops_where_it_did() {
+    let mut after_lift = 0;
+    sweep(|label, p, _, t| {
+        if p.links.approach.material_top.is_some() || p.links.approach.feed_start != FeedStart::Auto {
+            return;
+        }
+        for w in t.moves.windows(2).filter(|w| w.iter().all(|m| m.kind == MoveKind::Rapid) && across(&w[0]) && !across(&w[1]) && w[1].to.z < w[1].from.z) {
+            after_lift += usize::from((w[0].to.z - PLUNGE).abs() < 1e-6);
+            assert!(w[1].to.z <= RETRACT + 1e-6, "{label}: the rapid down stops at Z {}", w[1].to.z);
+        }
+    });
+    assert!(after_lift > 100, "rapids down from the lifted plane are read: {after_lift}");
+}

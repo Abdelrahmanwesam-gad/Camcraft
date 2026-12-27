@@ -331,3 +331,22 @@ fn contour_avoid_two_squares_lifts_hop_after_dropped_open_piece_lead() {
         "two squares avoid right block: XY rapid dropped below safe_carried {safe_carried}: {low_retract_xy:?}"
     );
 }
+
+/// A tabbed level that has no lead-out to drop leaves the wall with no way
+/// opened too. The next traverse clears the stock in the two emitters.
+#[test]
+fn a_tabbed_level_with_no_lead_out_clears_carried_stock() {
+    let reg = Region::new(vec![rect(0.0, 0.0, 30.0, 30.0), rect(50.0, 0.0, 80.0, 30.0)]).unwrap();
+    let tri = Triangle::new(Point3::new(200.0, 200.0, 0.0), Point3::new(210.0, 200.0, 0.0), Point3::new(200.0, 210.0, 10.0));
+    let far = AvoidSpec { items: vec![AvoidItem { label: "far block".into(), tris: vec![tri], edges: vec![] }], cutter: Cutter::flat(&tool_geom()), clearance: 1.0 };
+    for level in [Link::Retract, Link::Clearance, Link::Auto, Link::KeepDown] {
+        for transition in [None, Some(Entry3D::Arc)] {
+            let mut p = stadium_params(level, Link::Retract, transition);
+            p.links.approach.lead_out = Some(Lead::None);
+            let mat_top = p.links.approach.material_top.unwrap();
+            for (word, t) in [("plain", contour(&reg, &p).unwrap()), ("far item", contour_avoid(&reg, &p, &far).unwrap())] {
+                assert_no_rapid_in_carried_stock(&t, &reg, &p, mat_top, &format!("{word} {level:?} {transition:?}, no lead-out"));
+            }
+        }
+    }
+}
