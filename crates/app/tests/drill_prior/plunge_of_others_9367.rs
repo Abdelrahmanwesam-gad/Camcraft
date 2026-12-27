@@ -44,6 +44,34 @@ fn a_plunge_into_a_block_that_only_another_folder_shows_holds_the_post() {
     }
 }
 
+/// The block that stands from the start of the program, and only an operation after the contour shows it: later in the same setup
+/// (#9299), or in a later setup that carries the stock on (#9356). Nothing has cut there yet, so the place of the slot is solid too.
+#[test]
+fn a_plunge_into_a_block_that_only_a_later_folder_shows_holds_the_post() {
+    for later in ["Setup1", "Setup2"] {
+        for down in [IN_THE_SLOT, IN_THE_BLOCK] {
+            for (off, stands) in [(&[2][..], true), (&[2, 3][..], false)] {
+                let mut d = coupon("Setup1", [0.0, down - DOWN[1]], false);
+                d.add("Op", "Flat", on_coupon(), contour());
+                d.activate(later);
+                let mut p = super::super::super::declared_over_9073::channel();
+                if let OpParams::Slot { a, b, width: w, .. } = &mut p {
+                    (*a, *b, *w) = (Point2::new(-45.0, 0.0), Point2::new(45.0, 0.0), 20.0);
+                }
+                d.add("Slot", "Mill", SrcRef::Stock, p);
+                put_in_folder(&mut d, &["Slot"], (BACK, 3, 20.001), PatternOrder::ByTool, off);
+                d.activate("Setup1");
+                d.generate("Op");
+                let said = held(&d);
+                assert_eq!(said.is_some(), stands, "the folder in {later}, Y{down}, off {off:?}: {said:?}");
+                if let Some(said) = said {
+                    assert!(said.contains("a copy of another pattern folder shows a block here: a tool"), "{later}, Y{down}: {said}");
+                }
+            }
+        }
+    }
+}
+
 /// The path was made with no second block. A copy of the other folder that is switched on shows one.
 #[test]
 fn a_copy_of_another_folder_that_is_switched_on_makes_the_plunge_stale() {
