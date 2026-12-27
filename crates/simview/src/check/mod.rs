@@ -171,7 +171,7 @@ pub fn judge(a: &Args) -> Result<Report, String> {
         Some(j) => j.check(&program, a.cell, &mut r),
         None => {
             stock::check(&program, a.stock, &a.tools, a.cell, &job::Shapes::default(), &mut r);
-            fixtures::check(&program, &a.fixtures, &a.tools, &mut r);
+            fixtures::check(&program, &a.fixtures, a.no_fixture, &a.tools, &mut r);
         }
     }
     limits::check(&program, machine.as_ref(), tools, &mut r);
