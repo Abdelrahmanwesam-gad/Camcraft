@@ -199,9 +199,10 @@ fn an_inside_chain_row_on_an_outside_op_never_ramps_across_the_plate() {
 /// sum `1.1 + 19.05` (20.150000000000002) and a typed `clearance`:
 /// the longest descending straight feed under the first level, how far
 /// such a feed strays off the first level's cut path in XY, and the post's
-/// verdict (`Err`: held).
-fn rounded_top_row(entry: camcraft_app::machining3d::Entry3D, clearance: f64) -> (f64, f64, Result<(), String>) {
-    let (_dir, world, mut history) = sheet_world("chain_inside_rounded_top");
+/// verdict (`Err`: held). Each test has a `tag` of its own: tests run at the
+/// same time, and a tag names one folder.
+fn rounded_top_row(tag: &str, entry: camcraft_app::machining3d::Entry3D, clearance: f64) -> (f64, f64, Result<(), String>) {
+    let (_dir, world, mut history) = sheet_world(tag);
     let block = StockShape::Box { dx: 300.0, dy: 240.0, dz: 19.05 };
     let at = Location { pos: camcraft_app::geometry::Point3::new(0.0, 0.0, 1.1), ..Location::default() };
     run(&world, &mut history, SetStock::new(&world, block, at), "block stock");
@@ -231,13 +232,13 @@ fn rounded_top_row(entry: camcraft_app::machining3d::Entry3D, clearance: f64) ->
     assert!(lo < 10.0 + 1e-6, "{entry:?}: the path must reach the bottom level 10, lowest {lo:.3}");
     assert!(hi < clearance + 1e-6, "{entry:?}: a move rises to {hi:.6}, over clearance {clearance}");
     let moves = &cache.path.moves;
-    // The first level's cut path in XY: every feed at or over Z 16.
-    let first: Vec<_> = moves.iter().filter(|m| m.kind == MoveKind::Feed && m.from.z.min(m.to.z) > 16.0 - 1e-6).collect();
+    // The first level's cut path in XY: every feed at or over Z 18.
+    let first: Vec<_> = moves.iter().filter(|m| m.kind == MoveKind::Feed && m.from.z.min(m.to.z) > 18.0 - 1e-6).collect();
     let off = |x: f64, y: f64| {
         first.iter().map(|m| seg_dist_xy((x, y), (m.from.x, m.from.y), (m.to.x, m.to.y))).fold(f64::INFINITY, f64::min)
     };
     let (mut longest, mut worst) = (0.0_f64, 0.0_f64);
-    for m in moves.iter().filter(|m| m.kind == MoveKind::Feed && m.arc.is_none() && m.to.z < m.from.z - 1e-9 && m.from.z < 16.0 + 1e-6) {
+    for m in moves.iter().filter(|m| m.kind == MoveKind::Feed && m.arc.is_none() && m.to.z < m.from.z - 1e-9 && m.to.z < 18.0 - 1e-6) {
         let len = (m.to.x - m.from.x).hypot(m.to.y - m.from.y);
         longest = longest.max(len);
         let n = (len / 0.5).ceil().max(1.0) as usize;
@@ -257,7 +258,7 @@ fn a_stock_top_over_clearance_by_rounding_never_ramps_across_the_plate() {
     // Z 12 to 10. Each lower level stays on the cut path.
     use camcraft_app::machining3d::Entry3D;
     for entry in [Entry3D::Ramp, Entry3D::Helix, Entry3D::Plunge] {
-        let (longest, off, post) = rounded_top_row(entry, 20.15);
+        let (longest, off, post) = rounded_top_row("chain_inside_rounded_top", entry, 20.15);
         assert!(off < 0.02, "{entry:?}: a lower level feeds down {off:.3} mm off the cut path, across the plate (post: {post:?})");
         // A Ramp entry can keep the chord that its own first level cut.
         if entry != Entry3D::Ramp {
@@ -273,7 +274,7 @@ fn a_stock_top_over_clearance_holds_the_post() {
     // held by name.
     use camcraft_app::machining3d::Entry3D;
     for entry in [Entry3D::Ramp, Entry3D::Helix, Entry3D::Plunge] {
-        let (_, _, post) = rounded_top_row(entry, 19.0);
+        let (_, _, post) = rounded_top_row("chain_inside_over_clearance", entry, 19.0);
         let why = post.expect_err("a program that crosses the stock under its top must not post");
         assert!(why.contains("stock"), "{entry:?}: the hold does not name the stock: {why}");
     }
