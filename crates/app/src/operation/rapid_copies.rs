@@ -61,8 +61,8 @@ fn sub(a: V, b: V) -> V {
 
 impl Stock {
     /// For the operation; `boxed`: its stock is judged as the box round it.
-    pub(super) fn of(world: &flecs_ecs::prelude::World, op_name: &str, setup: Option<&str>, boxed: bool) -> Self {
-        let first = TrueStock::of(world, op_name, setup, boxed);
+    pub(super) fn of(world: &flecs_ecs::prelude::World, op_name: &str, setup: Option<&str>, src: &super::SrcRef, boxed: bool) -> Self {
+        let first = TrueStock::of(world, op_name, setup, src, boxed);
         let places = crate::rest::numbered_places(world, op_name);
         let mut others = crate::rest::places_of_others(world, op_name, setup).ok();
         if places.iter().all(|(_, c)| *c == [0.0; 3]) && others.as_ref().is_some_and(Vec::is_empty) {
@@ -80,6 +80,11 @@ impl Stock {
 }
 
 impl Stock {
+    /// The shift of each place where the program cuts the path (#8648).
+    pub(super) fn shifts(&self) -> Vec<V> {
+        if self.copies.places.is_empty() { vec![[0.0; 3]] } else { self.copies.places.iter().map(|(_, c)| *c).collect() }
+    }
+
     /// The same in the frame of a 3+2 plane, without the cuts: they are upright. The post writes a tilted path at no copy, so the
     /// second reading is for an index of A0 B0, and for the own place beside a block of another folder (#9280).
     pub(super) fn in_plane(&self, frame: &crate::cl::TiltedFrame) -> Self {
