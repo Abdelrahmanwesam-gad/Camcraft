@@ -274,6 +274,9 @@ mod rapids;
 mod rapid_stack;
 mod rapids_posed;
 mod rapids_radial;
+// #9289: the true circle of a round stock.
+mod round_stock;
+pub use round_stock::RoundStock;
 mod reach;
 // #4696: the points law (c) reads along a straight move.
 mod reach_points;
@@ -368,7 +371,7 @@ pub use corner_relief::CornerReliefZone;
 
 pub use avoid::{AVOID_PAD, AVOID_VERIFY_TOL, AvoidItem, AvoidSpec, avoid_hits, avoid_hits_named};
 pub use excess::{band_growth, excess_floor, excess_floor_for, strict_floor, PROMISED_CHORD, WIDE_CHORD_LIMIT};
-pub use first_traverse::{box_top, first_traverse_low, first_traverse_low_swept, swept_top, SweptSteel};
+pub use first_traverse::{box_top, first_traverse_low, first_traverse_low_swept, is_on_top, swept_top, SweptSteel, POSTED_ROUNDING, STEP_OVER_TOP};
 pub use first_traverse_posed::{first_traverse_low_posed, posed_top, PosedTurn, PosedWork};
 pub use live_traverse::{live_first_traverse, LiveHit, LiveSolids, LiveStart, LiveUnjudged};
 pub use nc_rapids::{PlungeChain, PlungeFault, PlungeTool, RapidStockOut, StockRapidSection, simulate_and_check_rapids, simulate_stock_and_spindle};

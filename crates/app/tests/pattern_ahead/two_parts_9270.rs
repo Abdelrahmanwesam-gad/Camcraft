@@ -36,7 +36,7 @@ fn answer(off: &[u32]) -> Result<(), String> {
 #[test]
 fn a_part_that_stands_where_the_first_one_was_cut_away_has_not_its_holes() {
     answer(&[2, 3]).expect("copy 2 is in the hole of the first part or in air");
-    // With copy 1 off "Show" gets no credit for its path, and its copy 3 shows the part all the same (#9280).
+    // With copy 1 off "Show" gets no credit for its path, and its copy 3 shows the part all the same.
     for off in [&[2][..], &[1, 2]] {
         let why = answer(off).expect_err("a part with no hole at X17");
         assert!(why.contains("copy 2") && why.contains("not drilled yet"), "{off:?}: {why}");
