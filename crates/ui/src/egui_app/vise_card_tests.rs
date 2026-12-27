@@ -357,3 +357,16 @@ fn an_imported_shape_is_moved_and_nothing_is_said_of_its_hold() {
     assert!(good(&h).is_empty(), "{:?}", good(&h));
     assert!(h.query_by_label_contains(NOT_JUDGED).is_some());
 }
+
+/// "seated" is said where the seat check has the stock in the vise: not of one that stands
+/// 5 mm under it.
+#[test]
+fn seated_is_said_by_the_check() {
+    let mut st = job(true, (100.0, 60.0));
+    let v = place(&mut st, &listed("125 mm"), Some("Setup1"), VisePlacement::FitStock);
+    assert_eq!(super::seated_words(&st, &v, Some("Setup1")), "seated on the stock");
+    put(&mut st, &v, at(0.0, 30.0, -5.0));
+    assert_eq!(super::seated_words(&st, &v, Some("Setup1")), "moved to the stock");
+    st.seat_fixture(&v);
+    assert!(st.status.starts_with(&format!("{v} seated on the stock")), "{}", *st.status);
+}

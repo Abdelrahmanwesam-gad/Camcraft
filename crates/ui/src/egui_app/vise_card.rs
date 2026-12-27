@@ -173,13 +173,14 @@ pub(crate) fn raised_words(state: &State, raise: &RaiseInVise) -> String {
     raise.was().map_or(now.clone(), |was| format!("{now} (it lay {})", on(was)))
 }
 
-/// What the step of the seat check did to fixture `name`. How a shape that was imported
-/// over a vise holds, nobody knows.
-pub(crate) fn seated_words(state: &State, name: &str) -> &'static str {
+/// What the step of the seat check did to fixture `name`, read after it. A built-in vise is
+/// "seated" only where the check then has the stock in it and nothing against it; how a
+/// shape that was imported over a vise holds, nobody knows.
+pub(crate) fn seated_words(state: &State, name: &str, setup: Option<&str>) -> &'static str {
     let w = &state.world;
-    let vise = |e: &_| camcraft_app::fixture::def_of(w, e).is_some_and(|d| d.vise.is_some());
-    match camcraft_app::model::find_by_name(w, name) {
-        Some(e) if vise(&e) && !camcraft_app::vise_print::is_generated(w, &e) => "moved to the stock",
+    let known = camcraft_app::model::find_by_name(w, name).is_some_and(|e| camcraft_app::vise_print::is_generated(w, &e));
+    match vise_facts::of(state, name, setup) {
+        Some(f) if !known || f.seat.is_none() || f.held().is_some() => "moved to the stock",
         _ => "seated on the stock",
     }
 }

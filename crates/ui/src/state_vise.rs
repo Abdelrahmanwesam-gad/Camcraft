@@ -198,7 +198,7 @@ impl State {
                 let setup = Some(command.finding().setup.clone()).filter(|s| !s.is_empty());
                 self.edit_fixture(command);
                 let moved = format!("{}{}", moved_words(&all), table_words(self, setup.as_deref(), &all));
-                let done = vise_card::seated_words(self, name);
+                let done = vise_card::seated_words(self, name, setup.as_deref());
                 *self.status = format!("{name} {done}: {change}{moved}");
             }
             Err(err) => self.refuse(ErrorScope::Setup, format!("fixture not seated: {err}")),
