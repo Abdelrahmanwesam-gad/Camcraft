@@ -13,8 +13,9 @@
 //!
 //! A turn that is no quarter turn drops the record. Then the body before that turn
 //! is asked, in each cell, because the columns after the turn have other centres. The
-//! cuts after it count as not made. A body with no record (a mesh
-//! that is not closed) keeps the facet. Both are the safe side.
+//! cuts after it count as not made: all metal that they took off, a wide boss too,
+//! still counts as stock in a later setup. A body with no record (a mesh that is not
+//! closed) keeps the facet. Both are the safe side.
 //!
 //! Provenance: our own design notes (a cell-centre sample is no proof of air,
 //! #6260); the clip of a polygon by a half plane is Sutherland and Hodgman (1974);
@@ -140,11 +141,12 @@ pub(super) fn reach(world: &World, chain: &Chain, seen: &[Seen], min_r: f64, fac
         if !facet.iter().any(|p| out(now, *p)) {
             continue;
         }
-        // A long read can be cancelled. It gives the uncut block then, and that is not kept.
-        if camcraft_motion::cancel::check_inner().is_err() {
-            return block;
-        }
         for piece in pieces(facet.map(back), &record.common.dex, !record.to_here.is_empty()) {
+            // A long read can be cancelled, also in one large facet. It gives the uncut block
+            // then, and that is not kept.
+            if camcraft_motion::cancel::check_inner().is_err() {
+                return block;
+            }
             let middle = middle(&piece);
             // The corners only where the middle stands: most pieces of a top that was
             // cut away are air, and a fine mesh has very many of them.

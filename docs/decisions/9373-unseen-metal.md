@@ -26,9 +26,16 @@ Setup1 cut lower, and it does not hold a rib that Setup1 cut away.
 **What it costs.**
 
 - After a turn that is no quarter turn the body has no record. The body before that
-  turn is asked, and cuts that a later setup makes are not subtracted from such a
-  rib: a clear rapid there can be refused, on the safe side. There each cell is
-  asked, because the columns after the turn have other centres.
+  turn is asked. So the cuts that the turned setup makes are not subtracted in the
+  setup after it: all metal that they took off a stock from a model, a wide boss as
+  well as a rib, still counts as stock. A clear rapid through that place is refused,
+  on the safe side. The way round is a rapid over the raw top of the stock. The
+  coordinator chose to keep this refusal in this change
+  (https://github.com/NeoTech/Camcraft/pull/9384#issuecomment-8115552663), and
+  `a_cut_of_a_turned_setup_still_counts_as_stock` pins it. The repair, a second record
+  from the turned mesh with the cuts after the turn, is #9398.
+- After such a turn each cell is asked, because the columns after the turn have other
+  centres.
 - A stock whose mesh is not closed has no record. Its facets count as not cut where
   no column has them, which is the safe side too.
 - Only the cells whose centre a facet does not cover are asked. A thin wall that the

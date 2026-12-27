@@ -94,11 +94,14 @@ struct Job {
     copies: u32,
     /// The place of a [`pin`].
     pin: Option<(f64, f64)>,
+    /// Setup2 cuts the boss at X15 to X25, Y0 to Y20 away, and the drill is in a Setup3
+    /// that takes that stock.
+    third: bool,
 }
 
 impl Job {
     fn new(cutter: f64, on: &[On]) -> Self {
-        Job { on: on.to_vec(), cuts: vec![(20.0, cutter, 10.0)], cutter, turn: [0.0; 3], copies: 1, pin: None }
+        Job { on: on.to_vec(), cuts: vec![(20.0, cutter, 10.0)], cutter, turn: [0.0; 3], copies: 1, pin: None, third: false }
     }
 
     /// A drill that hops at `z` from `a` to `b` in Setup2: is the hop named as a rapid
@@ -136,6 +139,17 @@ impl Job {
             h.execute(&w, AlignPartToSetup::angles(&w, "Setup2", self.turn).expect("turn"));
         }
         h.execute(&w, ActivateSetup::new(&w, Some("Setup2")).expect("activate"));
+        if self.third {
+            let (s, c) = self.turn[2].to_radians().sin_cos();
+            let mut p = slot(20.0, self.cutter);
+            let OpParams::Slot { a, b, .. } = &mut p else { panic!("a slot") };
+            (*a, *b) = (Point2::new(c * 20.0, s * 20.0), Point2::new(c * 20.0 - s * 20.0, s * 20.0 + c * 20.0));
+            h.execute(&w, CreateOperation::new(&w, "Boss", "Mill", SrcRef::Stock, p).expect("slot"));
+            h.execute(&w, GenerateOperation::new(&w, "Boss").expect("slot path"));
+            h.execute(&w, CreateSetup::new(&w, Some("Setup3"), Some("Setup2")).expect("Setup3"));
+            h.execute(&w, SetSetupStockSource::new(&w, "Setup3", StockSource::FromPrevious).expect("carry"));
+            h.execute(&w, ActivateSetup::new(&w, Some("Setup3")).expect("activate"));
+        }
         let mut params = drill(-30.0, z, 3.0);
         let OpParams::Drill { holes, top_z, .. } = &mut params else { panic!("a drill") };
         *top_z = Height::fixed(z);
@@ -229,6 +243,22 @@ fn a_boss_that_was_cut_away_is_not_held_after_a_turn() {
     assert_eq!(hop(&[boss(30.0)], 29.0), POSTS, "the boss alone");
     assert_eq!(hop(&[rib(0.225, 0.6), boss(32.0)], 30.05), POSTS, "over the rib, under the top that the boss had");
     assert_eq!(hop(&[rib(0.225, 0.6), boss(32.0)], 29.0), HELD, "through the rib");
+}
+
+/// A known refusal on the safe side (#9398): what a turned setup cut off still counts as stock
+/// in the setup after it. With no turn it does not, and a hop over the raw top is clear.
+#[test]
+fn a_cut_of_a_turned_setup_still_counts_as_stock() {
+    let hop = |deg: f64, z: f64| {
+        let (s, c) = f64::to_radians(deg).sin_cos();
+        let at = |x: f64, y: f64| Point2::new(c * x - s * y, s * x + c * y);
+        let boss = [15.0, 25.0, 0.0, 20.0, 30.0];
+        let job = Job { cuts: vec![(-20.0, 12.0, 10.0)], turn: [0.0, 0.0, deg], third: true, ..Job::new(12.0, &[boss]) };
+        job.hop(z, at(-25.0, -20.0), at(25.0, -20.0))
+    };
+    assert_eq!(hop(0.0, 29.0), POSTS, "no turn: the boss is gone");
+    assert_eq!(hop(30.0, 29.0), HELD, "30 degrees: the boss still counts");
+    assert_eq!(hop(30.0, 30.05), POSTS, "30 degrees, over the raw top");
 }
 
 /// A pin in one cell, with one triangle as its top: the column before the turn has
