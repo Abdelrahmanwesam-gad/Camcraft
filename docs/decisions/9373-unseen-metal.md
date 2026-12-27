@@ -27,7 +27,8 @@ Setup1 cut lower, and it does not hold a rib that Setup1 cut away.
 
 - After a turn that is no quarter turn the body has no record. The body before that
   turn is asked, and cuts that a later setup makes are not subtracted from such a
-  rib: a clear rapid there can be refused, on the safe side.
+  rib: a clear rapid there can be refused, on the safe side. There each cell is
+  asked, because the columns after the turn have other centres.
 - A stock whose mesh is not closed has no record. Its facets count as not cut where
   no column has them, which is the safe side too.
 - Only the cells whose centre a facet does not cover are asked. A thin wall that the
@@ -36,6 +37,7 @@ Setup1 cut lower, and it does not hold a rib that Setup1 cut away.
   middle of it and leaves an edge can be missed too.
 - A fine mesh whose whole top was cut away costs time: 125,000 facets take about 8 s
   one time in a debug build. The answer is kept, so the next reads cost nothing more.
+  A cancel stops the read.
 - Each stored path that takes a model from an earlier setup reads out of date one
   time.
 

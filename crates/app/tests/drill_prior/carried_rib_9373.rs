@@ -32,6 +32,17 @@ const LAND: f64 = 28.0;
 /// Something that stands on the block: x0, x1, y0, y1, top.
 type On = [f64; 5];
 
+/// A pin with three sides and one triangle as its top, Z28 to Z30, 0.6 mm wide. It is a
+/// shell of its own that goes 1 mm down into the block.
+fn pin((x, y): (f64, f64)) -> Vec<Triangle> {
+    let ring = [(-0.3, -0.25), (0.3, -0.25), (0.0, 0.3)];
+    let p = |i: usize, z: f64| Point3::new(x + ring[i % 3].0, y + ring[i % 3].1, z);
+    let (low, top) = (LAND - 1.0, 30.0);
+    let mut t = vec![Triangle::new(p(0, top), p(1, top), p(2, top)), Triangle::new(p(0, low), p(2, low), p(1, low))];
+    t.extend((0..3).flat_map(|i| [Triangle::new(p(i, low), p(i + 1, low), p(i + 1, top)), Triangle::new(p(i, low), p(i + 1, top), p(i, top))]));
+    t
+}
+
 /// One closed solid: the block with `on` it. The tops of the grid of all edges are
 /// joined by walls where they differ.
 fn blank(on: &[On]) -> Mesh {
@@ -81,11 +92,13 @@ struct Job {
     turn: [f64; 3],
     /// The places of the drill in a pattern folder, along Y.
     copies: u32,
+    /// The place of a [`pin`].
+    pin: Option<(f64, f64)>,
 }
 
 impl Job {
     fn new(cutter: f64, on: &[On]) -> Self {
-        Job { on: on.to_vec(), cuts: vec![(20.0, cutter, 10.0)], cutter, turn: [0.0; 3], copies: 1 }
+        Job { on: on.to_vec(), cuts: vec![(20.0, cutter, 10.0)], cutter, turn: [0.0; 3], copies: 1, pin: None }
     }
 
     /// A drill that hops at `z` from `a` to `b` in Setup2: is the hop named as a rapid
@@ -93,7 +106,7 @@ impl Job {
     fn hop(&self, z: f64, a: Point2, b: Point2) -> (bool, bool) {
         let w = camcraft_app::world::new_world();
         let mut h = History::default();
-        h.execute(&w, ImportModel::from_mesh("blank", blank(&self.on)));
+        h.execute(&w, ImportModel::from_mesh("blank", Mesh::from_facets(blank(&self.on).facets.iter().copied().chain(self.pin.into_iter().flat_map(pin)).collect())));
         h.execute(&w, CreateSetup::new(&w, Some("Setup1"), None).expect("Setup1"));
         h.execute(&w, SetStock::new(&w, StockShape::FromModel { source: "blank".into() }, Location::default()).expect("stock"));
         h.execute(&w, SetStockSourceOnly::new(&w, true).expect("raw stock only"));
@@ -203,6 +216,32 @@ fn a_narrow_rib_is_held_after_a_turn() {
         let hop = |z: f64| turned(deg).hop(z, at(-25.0, -20.0), at(25.0, -20.0));
         assert_eq!(hop(29.0), HELD, "{deg} degrees");
         assert_eq!(hop(30.05), POSTS, "{deg} degrees, over the rib");
+    }
+}
+
+/// The same turn, where Setup1 took the metal away: only what is left is in the box.
+#[test]
+fn a_boss_that_was_cut_away_is_not_held_after_a_turn() {
+    let (s, c) = f64::to_radians(30.0).sin_cos();
+    let at = |x: f64, y: f64| Point2::new(c * x - s * y, s * x + c * y);
+    let hop = |on: &[On], z: f64| Job { turn: [0.0, 0.0, 30.0], ..Job::new(12.0, on) }.hop(z, at(-25.0, -20.0), at(25.0, -20.0));
+    let boss = |top: f64| [15.0, 25.0, 0.0, 20.0, top];
+    assert_eq!(hop(&[boss(30.0)], 29.0), POSTS, "the boss alone");
+    assert_eq!(hop(&[rib(0.225, 0.6), boss(32.0)], 30.05), POSTS, "over the rib, under the top that the boss had");
+    assert_eq!(hop(&[rib(0.225, 0.6), boss(32.0)], 29.0), HELD, "through the rib");
+}
+
+/// A pin in one cell, with one triangle as its top: the column before the turn has
+/// it, and the columns after the turn can have their centres beside it.
+#[test]
+fn a_pin_over_an_old_centre_is_held_after_a_turn() {
+    let (s, c) = f64::to_radians(30.0).sin_cos();
+    let at = |x: f64, y: f64| Point2::new(c * x - s * y, s * x + c * y);
+    // The first two were missed where the cells with a covered centre are not asked.
+    for (x, y) in [(0.1, -19.4), (0.2, -19.4), (0.0, -20.0), (0.4, -19.7)] {
+        let job = Job { turn: [0.0, 0.0, 30.0], pin: Some((x, y)), ..Job::new(12.0, &[]) };
+        assert_eq!(job.hop(29.0, at(-25.0, -20.0), at(25.0, -20.0)), HELD, "a pin at {x}, {y}");
+        assert_eq!(job.hop(30.05, at(-25.0, -20.0), at(25.0, -20.0)), POSTS, "a pin at {x}, {y}, over it");
     }
 }
 

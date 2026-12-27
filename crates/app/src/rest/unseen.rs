@@ -12,7 +12,8 @@
 //! took away says nothing about the rib beside it.
 //!
 //! A turn that is no quarter turn drops the record. Then the body before that turn
-//! is asked, and the cuts after it count as not made. A body with no record (a mesh
+//! is asked, in each cell, because the columns after the turn have other centres. The
+//! cuts after it count as not made. A body with no record (a mesh
 //! that is not closed) keeps the facet. Both are the safe side.
 //!
 //! Provenance: our own design notes (a cell-centre sample is no proof of air,
@@ -141,7 +142,11 @@ pub(super) fn reach(world: &World, chain: &Chain, seen: &[Seen], min_r: f64, fac
         if !facet.iter().any(|p| out(now, *p)) {
             continue;
         }
-        for piece in pieces(facet.map(back), &record.common.dex) {
+        // A long read can be cancelled. It gives the uncut block then, and that is not kept.
+        if camcraft_motion::cancel::check_inner().is_err() {
+            return block;
+        }
+        for piece in pieces(facet.map(back), &record.common.dex, !record.to_here.is_empty()) {
             let middle = middle(&piece);
             // The corners only where the middle stands: most pieces of a top that was
             // cut away are air, and a fine mesh has very many of them.
@@ -191,9 +196,9 @@ fn middle(piece: &[Point3]) -> Point3 {
     Point3::new(x / n, y / n, z / n)
 }
 
-/// The parts of `facet` in the cells whose centre it does not cover. A facet that
+/// The parts of `facet` in the cells whose centre it does not cover, or in `each` cell. A facet that
 /// stands on its edge has none: each of its edges is an edge of a facet that does not.
-fn pieces(facet: [Point3; 3], dex: &Dexel) -> Vec<Vec<Point3>> {
+fn pieces(facet: [Point3; 3], dex: &Dexel, each: bool) -> Vec<Vec<Point3>> {
     let [a, b, c] = facet;
     let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
     let long = [(a, b), (b, c), (c, a)].iter().map(|(p, q)| (q.x - p.x).hypot(q.y - p.y)).fold(0.0, f64::max);
@@ -223,7 +228,7 @@ fn pieces(facet: [Point3; 3], dex: &Dexel) -> Vec<Vec<Point3>> {
         let (x0, x1) = span(&row, |p| p.x);
         for ix in cells(x0, x1, dex.x0, dex.nx) {
             let q = dex.center(ix, iy);
-            if covers(q.x, q.y) {
+            if !each && covers(q.x, q.y) {
                 continue;
             }
             let left = dex.x0 + ix as f64 * dex.cell;
