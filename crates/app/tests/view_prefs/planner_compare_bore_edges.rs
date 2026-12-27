@@ -231,3 +231,21 @@ fn the_stamp_has_the_poses_of_a_drill_ahead() {
     assert_eq!(status(&world), OpStatus::Stale, "the drill has a rotary angle");
     core(generated(&world, &mut h, true), "the drill has a rotary angle");
 }
+
+/// The cut of an earlier setup gets another tool axis, with the same points: the stock that is carried in is not the same, so the path
+/// is out of date.
+#[test]
+fn the_stamp_has_the_poses_of_an_earlier_setup() {
+    let status = |world: &World| operation::status_of(world, &model::find_by_name(world, OP).expect("op"));
+    let (world, mut h) = carried(true, None);
+    path_of(generated(&world, &mut h, true), "an upright cut in Setup1");
+    assert_eq!(status(&world), OpStatus::Ok);
+    let e = model::find_by_name(&world, "Low").expect("Low");
+    let old = model::toolpath_of(&world, &e).expect("path");
+    let mut path: Toolpath = old.path.clone();
+    path.moves.iter_mut().for_each(|m| m.axis = Some([1.0, 0.0, 0.0]));
+    let new = camcraft_app::schema::Toolpath::new(path, Vec::new());
+    assert_eq!((new.path_sig(), new.pose_sig() == old.pose_sig()), (old.path_sig(), false));
+    e.entity_view(&world).set(new);
+    assert_eq!(status(&world), OpStatus::Stale, "the cut of Setup1 has another axis");
+}

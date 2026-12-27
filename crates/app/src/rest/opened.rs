@@ -31,6 +31,8 @@ struct Inputs {
     /// The stock that was lowered ahead does not count: an operation of the program stands before such a probe, or a cut on record
     /// is suppressed. The setups that the stock is carried through count too.
     raw: bool,
+    /// The poses of each cut that is read, one of an earlier setup too: no other signature holds them.
+    poses: Vec<u64>,
     /// The copies of the operation and of the ones ahead; none for one place.
     placing: Option<Placing>,
 }
@@ -47,10 +49,12 @@ impl Inputs {
         let out_of_place = |ops: &[Ahead]| {
             ops[..last_probe(ops)].iter().any(|a| !a.suppressed && !zero(a)) || ops.iter().any(|a| a.cut && a.suppressed)
         };
-        let raw = out_of_place(&ahead) || out_of_place(&carried_in(world, name, setup));
+        let carried = carried_in(world, name, setup);
+        let raw = out_of_place(&ahead) || out_of_place(&carried);
+        let poses = ahead.iter().chain(&carried).filter(|a| a.cut).map(|a| path_of(world, &a.name).1).collect();
         let last = last_probe(&ahead);
         let ahead = ahead.into_iter().enumerate().map(|(i, a)| (a, i < last)).collect();
-        Self { ahead, raw, placing: Placing::of(world, name) }
+        Self { ahead, raw, poses, placing: Placing::of(world, name) }
     }
 }
 
@@ -110,7 +114,7 @@ impl Opened {
 }
 
 /// All of [`Inputs`] into the stamp. The digest of an operation ahead has the signature of its path, which is the
-/// points of its moves, and their poses go in beside it; one that cut nothing gives nothing to the answer but its share in `raw`.
+/// points of its moves, and the poses go in beside it; one that cut nothing gives nothing to the answer but its share in `raw`.
 pub(crate) fn write(world: &World, name: &str, setup: Option<&str>, h: &mut std::hash::DefaultHasher) {
     let read = Inputs::of(world, name, setup, false);
     let put = |places: &[V], h: &mut std::hash::DefaultHasher| {
@@ -121,9 +125,10 @@ pub(crate) fn write(world: &World, name: &str, setup: Option<&str>, h: &mut std:
     if let Some(p) = &read.placing {
         put(&p.own.iter().map(|(_, c)| *c).collect::<Vec<V>>(), h);
     }
+    h.write_usize(read.poses.len());
+    read.poses.iter().for_each(|p| h.write_u64(*p));
     for (a, before) in read.ahead.iter().filter(|(a, _)| a.cut) {
         h.write_u64(digest_of(std::slice::from_ref(a)));
-        h.write_u64(path_of(world, &a.name).1);
         h.write_u8(u8::from(a.suppressed) + 2 * u8::from(*before));
         if let Some(p) = &read.placing {
             h.write_u8(u8::from(p.with(a)));
