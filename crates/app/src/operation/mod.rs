@@ -411,7 +411,7 @@ mod tilted_top;
 mod top_stock; mod contour_exit; mod contour_first_plan; mod contour_travel;
 // #5611: a contour tab's height counts from the stock's bottom under a through cut.
 mod tab_stock;
-mod stock_top_law;
+mod stock_top_law; mod round_top;
 // #9001: the shank and the holder on a lateral rapid.
 mod rapid_stack;
 // #266: a tap judged at its thread's core.
