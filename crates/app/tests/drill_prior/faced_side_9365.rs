@@ -16,11 +16,13 @@ use camcraft_app::commands::{
 };
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Point3, cube};
-use camcraft_app::operation::{Height, OpParams, OpType, SrcRef, seed_params};
+use camcraft_app::operation::{CARRIED_OUTSIDE_DECLARED, CARRIED_OUTSIDE_NOTED, Height, OpParams, OpType, SrcRef, seed_params};
+use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::Tool;
 use camcraft_app::verify::Warning;
 use camcraft_app::{model, posting};
+use flecs_ecs::prelude::World;
 
 use super::low_hop_beside_9001::{catalog_tool, drill, long_mill, slot};
 
@@ -49,9 +51,8 @@ impl Job {
         p
     }
 
-    /// Does the post refuse the job with the drill `deep` mm in the faced side, and is
-    /// the rapid in question named (or the dive refused before there is a path)?
-    fn held(&self, deep: f64, dive: bool) -> bool {
+    /// The two setups, with Setup2 active.
+    fn setups(&self) -> (World, History) {
         let w = camcraft_app::world::new_world();
         let mut h = History::default();
         let d = self.cutter;
@@ -69,6 +70,13 @@ impl Job {
         h.execute(&w, AlignPartToSetup::angles(&w, "Setup2", [self.turn.0, self.turn.1, 0.0]).expect("turn"));
         h.execute(&w, ActivateSetup::new(&w, Some("Setup2")).expect("activate"));
 
+        (w, h)
+    }
+
+    /// Does the post refuse the job with the drill `deep` mm in the faced side, and is
+    /// the rapid in question named (or the dive refused before there is a path)?
+    fn held(&self, deep: f64, dive: bool) -> bool {
+        let ((w, mut h), d) = (self.setups(), self.cutter);
         // The part turns about its centre at Z3: the faced plane is this far out.
         let out = self.faced.unwrap_or(30.0) - 3.0 + d / 2.0 - deep;
         let mut params = drill(0.0, HOP, d / 2.0);
@@ -135,4 +143,34 @@ fn the_faced_side_is_held_at_each_turn_on_an_edge() {
 #[test]
 fn an_uncut_side_reads_as_before() {
     Job { faced: None, ..Job::new(12.0, 30.0) }.row(&[0.05], &[0.05], "a slot, no face");
+}
+
+/// Setup2 declares a box of its own. The metal between its side and the true face is
+/// in no column of the grid, and a drill feeds down through it: the post is refused.
+/// With the declared side at the face, nothing stands outside.
+#[test]
+fn a_feed_in_the_faced_side_beside_the_declared_stock_is_refused() {
+    let carried = |side: f64| {
+        let (w, mut h) = Job::new(12.0, 28.0).setups();
+        // The stock stands from Y-25 to Y3 and from Z-37 to Z43.
+        let at = Location { pos: Point3::new(0.0, (side + 3.0) / 2.0, -37.0), ..Default::default() };
+        h.execute(&w, SetStock::new(&w, StockShape::Box { dx: 80.0, dy: 3.0 - side, dz: 80.0 }, at).expect("declared stock"));
+        // 0.1 mm of the drill is in the metal, and it starts over the stock.
+        let mut params = drill(0.0, 46.0, 6.0);
+        let OpParams::Drill { holes, top_z, .. } = &mut params else { panic!("a drill") };
+        *top_z = Height::fixed(45.0);
+        holes.truncate(1);
+        holes[0].xy = Point2::new(0.0, -25.0 - 6.0 + 0.1);
+        h.execute(&w, CreateOperation::new(&w, "Drill1", "Drill", SrcRef::Entity("part".into()), params).expect("drill"));
+        h.execute(&w, GenerateOperation::new(&w, "Drill1").expect("path"));
+        let tp = model::toolpath_of(&w, &model::find_by_name(&w, "Drill1").expect("op")).expect("path");
+        let said = |head: &str| tp.path.notes.iter().any(|n| n.starts_with(head));
+        let post = posting::post_setup_unwritten(&w).map(|_| ()).map_err(|e| format!("{e:?}"));
+        (said(CARRIED_OUTSIDE_DECLARED), said(CARRIED_OUTSIDE_NOTED), post, format!("{:?} {:?}", tp.path.notes, tp.warnings))
+    };
+    let (refused, noted, post, all) = carried(-24.8);
+    assert!(refused && !noted, "{post:?} {all}");
+    assert!(post.expect_err("refused").contains(CARRIED_OUTSIDE_DECLARED));
+    let (refused, noted, post, all) = carried(-25.0);
+    assert!(!refused && !noted && post.is_ok(), "at the face: {post:?} {all}");
 }
