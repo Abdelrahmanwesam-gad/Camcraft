@@ -3,11 +3,11 @@
 **Decided.** A program whose stock is a model with an open mesh does not post.
 The new clause `setup_stock_open` reads each stock that the simulation goes
 through, and it names the setup, the model and the place of the gap. The one stock
-of a document without setups is read too. The mesh is closed when each edge is used
-equally in its two directions, and no edge has all its facets on the same side
+of a document without setups is read too. The mesh is closed when each edge has an
+even number of facets, and no edge has all its facets on the same side
 (`pick::winding::open_at`). Equal facets are counted each, or one time, for the
 whole mesh: each way alone shows a closed surface. Gaps up to 0.001 mm are closed
-first.
+first. The direction of a facet is not read, because the simulation does not read it.
 
 **Why.** The columns of the simulation come from the facets. Under a gap a column
 has no material, so after one cut the checks see air where the block stands. The
@@ -15,6 +15,9 @@ bounds of the stock show the block, but only the first operation is judged on th
 
 **Considered and dropped.**
 
+- To count the directions of an edge (each edge the same number of times in its
+  two directions). It held a stock with a facet that faces the wrong way, where no
+  material is missing. The V-Carve suite has such a stock, and it must post.
 - To fill the gap in the simulation up to the bounds. It is a guess of what
   stands there. A casting with a low side then gets false material, and the
   stock of the user changes silently.
@@ -28,9 +31,10 @@ bounds of the stock show the block, but only the first operation is judged on th
 
 **Known limits.**
 
-- Refused more than necessary: a usable mesh with a gap that no tool comes near,
-  and a mesh with a facet that faces the wrong way. The way round is in the line:
-  a repaired mesh, or a box or a cylinder as the stock.
+- Refused more than necessary: a usable mesh with a gap that no tool comes near.
+  The way round is in the line: a repaired mesh, or a box or a cylinder as the stock.
+- Two bodies that miss the same facet, with different walls at its rim, read as
+  one closed shell. Without the directions nothing shows the difference.
 - An open sheet with two sides passes when its two sides are curved and have
   different diagonals: the facets at the free edge are then not on the same side.
   It passes also when each part of its free edge has a needle (a facet with a

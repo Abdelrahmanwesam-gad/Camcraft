@@ -38,6 +38,8 @@ fn bodies_that_are_closed_are_closed_together() {
     for (what, facets) in [
         ("a block", one.clone()),
         ("a block with its facets inward", turned(&one)),
+        ("a block with one facet turned", [turned(&one[..1]), one[1..].to_vec()].concat()),
+        ("a block with one facet two times, one of them turned", [one.clone(), turned(&one[..1])].concat()),
         ("two blocks apart", [one.clone(), block(20.0, 30.0, 10.0)].concat()),
         ("two blocks that share a face", [one.clone(), block(10.0, 20.0, 10.0)].concat()),
         ("two blocks that share a part of a face", [one.clone(), block(10.0, 20.0, 4.0)].concat()),

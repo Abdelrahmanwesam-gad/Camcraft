@@ -45,7 +45,14 @@ fn open() -> Vec<Triangle> {
     blank(&[strip(-40.0, -20.0), strip(-20.0, 10.0)])
 }
 
-/// The same, and its neighbour is there two times.
+/// No facet is missing, and the top at X10..40 faces the wrong way. The
+/// simulation does not read the direction, so the block is there.
+fn turned() -> Vec<Triangle> {
+    let top = strip(10.0, 40.0).map(|f| Triangle::new(f.a, f.c, f.b));
+    blank(&[strip(-40.0, -20.0), strip(-20.0, 10.0), top])
+}
+
+/// The same as [`open`], and its neighbour is there two times.
 fn open_twice() -> Vec<Triangle> {
     blank(&[strip(-40.0, -20.0), strip(-20.0, 10.0), strip(-20.0, 10.0)])
 }
@@ -161,7 +168,12 @@ fn named(world: &World) -> Vec<String> {
 #[test]
 fn a_drill_into_the_gap_of_an_open_stock_does_not_post() {
     let mut wrong = Vec::new();
-    for (what, facets, is_open) in [("closed", closed(), false), ("open", open(), true), ("open, a neighbour two times", open_twice(), true)] {
+    for (what, facets, is_open) in [
+        ("closed", closed(), false),
+        ("a part of the top is turned", turned(), false),
+        ("open", open(), true),
+        ("open, a neighbour two times", open_twice(), true),
+    ] {
         for before in [Before::Nothing, Before::Drill, Before::Face] {
             for setups in [0, 1, 3] {
                 let j = Job::new(facets.clone(), setups).cut(before);

@@ -81,7 +81,7 @@ fn problem(world: &World, setup: Option<&str>) -> Option<String> {
     let whose = setup.map_or_else(|| "the stock".to_owned(), |name| format!("the stock of setup '{name}'"));
     Some(format!(
         "{whose} is a model whose mesh is not closed ('{source}', at X{x:.3} Y{y:.3} Z{z:.3}): a \
-         facet is missing there, or two facets side by side face opposite ways, so the simulation can miss material \
-         and a rapid can go into the block: repair the mesh and set the stock again, or set a box or a cylinder as the stock"
+         facet is missing there, so the simulation can miss material and a rapid can go into the block: \
+         repair the mesh and set the stock again, or set a box or a cylinder as the stock"
     ))
 }
