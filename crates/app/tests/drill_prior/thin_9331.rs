@@ -62,6 +62,21 @@ fn a_drill_through_a_rib_that_is_thinner_than_a_column_is_held() {
     assert_eq!(named(&drilled(rib(2.0), "LongDrill", holes(30.0, 60.0, 31.0), 60.0, &[2]), "Op"), (0, 0), "only copy 1 on");
 }
 
+/// The same with a drill in no folder (#9280): copy 2 of "Op" shows a block 60 away, and "Alone" goes down through the rib of that one.
+#[test]
+fn a_rib_of_a_block_that_only_another_folder_shows_is_held() {
+    for (y, hits) in [(-60.0, 2), (-63.2, 0)] {
+        let mut d = drilled(rib(2.0), "LongDrill", holes(30.0, 63.2, 31.0), 60.0, &[]);
+        d.add("Alone", "LongDrill", part(), holes(10.0, y, 31.0));
+        d.generate("Alone");
+        let tp = model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Alone").expect("op")).expect("path");
+        assert_eq!(tp.warnings.iter().filter(|w| matches!(w, Warning::RapidInStock { .. })).count(), hits, "Y{y}: {:?}", tp.warnings);
+        let said = tp.path.notes.iter().any(|n| n.starts_with("a copy of another pattern folder shows a block here: "));
+        assert_eq!(said, hits > 0, "Y{y}: {:?}", tp.path.notes);
+        assert_eq!(posting::post_setup_unwritten(&d.world).is_err(), hits > 0, "Y{y}");
+    }
+}
+
 /// Row B: the drill is 0.05 mm in the side of the block at copy 2, and 0.05 mm beside it at copy 1.
 #[test]
 fn a_drill_just_in_the_edge_at_a_copy_is_held() {

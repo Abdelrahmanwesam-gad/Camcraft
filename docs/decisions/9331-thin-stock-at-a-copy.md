@@ -12,7 +12,7 @@
 
 **Why:** The Prime Directive. A drill went 18 mm deep at rapid through a rib of 0.2 mm, and into the edge of a block, and the program posted.
 
-**What is out of date:** Each path in a folder that is posted at more than its own place, one time after the update. No other stamp moves.
+**What is out of date:** Each path in a folder that is posted at more than its own place, one time after the update. The same for each path beside a block that only another folder ahead shows (#9280): the thin stock of that block is read too. No other stamp moves.
 
 **Considered and dropped:**
 
