@@ -44,6 +44,10 @@ struct Job {
     world: World,
     h: History,
     vise: String,
+    /// The top Z of the job's stock. Every job's stock is `TALL` tall, so its
+    /// bottom is `top - TALL`. The drill of `through_hole` reads it as its R
+    /// plane and its entry.
+    top: f64,
 }
 
 /// The stock `dx` x `dy` with its middle at `mid`, and vise `size` there.
@@ -59,7 +63,7 @@ fn job(size: &str, (dx, dy): (f64, f64), mid: (f64, f64), place: VisePlacement) 
     let cmd = InsertVise::new(&world, &p, None, place).expect("vise");
     let vise = cmd.name().to_owned();
     h.execute(&world, cmd);
-    Job { world, h, vise }
+    Job { world, h, vise, top: TALL }
 }
 
 impl Job {
@@ -135,9 +139,9 @@ impl Job {
         let params = OpParams::Drill {
             break_through: Some(0.5),
             break_through_from: Default::default(),
-            clearance_z: Height::fixed(TALL + 10.0),
-            retract_z: Some(Height::fixed(TALL + 4.0)),
-            top_z: Height::fixed(TALL),
+            clearance_z: Height::fixed(self.top + 10.0),
+            retract_z: Some(Height::fixed(self.top + 4.0)),
+            top_z: Height::fixed(self.top),
             bottom_z: None,
             cycle: CycleChoice::Drill,
             peck: 0.0,
@@ -147,8 +151,8 @@ impl Job {
             holes: vec![Hole {
                 xy: Point2::new(mid.0 + d.x, mid.1 + d.y),
                 radius: 3.0,
-                entry_z: TALL,
-                floor_z: 0.0,
+                entry_z: self.top,
+                floor_z: self.top - TALL,
                 through: true,
                 stepped: false,
             }],
@@ -239,7 +243,7 @@ fn a_saved_pair_stays_where_it_is_and_a_new_fit_puts_it_right() {
     let saved = project::save_text(&j.world).expect("save");
     let world = new_world();
     project::open(&world, &saved).expect("open");
-    let mut j = Job { world, h: History::default(), vise: j.vise };
+    let mut j = Job { world, h: History::default(), vise: j.vise, top: j.top };
     assert_eq!(j.pose(&pair), old, "an open moves nothing");
     j.h.execute(&j.world, DeleteFixture::new(&j.world, &pair).expect("delete"));
     let again = j.fitted(5.0);

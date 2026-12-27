@@ -320,16 +320,17 @@ fn steps(f: &mut Finding, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[Shim]
         f.steps.push(Step::Vise(v.name.clone(), Box::new(closed.clone())));
     }
     f.steps.push(Step::Move(v.name.clone(), at));
-    // Two pairs that must move would stand in one place after the seat, which
-    // the machine does not allow: the seat refuses by name (#9461).
-    let movers = shims.iter().filter(|t| matches!(t.kind, Kind::Bars { .. }) && (!to.1 || t.jaw > TOL)).count();
-    if movers > 1 {
-        f.refusal = Some("two pairs of parallels would stand in one place: move one pair aside by hand, then seat again".to_owned());
-    }
+    // The steel of each piece after the seat, and does the seat move it. Two
+    // pieces never end in one place: the machine does not allow it, and the
+    // seat refuses by name (#9461). A piece that stands right keeps its place,
+    // so only a mover can bring two together.
+    let mut after: Vec<(bool, Vec<Foot>, &Shim)> = Vec::new();
     for t in shims {
         let mut pose = t.steel.at;
         pose.pos.z = to.0;
-        if let Kind::Bars { rails: Rails { thickness, length, along }, spacing, .. } = t.kind && (!to.1 || t.jaw > TOL) {
+        let moves = matches!(t.kind, Kind::Bars { .. }) && (!to.1 || t.jaw > TOL);
+        let mut gap = if let Kind::Bars { spacing, .. } = t.kind { spacing } else { 0.0 };
+        if let Kind::Bars { rails: Rails { thickness, length, along }, spacing, .. } = t.kind && moves {
             // The seat moves the pair to the middle of the jaws, also when they
             // touch the stock already: a pair that stood in a jaw must leave it
             // (#9447), else the seat button does not end the hold. A pair that
@@ -346,9 +347,49 @@ fn steps(f: &mut Finding, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[Shim]
                 if let Err(why) = pair.check() {
                     f.refusal = Some(why);
                 }
+                gap = closed.opening - 2.0 * thickness;
                 f.steps.push(Step::Accessory(t.steel.name.clone(), pair));
             }
         }
+        // The feet of the piece after the seat, in the plan of the vise. A
+        // block keeps its own frame: its corners go through both frames, so a
+        // turned block reads as it lies (#9461).
+        let (x, y) = plan.local(pose.pos.x, pose.pos.y);
+        let feet = match &t.kind {
+            Kind::Bars { rails, .. } => {
+                let bar = |side: f64| (around(x, rails.length), around(y + side * 0.5 * (gap + rails.thickness), rails.thickness));
+                vec![bar(-1.0), bar(1.0)]
+            }
+            Kind::Block { plan: q, foot } => {
+                let corners = [(foot.0.0, foot.1.0), (foot.0.0, foot.1.1), (foot.0.1, foot.1.0), (foot.0.1, foot.1.1)]
+                    .map(|(u, w)| q.world(u, w))
+                    .map(|(wx, wy)| plan.local(wx, wy));
+                let (mut a0, mut a1, mut b0, mut b1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+                for (u, w) in corners {
+                    (a0, a1, b0, b1) = (a0.min(u), a1.max(u), b0.min(w), b1.max(w));
+                }
+                vec![((a0, a1), (b0, b1))]
+            }
+        };
+        after.push((moves, feet, t));
         f.steps.push(Step::Move(t.steel.name.clone(), pose));
+    }
+    // Two pieces that would stand in one place after the seat: the seat
+    // refuses by name, and the word names the two pieces (#9461).
+    let meet = |a: Range, b: Range| a.1.min(b.1) - a.0.max(b.0) > TOL;
+    let hit = |a: &[Foot], b: &[Foot]| a.iter().any(|p| b.iter().any(|q| meet(p.0, q.0) && meet(p.1, q.1)));
+    let clash = after.iter().enumerate().find_map(|(k, a)| after[k + 1..].iter().find(|b| (a.0 || b.0) && hit(&a.1, &b.1)).map(|b| (a, b)));
+    if let Some((a, b)) = clash {
+        f.refusal = Some(if a.2.word() == "parallels" && b.2.word() == "parallels" {
+            "two pairs of parallels would stand in one place: move one pair aside by hand, then seat again".to_owned()
+        } else {
+            format!(
+                "the {} '{}' and the {} '{}' would stand in one place: move one aside by hand, then seat again",
+                a.2.word(),
+                a.2.steel.name,
+                b.2.word(),
+                b.2.steel.name
+            )
+        });
     }
 }

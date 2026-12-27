@@ -28,7 +28,7 @@ fn saved_pair_at_old_place(shift: f64) -> (Job, String) {
     let saved = project::save_text(&j.world).expect("save");
     let world = new_world();
     project::open(&world, &saved).expect("open");
-    let j = Job { world, h: History::default(), vise: j.vise };
+    let j = Job { world, h: History::default(), vise: j.vise, top: j.top };
     let got = j.pose(&pair).pos;
     assert!((got.y - (old.pos.y + shift)).abs() < 1e-9, "the open keeps the saved place: {got:?}");
     (j, pair)
@@ -71,7 +71,7 @@ fn turned_job(turn: f64, mid: (f64, f64), shift: f64) -> Job {
     let at = Location { pos: Point3::new(mid.0 + d.x, mid.1 + d.y, deep), rot };
     let cmd = InsertAccessory::new(&world, &def, None, AccessoryPlacement::At(at)).expect("as it was saved");
     h.execute(&world, cmd);
-    Job { world, h, vise }
+    Job { world, h, vise, top: TALL }
 }
 
 /// Row R4: the job of the issue in a vise at a free angle holds at every

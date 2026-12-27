@@ -11,3 +11,16 @@
 - Requiring the pair to touch both jaws: the scope says a pair need not touch both jaws, and a narrow pair in the middle is normal shop practice (row R6).
 
 **Cost to change later:** The hold reads one field (`jaw`) that `between` computes; the seat step reads the same field. No stored field and no project format changes.
+
+## #9447 rework - the seat refuses two pieces that would stand in one place, and a pair in a jaw holds behind soft jaws too
+
+**Decided:** The seat no longer counts the pairs it must move: it reads the feet of every piece after the seat, and it refuses when two pieces would stand in one place and the seat moves one of the two. The word names the two pieces, and a block is named as a block. The soft-jaw judge holds a pair whose bar stands in the steel of a vise jaw, also behind soft jaws, and names the pair.
+
+**Why:** Two BLOCKERs on the review of the fix: the count of movers refused two short pairs that stand one behind the other along the jaws with the wrong word, and it let a pair move onto a pair that stands right; and the widened read of #9447 lets the soft-jaw judge see a pair whose middle stands past a jaw face, but the judge zeroed the height without reading the `jaw` field, so a pair that the main branch refused posted with no word.
+
+**Considered and dropped:**
+
+- The count of movers: it counts pieces, not places. Two pieces that never meet are refused with the wrong word, and a mover onto a piece that stands right passes.
+- Naming only the kind in the refusal: the review asks for the names of the two pieces, and a block must read as a block.
+
+**Cost to change later:** The clash check reads the feet that each piece already computes for its step, and the soft-jaw hold reads the `jaw` field that `between` computes. No stored field and no project format changes.

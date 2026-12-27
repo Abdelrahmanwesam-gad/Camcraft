@@ -1,13 +1,16 @@
 //! The pins of #9461: the seat leaves a pair that stands right where it
 //! stands, it refuses two pairs that would stand in one place, the word that
 //! the part hangs never covers a pair in a jaw, and a pair wider than the
-//! opening the seat closes to is made to fit it.
+//! opening the seat closes to is made to fit it. The rework of #9461 adds
+//! the soft-jaw case and the seat that refuses a pair moving onto a pair that
+//! stands right, or onto a block.
 //! Provenance: our own fixtures over plain vise practice.
 
 use super::*;
 
+use camcraft_app::accessory::jaw::JawSpec;
 use camcraft_app::commands::{AccessoryPlacement, ConfirmHang, InsertAccessory, MoveFixture, SeatFixture, VisePlacement};
-use camcraft_app::geometry::Point3;
+use camcraft_app::geometry::{Point3, quat_from_axis_angle};
 
 /// The vise drops so the stock stands 2 mm over the pair that fills the gap
 /// under it: a hold with a seat that must run, and jaws that touch the stock.
@@ -167,4 +170,111 @@ fn a_pair_wider_than_the_new_opening_is_made_to_fit() {
     let found = seat_check::findings(&j.world);
     assert!(found.is_empty(), "the wide pin: after the seat {:?}", found.iter().map(|f| &f.what).collect::<Vec<_>>());
     assert!((j.pose(&pair).pos.y - v.pos.y).abs() < 1e-6, "the wide pin: the pair left its middle");
+}
+
+/// The soft-jaw job of the rework: a self-centering vise with an 84 mm
+/// opening, two soft jaws whose faces stand at ±22 (their steel between the
+/// faces and the vise jaws at ±42), the 60 x 44 x 15 stock standing at z 10
+/// on the table, and a pair of parallels at `dy`. It gives the job and the
+/// pair's name.
+fn soft_jaw_job(dy: f64) -> (Job, String) {
+    let world = new_world();
+    let mut h = History::default();
+    let z = 10.0;
+    let stock = Location { pos: Point3::new(0.0, 0.0, z), ..Default::default() };
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 44.0, dz: 15.0 }, stock).expect("stock"));
+    let p = vise::size(CENTRED).expect(CENTRED).half_open().with_opening(84.0);
+    let cmd = InsertVise::new(&world, &p, None, VisePlacement::At(Location::default())).expect("vise");
+    let vise = cmd.name().to_owned();
+    h.execute(&world, cmd);
+    // Each soft jaw stands with its frame at its clamping face and its body
+    // behind it: the faces at ±22, the steel between the faces and the jaws.
+    for (y, rot) in [(22.0, [0.0, 0.0, 0.0, 1.0]), (-22.0, quat_from_axis_angle(2, std::f64::consts::PI))] {
+        let jaw = Accessory::SoftJaw { width: 100.0, height: 25.0, thickness: 20.0, spec: JawSpec::default() };
+        let at = Location { pos: Point3::new(0.0, y, 0.0), rot };
+        let cmd = InsertAccessory::new(&world, &jaw, None, AccessoryPlacement::At(at)).expect("soft jaw");
+        h.execute(&world, cmd);
+    }
+    let par = Accessory::default_of("parallels")
+        .expect("kind")
+        .with_dim("height", 10.0)
+        .expect("dim")
+        .with_dim("thickness", 5.0)
+        .expect("dim")
+        .with_dim("spacing", 34.0)
+        .expect("dim")
+        .with_dim("length", 60.0)
+        .expect("dim");
+    let at = Location { pos: Point3::new(0.0, dy, 0.0), ..Default::default() };
+    let cmd = InsertAccessory::new(&world, &par, None, AccessoryPlacement::At(at)).expect("pair");
+    let name = cmd.name().to_owned();
+    h.execute(&world, cmd);
+    (Job { world, h, vise, top: z + TALL }, name)
+}
+
+/// The soft-jaw case of the rework: a pair whose middle stands past a vise
+/// jaw face, behind soft jaws. The main branch refused it; the widened read
+/// of #9447 let it post. The soft judge holds it and names the pair (#9461).
+#[test]
+fn a_pair_past_the_soft_jaws_is_held_and_named() {
+    for dy in [-45.0, -63.999] {
+        let (mut j, pair) = soft_jaw_job(dy);
+        let holds = holds(&j.world);
+        assert_eq!(holds.len(), 1, "the soft-jaw pin, dy {dy}: {holds:?}");
+        assert!(holds[0].contains("in a jaw") && holds[0].contains(&pair), "the soft-jaw pin, dy {dy}: {}", holds[0]);
+        let why = j.through_hole((0.0, 0.0), 15.5).expect_err("the soft-jaw pin: the post went through with the pair in a jaw");
+        assert!(why.contains("in a jaw"), "the soft-jaw pin, dy {dy}: {why}");
+    }
+    // The same pair in the middle of the soft jaws carries the part: no finding.
+    let (j, _) = soft_jaw_job(0.0);
+    let found = seat_check::findings(&j.world);
+    assert!(found.is_empty(), "the soft-jaw pin, dy 0: {:?}", found.iter().map(|f| &f.what).collect::<Vec<_>>());
+}
+
+/// The seat case of the rework: a pair that stands right and a pair that
+/// stands in a jaw. The seat moves the pair out of the jaw onto the pair that
+/// stands right: the two would stand in one place, so the seat refuses by
+/// name and the post stays held (#9461).
+#[test]
+fn the_seat_refuses_a_pair_that_would_move_onto_a_pair_that_stands_right() {
+    let mut j = job(CENTRED, (60.0, 44.0), (0.0, 0.0), VisePlacement::FitStock);
+    let h = j.params().jaw_height + ABOVE - TALL;
+    vise_two_mm_low(&mut j, h);
+    pair_at(&mut j, 0.0, 4.0, 10.0, h);
+    let mover = pair_at(&mut j, -18.0, 4.0, 10.0, h);
+    let holds = holds(&j.world);
+    assert_eq!(holds.len(), 1, "the onto pin: {holds:?}");
+    assert!(holds[0].contains("in a jaw") && holds[0].contains(&mover), "the onto pin: {}", holds[0]);
+    let vise = j.vise.clone();
+    let why = SeatFixture::new(&j.world, &vise)
+        .err()
+        .expect("the onto pin: the seat went through with a pair moving onto a pair that stands right")
+        .to_string();
+    assert!(why.contains("one place"), "the onto pin: {why}");
+    let post = j.through_hole((0.0, 0.0), 0.0).expect_err("the onto pin: the post went through with a pair in a jaw");
+    assert!(post.contains("in a jaw"), "the onto pin: {post}");
+}
+
+/// The same case with a block under the stock: the refusal names the block as
+/// a block, and names both pieces (#9461, the note on the word).
+#[test]
+fn the_seat_refuses_a_pair_that_would_move_onto_a_block() {
+    let mut j = job(CENTRED, (60.0, 44.0), (0.0, 0.0), VisePlacement::FitStock);
+    let h = j.params().jaw_height + ABOVE - TALL;
+    vise_two_mm_low(&mut j, h);
+    let v = j.pose(&j.vise);
+    let blk = Accessory::Block { length: 60.0, width: 16.0, height: h };
+    let cmd = InsertAccessory::new(&j.world, &blk, None, AccessoryPlacement::At(v)).expect("block");
+    let block = cmd.name().to_owned();
+    j.h.execute(&j.world, cmd);
+    let mover = pair_at(&mut j, -18.0, 4.0, 10.0, h);
+    let vise = j.vise.clone();
+    let why = SeatFixture::new(&j.world, &vise)
+        .err()
+        .expect("the block pin: the seat went through with a pair moving onto a block")
+        .to_string();
+    assert!(
+        why.contains("one place") && why.contains("block") && why.contains(&block) && why.contains(&mover),
+        "the block pin: {why}"
+    );
 }
