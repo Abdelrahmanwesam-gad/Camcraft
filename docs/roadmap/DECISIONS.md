@@ -183,3 +183,33 @@ opens later. The areas 5 to 8 have fewer issues and can reach their 80 percent s
 after they open.
 
 **Cost to change later.** Low. The file is data.
+
+## 2026-12-27: the roadmap is planned by cut, not by subject
+
+The maintainer ordered on 2026-12-27: "update the roadmap.toml in a cut fashion instead so the
+issues tool will see a different type of grouping once your done labeling". They ordered the
+version labels on the same day: "you should start tracking in labels vX.X.X so we know what
+goes into cuts".
+
+**Chosen.**
+
+- One area is one cut: 0.34.0 to 0.38.0. The last area, `later`, holds the issues that no cut
+  has, one group for each subject of before.
+- The label `vX.Y.0` decides what is in a cut. The groups of a cut are its order of work: first
+  P1, then P2, then the pull requests that are open, then the rest.
+- A pull request that closes no listed issue stands in the list with its own number.
+- `open_areas` is 2: the cut that is in its release tests, and the next one.
+- A cut closes when its tag is made. What is not finished moves to the next cut, with its label.
+- The label is a plan. It is not an approval to merge, and it does not replace `cut-list`.
+- The reasons and the exit criteria of the 11 subject areas are kept in `SUBJECTS.md`.
+
+**Dropped.** The 11 subject areas as the order of work, and the rule that an area opens at 80
+percent of the area before it. A cut has a date and a tag, and a subject area has neither.
+
+**Effect.** **Pick** (`docs/process/issues.md`) works as written: P1 and P2 first, then the
+active area in list order. **Roadmap place** in the same file still sends an `area:*` label to a
+subject area. Until a process pull request changes that, a new issue goes to the group of its
+subject in the area `later`. Issues with `P?`, `P8`, `P9` or `needs-research` that no cut has
+are parked there.
+
+**Cost to change later.** Low. The file is data, and the subject areas are in the git history.
