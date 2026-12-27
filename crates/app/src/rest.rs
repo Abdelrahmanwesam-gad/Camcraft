@@ -159,7 +159,7 @@ pub fn prior_digest(world: &World, name: &str, setup: Option<&str>) -> Option<u6
             return Some(h.finish());
         }
     };
-    let copies = copies::term(world, name, &chain); // #9212
+    let copies = copies::term(world, name, setup, &chain); // #9212
     if !chain.crosses() && copies.is_none() {
         let ahead = chain.into_ops();
         return ahead.iter().any(|a| a.cut).then(|| digest_of(&ahead));

@@ -38,8 +38,10 @@ const PITCH_STEP: f64 = 0.0127 + SAME;
 /// it is the same in the frame of a tilted tool. One number for each reader, from the shortest pitch of all the folders.
 pub(super) fn stretch_of<'a>(kinds: impl Iterator<Item = &'a PatternKind>) -> f64 {
     let pitches_in_a_mm = |k: &PatternKind| match k {
-        PatternKind::Linear { spacing, .. } => 1.0 / spacing,
-        PatternKind::Grid { dir1, spacing1, dir2, spacing2, .. } => (1.0 / spacing1 + 1.0 / spacing2) / (dir1[0] * dir2[1] - dir1[1] * dir2[0]).abs(),
+        PatternKind::Linear { count: 2.., spacing, .. } | PatternKind::Grid { count1: 2.., spacing1: spacing, count2: ..2, .. } | PatternKind::Grid { count1: ..2, count2: 2.., spacing2: spacing, .. } => 1.0 / spacing,
+        PatternKind::Grid { dir1, count1: 2.., spacing1, dir2, spacing2, .. } => (1.0 / spacing1 + 1.0 / spacing2) / (dir1[0] * dir2[1] - dir1[1] * dir2[0]).abs(),
+        // One copy has no pitch.
+        PatternKind::Linear { .. } | PatternKind::Grid { .. } => 0.0,
     };
     1.0 + PITCH_STEP * kinds.map(pitches_in_a_mm).fold(0.0, f64::max)
 }
@@ -163,6 +165,10 @@ mod tests {
         assert!(!in_one_block([x, y, 0.0], BLOCK, of(grid(x, y))), "along the two");
         assert!(in_one_block([x, 20.0, 0.0], BLOCK, of(grid(x, 20.0))), "one plate");
         assert_eq!(stretch_of([].iter()), 1.0, "no folder");
+        let line = |n1, n2, spacing1, spacing2| of(PatternKind::Grid { dir1: [1.0, 0.0, 0.0], count1: n1, spacing1, dir2: [0.0, 1.0, 0.0], count2: n2, spacing2 });
+        assert_eq!([line(1, 3, 0.05, 40.0), line(3, 1, 40.0, 0.05)], [of(along_y(40.0)); 2], "one line of a grid");
+        assert_eq!(line(1, 1, 0.05, 0.05), 1.0, "one copy has no pitch");
+        assert_eq!(of(PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 1, spacing: 0.05 }), 1.0, "one copy has no pitch");
         assert_eq!(stretch_of([along_y(40.0), along_y(20.0)].iter()), of(along_y(20.0)), "the shortest pitch");
     }
 

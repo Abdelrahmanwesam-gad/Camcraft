@@ -60,6 +60,27 @@ fn a_copy_on_two_blocks_at_half_a_rounded_pitch_reads_the_second_one() {
     }
 }
 
+/// The digest of the program ahead goes with the stock that the copies read. A later folder with a short pitch makes the longer shift
+/// longer, so the digest moves where that shift decides, and nowhere else.
+#[test]
+fn the_digest_of_the_program_ahead_has_the_shortest_pitch() {
+    for (apart, moves) in [(1.5748 * 25.4, true), (39.0, false)] {
+        let mut d = Between { apart, ..Between::on("Setup1", &[1, 2], &[1, 2]) }.run().0;
+        let mut small = super::super::super::super::declared_over_9073::channel();
+        if let OpParams::Slot { a, b, .. } = &mut small {
+            (*a, *b) = (Point2::new(-45.0, 0.0), Point2::new(-20.0, 0.0));
+        }
+        let w = &d.world;
+        d.history.execute(w, CreateOperation::new(w, "Small", "Mill", SrcRef::Stock, small).expect("slot"));
+        let digest = |d: &Doc| camcraft_app::rest::prior_digest(&d.world, "Drill1", Some("Setup1")).expect("the slot is ahead");
+        let before = digest(&d);
+        let w = &d.world;
+        let kind = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 3, spacing: 5.0 };
+        d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Small".to_owned()]).expect("folder"));
+        assert_eq!(digest(&d) != before, moves, "{apart}");
+    }
+}
+
 /// Two blocks that touch, seen along a tool that is tilted by 45 degrees: the box round what they share is thick there. "Disc" is in no
 /// folder. Its R plane is clear over the first block, and the block of copy 2 of the slot stands 17 mm over that plane.
 #[test]

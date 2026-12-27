@@ -15,6 +15,7 @@ use flecs_ecs::prelude::World;
 use super::across::{Chain, Segment, carried_body, chain_of};
 use super::ahead::{Ahead, digest_of};
 use super::copies::{MOST_MOVES, Placing, V, all_places, moved, places};
+use super::plate::{Rect, in_one_block};
 use super::stock_state::load_moves;
 use crate::stock_sim::carry_overlap::Solid;
 
@@ -59,6 +60,12 @@ impl OnePart {
             Self::Cut(part) => c[2] == 0.0 && part.as_ref().is_some_and(|p| p.meets_itself([c[0], c[1]])),
         }
     }
+
+    /// Can one of the blocks at `others` stand where an earlier setup cut the first part? This holds more, so it takes each shift as it
+    /// is: with a longer one it would hold less (#9402).
+    pub(super) fn is_met_in_its_cut(&self, others: &[V], block: Rect) -> bool {
+        self.is_cut() && others.iter().any(|v| in_one_block(*v, block, 1.0))
+    }
 }
 
 /// `a` at each copy of its folder, on or off: so a copy that goes on or off changes no proof, and the part is never larger than it is.
@@ -102,10 +109,7 @@ pub(crate) fn write_ahead(world: &World, name: &str, setup: Option<&str>, h: &mu
     }
     let Ok(chain) = chain_of(world, name, setup, false) else { return h.write(b"the program ahead is refused") };
     let placing = Placing::of_each(world, name);
-    if !skip_step() && super::others::a_step_under_the_width(world, &placing, name, setup, &chain) {
-        h.write(b"a-rounding-step-under-the-width-9402");
-        h.write_u64(placing.stretch.to_bits());
-    }
+    write_step(world, &placing, name, setup, &chain, h);
     chain.term(world, h);
     let put = |places: Vec<V>, h: &mut std::hash::DefaultHasher| {
         h.write_usize(places.len());
@@ -121,6 +125,14 @@ pub(crate) fn write_ahead(world: &World, name: &str, setup: Option<&str>, h: &mu
             put(places(world, &a.name), h);
         }
         h.write_u8(0xfe);
+    }
+}
+
+/// #9402: one word more, with the factor, where it can change what a reader says of `name`.
+pub(super) fn write_step(world: &World, p: &Placing, name: &str, setup: Option<&str>, chain: &Chain, h: &mut std::hash::DefaultHasher) {
+    if !skip_step() && super::others::a_step_under_the_width(world, p, name, setup, chain) {
+        h.write(b"a-rounding-step-under-the-width-9402");
+        h.write_u64(p.stretch.to_bits());
     }
 }
 
@@ -188,6 +200,17 @@ mod tests {
             }
         }
         assert!(moved(StockShape::Cylinder { diameter: 40.0, height: 30.0 }, "Op", 20.0), "no proof for a round stock");
+    }
+
+    /// A block that is a rounding step under the width away still meets the cut of the first part, as before #9402. A part that nothing cut has
+    /// no such place.
+    #[test]
+    fn a_block_a_rounding_step_away_is_met_in_the_cut_of_the_first_part() {
+        let block = [-50.0, 50.0, -20.0, 20.0];
+        for (y, met) in [(30.0, true), (1.5748 * 25.4, true), (40.0, false)] {
+            assert_eq!(OnePart::Cut(None).is_met_in_its_cut(&[[0.0, 60.0, 0.0], [0.0, -y, 0.0]], block), met, "{y}");
+            assert!(!OnePart::Uncut.is_met_in_its_cut(&[[0.0, -y, 0.0]], block), "{y}, nothing cut before");
+        }
     }
 
     /// 257 copies with copy 1 off are 256, and each reader of the rapids reads so many one by one.

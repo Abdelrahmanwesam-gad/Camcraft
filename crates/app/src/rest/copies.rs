@@ -29,7 +29,7 @@ use flecs_ecs::prelude::World;
 use super::ahead::Ahead;
 use super::stock_state::load_moves;
 use super::across::{Chain, Segment, carried_block, chain_of};
-use super::one_part::OnePart;
+use super::one_part::{OnePart, write_step};
 use super::others::{cut_ahead, shown_later, shows};
 use super::plate::{Plate, in_one_block, stretch_of};
 use crate::cl::{Toolpath, transform::translate};
@@ -81,7 +81,7 @@ impl Placing {
     pub(super) fn of_each(world: &World, name: &str) -> Self {
         let mut active = if super::alone::closed() { Vec::new() } else { folders(world) };
         active.retain(|(_, def)| !def.suppressed);
-        let stretch = stretch_of(active.iter().map(|(_, def)| &def.kind));
+        let stretch = stretch_of(active.iter().filter(|(_, def)| !def.members.is_empty()).map(|(_, def)| &def.kind));
         let at = active.iter().position(|(_, def)| def.members.iter().any(|m| m == name));
         let (folder, mut own, same) = at.map(|at| active.swap_remove(at)).map_or_else(
             || (String::new(), vec![(1, [0.0; 3])], Vec::new()),
@@ -299,7 +299,7 @@ fn seen_by_each(world: &World, p: &Placing, chain: &Chain, later: &[V]) -> Resul
     let part = OnePart::of_chain(world, chain);
     let others = blocks_of_others(world, p, (chain, later), &turns, block, &part);
     // One of them can stand where an earlier setup cut the first part. So no copy surely has that cut from the first part only.
-    let in_the_first = others.iter().any(|v| in_one_block(*v, block, p.stretch));
+    let in_the_first = part.is_met_in_its_cut(&others, block);
     let (mut out, mut work) = (Vec::with_capacity(p.own.len()), 0usize);
     for (_, c) in &p.own {
         let first = near(*c, [0.0; 3]);
@@ -354,7 +354,7 @@ fn seen_by_each(world: &World, p: &Placing, chain: &Chain, later: &[V]) -> Resul
 
 /// What the stamp of `name` holds beside the digest of its program ahead: the copies, and all the places where each operation ahead
 /// cuts that is not in the same folder. None when there is no such one, so no other stamp moves.
-pub(super) fn term(world: &World, name: &str, chain: &Chain) -> Option<u64> {
+pub(super) fn term(world: &World, name: &str, setup: Option<&str>, chain: &Chain) -> Option<u64> {
     let p = Placing::of(world, name)?;
     let declared = declares(world, chain);
     if declared.is_none() && !chain.ops().any(|a| a.cut && !p.with(a)) {
@@ -366,6 +366,7 @@ pub(super) fn term(world: &World, name: &str, chain: &Chain) -> Option<u64> {
         crate::operation::write_setup_stock(world, Some(&setup), &mut h)?;
     }
     h.write(b"camcraft-pattern-copies-9270");
+    write_step(world, &p, name, setup, chain, &mut h);
     let put = |places: &mut dyn Iterator<Item = V>, h: &mut std::hash::DefaultHasher| {
         let all: Vec<V> = places.collect();
         h.write_usize(all.len());

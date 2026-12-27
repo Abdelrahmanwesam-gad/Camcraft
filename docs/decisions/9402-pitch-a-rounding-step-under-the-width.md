@@ -2,7 +2,7 @@
 
 **Decided:** Two places of a pattern folder are on one block only when they are still on one block with each pitch 0.0127 mm longer. 0.0127 mm is half a thousandth of an inch, the most that a pitch loses when it is typed in inches with three decimals. The loss of each pitch counts: 1.5748 in is 40 mm, and two pitches of 0.787 in are 40 mm too.
 
-The longer shift is a factor on the shift (`rest::plate::stretch_of`), from the shortest pitch of all the pattern folders that are not suppressed. A factor is the same in each frame, so the rule is the same for a tilted tool. Each reader that takes a short shift as the proof of one block has the same factor:
+The longer shift is a factor on the shift (`rest::plate::stretch_of`), from the shortest pitch of all the pattern folders that are not suppressed. A folder with no member and a direction with one copy have no pitch. A factor is the same in each frame, so the rule is the same for a tilted tool. Each reader that takes a short shift as the proof of one block has the same factor:
 
 - `in_one_block` in `rest/plate.rs`: the stock that a copy inside the edge sees, and the places of a later folder;
 - `share_a_point` in `operation/rapid_stack.rs`: the law of the shank and the holder, and the rapids of the whole tool at each copy. It needs a point that is in the two solids with the shift as it is, and one with the longer shift.
@@ -11,12 +11,16 @@ So 1.5748 in and 1.574803 in for 40 mm are two blocks, and 39.9 mm is one plate 
 
 The second reader also had a gap that has nothing to do with rounding. Along a tool that is tilted by 45 degrees, two blocks that only touch could share a point by the noise of a sum, also at a pitch of 40 mm exactly. With the longer shift they are clear of each other at each angle.
 
+One reader keeps the shift as it is (`OnePart::is_met_in_its_cut`): can another block stand where an earlier setup cut the first part? A yes holds more there, so a longer shift would hold less than before.
+
 The proof after a cut in an earlier setup (`Solid::meets_itself`) does not change. It asks for a patch that is some millimetres wide in the two parts, so a shift near the width was never one part there.
 
 **Stamp:** a path gets one word more, with the factor, where the factor can change its verdict:
 
 - an upright path (`write_ahead`): where two of its places are on one block with the shift as it is, and on two with the longer one. Only a box of the setup's own has that proof. On a round stock, a stock from a model or a carried stock, each operation that a pattern folder concerns reads Stale one time, and again when the shortest pitch changes;
 - a path of a tilted tool beside a copy or beside a block of another folder (`stamp_9001::write_shown`): always.
+
+The digest of the program ahead (`rest::prior_digest`) has the first of the two words too, for the stock that a copy reads depends on the factor.
 
 **Why:** the Prime Directive. The drill went at rapid 18 mm under the top of the second block, and the program posted.
 
