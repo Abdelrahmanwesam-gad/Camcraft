@@ -193,25 +193,28 @@ goes into cuts".
 
 **Chosen.**
 
-- One area is one cut: 0.34.0 to 0.38.0. The last area, `later`, holds the issues that no cut
-  has, one group for each subject of before.
-- The label `vX.Y.0` decides what is in a cut. The groups of a cut are its order of work: first
-  P1, then P2, then the pull requests that are open, then the rest.
+- One area is one cut: 0.34.0 to 0.38.0. After them come the 11 subject areas of
+  before, with the same ids, and `other`. They hold the issues that no cut has.
+- The label `vX.Y.0` decides what is in a cut. Its order of work is: first P1, then P2, then the
+  pull requests that are open, then the rest.
+- Each milestone of a cut from 0.35.0 on is one merge train, planned ahead (the maintainer: "each cut should be also patterned
+  into predetermined trains"). `Train 35-01` merges before `Train 35-02`. A safety train has at most 8
+  riders and another train at most 12, inside the limits of **Train riders** (`docs/process/merge.md`). `(safety)` comes from the labels: at the merge the diff
+  decides. A pull request that is not ready does not hold its train, it goes with a later one.
 - A pull request that closes no listed issue stands in the list with its own number.
 - `open_areas` is 2: the cut that is in its release tests, and the next one.
 - A cut closes when its tag is made. What is not finished moves to the next cut, with its label.
 - The label is a plan. It is not an approval to merge, and it does not replace `cut-list`.
 - The reasons and the exit criteria of the 11 subject areas are kept in `SUBJECTS.md`.
-- `ROADMAP.md` is a short page now: the cuts, their groups and the counts. The issue numbers are only in
+- `ROADMAP.md` is a short page now: the cuts, their trains and the counts. The issue numbers are only in
   the TOML (the maintainer: "it can be simplified from the toml").
 
 **Dropped.** The 11 subject areas as the order of work, and the rule that an area opens at 80
 percent of the area before it. A cut has a date and a tag, and a subject area has neither.
 
 **Effect.** **Pick** (`docs/process/issues.md`) works as written: P1 and P2 first, then the
-active area in list order. **Roadmap place** in the same file still sends an `area:*` label to a
-subject area. Until a process pull request changes that, a new issue goes to the group of its
-subject in the area `later`. Issues with `P?`, `P8`, `P9` or `needs-research` that no cut has
+active area in list order. **Roadmap place** in the same file works too: each subject
+area that it names is still there. When an issue gets the label of a cut, it moves to that cut. Issues with `P?`, `P8`, `P9` or `needs-research` that no cut has
 are parked there.
 
 **Cost to change later.** Low. The file is data, and the subject areas are in the git history.

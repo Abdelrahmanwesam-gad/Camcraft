@@ -166,4 +166,3 @@ Release packaging must install on every platform. Gates must be fast and must no
 - [ ] The post-merge batch finishes under its time limit on the slowest runner.
 - [ ] A cut from cut line to tag takes under 3 hours.
 - [ ] No skill carries a copy of an AGENTS.md rule table.
-
