@@ -31,6 +31,7 @@ fn a_hop_into_a_block_that_only_another_folder_shows_is_held() {
             ("in no folder", alone(setup, &[1, 3], -32.0)),
             ("in no folder, at the place of copy 2", alone(setup, &[1, 3], -52.0)),
             ("in no folder, and copy 1 of the slot is off", alone(setup, &[3], -52.0)),
+            ("in no folder, the cutter alone", Between { holder: 6.0, ..alone(setup, &[1, 3], -25.0) }),
         ] {
             let why = job.run().1.expect_err(what);
             assert!(names_a_hit(&why), "{setup}, {what}: {why}");
