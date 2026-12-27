@@ -59,7 +59,7 @@ impl Record {
         };
         let to_here: Vec<CarryTurn> = tilt.map_or_else(Vec::new, |n| chain.segments.iter().skip(n).filter_map(|s| s.turn).collect());
         // A plate has its edges in the setup that asks: before a tilt no edge is read.
-        let copies = seen.iter().map(|(c, p)| Ok((body(c)?, p.filter(|_| tilt.is_none())))).collect::<Result<_, String>>()?;
+        let copies = seen.iter().map(|(c, p)| Ok((body(c)?, p.clone().filter(|_| tilt.is_none())))).collect::<Result<_, String>>()?;
         Ok(Self { common: body(chain)?, copies, to_here })
     }
 
@@ -89,10 +89,8 @@ impl Record {
             return Some((lo, hi));
         }
         let on = |plate: &Option<Plate>| {
-            plate.is_none_or(|q| {
-                let (x0, x1, y0, y1) = q.shared();
-                p.x > x0 - SAME && p.x < x1 + SAME && p.y > y0 - SAME && p.y < y1 + SAME
-            })
+            // Its part of the first plate, and the blocks beside it (#9270).
+            plate.as_ref().is_none_or(|q| q.parts().iter().any(|&[x0, x1, y0, y1]| p.x > x0 - SAME && p.x < x1 + SAME && p.y > y0 - SAME && p.y < y1 + SAME))
         };
         let tops = self.copies.iter().filter(|(_, plate)| on(plate)).filter_map(|(body, _)| read(body)).map(|s| s.1);
         let hi = hi.min(tops.fold(f64::NEG_INFINITY, f64::max));
@@ -111,10 +109,10 @@ const MOST: usize = 8;
 fn key(world: &World, chain: &Chain, seen: &[Seen], min_r: f64, bounds: [Bounds; 2]) -> Option<u64> {
     let mut h = std::hash::DefaultHasher::new();
     // The whole chain, with the cuts of the consumer's setup: more than is read.
-    for (c, plate) in seen.iter().map(|(c, p)| (c, *p)).chain([(chain, None)]) {
+    for (c, plate) in seen.iter().map(|(c, p)| (c, p.as_ref())).chain([(chain, None)]) {
         h.write_u64(super::super::super::carried_cache::key(world, c, min_r, true)?);
         h.write_u8(u8::from(plate.is_some()));
-        plate.iter().flat_map(Plate::numbers).for_each(|v| h.write_u64(v.to_bits()));
+        plate.into_iter().flat_map(Plate::numbers).for_each(|v| h.write_u64(v.to_bits()));
     }
     bounds.iter().flat_map(|b| [b.0, b.1]).flat_map(|p| [p.x, p.y, p.z]).for_each(|v| h.write_u64(v.to_bits()));
     Some(h.finish())
