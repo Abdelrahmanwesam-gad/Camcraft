@@ -14,7 +14,7 @@
 use egui::{Rect, Ui};
 
 use camcraft_app::accessory::Accessory;
-use camcraft_app::seat_check::facts::On;
+use camcraft_app::seat_check::facts::{On, Stock, ViseFact};
 use camcraft_app::units;
 use camcraft_app::vise::ViseParams;
 
@@ -29,6 +29,10 @@ pub(crate) const PART_TURNED: &str = "Part turned";
 pub(crate) const ABOVE: &str = "Above the jaws";
 /// How much of the height of the stock the jaws hold: a small number is normal.
 pub(crate) const GRIP: &str = "Grip depth";
+/// The parallels in a vise that has no good word on its hold.
+pub(crate) const PARALLELS: &str = "Parallels in it";
+/// The line in place of the good words.
+pub(crate) const NOT_JUDGED: &str = "The hold is not judged";
 /// The button that opens or closes the jaws to the stock.
 pub(crate) const CLOSE: &str = "Open to stock";
 
@@ -82,7 +86,12 @@ fn numbers(ui: &mut Ui, state: &mut State, name: &str, p: &ViseParams, setup: Op
         field(ui, state, name, setup, ABOVE, HoldingField::Above, above);
         table_note(ui, state, name, p, setup, above);
     }
-    let Some(seat) = seat else { return };
+    let Some(seat) = seat else {
+        if let Some(fact) = fact.as_ref() {
+            unsaid(ui, state, fact);
+        }
+        return;
+    };
     let words = match &seat.on {
         On::Floor => "On the vise floor. A height typed here raises the stock on parallels.".to_owned(),
         On::Step => "On the step of the jaws.".to_owned(),
@@ -111,6 +120,34 @@ fn table_note(ui: &mut Ui, state: &State, name: &str, p: &ViseParams, setup: Opt
     if room < p.jaw_height || asked > room {
         note(ui, super::fixture_accessory_dialog::FIT_SINKS_HINT);
     }
+}
+
+/// A vise with no good word on its hold keeps the number of the parallels in it. And one
+/// line says why there is no word, where the seat check has none of its own.
+fn unsaid(ui: &mut Ui, state: &State, fact: &ViseFact) {
+    let u = state.units();
+    let high = |n: &String| {
+        let e = camcraft_app::model::find_by_name(&state.world, n)?;
+        match camcraft_app::fixture::def_of(&state.world, &e)?.accessory? {
+            Accessory::Parallels { height, .. } => Some(height),
+            _ => None,
+        }
+    };
+    for height in fact.steel.iter().filter_map(high) {
+        prop_row(ui, PARALLELS, |ui| ui.label(format!("{} {} high", units::len(height, u, 3), u.suffix())));
+    }
+    if !fact.found.is_empty() {
+        return;
+    }
+    let why = match &fact.stock {
+        Stock::From { setup, cut: true } => format!("this stock was cut in {setup}"),
+        Stock::From { setup, cut: false } => format!("this stock comes from {setup}"),
+        Stock::Other => "the stock is not a plain box".to_owned(),
+        Stock::Unknown => "the stock is not known".to_owned(),
+        Stock::Box if fact.placed => "a jaw does not touch the stock, or nothing carries it".to_owned(),
+        Stock::Box => "you placed this vise, or changed something in it".to_owned(),
+    };
+    note(ui, format!("{NOT_JUDGED}: {why}."));
 }
 
 /// Is a pair of parallels all that carries the stock?

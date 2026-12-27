@@ -48,7 +48,9 @@ Each vise has these rows:
   the machine table, the page says so: raise the stock first.
 - **How the vise holds the stock** ("Closed on the stock", "On parallels of ...",
   **Grip depth**) shows for a box stock in a vise that CamCraft placed, while no
-  check has a remark. In each other case look at the vise yourself.
+  check has a remark. In each other case, as in a second setup that takes over
+  the cut stock, the page says **The hold is not judged** with the reason: look
+  at the vise yourself.
 
 The {{ <icon name="tree-stock" /> }} **Stock** group turns the part: **Part turned** in quarter turns, and
 **Turn over** about X or Y for the second side. You can turn it before you add

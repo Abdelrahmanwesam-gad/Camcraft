@@ -14,6 +14,7 @@ use camcraft_app::stock::StockShape;
 use camcraft_app::vise::{self, ViseParams, ViseStyle};
 use camcraft_app::{fixture, model};
 
+use super::{ABOVE, JAW_OPENING, NOT_JUDGED, PARALLELS};
 use crate::egui_app::fixture_library_dialog::window;
 use crate::egui_app::suites::fixture_vise_tests::page_of;
 use crate::egui_app::test_harness::Harness;
@@ -93,6 +94,7 @@ fn no_good_word_on_a_vise_that_the_check_finds_wrong() {
     put(h.state_mut(), &bars, at(0.0, 0.0, z - 2.0));
     h.run_steps(4);
     assert!(good(&h).is_empty(), "the pair is 2 mm too low: {:?}", good(&h));
+    assert!(h.query_by_label_contains(NOT_JUDGED).is_none(), "the check has its own words");
     assert!(h.query_by_label_contains("2.000 mm").is_some(), "and the page says so");
 }
 
@@ -237,4 +239,58 @@ fn a_stock_that_is_too_small_turned_is_not_called_too_wide() {
     let h = dialog(job(true, (3.0, 50.0)), "Setup1", "52 mm self-centering", 0.0);
     assert!(h.query_by_label_contains("smaller than the least opening, 3.5 mm").is_some());
     assert!(h.query_by_label_contains("still too wide").is_none());
+}
+
+/// The second side: the setup takes the stock over, so the page has no word on the hold.
+/// The numbers of the vise stand there, and one line says why there is no more.
+#[test]
+fn the_second_setup_has_the_numbers_and_says_why_no_more() {
+    let mut st = job(true, (100.0, 60.0));
+    st.run(CommandKind::AddSetup { carry: false });
+    let w = &st.world;
+    st.history.execute(w, AlignPartToSetup::turn(w, "Setup2", [180.0, 0.0, 0.0], TurnPivot::PartCentre).expect("turned over"));
+    st.doc_version += 1;
+    let v = place(&mut st, &listed("125 mm"), Some("Setup2"), VisePlacement::FitStock);
+    st.run(CommandKind::Holding(HoldingCmd::Raise { setup: Some("Setup2".into()), vise: v, above: 5.0 }));
+    let mut h = page_of(st, Some("Setup2"));
+    assert!(good(&h).is_empty(), "{:?}", good(&h));
+    let field = |h: &Harness<'_, State>, label: &str| h.query_all_by_role_and_label(egui::accesskit::Role::SpinButton, label).count();
+    assert_eq!((field(&h, JAW_OPENING), field(&h, ABOVE)), (1, 1), "{}", *h.state().status);
+    let high = listed("125 mm").jaw_height + 5.0 - 30.0;
+    assert!(h.query_by_label(PARALLELS).is_some() && h.query_by_label(&format!("{high:.3} mm high")).is_some());
+    assert!(h.query_by_label("The hold is not judged: this stock comes from Setup1.").is_some());
+    h.run_steps(2);
+
+    // A vise that the user moved, and a stock that is no box, say their own cause.
+    let mut st = job(true, (100.0, 60.0));
+    let v = place(&mut st, &listed("125 mm"), Some("Setup1"), VisePlacement::FitStock);
+    put(&mut st, &v, at(6.0, 30.0, 0.0));
+    assert!(page_of(st, Some("Setup1")).query_by_label("The hold is not judged: you placed this vise, or changed something in it.").is_some());
+    let mut st = job(true, (100.0, 60.0));
+    let w = &st.world;
+    st.history.execute(w, SetStock::new(w, StockShape::Cylinder { diameter: 60.0, height: 30.0 }, Location::default()).expect("a bar"));
+    place(&mut st, &listed("125 mm"), Some("Setup1"), VisePlacement::FitStock);
+    assert!(page_of(st, Some("Setup1")).query_by_label("The hold is not judged: the stock is not a plain box.").is_some());
+}
+
+/// "Put the part in the vise" moves the parallels of the user too, as the seat check asks:
+/// the message names each fixture, and one undo takes all of it back.
+#[test]
+fn the_seat_names_the_parallels_of_the_user() {
+    use camcraft_app::accessory::Accessory;
+    use camcraft_app::commands::{AccessoryPlacement, InsertAccessory};
+    let mut st = job(true, (100.0, 60.0));
+    let v = place(&mut st, &listed("125 mm").with_opening(60.0), Some("Setup1"), VisePlacement::At(at(0.0, 30.0, -17.0)));
+    let bars = Accessory::Parallels { height: 15.0, thickness: 3.0, length: 100.0, spacing: 54.0 };
+    let cmd = InsertAccessory::new(&st.world, &bars, Some("Setup1"), AccessoryPlacement::At(at(0.0, 0.0, -17.0))).expect("bars");
+    let bars = cmd.name().to_owned();
+    st.history.execute(&st.world, cmd);
+    st.doc_version += 1;
+    let stands = |st: &State| [&v, &bars].map(|n| model::transform_of(&st.world, &model::find_by_name(&st.world, n).expect("there")).expect("placed"));
+    let was = stands(&st);
+    st.seat_fixture(&v);
+    assert!(st.status.contains(&format!("moved: {bars}, {v}")), "{}", *st.status);
+    assert!(stands(&st).iter().all(|l| (l.pos.z + 15.0).abs() < 1e-6), "{:?}", stands(&st));
+    assert!(st.history.undo(&st.world));
+    assert_eq!(stands(&st), was);
 }

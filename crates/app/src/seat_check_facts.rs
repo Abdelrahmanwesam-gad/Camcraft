@@ -39,11 +39,24 @@ pub struct ViseFact {
     pub seat: Option<Seat>,
     /// It stands as CamCraft placed it, and nothing changed since (`vise_print`).
     pub placed: bool,
-    /// The setup starts from a plain box of its own. The lowest face of any other stock
-    /// between the jaws does not say what carries it.
-    pub plain: bool,
+    /// What the setup starts from. The lowest face of any stock but a plain box does not
+    /// say, between the jaws, what carries it.
+    pub stock: Stock,
     /// What the check says of the vise and of the steel in it.
     pub found: Vec<Finding>,
+}
+
+/// The stock of a setup, as far as a word on its hold needs it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stock {
+    /// A box of its own that stands along the axes.
+    Box,
+    /// Another stock of its own: a bar, a model, a box at an angle.
+    Other,
+    /// What this setup leaves; `cut` when an operation cut it.
+    From { setup: String, cut: bool },
+    /// There is none, or it is not known.
+    Unknown,
 }
 
 /// The two jaws touch the stock.
@@ -72,7 +85,7 @@ impl ViseFact {
     /// against it. Of each other hold nobody says that it is right.
     #[must_use]
     pub fn sound(&self) -> Option<&Seat> {
-        self.seat.as_ref().filter(|_| self.placed && self.plain && self.found.is_empty())
+        self.seat.as_ref().filter(|_| self.placed && self.stock == Stock::Box && self.found.is_empty())
     }
 
     /// What holds the post here, a question to the eye of the user apart.
@@ -92,7 +105,7 @@ pub fn vise_facts(world: &World, declared: Option<&str>) -> Vec<ViseFact> {
     let setup = setup::effective(world, declared).unwrap_or_default();
     let said: Vec<Finding> = findings(world).into_iter().filter(|f| f.setup == setup).collect();
     let held = held_stock::standing(world, declared).ok().flatten().and_then(|h| h.whole().ok().map(|all| (h, all)));
-    let plain = plain_box(world, declared);
+    let stock = held.as_ref().map_or(Stock::Unknown, |(h, _)| stock_of(world, declared, h));
     let bare = |s: &super::steel::Steel| ViseFact {
         vise: s.name.clone(),
         spare: false,
@@ -102,7 +115,7 @@ pub fn vise_facts(world: &World, declared: Option<&str>) -> Vec<ViseFact> {
         steel: vise_print::between(world, &s.name).into_iter().map(|(n, _)| n).collect(),
         seat: None,
         placed: vise_print::Fit::stands(world, &s.name),
-        plain,
+        stock: stock.clone(),
         found: Vec::new(),
     };
     let mut out: Vec<ViseFact> = tagged.iter().filter(|s| s.def.vise.is_some()).map(bare).collect();
@@ -116,11 +129,14 @@ pub fn vise_facts(world: &World, declared: Option<&str>) -> Vec<ViseFact> {
     out
 }
 
-/// Does the setup start from a box of its own that stands along the axes?
-fn plain_box(world: &World, declared: Option<&str>) -> bool {
-    let Some(e) = setup::stock_entity(world, declared).filter(|_| held_stock::taken(world, declared).is_none()) else { return false };
+fn stock_of(world: &World, declared: Option<&str>, held: &held_stock::Held) -> Stock {
+    if !held.is_own() {
+        return Stock::From { setup: held.from.clone(), cut: held.cut() };
+    }
+    let Some(e) = setup::stock_entity(world, declared) else { return Stock::Unknown };
     let square = model::transform_of(world, &e).is_none_or(|l| l.rot == crate::geometry::IDENTITY_Q);
-    square && matches!(model::stock_def_of(world, &e), Some(crate::stock::StockShape::Box { .. }))
+    let a_box = matches!(model::stock_def_of(world, &e), Some(crate::stock::StockShape::Box { .. }));
+    if square && a_box { Stock::Box } else { Stock::Other }
 }
 
 fn read(s: &Scene, f: &mut ViseFact) {
