@@ -46,7 +46,7 @@
 pub(crate) use super::held::{Held, first_carried, first_held};
 use super::route::route;
 use super::{bores, carry_credits};
-use crate::stock_sim::{Body, CarryTurn, Planned, SimOp, stock_grid};
+use crate::stock_sim::{Body, CarryTurn, Planned, SimOp, TiltRead, stock_grid};
 
 /// The refusal for a program that moves the stock between setups on
 /// different machines (#404). The program sim judges one machine's
@@ -231,9 +231,10 @@ pub(crate) struct Walked {
 /// cut), returning the stock it starts from. `lead`: the setups that the stock
 /// passes up to the first cut of `planned`, for a part of the program that
 /// starts on a block with no cut in it (#8911); empty for the program.
+/// `read`: how a tilted turn reads the stock (#9351).
 pub(crate) fn walk(
     world: &flecs_ecs::prelude::World, planned: &[Planned], lead: Vec<Option<String>>,
-    until: Option<&str>, measure: bool,
+    (until, read): (Option<&str>, TiltRead), measure: bool,
 ) -> Result<Walked, String> {
     let min_r = planned.iter().map(|p| p.radius).fold(f64::INFINITY, f64::min);
     let no_cut = planned.is_empty() && !lead.is_empty();
@@ -294,7 +295,7 @@ pub(crate) fn walk(
                         let verdict = judge(world, &held, &frame, cut, &mut bore_credits, measure)?;
                         super::gouge_cell::keep(&mut left, verdict, &frame, block_start..planned.len());
                     }
-                    held = Held::Carried(held.into_carried(world, origin.as_deref())?.carry_through(&turn)?);
+                    held = Held::Carried(held.into_carried(world, origin.as_deref())?.carry_read(&turn, read)?);
                 }
                 Entry::NewBlock => {
                     let verdict = judge(world, &held, &frame, cut, &mut bore_credits, measure)?;
@@ -371,7 +372,7 @@ fn judge(
 pub fn incoming_body(world: &flecs_ecs::prelude::World, setup: &str) -> Result<Body, String> {
     let planned = crate::stock_sim::plan_left_standing(world)?;
     crate::stock_sim::refuse_unjudged(&planned)?;
-    let w = walk(world, &planned, Vec::new(), Some(setup), false)?;
+    let w = walk(world, &planned, Vec::new(), (Some(setup), TiltRead::Exact), false)?;
     w.held.into_carried(world, w.origin.as_deref())?.into_body()
 }
 

@@ -13,7 +13,8 @@
 //!
 //! - **Never less than reality.** The box encloses the declared stock and
 //!   the incoming body's bounds (themselves clamped to the uncut origin
-//!   block carried through the turns - both supersets of the body). Every
+//!   block carried through the turns - both supersets of the body; after a
+//!   tilted turn the body is the covering one, #9351). Every
 //!   law reading the job's stock (`stock_facets`, `stock_aabb`, the top)
 //!   then judges at least the real material; verify's prior acquittal
 //!   (#96, carried by #318) still clears a dive into what was really cut.
@@ -162,7 +163,7 @@ pub(super) fn judged(world: &World, op_name: &str, setup: Option<&str>, tool_r: 
     }
     // The real body, when the grid can cut it; the uncut block otherwise
     // (a superset either way - an unreadable body is never read as air).
-    let (body, grid) = match crate::rest::carried_stock_body(world, op_name, setup, tool_r, block) {
+    let (body, grid) = match crate::rest::carried_stock_body(world, op_name, setup, tool_r, block, crate::stock_sim::TiltRead::Covering) {
         Ok(Some((b, g))) => (b, Some(g)),
         // No material carried at all: any declared stock covers it.
         Ok(None) => return Ok(cover_judged(incoming)),
@@ -252,6 +253,8 @@ impl Overhang {
                 if t.is_nan() {
                     return true;
                 }
+                // A covering column can stand over the uncut block; no stock does.
+                let t = t.min(self.body.1.z);
                 if !(t.is_finite() && t > tip + TOL) {
                     continue;
                 }

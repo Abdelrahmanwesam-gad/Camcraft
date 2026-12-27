@@ -30,7 +30,8 @@
 //!   (#8297's pre-review: home from a tilt, the pocket's rim read short
 //!   by up to a quarter of a cell without it). Each new
 //!   column's centre line is walked through the cells its plan crosses,
-//!   its floor the first material met and its top the last. Never smaller
+//!   its floor the first material met and its top the last. On that line,
+//!   and not between two lines (`carry_cover`, #9351), never smaller
 //!   than the stock whose faces stand between the column centres (a
 //!   feather thinner than a cell between two cut centres is below the
 //!   grid, as before the turn); a face level in the old frame lands exact

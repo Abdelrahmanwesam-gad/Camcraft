@@ -39,7 +39,8 @@ impl OnePart {
         }
         let chain = &Chain { segments: laid };
         let min_r = chain.ops().map(|a| a.radius).fold(f64::INFINITY, f64::min);
-        let body = Some(min_r).filter(|r| r.is_finite()).and_then(|r| carried_body(world, chain, r, false).ok());
+        // The exact read (#9351): a wider body could meet itself where the part does not.
+        let body = Some(min_r).filter(|r| r.is_finite()).and_then(|r| carried_body(world, chain, r, false, crate::stock_sim::TiltRead::Exact).ok());
         Self::Cut(body.map(|b| Solid::of(&b)))
     }
 

@@ -59,6 +59,9 @@ mod old_copy_between_9226;
 // #9001: a low hop beside a carried stock that does not fill its bounds.
 #[path = "drill_prior/low_hop_carried_9001.rs"]
 mod low_hop_carried_9001;
+// #9351: a holder just under the highest edge of a tilted stock.
+#[path = "drill_prior/tilted_carry_9351.rs"]
+mod tilted_carry_9351;
 // #7436: a drill on a stock-only setup reads the stock through an earlier Face.
 #[path = "drill_prior/r_plane_stock_source.rs"]
 mod r_plane_stock_source;

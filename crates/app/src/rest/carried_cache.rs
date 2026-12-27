@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 use super::across::Chain;
 use crate::cl::{Move, MoveKind};
-use crate::stock_sim::Body;
+use crate::stock_sim::{Body, CarryTurn, TiltRead};
 use flecs_ecs::prelude::World;
 
 /// How many carried bodies are kept (the most recently used).
@@ -90,7 +90,7 @@ fn write_move(h: &mut impl Hasher, m: &Move) {
 
 /// The key of the body `chain` leaves: `None` when an input cannot be
 /// digested (then the body is never cached).
-fn key(world: &World, chain: &Chain, min_r: f64, through_consumer: bool) -> Option<u64> {
+fn key(world: &World, chain: &Chain, min_r: f64, (through_consumer, read): (bool, TiltRead)) -> Option<u64> {
     let mut h = std::hash::DefaultHasher::new();
     h.write(b"camcraft-carried-body-v1");
     let origin = crate::setup::effective(world, chain.origin());
@@ -101,6 +101,10 @@ fn key(world: &World, chain: &Chain, min_r: f64, through_consumer: bool) -> Opti
     if let crate::stock_sim::Backend::Field { band } = crate::stock_sim::carry_engine() {
         h.write(b"field");
         h.write_u32(band);
+    }
+    // #9351: the two reads differ after a tilted turn only.
+    if read == TiltRead::Covering && chain.segments.iter().any(|s| matches!(s.turn, Some(CarryTurn::Tilted(_)))) {
+        h.write(b"covering");
     }
     let last = chain.segments.len().saturating_sub(1);
     for (i, s) in chain.segments.iter().enumerate() {
@@ -137,7 +141,7 @@ fn key(world: &World, chain: &Chain, min_r: f64, through_consumer: bool) -> Opti
 pub(super) fn prior_key(world: &World, chain: &Chain, min_r: f64) -> Option<u64> {
     let mut h = std::hash::DefaultHasher::new();
     h.write(b"camcraft-carried-prior-v1");
-    h.write_u64(key(world, chain, min_r, true)?);
+    h.write_u64(key(world, chain, min_r, (true, TiltRead::Covering))?);
     for a in chain.ops().filter(|a| a.cut) {
         h.write_u8(u8::from(a.drill));
         match a.nose {
@@ -157,10 +161,10 @@ pub(super) fn body(
     world: &World,
     chain: &Chain,
     min_r: f64,
-    through_consumer: bool,
+    how: (bool, TiltRead),
     compute: impl FnOnce() -> Result<Body, String>,
 ) -> Result<Arc<Body>, String> {
-    let k = key(world, chain, min_r, through_consumer);
+    let k = key(world, chain, min_r, how);
     if let Some(k) = k
         && let Some(hit) = CACHE.with(|c| {
             let mut c = c.borrow_mut();

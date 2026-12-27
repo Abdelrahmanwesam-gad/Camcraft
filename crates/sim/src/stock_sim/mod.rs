@@ -95,6 +95,8 @@ mod carry_side_section;
 mod carry_spans;
 // #5435: any other rigid turn.
 mod carry_tilt;
+// #9351: the read of a tilted turn that a law judges.
+mod carry_cover;
 mod columns;
 mod cut;
 mod dexel;
@@ -210,6 +212,7 @@ pub use carried_boundary_scan::{
 pub use carried_scan_work::{ScanWork, SCAN_WORK_BUDGET};
 pub use carry_side::{CarryTurn, SideTurn, FIELD_SIDE_CARRY_REFUSAL};
 pub use carry_tilt::{TiltTurn, FIELD_TILT_CARRY_REFUSAL};
+pub use carry_cover::TiltRead;
 pub use at_start::{first_level_top, region_top, ProgramAhead, StockAtStart};
 pub use at_start_level::{LevelTop, Unproven, STOCK_AT_START_NOTE};
 pub use columns::Columns;

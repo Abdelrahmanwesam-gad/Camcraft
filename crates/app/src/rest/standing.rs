@@ -18,7 +18,7 @@ use flecs_ecs::prelude::World;
 use super::{Entry, Segment, all_ahead, carry, passed};
 use crate::rest::ahead::digest_of;
 use crate::stock_sim::route::blocks_differ;
-use crate::stock_sim::{Dexel, plan_ops, refuse_unjudged};
+use crate::stock_sim::{Dexel, TiltRead, plan_ops, refuse_unjudged};
 
 /// The setups that the stock of `setup` passes with the cuts of the program in
 /// them, from the block that it is made of, when a cut stands behind a clip, or
@@ -118,11 +118,12 @@ pub fn clipped_digest(world: &World, name: &str, setup: Option<&str>) -> Option<
 
 /// The stock that the program sim enters `setup` with, where a cut or another
 /// block stands behind a clip; `None` as for [`clipped_digest`]. The walk starts
-/// on the block of the first segment, also when that setup cuts nothing.
+/// on the block of the first segment, also when that setup cuts nothing. A law
+/// asks for the covering read of a tilted turn (#9351).
 ///
 /// # Errors
 /// Each refusal of the program sim.
-pub fn standing_stock(world: &World, name: &str, setup: Option<&str>) -> Result<Option<Dexel>, String> {
+pub fn standing_stock(world: &World, name: &str, setup: Option<&str>, read: TiltRead) -> Result<Option<Dexel>, String> {
     let Some(segments) = cuts_behind_a_clip(world, name, setup)? else { return Ok(None) };
     let into = segments.last().and_then(|s| s.setup.clone()).ok_or("no setup")?;
     let ops: Vec<_> = segments.iter().flat_map(|s| &s.ops).filter_map(|a| crate::model::find_by_name(world, &a.name).map(|e| (a.name.clone(), e))).collect();
@@ -134,7 +135,7 @@ pub fn standing_stock(world: &World, name: &str, setup: Option<&str>) -> Result<
     let first = planned.first().map(|p| crate::setup::effective(world, p.setup.as_deref()));
     let end = first.and_then(|first| segments.iter().position(|s| s.setup == first)).map_or(segments.len(), |i| i + 1);
     let lead = segments.into_iter().take(end).map(|s| s.setup).collect();
-    carry::walk(world, &planned, lead, Some(&into), false)?.held.into_tops().map(Some)
+    carry::walk(world, &planned, lead, (Some(&into), read), false)?.held.into_tops().map(Some)
 }
 
 #[cfg(test)]

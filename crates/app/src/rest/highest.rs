@@ -13,7 +13,7 @@ use super::plate::{Plate, Rect};
 use super::stock_state::{self, Keyed, Source};
 use super::{PriorPlan, atoms, nose_tips, setup_sure, sweep};
 use crate::cl::Move;
-use crate::stock_sim::{self, Columns, Dexel, SimOp, carry::Held};
+use crate::stock_sim::{self, Columns, Dexel, SimOp, TiltRead, carry::Held};
 
 /// The most cells of drilled holes that are read from the exact record.
 const MOST_CELLS: usize = 200_000;
@@ -119,7 +119,7 @@ impl PriorPlan {
         sweep(&mut held, &self.ahead)?;
         for (turn, ops) in &self.carried {
             held = match held {
-                Held::Carried(c) => Held::Carried(c.carry_through(turn)?),
+                Held::Carried(c) => Held::Carried(c.carry_read(turn, TiltRead::Covering)?),
                 Held::Plain(_) => return Err("a plain prior stock cannot be carried between setups".into()),
             };
             sweep(&mut held, ops)?;
@@ -195,20 +195,20 @@ fn inside(plate: &Plate, cell: f64) -> Vec<Rect> {
 }
 
 /// The body that enters the setup as each copy has it, on one lattice; none when no setup is crossed.
-pub(super) fn body_of_copies(world: &World, common: &Chain, seen: &[Seen], tool_r: f64) -> Result<Option<Dexel>, String> {
+pub(super) fn body_of_copies(world: &World, common: &Chain, seen: &[Seen], tool_r: f64, read: TiltRead) -> Result<Option<Dexel>, String> {
     if !common.crosses() {
         return Ok(None);
     }
     let min_r = seen.iter().map(|(chain, _)| chain).chain([common]).flat_map(Chain::ops).filter(|a| a.cut).map(|a| a.radius).filter(|r| *r > 0.0).fold(tool_r, f64::min);
     let mut all: Option<Dexel> = None;
     for (chain, plate) in seen {
-        let dex = on_plate(carried_body(world, chain, min_r, false)?.dex.clone(), plate.as_ref())?;
+        let dex = on_plate(carried_body(world, chain, min_r, false, read)?.dex.clone(), plate.as_ref())?;
         match &mut all {
             Some(all) => all.raise_to(&dex)?,
             None => all = Some(dex),
         }
     }
-    let mut body = carried_body(world, common, min_r, false)?.dex.clone();
+    let mut body = carried_body(world, common, min_r, false, read)?.dex.clone();
     all.iter().try_for_each(|all| body.lower_to(all))?;
     Ok(Some(body))
 }
