@@ -51,6 +51,8 @@ struct Setup {
     pocket: f64,
     /// How far the soft jaws are drawn into the jaws of the vise.
     sunk: f64,
+    /// Where the middle of the soft jaws stands along the jaws of the vise.
+    x: f64,
 }
 
 struct Job {
@@ -85,7 +87,7 @@ fn job_of(size: &str, width: f64, set: Setup) -> Job {
         let soft = Accessory::SoftJaw { width, height: UNDER + 10.0, thickness, spec };
         let face = HALF - set.pocket + set.sunk;
         let (y, deg) = if back { (face + thickness, deg + 180.0) } else { (face, deg) };
-        let at = j.spot(0.0, side * y, set.up, deg);
+        let at = j.spot(set.x, side * y, set.up, deg);
         j.insert(&soft, at);
     }
     j
@@ -317,12 +319,14 @@ fn a_pair_has_the_room_of_a_nest_that_is_cut_through() {
             assert!(j.found().is_empty(), "{size}, {deep} deep, {wide}: {:?}", j.found());
             assert!(j.hole(0.0).expect("clear of the pair").contains("M30"), "{size}, {deep} deep, {wide}");
         }
-        // Past the back of the pocket, past its end, and over its floor.
+        // Past the back of the pocket, past its end, over its floor, and in one that faces away.
         for (set, length, y, says) in [
             (pocket(5.0, through), 60.0, 1.0, "1.000 mm in the soft jaw"),
             (pocket(5.0, through), 60.0, -1.0, "1.000 mm in the soft jaw"),
             (pocket(5.0, through), 64.0, 0.0, "5.000 mm in the soft jaw"),
             (pocket(5.0, through - 1.0), 60.0, 0.0, "5.000 mm in the soft jaw"),
+            // The nest opens to the vise, not to the part.
+            (Setup { back: [true, true], ..pocket(5.0, through) }, 60.0, 0.0, "5.000 mm in the soft jaw"),
         ] {
             let mut j = job_of(size, 100.0, set);
             let pair = j.pair_at(44.0, length, j.spot(0.0, y, 0.0, 0.0));
@@ -375,5 +379,17 @@ fn the_advice_for_a_wide_pair_names_the_room() {
         let why = SeatFixture::new(&j.world, &j.vise).err().expect("the seat went through").to_string();
         assert!(why.contains("stand the parallels between the jaws, along them"), "{why}");
         assert_eq!(why.contains("a narrower pair, at most 44.000 mm over both bars"), narrower, "{wide}: {why}");
+    }
+}
+
+/// Soft jaws that reach out at one end only: a pair beyond the other end, on
+/// something else, is not in the vise.
+#[test]
+fn a_pair_beyond_the_other_end_of_the_soft_jaws_is_not_in_the_vise() {
+    for (x, held) in [(120.0, true), (-120.0, false)] {
+        let mut j = job_of(CENTRED, 100.0, Setup { x: 60.0, ..Default::default() });
+        j.pair_at(34.0, 60.0, j.spot(x, 0.0, 1.0, 0.0));
+        let off = j.found().iter().any(|f| f.1.contains("1.000 mm off its floor"));
+        assert_eq!(off, held, "a pair at {x}: {:?}", j.found());
     }
 }
