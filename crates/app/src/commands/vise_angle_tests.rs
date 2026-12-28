@@ -118,3 +118,20 @@ fn no_good_word_on_a_block_that_is_held_by_its_edges() {
     assert!(said.moved.is_empty() && said.stayed.len() == 1 && said.stayed[0].1.contains("an edge of it and no flat face"), "{:?}", said.stayed);
     assert_eq!(j.pos(&v), was);
 }
+
+/// A stock with a flat back at Y -30 and a ridge at Y 30, 100 high: one jaw meets the face and
+/// the other one the ridge, whichever way round it lies in the vise.
+#[test]
+fn both_jaws_need_a_face() {
+    for side in [1.0, -1.0] {
+        let mut j = Job::new(Some("Setup1"), (40.0, 40.0));
+        let ring = [(-40.0, -30.0), (40.0, -30.0), (40.0, 10.0), (0.0, 30.0), (-40.0, 10.0)].map(|(x, y)| (side * x, side * y));
+        let bar = along_x(&ring, &[(0, 1, 2), (0, 2, 3), (0, 3, 4)]);
+        let up = |p: Point3| Point3::new(p.y, p.z, p.x + 50.0);
+        let bar = Mesh::from_facets(bar.facets.iter().map(|t| crate::geometry::Triangle::new(up(t.a), up(t.b), up(t.c))).collect::<Vec<_>>());
+        j.h.execute(&j.w, ImportModel::from_mesh("ridge", bar));
+        j.h.execute(&j.w, SetStock::new(&j.w, StockShape::FromModel { source: "ridge".into() }, Location::default()).expect("a stock"));
+        let v = j.vise(&listed("125 mm").with_opening(60.0), VisePlacement::At(at(0.0, 30.0, 0.0)));
+        assert!(j.fact(&v).seat.is_some() && j.fact(&v).on_edges, "{side}: {:?}", j.fact(&v));
+    }
+}
