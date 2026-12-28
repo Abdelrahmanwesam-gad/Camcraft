@@ -4,7 +4,8 @@
 //! 256 mm it is larger than a 4 mm probe needs, and one column then holds the
 //! height of a wall that is only beside the touch. Such a grid is not read at
 //! the touch. The retained cuts are read on the ray through the touch itself,
-//! and where there are none, the columns around the touch must agree.
+//! and a grid that keeps none has no height there: a slot narrower than a cell
+//! can lie between two rows of columns, and then no column shows it.
 //!
 //! Provenance: our own design; the rays are the ones of the exact carry (#1805).
 
@@ -20,7 +21,7 @@ const LEVEL: f64 = 0.01;
 /// cuts (its own step is 0.0001 mm), not stock that a probe touches.
 const SKIN: f64 = 1e-3;
 
-const UNEVEN: &str = "the stock beside the touch stands at different heights";
+const NOT_KEPT: &str = "its cuts are not known closer than that, because the mesh of the stock has a gap or a setup tilts the stock";
 const CLIP_EDGE: &str = "the edge of the stock of a setup is beside the touch";
 const SIDE_ARC: &str = "a cut along an arc from another side is not known closely enough";
 const UNREAD: &str = "the cuts before it are too many to read";
@@ -39,35 +40,7 @@ impl Dexel {
         }
         match self.history.as_deref().filter(|h| h.record) {
             Some(h) => Ok(ray_top(h, q, floor)?.filter(stands)),
-            None => Ok(self.level_top(q)?.filter(stands)),
-        }
-    }
-
-    /// The one height of the nine columns around `q`, the lowest of them: a
-    /// height that is too low lets the setup cut too high, never too deep.
-    fn level_top(&self, q: Point2) -> Result<Option<f64>, &'static str> {
-        let Some(k) = self.col(q) else { return Ok(None) };
-        let (ix, iy) = (k % self.nx, k / self.nx);
-        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-        let mut air = 0;
-        for dy in 0..3 {
-            for dx in 0..3 {
-                let (Some(x), Some(y)) = ((ix + dx).checked_sub(1), (iy + dy).checked_sub(1)) else { return Err(UNEVEN) };
-                if x >= self.nx || y >= self.ny {
-                    return Err(UNEVEN);
-                }
-                let z = self.top_at(x + y * self.nx);
-                if z.is_finite() {
-                    (lo, hi) = (lo.min(z), hi.max(z));
-                } else {
-                    air += 1;
-                }
-            }
-        }
-        match air {
-            9 => Ok(None),
-            0 if hi - lo <= LEVEL => Ok(Some(lo)),
-            _ => Err(UNEVEN),
+            None => Err(NOT_KEPT),
         }
     }
 }

@@ -45,21 +45,23 @@ fn a_fine_grid_answers_with_its_column() {
     assert_eq!(dex.touch_top(TOUCH, 0.0, dex.cell), Ok(column));
 }
 
+/// The columns cannot show each cut: a slot of 1.9 mm lies between two rows of them,
+/// so all of them near the touch have the height of the uncut block.
 #[test]
-fn without_the_cuts_the_columns_around_the_touch_must_agree() {
-    let read = |wall: f64| {
+fn a_coarse_grid_that_keeps_no_cuts_has_no_height() {
+    for wall in [10.0, 0.6, -0.6, -10.0] {
         let mut dex = long_block();
         dex.drop_cut_records();
         pass(&mut dex, wall, true);
-        dex.touch_top(TOUCH, 0.0, FINE)
-    };
-    assert_eq!(read(0.6), Err(UNEVEN));
-    assert_eq!(read(-0.6), Err(UNEVEN));
-    assert_eq!(read(10.0), Ok(Some(FLOOR)));
-    assert_eq!(read(-10.0), Ok(Some(20.0)));
-    let mut edge = long_block();
-    edge.drop_cut_records();
-    assert_eq!(edge.touch_top(Point2::new(-999.9, 0.0), 0.0, FINE), Err(UNEVEN));
+        assert_eq!(dex.touch_top(TOUCH, 0.0, FINE), Err(NOT_KEPT), "wall {wall}");
+        assert!(dex.touch_top(TOUCH, 0.0, dex.cell).is_ok(), "a grid that is fine enough needs no cuts");
+    }
+    let mut dex = Dexel::block(-1000.0, -99.7, 1000.0, 99.7, 20.0, 2000.0 / 1023.0).expect("block");
+    dex.drop_cut_records();
+    let m = Move::new(MoveKind::Feed, Point3::new(-60.0, 0.0, FLOOR), Point3::new(60.0, 0.0, FLOOR), None);
+    simulate(&mut dex, &[SimOp { moves: &[m], radius: 0.95, ball: false, cone: None, corner: None }]).expect("cut");
+    assert_eq!(dex.col(TOUCH).map(|k| dex.top_at(k)), Some(20.0), "the column does not show the slot");
+    assert_eq!(dex.touch_top(TOUCH, 0.0, FINE), Err(NOT_KEPT));
 }
 
 #[test]
@@ -101,4 +103,21 @@ fn a_turned_stock_is_read_through_its_cuts() {
         let z = turned.touch_top(Point2::new(0.0, y), -100.0, FINE).expect("read").expect("stock");
         assert!((z - want).abs() < 1e-3, "Y{y}: Z{z}");
     }
+}
+
+/// The reader samples a helix that it sees from the side, so its height there can
+/// be too high by the step of the samples.
+#[test]
+fn a_helix_from_the_side_is_refused() {
+    use crate::cl::{ArcMove, ArcPlane};
+    let read = |drop: f64| {
+        let mut dex = long_block();
+        let (a, b) = (Point3::new(-30.0, 60.0, 15.0), Point3::new(30.0, 60.0, 15.0 - drop));
+        let arc = ArcMove { center: Point2::new(0.0, 60.0), ccw: true, plane: ArcPlane::Xy };
+        let m = Move { arc: Some(arc), ..Move::new(MoveKind::Feed, a, b, None) };
+        simulate(&mut dex, &[SimOp { moves: &[m], radius: 25.0, ball: false, cone: None, corner: None }]).expect("cut");
+        on_its_side(dex).touch_top(Point2::new(0.0, -17.0), -100.0, FINE)
+    };
+    assert_eq!(read(4.0), Err(SIDE_ARC));
+    assert!(matches!(read(0.0), Ok(Some(_))), "a level arc is read exactly");
 }
