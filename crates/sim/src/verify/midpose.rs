@@ -101,6 +101,12 @@ pub(super) fn even_intervals(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, cho
     walk(m, a, b, reach, chord_tol, Cut::Letters, false)
 }
 
+/// [`even_intervals`] on the [`short_letters`]: only for a move whose turn
+/// the machine can post about X the short way.
+pub(super) fn even_intervals_short_way(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
+    walk(m, a, b, reach, chord_tol, Cut::Letters, true)
+}
+
 /// [`intervals`] on the [`short_letters`]: only for a move whose turn
 /// the machine posts about X the short way (the caller proves it).
 pub(super) fn intervals_short_way(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {

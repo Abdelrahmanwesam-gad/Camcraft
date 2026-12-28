@@ -56,8 +56,7 @@ mod lattice;
 use lattice::{cell_tops, Lattice, Points};
 
 /// The most travel at the stack's far end between two poses, mm:
-/// [`midpose`]'s own interval. A wider one is a walk at its count cap, or a turn
-/// that can go two ways round.
+/// [`midpose`]'s own interval. A wider one is a walk at its count cap.
 const STEP: f64 = 0.5;
 /// The ladder that the overhang planes are rounded up to, mm
 /// ([`super::rapids_posed`]'s).
@@ -127,24 +126,30 @@ fn places(m: &Move, pose: (Pose, Pose), reach: f64, chord_tol: f64) -> Option<(V
         return None;
     }
     // B more than 180 degrees apart: the letters do not say which way round the machine
-    // goes (#8085). Such a turn keeps the steps of the straight angle: too wide to read.
+    // goes (#8085, #9729), so read both the canonical way and the short way round.
     let long_way = (axis_to_angles(b)[1] - axis_to_angles(a)[1]).abs() > 180.0;
-    let walk = if long_way { midpose::intervals } else { midpose::even_intervals };
-    let ivs = walk(m, a, b, reach, chord_tol);
-    let mut out: Vec<At> = Vec::with_capacity(ivs.len() + 1);
+    let mut out = Vec::new();
     let mut widest = 0.0f64;
-    for iv in &ivs {
-        let run = (iv.p1.x - iv.p0.x).hypot(iv.p1.y - iv.p0.y).hypot(iv.p1.z - iv.p0.z);
-        let turn = (iv.a1[0] - iv.a0[0]).hypot(iv.a1[1] - iv.a0[1]).hypot(iv.a1[2] - iv.a0[2]);
-        let step = run + reach * turn;
-        if !step.is_finite() {
-            return None;
+    let mut push_walk = |ivs: Vec<midpose::Interval>| -> Option<()> {
+        let last = *ivs.last()?;
+        out.reserve(ivs.len() + 1);
+        for iv in ivs {
+            let run = (iv.p1.x - iv.p0.x).hypot(iv.p1.y - iv.p0.y).hypot(iv.p1.z - iv.p0.z);
+            let turn = (iv.a1[0] - iv.a0[0]).hypot(iv.a1[1] - iv.a0[1]).hypot(iv.a1[2] - iv.a0[2]);
+            let step = run + reach * turn;
+            if !step.is_finite() {
+                return None;
+            }
+            widest = widest.max(step);
+            out.push((iv.p0, iv.a0));
         }
-        widest = widest.max(step);
-        out.push((iv.p0, iv.a0));
+        out.push((last.p1, last.a1));
+        Some(())
+    };
+    push_walk(midpose::even_intervals(m, a, b, reach, chord_tol))?;
+    if long_way {
+        push_walk(midpose::even_intervals_short_way(m, a, b, reach, chord_tol))?;
     }
-    let last = ivs.last()?;
-    out.push((last.p1, last.a1));
     Some((out, widest))
 }
 
@@ -217,8 +222,8 @@ fn read(m: &Move, pose: (Pose, Pose), bands: &[Band], cx: &VerifyContext) -> Rea
         };
     }
     let Some((at, widest)) = places(m, pose, reach, cx.gouge_tol) else { return Reading::Unread };
-    // A walk at its count cap, or the long way round: between two of its poses the
-    // stack can come lower by that much, so only a rapid that is clear by more is clear.
+    // A walk at its count cap: between two of its poses the stack can come
+    // lower by that much, so only a rapid that is clear by more is clear.
     let coarse = widest > STEP + 1e-6;
     let top = if coarse { top + widest } else { top };
     match low_bands(bands, &at, excess, top) {

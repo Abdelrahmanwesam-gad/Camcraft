@@ -218,6 +218,8 @@ fn each_step_of_a_turn_is_short_enough_to_read() {
             assert!(widest <= STEP + 1e-6, "{from:?} to {to:?}: a step of {widest} mm in {} places", at.len());
         }
     }
+    let (at, widest) = places(&still, (Some(axis([0.0, 100.0])), Some(axis([0.0, -100.0]))), 37.0, 0.01).expect("places");
+    assert!(widest <= STEP + 1e-6, "B100 to B-100: a step of {widest} mm in {} places", at.len());
 }
 
 /// From B 100 to B -100 the letters go through the upright, but a machine can go
@@ -230,6 +232,32 @@ fn a_turn_that_can_go_two_ways_round_stays_named() {
     let swing = |z: f64| vec![go(MoveKind::Rapid, at(z), at(z), b(100.0)), go(MoveKind::Rapid, at(z), at(z), b(-100.0))];
     assert_eq!(alone(swing(61.3), &tool(50.0), Mode::Boundary, None), hit(1));
     assert_eq!(alone(swing(80.0), &tool(50.0), Mode::Boundary, None), vec![], "clear each way");
+}
+
+/// #9729: every turn of more than 180 degrees in B whose short way round comes
+/// under the stock top is named, also when the ends clear the block by more
+/// than one pose step.
+#[test]
+fn a_turn_over_180_in_b_is_named_when_the_short_way_meets_the_block() {
+    let t = tool(50.0);
+    let reach = t.flute_len + t.shank_len + t.holder_len;
+    let tip_z = |deg: f64, over_block: f64| {
+        let (s, c) = deg.to_radians().sin_cos();
+        30.0 + over_block - (reach * c - t.holder_radius * s)
+    };
+    let swing = |from_deg: f64, to_deg: f64, over_block: f64| {
+        let z = tip_z(from_deg.abs(), over_block);
+        let b = |d: f64| Some([d.to_radians().sin(), 0.0, d.to_radians().cos()]);
+        vec![go(MoveKind::Rapid, (0.0, 0.0, z), (0.0, 0.0, z), b(from_deg)), go(MoveKind::Rapid, (0.0, 0.0, z), (0.0, 0.0, z), b(to_deg))]
+    };
+    for over in [0.1, 0.4, 0.8, 1.5, 3.0, 5.0] {
+        assert_eq!(alone(swing(100.0, -100.0, over), &t, Mode::Boundary, None), hit(1), "B100..-100 with ends {over} mm over block");
+    }
+    assert_eq!(alone(swing(-100.0, 100.0, 0.8), &t, Mode::Boundary, None), hit(1), "B-100..100 with ends 0.8 mm over block");
+    assert_eq!(alone(swing(100.0, -100.0, 0.8), &t, Mode::Envelope, None), hit(1), "Envelope mode with ends 0.8 mm over block");
+    assert_eq!(alone(swing(91.0, -91.0, 0.8), &t, Mode::Boundary, None), hit(1), "B91..-91 with ends 0.8 mm over block");
+    assert_eq!(alone(swing(90.1, -90.1, 0.1), &t, Mode::Boundary, None), hit(1), "B90.1..-90.1 with ends 0.1 mm over block");
+    assert_eq!(alone(swing(100.0, -100.0, 0.8), &t, Mode::Boundary, Some(&grid(|_| true))), vec![], "clear over cut-down air");
 }
 
 /// Down through the block is a hit in any direction. A run back up the tool's
