@@ -33,10 +33,10 @@ pub fn face_to_size_feeds(world: &World, spec: &FaceToSizeSpec) -> Option<(f64, 
     Some((feed, spec.plunge_feed().unwrap_or_else(|| plunge_of(feed.min(its)))))
 }
 
-/// The plunge feed of the cutting feed `feed`: whole mm/min, never rounded up.
+/// The plunge feed of the cutting feed `feed`: whole mm/min, rounded down. It is at
+/// least 1, because a post can write less as F0, and never above `feed`.
 fn plunge_of(feed: f64) -> f64 {
-    let plunge = PLUNGE_SHARE * feed;
-    if plunge >= 1.0 { (plunge + 1e-6).floor() } else { plunge }
+    (PLUNGE_SHARE * feed + 1e-6).floor().max(1.0).min(feed)
 }
 
 /// [`face_to_size_feeds`], or the refusal.

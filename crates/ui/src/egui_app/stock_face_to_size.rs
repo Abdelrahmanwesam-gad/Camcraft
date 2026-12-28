@@ -14,6 +14,7 @@ use camcraft_app::model;
 
 use crate::state::{CommandKind, State};
 
+use super::fields::numeric::typed_in;
 use super::fields::{combo_owned, num_feed_named, num_named};
 use super::layout::prop_grid;
 
@@ -141,16 +142,14 @@ pub(super) fn group_body(ui: &mut Ui, state: &mut State) {
         let (shown, _) = face_to_size_feeds(&state.world, &d.spec).unwrap_or_default();
         ui.label("Feed");
         let mut feed = shown;
-        num_feed_named(ui, u, &mut feed, "Feed");
-        if feed != shown {
+        if typed_in(ui, |ui| num_feed_named(ui, u, &mut feed, "Feed")) || feed != shown {
             d.spec.set_feed(feed);
         }
         ui.end_row();
         ui.label("Plunge feed");
         let (_, shown) = face_to_size_feeds(&state.world, &d.spec).unwrap_or_default();
         let mut plunge_feed = shown;
-        num_feed_named(ui, u, &mut plunge_feed, "Plunge feed");
-        if plunge_feed != shown {
+        if typed_in(ui, |ui| num_feed_named(ui, u, &mut plunge_feed, "Plunge feed")) || plunge_feed != shown {
             d.spec.set_plunge_feed(plunge_feed);
         }
         ui.end_row();

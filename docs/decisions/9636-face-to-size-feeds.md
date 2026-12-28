@@ -8,7 +8,10 @@ The Stock page and MCP `face_to_size` give only what the user or the agent gave.
 - A feed that is given stays, also one above the tool.
 - A plunge feed that is missing is a quarter of the lower of two feeds: that of the
   tool and the one that is given.
-- A plunge feed is rounded down to a whole mm/min.
+- A plunge feed that nobody gave is rounded down to a whole mm/min. It is at least 1,
+  because a post can write less as F0, and never above the cutting feed.
+- On the page a number that the user types counts as given, also when it is the one
+  that the page shows.
 - A feed that nobody gave is never above the start values 1200 and 300 of before. A
   tool that states more keeps them: this repair only lowers a feed.
 - The page shows the feeds that the command will use. A typed one stays when the
