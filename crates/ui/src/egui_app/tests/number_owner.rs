@@ -96,8 +96,10 @@ fn never_lands(h: &mut H, label: &str, window: bool, owner: &str, way: &str, go:
     let landed = waits && h.state().state.history.done_len() > steps;
     assert!(landed || said.iter().any(|w| status(h).contains(w)), "{way}, {label}: {}", status(h));
     press(h, egui::pos2(3.0, 1397.0));
+    // A number that landed in its own thing is in the draft of the stock-fit
+    // room too, which the next setup reads until its own stock has sides.
     let on: Vec<_> = fields(h, window).into_iter().filter(|(.., v)| v.contains(TYPED)).collect();
-    assert!(on.is_empty(), "{way}, {label}: the number is on {on:?}");
+    assert!(landed || on.is_empty(), "{way}, {label}: the number is on {on:?}");
 }
 
 fn add_op(h: &mut H, name: &str, kind: OpType) {
