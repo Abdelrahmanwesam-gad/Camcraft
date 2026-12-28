@@ -107,13 +107,17 @@ impl Doc {
         stock_material::in_force(&self.w, Some(&name(setup)))
     }
 
-    /// The S and the F words of the program of `setup`, each one time.
+    /// The S and the F words of the program of `setup`, each one time, from a copy with
+    /// the operation of that setup alone.
     fn words(&self, setup: usize) -> Vec<String> {
         let mut d = Self::open(&project::save_text(&self.w).expect("save"));
         d.on(setup);
         for (op, _) in model::named_entities(&d.w).into_iter().filter(|(_, e)| model::is_operation(&d.w, e)) {
-            d.h.execute(&d.w, GenerateOperation::new(&d.w, &op).expect("generate"));
+            if op != format!("Op{setup}") {
+                d.h.execute(&d.w, DeleteOperation::new(&d.w, &op).expect("delete"));
+            }
         }
+        d.h.execute(&d.w, GenerateOperation::new(&d.w, &format!("Op{setup}")).expect("generate"));
         let text = posting::post_setup_unwritten(&d.w).expect("the post").program;
         let mut out: Vec<String> = Vec::new();
         for word in text.split_whitespace().filter(|w| w.starts_with(['S', 'F']) && w[1..].starts_with(|c: char| c.is_ascii_digit())) {

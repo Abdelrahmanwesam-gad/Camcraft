@@ -38,7 +38,9 @@ fn each_feed_of_each_kind_goes_down_with_the_speed() {
             (links.approach.ramp_feed, links.approach.plunge_feed) = (400.0, 200.0);
         }
         // A turned thread feeds by its lead, and a probe cuts nothing.
-        if matches!(p, OpParams::Threading { .. } | OpParams::Probe { .. }) {
+        // The feed of a torch, a jet or a wire goes with no spindle speed.
+        let spins = !["Plasma", "Waterjet", "Laser", "Wire", "Agie"].iter().any(|word| kind.label.contains(word));
+        if !spins || matches!(p, OpParams::Threading { .. } | OpParams::Probe { .. }) {
             continue;
         }
         let half = lower(&p, &p, &tool, (at(4000.0), at(2000.0)), None).unwrap_or_else(|| p.clone());

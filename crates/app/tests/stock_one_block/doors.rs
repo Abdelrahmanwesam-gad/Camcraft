@@ -55,7 +55,11 @@ fn an_unused_copy_of_the_datum_does_not_give_its_old_material() {
     }
     assert_eq!(d.reads(2), BRASS, "the copy has its old word");
     assert_eq!((d.reads(3), runs(&d, "Op3")), (STEEL, (1500.0, 120.0)));
-    assert!(d.words(3).contains(&"S1500".to_owned()) && d.words(3).contains(&"F120.".to_owned()), "{:?}", d.words(3));
+    for setup in [1, 3] {
+        d.h.execute(&d.w, GenerateOperation::new(&d.w, &format!("Op{setup}")).expect("generate"));
+    }
+    let text = posting::post_setup_unwritten(&d.w).expect("the post").program;
+    assert!(text.contains("S1500") && !text.contains("S4000"), "{text}");
 }
 
 /// The turn moves the places of the slot in the same command.
