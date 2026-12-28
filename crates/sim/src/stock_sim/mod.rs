@@ -78,6 +78,9 @@ mod carry;
 mod carry_boundary;
 mod carry_bounds;
 mod carry_boundary_prune;
+mod side_cap;
+mod side_reach;
+mod side_search;
 mod carry_verdict;
 mod carry_exact;
 mod carry_history;
@@ -89,6 +92,7 @@ mod carry_memory;
 // #9319: a body that meets itself when it is moved is one part.
 pub mod carry_overlap;
 mod carry_profile;
+mod carry_round_cut;
 mod carry_capsule;
 // #874: the side-on quarter turns.
 mod carry_side;
@@ -113,6 +117,8 @@ mod dexel_tip;
 mod dexel_outline;
 mod declared_gaps;
 mod declared_layers;
+// #9331: the declared material that any part of a column touches.
+mod touched_gaps;
 mod deviate;
 // #7192: how far a convicted gouge reaches into the part.
 mod overcut;
@@ -196,6 +202,8 @@ mod standing_rim;
 mod standing_rim_shape;
 mod taper_tip;
 mod tiles;
+// #9432: the height at the touch of a probe, on a grid that is too coarse for it.
+mod touch_top;
 mod wall_slack;
 // #2846: wall cells judged again on a finer lattice with the moves that cut them.
 mod wall_refine;
