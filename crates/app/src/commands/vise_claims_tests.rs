@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[path = "vise_blocks_tests.rs"]
+mod blocks;
+
 /// Parallels beside the end of the stock carry nothing: no word on them.
 #[test]
 fn no_good_word_on_parallels_beside_the_stock() {
@@ -261,29 +264,6 @@ fn a_raise_does_not_come_down_over_bars_of_the_user() {
     assert!(j.bars().len() == 2 && j.fact(&v).steel.len() == 1);
 }
 
-/// A stop of the user is let into the bed of the vise, past the end of the stock: it is not
-/// between the jaws, and the seat check has nothing to say of it. A raise would take the
-/// vise down until it stands between them.
-#[test]
-fn a_raise_does_not_come_down_over_a_stop_in_the_bed() {
-    let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
-    let v = j.vise(&listed("125 mm"), VisePlacement::FitStock);
-    let stop = block(&mut j, 10.0, at(65.0, 0.0, -14.0));
-    assert!(j.fact(&v).sound().is_some() && j.fact(&v).steel.is_empty(), "the input state: {:?}", j.fact(&v));
-    let was = j.file();
-    let why = RaiseInVise::new(&j.w, j.setup, &v, 5.0).err().expect("over the stop").to_string();
-    assert!(why.contains(&format!("'{stop}' would then stand between the jaws of '{v}'")), "{why}");
-    assert_eq!(j.file(), was);
-}
-
-/// A block 10 long and 10 high of the user.
-fn block(j: &mut Job, width: f64, to: Location) -> String {
-    let cmd = InsertAccessory::new(&j.w, &Accessory::Block { length: 10.0, width, height: 10.0 }, j.setup, AccessoryPlacement::At(to)).expect("a block");
-    let name = cmd.name().to_owned();
-    j.h.execute(&j.w, cmd);
-    name
-}
-
 /// Low bars of the user stand in the space of the moving jaw. A turn, or a wider stock, opens
 /// the vise over them: the turn is refused, and the vise stays under the new stock.
 #[test]
@@ -315,19 +295,6 @@ fn no_good_word_beside_bars_in_the_stock() {
     let f = j.fact(&v);
     assert!(f.placed && f.steel == [bars.clone()] && f.sound().is_none(), "{f:?}");
     assert!(f.held().is_some_and(|s| s.what.contains(&format!("'{bars}' stand 34.500 mm in a jaw"))), "{f:?}");
-}
-
-/// A block that the user had put into the side of the stock, and a vise that is then placed
-/// round them: its end stands between the jaws, so no line says that the vise is closed on
-/// the stock and right. The check has its word on the block and none on the vise.
-#[test]
-fn no_good_word_beside_a_block_in_the_stock() {
-    let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
-    let side = block(&mut j, 40.0, at(0.0, 45.0, 0.0));
-    let v = j.vise(&listed("125 mm"), VisePlacement::FitStock);
-    let f = j.fact(&v);
-    assert!(f.placed && f.seat.is_some() && f.steel == [side.clone()], "the input state: {f:?}");
-    assert!(!f.found.is_empty() && f.found.iter().all(|s| s.fixture == side) && f.sound().is_none(), "{f:?}");
 }
 
 /// A stock 60 wide with a head 80 wide past the end of the jaws: the page says the width that

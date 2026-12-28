@@ -65,3 +65,32 @@ fn each_sound_vise_has_a_line_of_its_grip_with_its_name() {
         assert_eq!(h.query_all_by_label_contains(&format!("{b}: grips")).count(), 0, "inches {inches}: the vise that was moved has none");
     }
 }
+
+/// A block of the user beside the stock reaches into the fixed jaw, where a vise is placed:
+/// the page has no good word on that hold, says why, and the dialog that places the vise
+/// says it before. On the vise floor and clear of the jaws the block takes no word away.
+#[test]
+fn a_block_in_a_jaw_takes_the_good_words_away() {
+    use camcraft_app::accessory::Accessory;
+    use camcraft_app::commands::{AccessoryPlacement, InsertAccessory};
+    for (y, width, good) in [(45.0, 40.0, false), (0.0, 10.0, true)] {
+        let made = || {
+            let mut st = job(true, (100.0, 60.0));
+            let block = Accessory::Block { length: 10.0, width, height: 10.0 };
+            let cmd = InsertAccessory::new(&st.world, &block, Some("Setup1"), AccessoryPlacement::At(at(65.0, y, 0.0))).expect("a block");
+            let name = cmd.name().to_owned();
+            st.history.execute(&st.world, cmd);
+            st.doc_version += 1;
+            (st, name)
+        };
+        let h = super::dialog(made().0, "Setup1", "125 mm", 0.0);
+        assert_eq!(h.query_by_label_contains("or something stands in the vise").is_none(), good, "{y}");
+        let (mut st, name) = made();
+        let v = place(&mut st, &listed("125 mm"), Some("Setup1"), VisePlacement::FitStock);
+        assert_eq!(super::super::seated_words(&st, &v, Some("Setup1")) == "seated on the stock", good, "{y}");
+        let h = super::page_of(st, Some("Setup1"));
+        assert_eq!(!super::good(&h).is_empty(), good, "{y}: {:?}", super::good(&h));
+        let why = format!("The hold is not judged: {name} stands in a jaw or in the bed of the vise.");
+        assert_eq!(h.query_by_label(&why).is_none(), good, "{y}");
+    }
+}

@@ -182,22 +182,7 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     if !soft.is_empty() {
         return seen(super::soft::judge(s, v, p, &plan, shims, &soft), false);
     }
-    // #9669: this path reads a block for no place, and a shim with no stock
-    // over it carries nothing: it stays out of the seat, as the soft path
-    // keeps it out in its `spare`. #9669 review, BLOCKER 3: until #9674 gives
-    // the plain vise its full answer, it keeps the centre rule of main - a
-    // block whose footprint centre is past a jaw does not carry the part.
-    let shims: Vec<Shim> = shims
-        .into_iter()
-        .filter(|t| match &t.kind {
-            Kind::Bars { .. } => true,
-            Kind::Block { foot, .. } => {
-                let spans = shims::block_spans(t.steel, *foot, t.height, &plan);
-                let mid = 0.5 * (spans[1].0 + spans[1].1);
-                mid > jaws.0 && mid < jaws.1 && shims::lowest(&s.held, &[t], &plan, jaws).is_some()
-            }
-        })
-        .collect();
+    let shims = shims::in_the_seat(s, shims, &plan, jaws);
     let on_top = shims::highest(&shims);
     let under = on_top.first().map_or(0.0, |t| t.height);
     // Where the vise floor goes: the part comes down on the floor or on the
