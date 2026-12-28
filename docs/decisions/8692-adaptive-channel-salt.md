@@ -1,10 +1,11 @@
 ## #8692 - A saved Offset rings path of a planner kind reads Stale once
 
 **Decided.** A scoped stamp salt, `crates/app/src/operation/stamp_8692.rs`
-(one call line in `stamp.rs`'s `stamp_full`), covers the operation kinds
+(one call line in `stamp.rs`'s `stamp_full`), covers the operation forms
 that reach the adaptive planner whose channel check #8625 re-budgeted:
-`Adaptive2D` whole, and `Pocket3D`, `MultiAxisRough` and `RotaryOffset`
-under the `Adaptive` strategy. A cache a project saved
+`Adaptive2D` under the `Spiral` method without rest machining, and
+`Pocket3D`, `MultiAxisRough` and `RotaryOffset` under the `Adaptive`
+strategy, `Pocket3D` not with the shell on. A cache a project saved
 before the salt reads `OpStatus::Stale` once, the post refuses it
 ("inputs moved since generation"), and it clears when the op is
 generated again. The salt byte is `adaptive-channel-budget-8692`.
@@ -20,14 +21,15 @@ digests exactly the same today and reads `Ok` - the program posts a path
 that is not what the generator makes now. The #3704 law wants the record
 true: a cache that is not the current output reads `Stale`. The choice
 depends on the geometry and the carried stock, so no input subset bounds
-where it moves: the salt covers the kinds (the #8137 pattern). The
+where it moves: the salt covers the forms (the #8137 pattern). The
 strategy gate is a code fact, not a guess: `machining3d/hsm.rs`'s
 `plan_level` returns the ring level for any strategy that is not
 `Adaptive` before it calls `adaptive_passes_with_feeds` - those caches
 cannot change, so they keep their stamp. A 2D Pocket is not in the set:
 #1517 retired its `Adaptive` strategy (the create and edit doors refuse
 the combination, and `pocket_adaptive_migrate` opens a document saved
-before v69 as `2D Adaptive (Spiral)`, which the salt covers whole).
+before v69 as `2D Adaptive (Spiral)` without rest, which the salt
+covers).
 
 **Considered and dropped.**
 
@@ -48,11 +50,26 @@ before v69 as `2D Adaptive (Spiral)`, which the salt covers whole).
   the combination - the create and edit doors refuse it
   (`POCKET_ADAPTIVE_RETIRED`), generate refuses it, and a document saved
   before v69 migrates to `2D Adaptive (Spiral)` on load
-  (`pocket_adaptive_migrate`), which the salt covers whole. The arm
+  (`pocket_adaptive_migrate`), which the salt covers. The arm
   could never fire on a document, and the create door refuses the
   operation a pin would have to make.
+- The wide salt of the pre-read (every `Adaptive2D` and every strategy
+  level): the Trochoidal method, rest machining and a Pocket3D shell
+  level never call the re-budgeted planner - they plan with
+  `adaptive_troch`, `rest_adaptive_previous` and the shell rings - so
+  the wide salt staled their caches for one regeneration with no output
+  change. Chosen instead: the narrowed salt, for the same reason the
+  strategy gate drops the 3D non-Adaptive levels. The test matrix pins
+  the Trochoidal form, the rest form and the shell form as kept.
+  Forms the operation parameters cannot name, or that the pre-read did
+  not verify, stay salted on the safe side: `Adaptive2D` under the V2
+  planner engine (`planner.engine()` is not a parameter), a Pocket3D
+  carried-rest level (the carried stock, not a parameter) and a
+  Pocket3D `rest_rough` level (its rings route was not verified in the
+  pre-read).
 
-**Cost.** One regeneration of each saved cache of 2D Adaptive and of the
-three kinds under the `Adaptive` strategy, once after this merges. Adding
+**Cost.** One regeneration of each saved cache of 2D Adaptive (Spiral,
+without rest) and of the three kinds under the `Adaptive` strategy (a
+Pocket3D shell level keeps its cache), once after this merges. Adding
 a kind later is one match arm in `applies`; the test matrix names the
-kinds and their strategies.
+kinds, their strategies and the forms kept.

@@ -4,36 +4,48 @@
 //! saved rings path of a kind that reaches this planner is then not what
 //! today's program posts, and the stamp had no term for the choice: it
 //! read Ok once. The choice depends on the geometry, so no input subset
-//! bounds it: the salt covers the kinds that reach the planner - 2D
-//! Adaptive whole; the 3D roughing family (Pocket3D, MultiAxisRough,
-//! RotaryOffset) under the Adaptive strategy. A 2D Pocket is not in the
-//! set: #1517 retired its Adaptive strategy, and a document that holds
-//! the retired combination migrates to 2D Adaptive on load, which the
-//! salt covers whole. The strategies that never call the planner keep
-//! their stamps.
+//! bounds it: the salt covers the forms that reach the planner - 2D
+//! Adaptive under the Spiral method without rest machining (the
+//! Trochoidal method plans with `adaptive_troch` and rest machining
+//! with `rest_adaptive_previous`, and neither calls the planner), and
+//! the 3D roughing family (Pocket3D, MultiAxisRough, RotaryOffset)
+//! under the Adaptive strategy, Pocket3D not with the shell on (its
+//! levels return the rings before the planner). A 2D Pocket is not in
+//! the set: #1517 retired its Adaptive strategy, and a document that
+//! holds the retired combination migrates to 2D Adaptive on load, as
+//! Spiral without rest, which the salt covers. The strategies and the
+//! forms that never call the planner keep their stamps.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the
 //! #8181 / #8137 pattern); no vendor material.
 
 use std::hash::Hasher;
 
 use super::OpParams;
-use crate::machining2d::PocketStrategy;
+use crate::machining2d::{AdaptiveMethod, PocketStrategy};
 
-/// Whether this op's plan can have changed: the kinds that reach the
-/// adaptive planner whose channel budget #8625 moved. 2D Adaptive always
-/// plans through it. The 3D family reaches it only under the Adaptive
-/// strategy - `machining3d`'s `plan_level` returns the ring level for any
-/// other strategy before it calls the planner - so those keep their
-/// stamp. A 2D Pocket never reaches it: #1517 retired its Adaptive
-/// strategy (the create and edit doors refuse the combination, and a
-/// document saved before v69 migrates to 2D Adaptive on load, which the
-/// salt covers whole), and its other strategies never call the planner.
+/// Whether this op's plan can have changed: the forms that reach the
+/// adaptive planner whose channel budget #8625 moved. 2D Adaptive
+/// reaches it as the Spiral method without rest machining: the
+/// Trochoidal method plans with `adaptive_troch` and rest machining
+/// with `rest_adaptive_previous` (`operation::generate`), and neither
+/// calls the planner. The 3D family reaches it only under the Adaptive
+/// strategy - `machining3d`'s `plan_level` returns the ring level for
+/// any other strategy before it calls the planner - and a Pocket3D
+/// level with the shell on returns its rings there too, so those keep
+/// their stamp. A 2D Pocket never reaches it: #1517 retired its
+/// Adaptive strategy (the create and edit doors refuse the combination,
+/// and a document saved before v69 migrates to 2D Adaptive on load, as
+/// Spiral without rest, which the salt covers), and its other
+/// strategies never call the planner.
 fn applies(params: &OpParams) -> bool {
     match params {
-        OpParams::Adaptive2D { .. } => true,
-        OpParams::Pocket3D { strategy, .. }
-        | OpParams::MultiAxisRough { strategy, .. }
-        | OpParams::RotaryOffset { strategy, .. } => *strategy == PocketStrategy::Adaptive,
+        OpParams::Adaptive2D { method, rest, .. } => {
+            matches!(method, AdaptiveMethod::Spiral) && rest.is_none()
+        }
+        OpParams::Pocket3D { strategy, shell, .. } => *strategy == PocketStrategy::Adaptive && !*shell,
+        OpParams::MultiAxisRough { strategy, .. } | OpParams::RotaryOffset { strategy, .. } => {
+            *strategy == PocketStrategy::Adaptive
+        }
         _ => false,
     }
 }
@@ -66,6 +78,7 @@ mod tests {
     use super::*;
     use crate::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, SetStock};
     use crate::geometry::{Point3, cube};
+    use crate::machining2d::{RestParams, RestSource};
     use crate::operation::{OpStatus, OpType, SrcRef, current_stamp, seed_params, status_of};
     use crate::stock::StockShape;
     use crate::tools::catalog;
@@ -121,10 +134,31 @@ mod tests {
 
     #[test]
     fn only_the_kinds_that_reach_the_planner_move_their_stamp() {
-        // 2D Adaptive is covered whole: it always plans through the
-        // channel-budget planner.
+        // 2D Adaptive as the Spiral method without rest is the form
+        // that plans through the channel-budget planner: it is covered.
         let (now, before) = stamps(&world(&seed_params(OpType::Adaptive2D.ordinal())).0);
         assert_ne!(now, before, "2D Adaptive: the kind is covered");
+        // The Trochoidal method plans with `adaptive_troch`, which does
+        // not call the planner: its stamp is kept.
+        let mut p = seed_params(OpType::Adaptive2D.ordinal());
+        if let OpParams::Adaptive2D { method, .. } = &mut p {
+            *method = AdaptiveMethod::Trochoidal;
+        }
+        let (now, before) = stamps(&world(&p).0);
+        assert_eq!(now, before, "2D Adaptive Trochoidal: never calls the planner, kept");
+        // Rest machining plans with `rest_adaptive_previous`: kept too.
+        let mut p = seed_params(OpType::Adaptive2D.ordinal());
+        if let OpParams::Adaptive2D { rest, .. } = &mut p {
+            *rest = Some(RestParams {
+                source: RestSource::PreviousOperations,
+                previous_tool_diameter: 16.0,
+                previous_corner_radius: 0.0,
+                previous_stock_to_leave: 0.0,
+                allowance: 0.0,
+            });
+        }
+        let (now, before) = stamps(&world(&p).0);
+        assert_eq!(now, before, "2D Adaptive with rest: never calls the planner, kept");
         // The planner kinds move under the Adaptive strategy only.
         for kind in [OpType::Pocket3D, OpType::MultiAxisRough, OpType::RotaryOffset] {
             let mut p = seed_params(kind.ordinal());
@@ -136,6 +170,15 @@ mod tests {
             let (now, before) = stamps(&world(&p).0);
             assert_eq!(now, before, "{kind:?} OffsetRings: never calls the planner, kept");
         }
+        // A Pocket3D level with the shell on returns its rings before
+        // the planner: its stamp is kept.
+        let mut p = seed_params(OpType::Pocket3D.ordinal());
+        set_strategy(&mut p, PocketStrategy::Adaptive);
+        if let OpParams::Pocket3D { shell, .. } = &mut p {
+            *shell = true;
+        }
+        let (now, before) = stamps(&world(&p).0);
+        assert_eq!(now, before, "Pocket3D Adaptive with the shell on: rings before the planner, kept");
         // A kind that never reaches the planner keeps its stamp. A 2D
         // Pocket is one now: #1517 retired its Adaptive strategy (the
         // create door refuses the combination, and a document saved
