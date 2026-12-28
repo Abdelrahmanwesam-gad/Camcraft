@@ -1,3 +1,8 @@
+//! Unit pin for the peck of `bore_plunge` and the point it dives at (#8800),
+//! on a hand-built level: no input of the public generators reaches the peck.
+//!
+//! Provenance: our own fixtures.
+
 use super::*;
 use crate::approach::Approach;
 use crate::geo2d::{Loop, Region};
@@ -9,7 +14,9 @@ use crate::machining2d::levels::{Cert, Motion};
 
 /// #8800: no input of the public generators reaches this peck (see
 /// `bore_plunge`); the guard itself pecks a lower level's dive over uncut
-/// stock one stepdown at a time.
+/// stock one stepdown at a time. It dives at `e2` in the middle of the
+/// region, and also at an `e2` too near the edge for the disc margin: no
+/// earlier move opened the floor's room, so the dive does not go there.
 #[test]
 fn bore_plunge_pecks_over_uncut_stock() {
     let p = ContourParams {
@@ -45,13 +52,15 @@ fn bore_plunge_pecks_over_uncut_stock() {
     let m = Motion::new(p.clearance_z, Some(p.retract_z), p.feed, p.plunge_feed);
     let legal = Legal { region: &center, inside: true, air_left: Some(true) };
     let eng = Engage { p: &p, center: &center, cert: &cert, plan: &[], m: &m, legal: &legal, prior: &[] };
-    let e2 = Point2::new(0.0, 0.0);
-    let s = BoreStep { arm: Entry3D::Plunge, pitch: 0.0, e2, z: 24.5, prev_z: 28.5, tz: p.retract_z, first: false, opened: false, uncut: Some(p.top_z), rzi: 3 };
-    let lvl = Lvl { cen: &cert, passes: &[], pass: &[], walk: None, mat_top: 28.5, lift_mat_top: 28.5 };
-    let mut b = PathBuilder::approached(Point3::new(0.0, 0.0, p.retract_z));
-    bore_plunge(&mut b, &eng, &s, &lvl, e2, p.top_z, p.plunge_feed).expect("a dive");
-    let t = b.finish();
-    assert!(t.notes.iter().any(|n| n.contains("is pecked one stepdown at a time")), "{:?}", t.notes);
-    let plunges: Vec<f64> = t.moves.iter().filter(|m| m.kind == MoveKind::Plunge).map(|m| m.to.z).collect();
-    assert_eq!(plunges, vec![32.5, 28.5, 24.5]);
+    for e2 in [Point2::new(0.0, 0.0), Point2::new(-9.9, 0.0)] {
+        // `bore_plunge` does not read the fields that keep their default.
+        let s = BoreStep { arm: Entry3D::Plunge, e2, z: 24.5, prev_z: 28.5, tz: p.retract_z, first: false, uncut: Some(p.top_z), rzi: 3, ..Default::default() };
+        let lvl = Lvl { cen: &cert, passes: &[], pass: &[], walk: None, mat_top: 28.5, lift_mat_top: 28.5 };
+        let mut b = PathBuilder::approached(Point3::new(e2.x, e2.y, p.retract_z));
+        bore_plunge(&mut b, &eng, &s, &lvl, e2, p.top_z, p.plunge_feed).expect("a dive");
+        let t = b.finish();
+        assert!(t.notes.iter().any(|n| n.contains("is pecked one stepdown at a time")), "{e2:?}: {:?}", t.notes);
+        let plunges: Vec<_> = t.moves.iter().filter(|m| m.kind == MoveKind::Plunge).map(|m| (m.to.x, m.to.y, m.to.z)).collect();
+        assert_eq!(plunges, [32.5, 28.5, 24.5].map(|z| (e2.x, e2.y, z)), "the dive at {e2:?}");
+    }
 }

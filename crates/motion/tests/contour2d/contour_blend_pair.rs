@@ -85,25 +85,29 @@ fn assert_each_refused_level_lifts(t: &Toolpath, p: &ContourParams, case: &str) 
 
 /// Row A, and the refusal of the "Do not touch" emitter: a ramp that needs
 /// more than 64 laps lifts, by name, and the item far away changes nothing.
+/// At Bottom Z 26 the last step is short and its ramp fits; at Bottom Z 24.5
+/// it is a full stepdown too, so two levels in a row are refused.
 #[test]
 fn a_refused_ramp_lifts_the_same_way_beside_a_do_not_touch_item() {
     let angle = (4.0_f64 / (64.0 * 112.0 - 1.0)).atan().to_degrees();
     let far = box_item([200.0, 0.0, 10.0], [204.0, 4.0, 30.0]);
-    for lead in [Lead::None, Lead::Linear { length: 5.0 }] {
-        for climb in [true, false] {
+    for (bottom_z, refused) in [(26.0, vec![28.5]), (24.5, vec![24.5, 28.5])] {
+        for (lead, climb) in [Lead::None, Lead::Linear { length: 5.0 }].into_iter().flat_map(|l| [(l, true), (l, false)]) {
             let links = Links { ramp_angle: angle, ..keep_down(Entry3D::Ramp) };
-            let p = ContourParams { lead, climb, ..params(Entry3D::Ramp, true, links) };
+            let p = ContourParams { lead, climb, bottom_z, ..params(Entry3D::Ramp, true, links) };
+            let row = format!("Bottom Z {bottom_z}, {lead:?}, climb {climb}");
             let plain = contour(&frame(), &p).expect("a legal contour");
             let beside = contour_avoid(&frame(), &p, &far).expect("a legal contour");
             for (name, t) in [("plain", &plain), ("Do not touch", &beside)] {
-                let case = format!("{name}, {lead:?}, climb {climb}");
+                let case = format!("{name}, {row}");
                 assert!(t.notes.iter().any(|n| n.contains("rounded corners is too short")), "{case}: {:?}", t.notes);
                 assert!(t.is_chained() && t.all_finite(), "{case}");
                 assert_one_stepdown(t, &case);
+                assert_eq!(refused_levels(t), refused, "{case}: the refused levels");
                 assert_each_refused_level_lifts(t, &p, &case);
             }
-            assert!(lifts(&plain) > 0, "{lead:?}, climb {climb}: the level lifts");
-            assert_eq!(lifts(&beside), lifts(&plain), "{lead:?}, climb {climb}: the same retracts beside the item");
+            assert!(lifts(&plain) > 0, "{row}: the level lifts");
+            assert_eq!(lifts(&beside), lifts(&plain), "{row}: the same retracts beside the item");
         }
     }
 }
