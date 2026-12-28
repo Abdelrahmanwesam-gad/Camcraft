@@ -28,11 +28,25 @@ The clearance check of a fixture on a carried stock reads the same regions
 - A proof for a round cutter that is seen from its side (after a turn of 90 degrees about
   X or Y). It also gives no proof, as before.
 
-**Limits.** The limits of #9406 stay for the cuts of the two last points: a large top that
+**Limits.** The limits of #9406 stay for the cuts of the last two points above: a large top that
 only such a cut took away can still hide a thin wall.
 
+**Readings.** Ten places of the wall for each number, debug. The numbers are the jobs that
+post with a low rapid through the wall, with and without the proof on the same tree:
+
+| Higher top (mm) | Wall 0.05, without | Wall 0.05, with | Wall 0.1, without | Wall 0.1, with |
+|---|---|---|---|---|
+| 8 x 58, bull mill | 6 | 0 | 0 | 0 |
+| 18 x 58, bull mill | 6 | 0 | 0 | 0 |
+| 26 x 68, bull mill | 7 | 0 | 2 | 0 |
+| 8 x 58, ball mill | 6 | 0 | 0 | 0 |
+
+A wall of 0.2 mm is held in each row, and all jobs with no wall post, with and without
+the proof.
+
 **What it costs.** Each stored path that takes a model from an earlier setup reads out of
-date one time.
+date one time. The read gets faster: the 40 jobs of the first row went from 69 to 20 s and
+those of the third row from 185 to 21 s, with other tests at the same time.
 
 **To change it later.** `round_effect` holds the proof. Without it each round cutter gives
 "no proof" again, and the read of #9406 is as it was.
