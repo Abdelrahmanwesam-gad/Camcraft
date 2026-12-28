@@ -169,19 +169,25 @@ fn an_answer_names_the_feeds_that_went_down() {
         out["structuredContent"].clone()
     };
     call("add_tool", json!({ "catalog": "EM-1000-4FL" }));
+    call("edit_tool", json!({ "name": "EM-1000-4FL", "patch": { "cutting_data": [{ "material": "mild_steel", "rpm": 1500.0, "feed": 120.0 }] } }));
     for (setup, material) in [("Setup1", "mild_steel"), ("Setup2", "aluminium_6061")] {
         call("add_setup", json!({ "name": setup }));
         call("set_stock", json!({ "box": { "dx": 60.0, "dy": 60.0, "dz": 20.0 } }));
         call("set_stock_material", json!({ "material": material }));
     }
     call("add_operation", json!({ "kind": "Face", "tool": "EM-1000-4FL", "name": "Op2" }));
-    let row = call("apply_cutting_data", json!({ "operation": "Op2" }));
-    assert!(row["lowered_feeds"].is_null(), "{row}");
-    call("activate_setup", json!({ "name": "Setup1" }));
+    let active = call("activate_setup", json!({ "name": "Setup1" }));
+    assert!(active["lowered_feeds"].is_null(), "{active}");
     let answer = call("set_setup_stock_source", json!({ "setup": "Setup2", "source": "from_previous" }));
     assert_eq!(answer["lowered_feeds"], json!("1 operation: lower feeds for Mild steel"), "{answer}");
     let undone = call("undo", json!({}));
     assert!(undone["lowered_feeds"].is_null(), "{undone}");
+}
+
+/// Can an operation be made in `setup`? It needs its own stock and the one that it takes over.
+fn cuts(d: &Doc, setup: &str) -> bool {
+    let source = stock_material::source_setup(&d.w, Some(setup));
+    [Some(setup), source.as_deref()].into_iter().all(|s| setup::stock_entity(&d.w, s).is_some())
 }
 
 /// The law, on random chains: a pick, and then one to four steps. Each setup that was on the piece
@@ -206,7 +212,7 @@ fn after_a_pick_no_step_brings_another_word() {
             if i > 1 && dice.roll(3) > 0 && let Ok(source) = SetSetupStockSource::new(&d.w, &name(i), StockSource::FromPrevious) {
                 d.h.execute(&d.w, source);
             }
-            if dice.roll(2) == 0 && setup::stock_entity(&d.w, Some(&name(i))).is_some() {
+            if dice.roll(2) == 0 && cuts(&d, &name(i)) {
                 d.face(i);
             }
         }
@@ -261,7 +267,7 @@ fn after_a_pick_no_step_brings_another_word() {
                     let op = format!("Op{number}");
                     if model::find_by_name(&d.w, &op).is_some() {
                         d.h.execute(&d.w, DeleteOperation::new(&d.w, &op).expect("delete"));
-                    } else if has {
+                    } else if cuts(&d, &at) {
                         d.on(number);
                         d.face(number);
                         steps += 1;

@@ -223,7 +223,10 @@ fn a_block_goes_through_delete_make_again_undo_save_and_open() {
     d.delete_stock(1);
     d.on(1);
     d.stock();
-    assert_eq!((d.reads(1), d.reads(2), both(&d)), (STEEL, STEEL, (steel.clone(), steel.clone())), "the material of the document");
+    // The piece is still brass, as it was picked, though the document says steel. Op1 had no stock
+    // between, and its feed went down then.
+    let slow = ["S4000", "F112.", "F120."].map(str::to_owned).to_vec();
+    assert_eq!((d.reads(1), d.reads(2), both(&d)), (BRASS, BRASS, (slow, before.1.clone())));
     d.material(1, STEEL);
     let again = Doc::open(&project::save_text(&d.w).expect("save"));
     assert_eq!(both(&again), (steel.clone(), steel.clone()));
