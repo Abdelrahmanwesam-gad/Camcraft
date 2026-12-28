@@ -502,7 +502,7 @@ fn contour_curve_rides_a_convex_rim_without_cutting_it() {
         climb: true,
     };
     let ring = vec![p3(0.0, 0.0, 5.0), p3(10.0, 0.0, 5.0), p3(10.0, 10.0, 5.0), p3(0.0, 10.0, 5.0), p3(0.0, 0.0, 5.0)];
-    let got = contour_curve(&[ring], &facets, &cp, &control(), None, &[]).unwrap();
+    let got = contour_curve(&[ring], &facets, &cp, &control(), None).unwrap();
     let cs = posted_centres(&got, R, |k| k == MoveKind::Feed);
     let (mut air, mut pen) = (0.0f64, 0.0f64);
     for w in cs.windows(2) {
@@ -549,7 +549,7 @@ fn contour_curve_balls_are_the_station_balls() {
         ),
     ];
     for (name, chain, plan) in cases {
-        let got = contour_curve(&[chain], &facets, &cp, &control(), None, &[]).unwrap();
+        let got = contour_curve(&[chain], &facets, &cp, &control(), None).unwrap();
         // The curve's stations only: the plunge from the hop plane is
         // air by design, so measure the feeds.
         assert_pivot(name, measure_kinds(&plan, &got, &facets, R, |k| k == MoveKind::Feed));
@@ -595,7 +595,7 @@ fn the_approach_rotates_before_it_descends() {
         climb: true,
     };
     let chain = vec![p3(5.0, 0.0, 15.0), p3(20.0, 0.0, 15.0), p3(35.0, 0.0, 15.0)];
-    let got = contour_curve(&[chain], &facets, &cp, &control(), None, &[]).unwrap();
+    let got = contour_curve(&[chain], &facets, &cp, &control(), None).unwrap();
     no_pose_change_rides_the_air_to_cut_move("curve edge", &got);
     // The swing itself: a zero-travel rapid that states the first
     // lean, ahead of every cut move.

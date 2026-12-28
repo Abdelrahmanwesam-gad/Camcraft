@@ -1,7 +1,7 @@
 //! The scoped salt of #9418: a leaned Multi-Axis Contour used to rapid
 //! straight up in Z, and the side of the ball entered the raw stock over
-//! the edge. The leave now slides back along the tool axis until that
-//! rise is clear. A cache made before reads Stale once. Other operation
+//! the edge. Where that rise is not clear, the tool now goes back along
+//! its axis first. A cache made before reads Stale once. Other operation
 //! kinds keep their stamp.
 //! Provenance: our own staleness design (`stamp`, the #3704 law); no
 //! vendor material.
