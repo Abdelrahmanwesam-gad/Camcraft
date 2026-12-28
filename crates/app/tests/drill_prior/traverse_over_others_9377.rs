@@ -89,13 +89,18 @@ fn slot_on(mut d: Doc, kind: &PatternKind) -> Doc {
 
 /// "Drill1" in Setup2, which is turned about X. Its holes are at X70 and X85, past the end of the blocks at X50: its own path is clear of
 /// each of them. The clearance is `over` the top of the first block. The top is the second value.
-fn drilled(mut d: Doc, turn: f64, over: f64, in_folder: bool) -> (Doc, f64) {
-    d.activate("Setup2");
+fn drilled(d: Doc, turn: f64, over: f64, in_folder: bool) -> (Doc, f64) {
+    drilled_in(d, "Setup2", turn, over, in_folder)
+}
+
+/// [`drilled`] in `setup`.
+fn drilled_in(mut d: Doc, setup: &str, turn: f64, over: f64, in_folder: bool) -> (Doc, f64) {
+    d.activate(setup);
     let w = &d.world;
     if turn != 0.0 {
-        d.history.execute(w, AlignPartToSetup::angles(w, "Setup2", [turn, 0.0, 0.0]).expect("turn"));
+        d.history.execute(w, AlignPartToSetup::angles(w, setup, [turn, 0.0, 0.0]).expect("turn"));
     }
-    let first = camcraft_app::setup_stock::effective_stock_aabb(w, Some("Setup2")).expect("the block");
+    let first = camcraft_app::setup_stock::effective_stock_aabb(w, Some(setup)).expect("the block");
     let tool = Tool { diameter: 6.0, flute_len: 8.0, shank_d: 6.0, shank_len: 4.0, holder_d: 14.0, holder_len: 25.0, ..catalog_tool("DR-0600") };
     d.history.execute(w, AddTool::new(w, "Drill", tool).expect("tool"));
     let top = first.max.z;

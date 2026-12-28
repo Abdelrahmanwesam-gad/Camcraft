@@ -62,6 +62,10 @@ fn plate(hole: bool, apart: f64, clearance: f64) -> Doc {
         (*top_z, *bottom_z) = (Height::fixed(300.0), Height::fixed(297.0));
     }
     d.add("Disc", "Short", SrcRef::Stock, disc);
+    // The hole is beside a block more than before.
+    if hole {
+        ["Hole", "Slot", "Disc"].into_iter().for_each(|op| d.generate(op));
+    }
     d
 }
 
@@ -125,5 +129,38 @@ fn a_part_that_was_cut_is_one_part_where_it_reaches_the_copy() {
         tilted_disc(&mut d, 30.0);
         let read = |z: Option<f64>| z.map(|z| (z * 1e3).round() / 1e3);
         assert_eq!((read(verdict(&d, "Disc").0), read(live(&d, "Disc"))), (want, want), "{what}");
+    }
+}
+
+/// Setup1 cuts one side, Setup2 has the slot and its own stock in the same hold, and Setup3 is turned a quarter about X. The copies of the
+/// slot are above each other along its tool. Copy 2 is on the plate, and copy 3 is past its end.
+#[test]
+fn the_copies_on_one_plate_are_no_second_one_in_a_turned_setup() {
+    for (copy_3, hit) in [(false, false), (true, true)] {
+        let mut d = Doc::new(30.0, None);
+        d.activate("Setup1");
+        let mut slot = slot_across(-17.5, 60.0);
+        if let OpParams::Slot { width, .. } = &mut slot {
+            *width = 15.0;
+        }
+        d.add("Trim", "Mill", SrcRef::Stock, slot);
+        stock_from(&mut d, "Setup2", StockSource::Own);
+        d.activate("Setup2");
+        d.declare(StockShape::Box { dx: 100.0, dy: 40.0, dz: 30.0 });
+        d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
+        let w = &d.world;
+        let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: 20.001 };
+        d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Slot".to_owned()]).expect("folder"));
+        switch_of(&mut d, "Slot", 3, copy_3);
+        d.generate("Slot");
+        let w = &d.world;
+        d.history.execute(w, CreateSetup::new(w, Some("Setup3"), Some("Setup2")).expect("Setup3"));
+        stock_from(&mut d, "Setup3", StockSource::FromPrevious);
+        let (d, top) = drilled_in(d, "Setup3", -90.0, 10.0, false);
+        if hit {
+            held("copy 3", &d, "Drill1", top + 40.002);
+        } else {
+            posts("copy 2", &d, "Drill1");
+        }
     }
 }

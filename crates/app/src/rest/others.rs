@@ -14,7 +14,7 @@ use flecs_ecs::prelude::{EntityViewGet, World};
 use super::across::{Chain, chain_of};
 use super::ahead::Ahead;
 use super::copies::{Placing, V, back, near, turned, turns_after};
-use super::on_the_table::cut_behind;
+use super::on_the_table::{cut_behind, starts_uncut};
 use super::plate::in_one_block;
 use crate::stock_sim::CarryTurn;
 use crate::stock_sim::carry::{Entry, entry, one_machine};
@@ -75,12 +75,13 @@ fn blocks_at(world: &World, name: &str, setup: Option<&str>, own: bool) -> Resul
     }
     let chain = chain_of(world, name, setup, false)?;
     let ahead = cut_ahead(&p, &chain, &turns_after(&chain), |a| shows(world, a));
-    let cut_behind = !cut_behind(world, &chain).is_empty();
-    let proof = |uncut: bool| if uncut && !cut_behind { Proof::Uncut } else { Proof::Part };
+    let cut_behind = cut_behind(world, &chain);
+    let starts_uncut = starts_uncut(world, &chain, &cut_behind);
+    let proof = |uncut: bool| if uncut && starts_uncut { Proof::Uncut } else { Proof::Part };
     let (outside, on_own_box) = outside(world, &p, name, &chain, own);
     let ahead = ahead.into_iter().map(|(v, first)| (v, proof(first)));
     let outside = outside.into_iter().map(|v| (v, proof(!chain.crosses())));
-    let on_own_box = on_own_box.into_iter().filter(|_| cut_behind).map(|v| (v, Proof::OwnBox));
+    let on_own_box = on_own_box.into_iter().filter(|_| !starts_uncut).map(|v| (v, Proof::OwnBox));
     Ok(elsewhere(&p, ahead.chain(outside).chain(on_own_box).collect(), own))
 }
 

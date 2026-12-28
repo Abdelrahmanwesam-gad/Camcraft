@@ -5,6 +5,7 @@
 - The places come from the list of #9280, #9299 and #9356 (`rest/others.rs`), so the two laws know the same blocks.
 - A place that is proved to be on the first block has no block of its own: one plate that holds each slot asks for no higher clearance. For a place that is not proved, the block counts.
 - A copy of the operation itself counts in the same way. That the operation cuts at a place is no proof that the place is on the first block. So each place past the first one needs a proof, whoever shows it (`rest::blocks_past_the_first`).
+- One plate stays one plate after a cut in an earlier setup. A setup with its own stock in the same hold starts a chain that does not have those cuts, but nothing moved there. So the proof goes back through it, to the block that was put on the table, with each cut (`rest/on_the_table.rs`). In one hold two uncut blocks cannot be in one place, so there the uncut block is the proof, and the declared stock must reach the place too. After a carry the parts can be narrower and nearer, so there it is the part that is left.
 - An operation in no folder cuts the first block only. After a cut in an earlier setup, a block of another folder thus has at least the height of the uncut stock that the chain of setups starts with. Where the shape of that stock is not known, the box round it counts.
 - A setup in the same hold can declare a stock of another size than the block that stands (#9445). The height of the block of another folder is then the higher of the two: the declared stock and the block that stands. Two places are one block only if the two agree. When the block that stands cannot be read, Generate refuses the operation with the reason.
 - A declared round bar of another folder is read at its true round, not at its mesh (#9400), also in a setup that takes the bar from the setup before. The bar of an earlier setup that still stands beside an own stock is read at its mesh plus the error of that mesh, so it is never read too low.
@@ -20,13 +21,14 @@
 
 **Considered and dropped:**
 
+- To give no place a proof after a cut before an own stock in the same hold. That was the first form of this change. A plate of 600 mm with one hole then asked a tilted tool for a clearance over a plate at each copy, which no machine reaches, and `main` posts that job.
 - To count each block only where the path of the operation goes near it. The first rapid can start at each X/Y, so the path does not say where it goes.
 - To leave out the places where the operation has a copy of its own, as the rapid law does. That law reads those copies one by one along the path. The first rapid has no path that is known, so a second block was not read there, and the program posted under it.
 - To count the box of the blocks always. A tilted block then reads higher than it is.
 
 **Limits:**
 
-- After an operation in an earlier setup, a setup with its own stock in the same hold does not say what was cut. No place has a proof there, so each copy of another folder and each copy of the operation itself counts as a block, also one on the box that the setup declares. A clear start can be refused there. Such a place on the declared box is in no stamp: the post reads it live.
+- Where a setup before the chain cut the part and its cuts cannot be read back (a carry that is refused, a setup on the way with a new block, an operation with no path), no place has a proof: each copy counts as a block. A clear start can be refused there. A place on the declared box is in no stamp: the post reads it live.
 - After an earlier setup, a copy that is higher along the tool has no proof that it is on the first block. It counts as a block, so a clear start can be refused there.
 - What was cut from such a block counts as standing.
 - An own stock that is declared larger than the block that stands makes each block of another folder as large as that stock. A clear start can be refused there.

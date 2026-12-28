@@ -141,6 +141,9 @@ fn a_copy_of_its_own_on_the_first_block_shows_no_block_after_a_cut() {
         drill_in_setup3(&mut d, 20.0, clearance);
         let w = &d.world;
         d.history.execute(w, CreatePatternFolder::new(w, &along_x, Default::default(), &["Drill1".to_owned()]).expect("folder"));
+        if cut_before {
+            d.generate("Slot");
+        }
         d.generate("Drill1");
         let what = format!("a cut before {cut_before}, {spacing} apart, clearance {clearance}");
         if hit {

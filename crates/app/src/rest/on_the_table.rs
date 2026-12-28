@@ -34,6 +34,20 @@ pub(super) fn cut_behind(world: &World, chain: &Chain) -> Vec<String> {
     names
 }
 
+/// Each setup after `from` up to `to` is in the hold of the one before it, on one machine, with a stock of its own. So nothing moved.
+fn one_hold(world: &World, from: &str, to: &str) -> bool {
+    let names = crate::setup::names(world);
+    let at = |name: &str| names.iter().position(|n| n == name);
+    let way = at(from).zip(at(to)).and_then(|(from, to)| names.get(from..=to));
+    way.is_some_and(|way| way.windows(2).all(|w| matches!(w, [a, b] if matches!(entry(world, Some(a), Some(b)), Ok(Entry::Clip)) && one_machine(world, a, b).is_ok())))
+}
+
+/// Where the setups `cut` are all in the hold that `chain` starts in, the blocks that its first setup shows stood there uncut.
+pub(super) fn starts_uncut(world: &World, chain: &Chain, cut: &[String]) -> bool {
+    let origin = crate::setup::effective(world, chain.origin());
+    cut.first().is_none_or(|first| origin.is_some_and(|origin| one_hold(world, first, &origin)))
+}
+
 /// The chain of `name` with its moves, back to the block that was put on the table. `None` where it does not have each of the setups
 /// `cut`, or where a carry is refused.
 pub(super) fn chain_back(world: &World, name: &str, setup: Option<&str>, cut: &[String]) -> Option<Chain> {
