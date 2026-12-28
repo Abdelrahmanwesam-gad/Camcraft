@@ -272,7 +272,7 @@ mod probe_meridian_tests;
 mod rapids;
 mod rapids_capsule;
 // #9001: the shank and the holder on a lateral rapid.
-mod rapid_shadow; mod rapid_stack;
+mod rapid_shadow; mod rapid_stack; mod sliced_stock; pub use sliced_stock::{SlicedStock, outline_is_exact}; // #9360: metal that the outline misses
 // #9056: the shank and the holder on a leaning rapid.
 mod rapid_stack_lean;
 mod rapids_posed;

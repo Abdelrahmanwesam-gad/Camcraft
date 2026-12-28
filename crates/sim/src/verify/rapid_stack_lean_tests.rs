@@ -121,26 +121,31 @@ fn without_a_solid_the_outline_bounds_the_block() {
     assert_eq!(named(-45.0), vec![], "leaning away from it");
 }
 
-/// #9350: an outline from slices can end inside the metal. Without a solid the
-/// shadow of the facets is stock too. This outline ends 30 mm inside the block.
+/// #9350, #9360: an outline from slices can end inside the metal. The facets are
+/// read there. The block stands on its edge: a square of 60 mm across the corners,
+/// its widest line at Z 0. This outline ends 10 mm inside that line.
 #[test]
 fn metal_past_the_outline_is_read_from_the_facets() {
-    let (solid, _) = block();
+    let on_edge = |p: Point3| Point3::new(p.x, 15.0 * (p.y - p.z), 15.0 * (p.y + p.z));
+    let square = cube(Point3::new(-50.0, -1.0, -1.0), Point3::new(50.0, 1.0, 1.0));
+    let solid: Vec<Triangle> = square.facets.iter().map(|t| Triangle::new(on_edge(t.a), on_edge(t.b), on_edge(t.c))).collect();
     let corner = |x: f64, y: f64| Point2::new(x, y);
-    let ring = Loop::new(vec![corner(-50.0, -20.0), corner(50.0, -20.0), corner(50.0, 50.0), corner(-50.0, 50.0)]).expect("loop");
+    let ring = Loop::new(vec![corner(-50.0, -20.0), corner(50.0, -20.0), corner(50.0, 20.0), corner(-50.0, 20.0)]).expect("loop");
     let short = Region::new(vec![ring]).expect("region");
     let t = tool(50.0);
+    // Leaning 45 degrees: the top rim of the holder's far end is the nearest to the
+    // block, 43.8 mm from the tip in Y and 8.5 mm over it.
     let named = |y: f64, facets: Option<&[Triangle]>| {
-        let path = Toolpath::new(vec![go(MoveKind::Rapid, (-20.0, y, 10.0), (20.0, y, 10.0), lean(45.0))]);
+        let path = Toolpath::new(vec![go(MoveKind::Rapid, (-20.0, y, -8.5), (20.0, y, -8.5), lean(45.0))]);
         let cx = VerifyContext { region: &short, tool: &t, mode: Mode::Boundary, stock_top_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
         let stock = StandingStock { solid: None, outline: Some(&short), facets, prior: None };
         let mut w = Vec::new();
         leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
         w
     };
-    assert_eq!(named(-75.0, Some(&solid.facets)), hit(0), "the holder is in the block");
-    assert_eq!(named(-75.0, None), vec![], "the outline alone does not reach it");
-    assert_eq!(named(-105.0, Some(&solid.facets)), vec![], "the holder stops short of the block");
+    assert_eq!(named(-68.0, Some(&solid)), hit(0), "the holder is in the block");
+    assert_eq!(named(-68.0, None), vec![], "the outline alone does not reach it");
+    assert_eq!(named(-76.0, Some(&solid)), vec![], "the holder stops short of the block");
 }
 
 #[test]
@@ -221,7 +226,7 @@ fn a_run_up_the_own_axis_into_a_wall_this_path_left_is_named() {
     let (s, c) = 60f64.to_radians().sin_cos();
     // The tip `mm` up the axis from the deepest place of the approach.
     let up = |mm: f64| (0.0, -40.0 + mm * s, 15.0 + mm * c);
-    let run = |to: f64, mode: Mode| {
+    let run = |to: f64| {
         // Rows of 2 mm, no more apart than the cutter is wide, to the wall.
         let last = to - 3.0;
         let rows = (0..50).map(|k| -50.0 + 2.0 * f64::from(k)).take_while(|y| *y < last).chain([last]);
@@ -238,10 +243,10 @@ fn a_run_up_the_own_axis_into_a_wall_this_path_left_is_named() {
     for mode in [Mode::Boundary, Mode::Envelope] {
         // This law alone: law (c) reads the holder of a leaning feed as the upright
         // column round it (#9000), and that column meets the wall on the approach.
-        let to_the_wall = run(44.0, mode);
+        let to_the_wall = run(44.0);
         let last = to_the_wall.len() - 1;
         assert_eq!(alone(to_the_wall, &t, mode, None), hit(last), "{mode:?}: 6.9 mm under the top of the wall");
-        assert_eq!(judged(run(50.0, mode), &t, mode, None), vec![], "{mode:?}: no wall is left");
+        assert_eq!(judged(run(50.0), &t, mode, None), vec![], "{mode:?}: no wall is left");
     }
 }
 

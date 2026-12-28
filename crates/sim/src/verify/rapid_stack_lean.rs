@@ -39,9 +39,9 @@
 
 use super::midpose::{self, Pose};
 use super::probe::Cutter;
-use super::rapid_shadow::Shadow;
 use super::rapid_stack::StandingStock;
 use super::rest::Rest;
+use super::sliced_stock::SlicedStock;
 use super::stock_top_shell::closed_shell;
 use super::tilt_band;
 use super::types::{Mode, VerifyContext, Warning};
@@ -293,20 +293,22 @@ fn meets(rest: &Rest, stock: &StandingStock<'_>, at: usize, placed: &[Placed]) -
     }
     let raw = stock.solid.map(|s| cell_tops(s, &l));
     let excess = cx.model_excess.max(0.0);
-    // An outline from slices can end inside the metal, so the shadow of the facets is stock too (#9350).
-    let shadow = stock.facets.filter(|_| stock.prior.is_none()).map(|f| Shadow::of(f, (l.x0, l.y0), l.cell, (l.nx, l.ny)));
-    let in_stock = |q: Point2, (ix, iy): (usize, usize)| {
-        shadow.as_ref().is_some_and(|s| s.covers(ix, iy)) || stock.outline.map_or_else(|| rest.in_stock(q), |o| o.contains(q))
+    // An outline from slices can end inside the metal: the facets are read there, as law (d) does (#9360).
+    let sliced = stock.facets.filter(|_| stock.prior.is_none()).and_then(|f| SlicedStock::of(&VerifyContext { stock_facets: Some(f), ..cx.clone() }));
+    // Raw metal at `q` between the band's low side and what still stands there.
+    let in_stock = |q: Point2, low: f64, left: f64| {
+        stock.outline.map_or_else(|| rest.in_stock(q), |o| o.contains(q)) || sliced.as_ref().is_some_and(|s| s.metal(q, low, left))
     };
     // Whether `top`, the stock ahead of this path in the cell, and its cuts leave stock
     // over the band at a point. A height that is no number is stock.
-    let struck = |q: Point2, cell: (usize, usize), (low, high): (f64, f64), top: f64| {
+    let struck = |q: Point2, (low, high): (f64, f64), top: f64| {
         if low == f64::INFINITY {
             return false; // no band stands on this point
         }
         let low = low - excess + cx.z_tol;
         let over = |z: f64| z.partial_cmp(&low).is_none_or(|o| o.is_gt());
-        if !over(top.min(cx.stock_top_z)) || (stock.prior.is_none() && !in_stock(q, cell)) || !over(rest.surface_before(q, at)) {
+        let (top, left) = (top.min(cx.stock_top_z), rest.surface_before(q, at));
+        if !over(top) || !over(left) || (stock.prior.is_none() && !in_stock(q, low, top.min(left))) {
             return false;
         }
         let plane = (high.min(cx.stock_top_z) / PLANE).ceil() * PLANE;
@@ -325,7 +327,7 @@ fn meets(rest: &Rest, stock: &StandingStock<'_>, at: usize, placed: &[Placed]) -
         }
         let col = tilt_band::lean(&p.a, p.band.0, p.band.1, p.band.2);
         let cell = (ix as usize, iy as usize);
-        struck(Point2::new(low.x, low.y), cell, (low.z, p.tip.z + col.hi + col.dip), top_of(cell.0, cell.1))
+        struck(Point2::new(low.x, low.y), (low.z, p.tip.z + col.hi + col.dip), top_of(cell.0, cell.1))
     });
     rim || (0..l.ny).any(|iy| {
         (0..l.nx).any(|ix| {
@@ -335,7 +337,7 @@ fn meets(rest: &Rest, stock: &StandingStock<'_>, at: usize, placed: &[Placed]) -
             }
             let of = |p: &Points, px: usize, py: usize| {
                 let span = p.span.get(py * p.nx + px).copied().unwrap_or((f64::NAN, f64::NAN));
-                struck(p.at(px, py), (ix, iy), span, top)
+                struck(p.at(px, py), span, top)
             };
             of(&centres, ix, iy) || [(0, 0), (1, 0), (0, 1), (1, 1)].iter().any(|&(dx, dy)| of(&corners, ix + dx, iy + dy))
         })

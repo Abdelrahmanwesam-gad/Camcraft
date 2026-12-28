@@ -11,8 +11,10 @@
 - The stock that stands is the reading of law (d6) (#9001): what the program
   ahead left, else the raw solid, less what this path cut before the rapid. After
   the merge of `main` this law also takes the later corrections of that reading:
-  the true circle of a round stock (#9258), the shadow of the facets beside the
-  outline (#9350), and a block that is declared over the grid of the setup (#9049).
+  the true circle of a round stock (#9258), and a block that is declared over the
+  grid of the setup (#9049). Where an outline from slices ends inside the metal
+  (#9350), it reads the facets on the line through each point
+  (`SlicedStock::metal`, #9360).
 - Each leaning rapid is read, not the lateral ones alone. A rapid straight up its
   own axis goes back through the place where the stack stood, but the far end of
   the holder goes into new space. There the law reads that new space alone: each
@@ -38,6 +40,9 @@ column under a lean. Law (c) does the same.
 - Stock under an overhang of the part read as solid until a cut goes below it: a
   stock with the shape of a casting has real air there, and the height of a cell
   can not show it. A correct first approach would be refused.
+- The shadow of the facets by cell, as law (d6) reads it: a cell that the edge of
+  the block goes through is then stock in full, and a rapid was refused where this
+  path cut the block down to its edge.
 - A salt that asks for the lowest rim: the poses are in the path, not in the
   parameters.
 
