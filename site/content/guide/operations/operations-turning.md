@@ -40,10 +40,13 @@ operation keeps the numbers it already had.
 The insert states its feed as a feed per revolution, or as a feed and a
 speed. CamCraft multiplies the feed per revolution by the speed that the
 operation commands, so the program has the feed that the insert states. A
-cutting-data row for the material can lower it. When you choose another
-insert or another material, a feed that you did not type follows it. An
-operation that feeds more for one turn than its insert states gets a
-warning. The warning does not stop the post. A groove, a part-off, a form
+cutting-data row for the material can lower it. The feed is never more than
+1200 mm/min, and the plunge feed never more than 300 mm/min, until you type
+a higher one. When you choose another insert or another material, a feed that
+you did not type can go down. It does not go up: click **Use suggestion**, or
+type the feed. An operation that feeds more for one turn than its insert
+states gets a warning. The warning does not stop the post.
+A groove, a part-off, a form
 and the infeed of a thread run at the plunge feed. The passes of a thread
 run at its pitch.
 

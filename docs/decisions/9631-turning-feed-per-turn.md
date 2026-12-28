@@ -14,19 +14,30 @@ at its lead; only its infeed has the plunge feed.
   data, and it cannot raise it.
 - **The speed is the one that is commanded**, not the one that a maximum of the
   machine, the chuck or the tool leaves. With a lower one the F would go up.
+- **This change only lowers a feed.** Each start feed is at most the fixed one of
+  before, 1200 and 300. A spindle that turns slower than the stated speed (a capped
+  chuck) gives a post with feed per minute more feed per turn. So a higher number
+  than before could cut faster than before.
 - **An insert that states no usable feed** leaves the fixed start values, and the
-  operation says that its feed is a start value.
+  operation says that its feed is a start value. A stated feed that a lathe post
+  would write as F0 counts as no feed. The limit comes from the decimals of the
+  posts (`LEAST_PER_TURN`, 0.0018 mm).
 - **A blade and a form gauge** have only the plunge feed in their program, so a new
   one cuts at half of the feed that it states. "Suggested" gives the same. It is
   the safe side; a full feed there is a change of "Suggested" too.
-- **Another insert, another material** moves a feed that is still a start value
-  (that of the kind, or that of the insert before). This is the rule of #8143 for
-  the milling feeds. A typed number stays.
+- **Another insert, another material** can lower a feed that is still a start value
+  (that of the kind, or that of the insert before). It raises none, because the
+  document does not say who typed a number. #9497 stores that, so a faster insert
+  can raise a feed there. One exception: a start value that the program would now
+  write as F0 becomes the start value of the new insert.
 - **An operation that feeds above its insert gets a warning** and never a
   refusal. It uses the chip load warning (`chip_pair`), so the gate, each post,
   the operation row and MCP show it. Its factor is held to the limit of that
-  check, because above the limit the check refuses. Less than half of the last
-  digit of a posted F (0.00005 mm) is no difference.
+  check, because above the limit the check refuses. A finding of the chip table
+  stands first, and the two texts stand together. Two feeds that read the same in
+  the unit of the document are no difference. A thread that posts as a cycle (G76)
+  has no plunge feed in its program and gets no warning about it.
+- **A feed so low that a program can have F0** gets a warning too.
 
 **Why.** The fixed 1200 mm/min gave F0.6 for an insert that states S2000 and
 F0.15, and no check named it.
