@@ -241,7 +241,7 @@ fn stamp_full(
     super::stamp_8367::write(params, &mut h); // #8367: the ridge under a vertical lead-in height
     super::stamp_8368::write(params, &mut h); // #8368: a 2D Contour's lower-level depth (Keep down ring link, bore-side stand-in dive)
     super::stamp_8596::write(params, &mut h); // #8596: Keep down ring link on the second level under carried stock
-    super::plasma_outline::stamp_salt(world, src, params, &mut h); // #9556: a plasma cut of a broken outline
+    super::dxf_outline::stamp_salt(world, src, params, &mut h); // #9556, #9574, #9580: a cut of a broken DXF outline
     super::stamp_6124::write(src, params, &mut h); // #6124: whole-model 3D roughs
     super::stamp_6548::write(params, &mut h); // #6548: closed-ring stay-down
     super::stamp_6168::write(params, &mut h); // #6168: Rotary Offset uncut stock
@@ -291,9 +291,11 @@ fn stamp_full(
     super::stamp_9289::write(world, setup, src, params, &mut h); // #9289: the cutter on a rapid in the true circle of a round stock
     super::stamp_9335::write(world, setup, src, params, &mut h); // #9335: the same for a round that lies on its side
     super::stamp_9360::write(world, setup, src, params, &mut h); // #9360: the cutter on a rapid in metal that the slices of the stock miss
+    super::stamp_9581::write(world, op_name, setup, src, params, &mut h); // #9581: a rapid down that a cut ahead cleared
     super::stamp_8959::write(world, setup, src, params, &mut h); // #8959: the shank and the holder on a rapid over cut stock
     super::stamp_9000::write(world, tool_name, setup, src, params, &mut h); // #9000: a wide shank or holder in open stock on a feed
     super::stamp_9073::write(world, op_name, setup, &mut h); // #9073: a declared block over the carried stock
+    super::stamp_9351::write(world, setup, &mut h); // #9351: the stock that a tilted turn carries is read to its edges
     super::stamp_8488::write(src, params, &mut h); // #8488: 3D paths on picked faces - the face map of another facet order
     super::stamp_9318::write(world, setup, src, params, &mut h); // #9318: a lateral rapid through a core thinner than a ring of the march
     super::stamp_8995::write(params, &mut h); // #8995: the tabs of one depth band, cut by the next one
