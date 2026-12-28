@@ -181,3 +181,59 @@ fn carried_setup_probe_refuses_a_hole_at_the_carried_centre() {
     );
 }
 
+#[test]
+fn carried_setup_probe_refuses_taller_declared_stock() {
+    // #9091 Row 1: Setup1 carries a 10 mm block; Setup2 declares a 30 mm taller block.
+    // Both with no cuts in Setup1 and with cuts in Setup1, Setup2's setup-managed
+    // Probe work offset must refuse rather than aiming at the carried Z 10 (20 mm
+    // inside the declared Z 30 block).
+    for cut_in_setup1 in [false, true] {
+        let world = new_world();
+        let mut h = History::default();
+        let part = cube(Point3::new(10.0, -10.0, 0.0), Point3::new(70.0, 50.0, 8.0));
+        h.execute(&world, ImportModel::from_mesh("part", part));
+        h.execute(
+            &world,
+            SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 10.0 }, at(40.0, 20.0, 0.0)).expect("stock1"),
+        );
+        add_tool(&world, &mut h, "EM-0400-2FL");
+        h.execute(&world, AddTool::new(&world, "PRB-0400", catalog_tool("PRB-0400")).expect("probe tool"));
+        h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
+        if cut_in_setup1 {
+            create_face(&world, &mut h, "Face1", 9.5);
+        }
+        h.execute(&world, CreateSetup::new(&world, None, Some("Setup1")).expect("Setup2"));
+        h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("carry"));
+        declare_setup2_stock(&world, &mut h, 60.0, 60.0, 30.0, 0.0);
+        enable_setup2_probe(&world, &mut h);
+        let err = generate_err(&world, "ProbeWCS1");
+        assert!(
+            err.contains("ProbeWCS1: setup-managed 'Probe work offset' cannot use declared stock beyond carried stock from 'Setup1'"),
+            "cut_in_setup1={cut_in_setup1}: {err}"
+        );
+    }
+
+    // Same top bounds (30 mm) on a stepped carried FromModel (Z 10 at the probe
+    // center, Z 30 on the outer wall) with a solid 30 mm declared box filling over
+    // the centre: declared stock still stands above the carried surface at the touch.
+    let world = new_world();
+    let mut h = History::default();
+    let step = concat(vec![
+        cube(Point3::new(10.0, -10.0, 0.0), Point3::new(70.0, 50.0, 10.0)),
+        cube(Point3::new(10.0, -10.0, 10.0), Point3::new(20.0, 50.0, 30.0)),
+    ]);
+    h.execute(&world, ImportModel::from_mesh("stepped", step));
+    h.execute(&world, SetStock::new(&world, StockShape::FromModel { source: "stepped".into() }, Location::default()).expect("step"));
+    h.execute(&world, AddTool::new(&world, "PRB-0400", catalog_tool("PRB-0400")).expect("probe tool"));
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
+    h.execute(&world, CreateSetup::new(&world, None, Some("Setup1")).expect("Setup2"));
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("carry"));
+    declare_setup2_stock(&world, &mut h, 60.0, 60.0, 30.0, 0.0);
+    enable_setup2_probe(&world, &mut h);
+    let err = generate_err(&world, "ProbeWCS1");
+    assert!(
+        err.contains("ProbeWCS1: setup-managed 'Probe work offset' cannot use declared stock beyond carried stock from 'Setup1'"),
+        "{err}"
+    );
+}
+
