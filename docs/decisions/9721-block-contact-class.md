@@ -1,0 +1,87 @@
+# docs/decisions/9721-block-contact-class
+
+## #9721 - The block selection reads the whole contact class of the vise
+
+**What was decided.** The seat check reads a block against the vise as one
+contact class: the rotated footprint of its eight corners (`block_spans`,
+#9669) against the finite steel of the jaws and its height interval against
+the height of the vise.
+
+- `jaw` is the overlap of the footprint with the finite jaw bands
+  `[face - jaw_body_depth, face]` and `[face, face + jaw_body_depth]` on both
+  jaw faces, clamped to the band: `into(band) = band.1.min(hi) - band.0.max(lo)`,
+  clamped at 0. A block that only straddles the back face says how far it
+  stands in (2 mm for the probe of #9721), not how far its far edge reaches.
+  The reading is valid only while the block's Z interval meets
+  `[0, jaw_height]`: a block above the jaw top stands over the vise, not in
+  it.
+- A block stays in the reading while `along && meets && (in_steel || stands ||
+  carries)`: the rotated along span reaches the vise mesh; `meets` - its Z
+  interval meets `[0, jaw_top]` (#9733: the question is whether the range
+  meets the vise, not where the range starts); and it reaches a jaw steel
+  band with its Z interval inside the jaw height (`in_steel`), the opening
+  (`stands`), or stock over its footprint (`carries`, #9674).
+- `between` gains a `jaw_top` parameter. Its one caller,
+  `soft::shims_between`, folds the top of the soft-jaw steel
+  (`steel_box[2].1 - v.at.pos.z`) with `p.jaw_height`: a soft jaw is taller
+  than the vise's own jaw, and a block that reaches into it above the vise
+  jaw top is still in the vise.
+- The BLOCKER 3 stopgap of #9669 in `seat_check_vise.rs` (the centre rule
+  kept until #9674 gave the plain vise its full answer) is removed with its
+  test rewritten to the full answer: the four rows give named in-jaw holds at
+  the finite-band depths (25.000, 25.000, 63.000, 73.000), the post is
+  refused, and the part keeps its own height reading.
+- `foot_spans` (#9674's four-corner helper) is dropped: `block_spans` is the
+  one footprint rule, shared by the selection, the soft path's retain and
+  `out_of_place`. `highest` keeps its `carries` filter (#9674): a block that
+  only stands in a jaw says nothing of the height of the part.
+- The parallels arm is main's, unchanged. `beyond()` keeps its unrotated
+  length: it is called only for `Kind::Bars`, whose rails are axis-aligned by
+  construction - the pre-check's note on `seat_check_soft.rs:175-179` is
+  validated against the merged tree: the block reads there use the rotated
+  `block_spans`.
+
+**Why.** The pre-check of the PR (comment 8162215992) reproduced two missed
+holds and two false holds on both built-in vises: a block straddling the back
+face of a jaw and a rotated block reaching the jaw from its end passed
+silently, while a rotated block clear of the entire vise mesh and a block
+above the jaw top were falsely held. #9733 reported the opposite boundary: a
+block that stands on the table and reaches up into the vise was dropped
+because its bottom is not over `-base_height` (exactly -69 fails `>`), so its
+steel stands in the soft jaw with no finding. The ordered refit asks for the
+whole contact class - finite jaw-volume overlap using the rotated block
+footprint and its height interval, preserving non-carrier exclusion from the
+part-height reading - with intersecting and disjoint controls at the back
+faces, ends and vertical boundaries. The probe of the pre-check is pinned as
+`probe9721_geometry_boundaries` (16 rows, both vises, both signs), and the
+three silent rows of #9733 are pinned upright and upside down with the
+fully-under exclusion.
+
+**What was considered and dropped.**
+
+- The unclamped far-edge reading of #9674 (the chosen far edge must stay
+  inside the jaw's back boundary). Dropped: it rejects a block that straddles
+  the back face, and where it reads, an unclamped penetration would report
+  82.200 mm for a block that stands 2 mm in - the pre-check describes the
+  expected reading as the 2 mm overlap.
+- Retention by opening overlap only (main's `stands`). Dropped: it misses a
+  row that stands wholly inside the steel band (the Y30 row of the #9674
+  table) and the back-face probe.
+- Retention by `carries` only for a block with no steel contact. Dropped: the
+  soft-jaw rows of #9669 (a block wholly in the soft jaw, no stock over it)
+  must stay in the reading for `out_of_place` to name them.
+- Main's `level` gate for blocks (`zsel > -base_height`). Dropped: that lower
+  bound is exactly the #9733 omission; `meets` replaces it for blocks, and
+  the fully-under exclusion (`ztop > TOL`) keeps a block that carries nothing
+  out.
+- Z interval against `[0, jaw_height]` only, with no `jaw_top`. Dropped: a
+  block above the vise jaw top but within the soft jaw's steel would go
+  silent - a regression against main, which keeps it and `out_of_place` names
+  it.
+
+**Expectation changes, recorded.** Two expectations in
+`block_in_plain_vise.rs` move with the clamped reading, both for the Y30 row
+(the footprint spans 26 to 34, the band starts at 22): the table row and the
+taller-block test read 8.000 mm, not 12.000 mm. This is the ordered finite
+band semantics of the refit, not a loosened check: the old number measured
+past the back of the jaw.

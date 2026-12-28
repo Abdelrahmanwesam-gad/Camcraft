@@ -169,10 +169,15 @@ fn a_block_inside_the_opening_is_no_finding() {
 /// stand at the same place, so a row gives the same depth on both. The row
 /// at Y30 has no stock over it: its place is read before anything drops it
 /// (#9674), and no row gives a finding of the height of the part.
+///
+/// #9721: the depth reading is the overlap of the footprint with the finite
+/// jaw band, clamped to it. The row at Y30 spans 26 to 34 and the band starts
+/// at 22, so it stands 8 mm in - not the 12 mm of the unclamped far-edge
+/// reading, which measured past the back of the jaw.
 #[test]
 fn the_table_rows_of_the_issue_hold_for_both_vises() {
     // (y across the jaws, depth in a jaw in mm; None = no finding)
-    let rows = [(18.0, None), (20.0, Some(2.0)), (21.9, Some(3.9)), (22.1, Some(4.1)), (24.0, Some(6.0)), (30.0, Some(12.0)), (-24.0, Some(6.0))];
+    let rows = [(18.0, None), (20.0, Some(2.0)), (21.9, Some(3.9)), (22.1, Some(4.1)), (24.0, Some(6.0)), (30.0, Some(8.0)), (-24.0, Some(6.0))];
     for size in [FIXED, CENTRED] {
         for (y, deep) in rows {
             let case = format!("{size}, row block at Y{y}");
@@ -201,7 +206,8 @@ fn the_table_rows_of_the_issue_hold_for_both_vises() {
 
 /// A block that is only kept for the check of its place does not say how
 /// high the part lies (#9536): a taller block in the jaw steel holds the
-/// post, and the part keeps its own height reading.
+/// post, and the part keeps its own height reading. The depth is the clamped
+/// finite-band overlap (#9721): 8 mm, as in the table row at Y30.
 #[test]
 fn a_taller_block_in_a_jaw_says_nothing_of_the_height() {
     for size in [FIXED, CENTRED] {
@@ -210,7 +216,7 @@ fn a_taller_block_in_a_jaw_says_nothing_of_the_height() {
         let tall = j.block_h(30.0, 8.0, 25.0, j.spot(0.0, 30.0, 0.0, 0.0));
         let found = j.found();
         assert!(
-            found.iter().any(|(l, what)| *l == Level::Hold && what.contains(&tall) && what.contains("12.000 mm in a jaw")),
+            found.iter().any(|(l, what)| *l == Level::Hold && what.contains(&tall) && what.contains("8.000 mm in a jaw")),
             "{size}: {found:?}"
         );
         assert!(
@@ -218,4 +224,40 @@ fn a_taller_block_in_a_jaw_says_nothing_of_the_height() {
             "{size}: {found:?}"
         );
     }
+}
+
+/// #9721: the whole contact class at the boundaries of the vise, from the
+/// pre-check of the PR (comment 8162215992), on both built-in vises and both
+/// signs: a block that straddles the back face of a jaw is named for the 2 mm
+/// it stands in; a rotated block that reaches the jaw from its end is named;
+/// a rotated block clear of the entire vise mesh is not; a block above the jaw
+/// top, with no stock over it, is not. Each row must agree on the named hold
+/// and on the post.
+#[test]
+fn probe9721_geometry_boundaries() {
+    let mut failures = Vec::new();
+    for size in [FIXED, CENTRED] {
+        let p = vise::size(size).expect(size).half_open().with_opening(44.0);
+        for sign in [-1.0, 1.0] {
+            let x = sign * (0.5 * p.width + 10.0);
+            let y = sign * (22.0 + p.jaw_body_depth + 2.0);
+            for (case,l,w,x,y,up,deg,should_hold) in [
+                ("back_overlap",30.0,8.0,0.0,y,0.0,0.0,true),
+                ("rotated_end_overlap",8.0,80.0,x,24.0,0.0,90.0,true),
+                ("rotated_clear_end",30.0,8.0,x,24.0,0.0,90.0,false),
+                ("above_jaw",30.0,8.0,0.0,30.0,p.jaw_height+1.0,0.0,false),
+            ] {
+                let mut j = job(size);
+                j.block(8.0,8.0,j.spot(0.0,0.0,0.0,0.0));
+                let block = j.block(l,w,j.spot(x,y,up,deg));
+                let found = j.found();
+                let posted = j.hole(22.0,0.0);
+                let named = found.iter().any(|(level,what)| *level == Level::Hold && what.contains(&block));
+                let row = format!("{case} {size}: width={} depth={} jawheight={} at=({x},{y},{up},{deg}) expected_hold={should_hold} named_hold={named} found={found:?} post={:?}",p.width,p.jaw_body_depth,p.jaw_height,posted.as_ref().map(|s|s.contains("M30")));
+                println!("{row}");
+                if named != should_hold || posted.is_err() != should_hold { failures.push(row); }
+            }
+        }
+    }
+    assert!(failures.is_empty(),"geometry boundary mismatch: {failures:#?}");
 }

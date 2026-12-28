@@ -14,7 +14,8 @@ use crate::vise_grip::{self, Rails, around};
 pub(super) struct Shim<'a> {
     pub(super) steel: &'a Steel,
     pub(super) height: f64,
-    /// How far it stands over the vise floor.
+    /// How far its bottom stands over the vise floor: the origin of a pair of
+    /// parallels, the real Z span bottom of a block (#9669 review, BLOCKER 1).
     pub(super) over: f64,
     /// How far one of its bars, or one face of it, stands in a jaw of the
     /// vise, mm; 0.0 when none does (#9447, #9674).
@@ -28,7 +29,9 @@ pub(super) struct Shim<'a> {
 pub(super) enum Kind {
     /// `along`: do they run along the jaws?
     Bars { rails: Rails, spacing: f64, along: bool },
-    Block { plan: Plan, foot: Foot },
+    /// `plan`: none when the block stands tilted, with no upright plan of its
+    /// own; its eight corners still read its place (#9669 review).
+    Block { plan: Option<Plan>, foot: Foot },
 }
 
 impl Shim<'_> {
@@ -36,7 +39,9 @@ impl Shim<'_> {
     fn feet(&self, plan: &Plan, on: Range) -> Vec<(Plan, Foot)> {
         match &self.kind {
             Kind::Bars { rails, .. } => rails.feet(on).iter().map(|f| (*plan, *f)).collect(),
-            Kind::Block { plan, foot } => vec![(*plan, *foot)],
+            // A tilted block keeps no feet in the vise plan: it carries nothing
+            // (#9669 review, BLOCKER 2).
+            Kind::Block { plan, foot } => plan.iter().map(|q| (*q, *foot)).collect(),
         }
     }
 
@@ -65,23 +70,37 @@ impl Shim<'_> {
 }
 
 /// The parallels between the jaws of the vise `v` that stands on `plan`, and
-/// the blocks there with the part over them.
+/// the blocks there. `jaw_top` is the top of the steel that can meet a block,
+/// over the vise floor: the vise's own jaw, or the top of a soft jaw where the
+/// caller has them (#9733).
 ///
 /// A pair counts while any of its span stands between the jaws (#9447): its
 /// middle can be on a jaw face or past it, and a bar still stands in the vise
 /// then. `jaw` tells how far one of its bars stands in a jaw of the vise.
 ///
-/// A block counts by its footprint (#9674), as a pair counts by its span: it
-/// stays only while stock stands over it, or it stands in the steel of a jaw.
-/// One that only stands in a jaw says nothing of the height of the part.
-pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan) -> Vec<Shim<'a>> {
+/// A block counts by its footprint (#9674), as a pair counts by its span: the
+/// spans of its eight corners turned with it, not its centre and not its
+/// nominal length (#9669 review). It stays while its height range meets the
+/// vise - the question is whether the range meets the vise, not where the
+/// range starts (#9733) - and it reaches a jaw steel band, the opening, or
+/// stock over its footprint. `jaw` reads how far its steel stands inside a jaw
+/// band, clamped to the finite depth of the band (#9721). One that only stands
+/// in a jaw says nothing of the height of the part (#9674), and the stock over
+/// its footprint decides only what it carries, never what is read of its place
+/// (#9669 review).
+pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan, jaw_top: f64) -> Vec<Shim<'a>> {
     let jaws = vise_grip::jaws(p);
     s.tagged
         .iter()
         .filter_map(|o| {
             let own = Plan::of(&o.at);
             let (along, across) = plan.local(o.at.pos.x, o.at.pos.y);
-            let (height, length, kind, jaw, stands, carries) = match *o.def.accessory.as_ref()? {
+            // #9669 review, BLOCKER 1: the height reading comes from the real
+            // Z span of the accessory, not from its origin: an upside-down
+            // block has its origin over the part while its steel stands on
+            // the vise floor.
+            let over = o.at.pos.z - v.at.pos.z;
+            let (height, kind, jaw, inside, zsel, carries) = match *o.def.accessory.as_ref()? {
                 Accessory::Parallels { height, thickness, length, spacing } => {
                     let rails = Rails { thickness, length, along };
                     // The outer faces of its bars, and how far they reach past
@@ -90,65 +109,83 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan) 
                     let (lo, hi) = (across - half, across + half);
                     let deep = (jaws.0 - lo).max(hi - jaws.1);
                     let jaw = if deep > TOL && lo < jaws.1 && hi > jaws.0 { deep } else { 0.0 };
-                    (height, length, Kind::Bars { rails, spacing, along: own.is_some_and(|q| q.parallel_to(plan)) }, jaw, lo < jaws.1 && hi > jaws.0, true)
+                    let stands = lo < jaws.1 && hi > jaws.0;
+                    let inside = along.abs() < 0.5 * (p.width + length) && stands;
+                    // Under the vise, or over the part, they are not in it.
+                    let level = over > -p.base_height && over < p.jaw_height + (s.all.max.z - s.all.min.z);
+                    (height, Kind::Bars { rails, spacing, along: own.is_some_and(|q| q.parallel_to(plan)) }, jaw, inside && level, over, true)
                 }
                 Accessory::Block { length, width, height } => {
-                    let (own_plan, foot) = (own?, (around(0.0, length), around(0.0, width)));
+                    let foot = (around(0.0, length), around(0.0, width));
                     // #9674: the place of a block is read by its footprint, as
                     // the bars of a pair are read (#9447): the steel of a jaw
-                    // is where a block cannot stand. The place is read before
-                    // anything drops the block.
-                    let spans = foot_spans(o, foot, plan);
+                    // is where a block cannot stand. #9669 review: the spans
+                    // are the eight corners turned with the block, so a
+                    // rotated block is read by its real box, and the along-jaw
+                    // selection reads spans[0], not the centre and the nominal
+                    // length (BLOCKER 1). A tilted block stays in the reading
+                    // with no plan of its own (BLOCKER 2).
+                    let spans = block_spans(o, foot, height, plan);
                     let (lo, hi) = (spans[1].0, spans[1].1);
-                    let (deep_lo, deep_hi) = (jaws.0 - lo, hi - jaws.1);
-                    // The steel of a jaw goes jaw_body_depth behind its face:
-                    // a block past that stands beyond the vise, and no finding
-                    // of the vise names it.
-                    let in_steel = if deep_lo >= deep_hi {
-                        deep_lo > TOL && lo >= jaws.0 - p.jaw_body_depth
-                    } else {
-                        deep_hi > TOL && hi <= jaws.1 + p.jaw_body_depth
-                    };
+                    let (zbot, ztop) = (spans[2].0 - v.at.pos.z, spans[2].1 - v.at.pos.z);
+                    // #9721 pre-check, cause 1: the steel of a jaw is a finite
+                    // band jaw_body_depth deep behind its face, and the reading
+                    // is the overlap of the footprint with the band, clamped to
+                    // it: a block that only straddles the back face says how
+                    // far it stands in, not how far its far edge reaches.
+                    let into = |a: f64, b: f64| (b.min(hi) - a.max(lo)).max(0.0);
+                    let (deep_lo, deep_hi) = (into(jaws.0 - p.jaw_body_depth, jaws.0), into(jaws.1, jaws.1 + p.jaw_body_depth));
+                    // #9733: the selection asks whether the height range of the
+                    // block meets the vise, not where the range starts: a block
+                    // that stands on the table and reaches up into the vise is
+                    // in it; one that is fully under it carries nothing and
+                    // stays out.
+                    let meets = zbot < jaw_top && ztop > TOL;
+                    // The steel of the vise's own jaw is where a block cannot
+                    // stand, and it is only jaw_height high: a block above it
+                    // stands over the vise, not in it (#9721 pre-check, cause 3).
+                    let in_steel = (deep_lo > TOL || deep_hi > TOL) && zbot < p.jaw_height && ztop > TOL;
+                    let stands = lo < jaws.1 && hi > jaws.0;
+                    let inside = stands && spans[0].0 < 0.5 * p.width && spans[0.1] > -0.5 * p.width;
+                    let carries = own.is_some_and(|q| s.held.heights(&q, foot).is_some());
                     let jaw = if in_steel { deep_lo.max(deep_hi) } else { 0.0 };
-                    let carries = s.held.heights(&own_plan, foot).is_some();
-                    if !in_steel && !carries {
-                        return None;
-                    }
-                    let stands = in_steel || (lo < jaws.1 && hi > jaws.0);
-                    (height, length, Kind::Block { plan: own_plan, foot }, jaw, stands, carries)
+                    // #9721: the block stays in the reading while it meets the
+                    // vise in height and reaches a jaw steel band, the opening,
+                    // or stock over its footprint (#9674).
+                    let keep = inside && meets && (in_steel || stands || carries);
+                    (height, Kind::Block { plan: own, foot }, jaw, keep, zbot, carries)
                 }
                 _ => return None,
             };
-            let inside = stands && along.abs() < 0.5 * (p.width + length);
-            let over = o.at.pos.z - v.at.pos.z;
-            // Under the vise, or over the part, they are not in it.
-            let level = over > -p.base_height && over < p.jaw_height + (s.all.max.z - s.all.min.z);
-            (inside && level).then_some(Shim { steel: o, height, over, jaw, carries, kind })
+            inside.then_some(Shim { steel: o, height, over: zsel, jaw, carries, kind })
         })
         .collect()
 }
 
-/// The spans of a block's footprint in the plan of the vise, from the four
-/// corners of the box turned with it. Only an upright block reaches here: a
-/// tilted one has no plan, and `between` drops it (#9674).
-fn foot_spans(o: &Steel, foot: Foot, plan: &Plan) -> [Range; 2] {
-    let at = &o.at;
-    let mut out = [(f64::INFINITY, f64::NEG_INFINITY); 2];
-    for k in 0..4 {
-        let pick = |bit: i32, r: Range| if k & bit == 0 { r.0 } else { r.1 };
-        let corner = Point3::new(pick(1, foot.0), pick(2, foot.1), 0.0);
+/// The (along, across, Z) spans of a block's eight corners through its own
+/// rotation, in the plan `plan` (#9669). The selection of what stands between
+/// the jaws, the reading of its place and its height range share this one
+/// rule, so a rotated block that reaches the jaws is kept whichever of the
+/// three reads it, and a block that lies on its side is read by its real box.
+/// The pattern is `Soft::steel_box`'s.
+pub(super) fn block_spans(steel: &Steel, foot: Foot, height: f64, plan: &Plan) -> [Range; 3] {
+    let at = &steel.at;
+    let mut spans = [(f64::INFINITY, f64::NEG_INFINITY); 3];
+    for k in 0..8 {
+        let pick = |bit: i32, a: f64, b: f64| if k & bit == 0 { a } else { b };
+        let corner = Point3::new(pick(1, foot.0.0, foot.0.1), pick(2, foot.1.0, foot.1.1), pick(4, 0.0, height));
         let d = quat_rotate_point(at.rot, corner);
         let (along, across) = plan.local(at.pos.x + d.x, at.pos.y + d.y);
-        for (r, v) in out.iter_mut().zip([along, across]) {
+        for (r, v) in spans.iter_mut().zip([along, across, at.pos.z + d.z]) {
             *r = (r.0.min(v), r.1.max(v));
         }
     }
-    out
+    spans
 }
 
 /// The highest ones that carry the part: the part lies on these. A block that
 /// only stands in a jaw of the vise carries nothing, and it says nothing of
-/// the height at which the part lies (#9674).
+/// the height at which the part lies (#9674, #9721).
 pub(super) fn highest<'s, 'a>(all: &'s [Shim<'a>]) -> Vec<&'s Shim<'a>> {
     let top = all.iter().filter(|t| t.carries).map(|t| t.height).fold(0.0, f64::max);
     all.iter().filter(|t| t.carries && top - t.height <= TOL).collect()
