@@ -76,7 +76,9 @@ fn the_block_counts_on_the_two_sides_of_the_facet_limit() {
 /// The model of the stock changes after the stock took it, so the error of its mesh is not known.
 #[test]
 fn a_stock_of_unknown_fidelity_is_its_box_and_proves_no_plate() {
-    for (apart, known, unknown) in [(90.0, Some(R), Some(box_reach())), (10.0, None, Some(box_reach()))] {
+    // The corners of the prism nearest to X are 5 degrees from it, so its box is a little inside the box of the circle.
+    let boxed = Some((R * 5.0_f64.to_radians().cos() * std::f64::consts::SQRT_2 * 1e6).round() / 1e6);
+    for (apart, known, unknown) in [(90.0, Some(R), boxed), (10.0, None, boxed)] {
         let w = world(apart);
         let read = || reach(&points(&w, "Out", None, None).expect("the blocks"), apart);
         assert!(crate::model_fidelity::stock_fidelity_known(&w, None));

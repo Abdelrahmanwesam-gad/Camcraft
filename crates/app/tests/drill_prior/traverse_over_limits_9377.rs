@@ -25,7 +25,7 @@ fn a_start_on_the_top_of_a_block_is_held_from_the_rounding_of_the_post_on() {
         let lean = Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [0.0; 3] };
         let mut disc = disc_at(75.0, lean.frame().expect("frame").to_local(Point3::new(0.0, 0.0, 15.0)).y);
         if let OpParams::Circular { tilt, clearance_z, retract_z, top_z, bottom_z, .. } = &mut disc {
-            (*tilt, *clearance_z, *retract_z) = (Some(lean), Height::fixed(20.0 + higher + over), Some(Height::fixed(19.5)));
+            (*tilt, *clearance_z, *retract_z) = (Some(lean), Height::fixed(20.0 + higher + over), Some(Height::fixed(20.0)));
             (*top_z, *bottom_z) = (Height::fixed(19.0), Height::fixed(17.0));
         }
         d.add("Disc", "Short", SrcRef::Stock, disc);
@@ -34,6 +34,6 @@ fn a_start_on_the_top_of_a_block_is_held_from_the_rounding_of_the_post_on() {
         assert!(read.is_none_or(|top| (top - 20.0 - higher).abs() < 1e-6), "{what}: {read:?}");
         // The usual machine has no axis that tilts, so the post says something for each row.
         let why = verdict(&d, "Disc").1.expect_err(&what);
-        assert_eq!(why.contains("the stock top"), hit, "{what}: {why}");
+        assert_eq!(why.contains("under the stock top"), hit, "{what}: {why}");
     }
 }

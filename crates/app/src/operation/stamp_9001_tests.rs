@@ -234,7 +234,9 @@ fn a_path_from_before_thin_stock_was_read_is_out_of_date() {
         let copies = write_copies(&w, name, None, &crate::rest::places(&w, name), &mut now);
         write_shown(&w, name, None, (&face(11.0, None), &shown(&w, name, None)), copies, &mut now);
         assert_ne!(now.finish(), by_hand(&[before], &[]), "{name}: as before");
-        assert_ne!(now.finish(), by_hand(&[before, b"thin-stock-at-a-copy-9331"], &[]), "{name}: as on main");
+        // A member of the folder keeps the stamp of #9331.
+        let as_9331 = now.finish() == by_hand(&[before, b"thin-stock-at-a-copy-9331"], &[]);
+        assert_eq!(as_9331, name == "In", "{name}: the stamp of #9331");
         assert_eq!(now.finish(), by_hand(&[word, b"thin-stock-at-a-copy-9331"], proof), "{name}: nothing else moved");
     }
 }
