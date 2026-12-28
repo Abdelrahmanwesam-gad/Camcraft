@@ -6,7 +6,7 @@
 //! block_material), app::project (block_material_version), app::chip_pair.
 //! Provenance: our own tests.
 
-use camcraft_app::commands::{ActivateSetup, AddTool, CreateOperation, CreateSetup, DeleteEntity, EditOperationParams, GenerateOperation, History, SetSetupStockSource, SetStock, SetStockMaterial, SetWorkMaterial};
+use camcraft_app::commands::{ActivateSetup, AddTool, CreateOperation, CreateSetup, DeleteEntity, DeleteOperation, EditOperationParams, GenerateOperation, History, SetSetupStockSource, SetStock, SetStockMaterial, SetWorkMaterial};
 use camcraft_app::operation::{KindInfo, SrcRef, seed_for_tool, seed_params};
 use camcraft_app::setup_stock::StockSource;
 use camcraft_app::stock::StockShape;
@@ -93,15 +93,17 @@ impl Doc {
         stock_material::in_force(&self.w, Some(&name(setup)))
     }
 
-    /// The S and the F words of the program of `setup`, each one time, from a copy.
+    /// The S and the F words of the program of `setup`, each one time, from a copy with
+    /// the operation of that setup alone.
     fn words(&self, setup: usize) -> Vec<String> {
         let mut d = Self::open(&project::save_text(&self.w).expect("save"));
         d.on(setup);
         for (op, _) in model::named_entities(&d.w).into_iter().filter(|(_, e)| model::is_operation(&d.w, e)) {
-            d.h.execute(&d.w, GenerateOperation::new(&d.w, &op).expect("generate"));
-            let other = op != format!("Op{setup}");
-            d.h.execute(&d.w, EditOperationParams::with_suppressed(&d.w, &op, other).expect("the others are left out"));
+            if op != format!("Op{setup}") {
+                d.h.execute(&d.w, DeleteOperation::new(&d.w, &op).expect("delete"));
+            }
         }
+        d.h.execute(&d.w, GenerateOperation::new(&d.w, &format!("Op{setup}")).expect("generate"));
         let text = posting::post_setup_unwritten(&d.w).expect("the post").program;
         let mut out: Vec<String> = Vec::new();
         for word in text.split_whitespace().filter(|w| w.starts_with(['S', 'F']) && w[1..].starts_with(|c: char| c.is_ascii_digit())) {
@@ -202,12 +204,28 @@ fn a_block_goes_through_delete_make_again_undo_save_and_open() {
     assert_eq!((d.reads(1), d.reads(2), both(&d)), (STEEL, STEEL, (steel.clone(), steel.clone())), "the material of the document");
     d.material(1, STEEL);
     let again = Doc::open(&project::save_text(&d.w).expect("save"));
-    assert_eq!(both(&again), (steel.clone(), steel));
+    assert_eq!(both(&again), (steel.clone(), steel.clone()));
     // The delete, two times the active setup, the stock and the pick.
     for _ in 0..5 {
         d.h.undo(&d.w);
     }
     assert_eq!((d.reads(1), d.reads(2), both(&d)), (BRASS, BRASS, before));
+    for _ in 0..5 {
+        d.h.redo(&d.w);
+    }
+    assert_eq!((d.reads(1), d.reads(2), both(&d)), (STEEL, STEEL, (steel.clone(), steel)));
+}
+
+/// A path that was made for another feed is out of date.
+#[test]
+fn a_path_of_the_other_material_is_out_of_date() {
+    let mut d = Doc::with(2, None, BRASS);
+    d.material(1, STEEL);
+    d.h.execute(&d.w, GenerateOperation::new(&d.w, "Op2").expect("generate"));
+    let has_path = |d: &Doc| model::find_by_name(&d.w, "Op2").and_then(|e| model::operation_of(&d.w, &e)).is_some_and(|op| op.stamp.is_some());
+    assert!(has_path(&d));
+    d.source(2, StockSource::FromPrevious);
+    assert!(!has_path(&d));
 }
 
 /// A project of before in which the setup that takes over runs another material opens with it,
@@ -235,6 +253,10 @@ fn a_project_of_before_posts_the_same_program() {
         assert_eq!((d.reads(1), d.reads(2)), (first, first), "a pick of the same material counts");
         d.h.undo(&d.w);
         assert_eq!((d.reads(1), d.reads(2), d.words(2)), (first, own, before));
+        // Another way to one material: the setup goes to its own stock and takes the block again.
+        d.source(2, StockSource::Own);
+        d.source(2, StockSource::FromPrevious);
+        assert_eq!((d.reads(1), d.reads(2)), (first, first));
     }
 }
 
