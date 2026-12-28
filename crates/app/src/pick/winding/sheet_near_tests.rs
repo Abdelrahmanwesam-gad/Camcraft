@@ -37,3 +37,22 @@ fn thick_blocks_with_gaps_of_the_tolerance_are_closed() {
         in_each_pose(&format!("gaps {low} and {high}"), &facets, false);
     }
 }
+
+/// The place beside the wall is behind the last facet of the start, not at half of
+/// the way to the next facet. Here that half is in the gap of 0.00099 mm: no body is
+/// there, but the four walls at the end of the gap are walls of the start.
+#[test]
+fn the_place_beside_a_wall_is_behind_all_facets_at_the_start() {
+    let on = |low: f64, wide: f64, top: f64| block([-wide, -wide, low], [20.0 + wide, 20.0 + wide, top]);
+    let facets = [
+        block([0.0, 0.0, -10.0], [20.0, 20.0, 0.0]),
+        on(0.000_99, 1.0, 10.0),
+        on(0.000_99, 2.0, 11.0),
+        on(0.000_99, 3.0, 12.0),
+        on(0.000_99, 4.0, 13.0),
+        on(0.001_6, 5.0, 14.0),
+    ]
+    .concat();
+    assert!(!free(&facets));
+    in_each_pose("four walls 0.00099 mm over the wall", &facets, false);
+}

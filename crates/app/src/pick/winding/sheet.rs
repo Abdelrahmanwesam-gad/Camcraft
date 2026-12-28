@@ -20,6 +20,9 @@
 //! closed bodies is not called open, with one exception: at a place where a body
 //! is not thicker than the tolerance, its two walls are the two sides of a sheet.
 //!
+//! The count along one way is in `camcraft_geometry::geometry::closed_count`. Here
+//! are the places and the ways to ask, with the facets near a way (`ray_index`).
+//!
 //! Provenance: the crossing of a ray with a closed surface (Jordan-Brouwer
 //! separation; textbook point-in-polyhedron test, O'Rourke, "Computational
 //! Geometry in C", 1998, ch. 7). Our own code, no vendor material.
@@ -28,6 +31,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::open_edge::{Key, is_needle, key};
+use crate::geometry::closed_count::{Held, Meet, held_along, meet, parallel, square_to};
 use crate::geometry::{Point3, Triangle};
 use crate::pick::ray_index;
 
@@ -45,10 +49,6 @@ const SMALL: f64 = 4.0;
 
 /// The most parts of one side of a facet: the time for one facet has a limit.
 const MOST_PARTS: f64 = 32.0;
-
-/// Two facets with an angle below this between them are parallel (a sine). The
-/// rounding of an STL turns a facet of 1 mm by less.
-const PARALLEL: f64 = 1e-4;
 
 /// A place on a facet of `tris` that is a sheet: one that is free on its two
 /// sides if there is one, because it is under the gap. The facets are read from
@@ -122,59 +122,6 @@ fn along(o: Point3, d: Point3, k: f64) -> Point3 {
 /// The six axes.
 fn axes() -> impl Iterator<Item = Point3> {
     [1.0, -1.0].into_iter().flat_map(|v| [Point3::new(0.0, 0.0, v), Point3::new(v, 0.0, 0.0), Point3::new(0.0, v, 0.0)])
-}
-
-/// How many closed bodies can hold a place: `lo`, `lo + 2`, and so on to `hi`.
-/// No count is possible when `lo` is more than `hi`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Held {
-    lo: usize,
-    hi: usize,
-}
-
-impl Held {
-    /// The outside: no body is there.
-    const NONE: Self = Self { lo: 0, hi: 0 };
-
-    /// The counts behind a wall with `facets` facets at one place. Each facet is
-    /// the wall of one body, and that body starts there or ends there.
-    fn past(self, facets: usize) -> Self {
-        let lo = if facets < self.lo {
-            self.lo - facets
-        } else if facets > self.hi {
-            facets - self.hi
-        } else {
-            (facets - self.lo) % 2
-        };
-        Self { lo, hi: self.hi + facets }
-    }
-
-    /// The counts behind all of `walls`, from the one with the largest distance on.
-    /// Facets at one place are counted together only if they are parallel: counted
-    /// one by one they permit more, so a doubt here permits more too. A body that is
-    /// thicker than `tol` never has its two walls at one place.
-    fn past_all(self, mut walls: Vec<(f64, &Triangle)>, tol: f64) -> Self {
-        walls.sort_by(|(a, _), (b, _)| b.total_cmp(a));
-        let same = |(a, t): &(f64, &Triangle), (b, u): &(f64, &Triangle)| a - b <= tol && parallel(u, t.normal());
-        let mut held = self;
-        let mut rest = walls.as_slice();
-        while let Some(wall) = rest.first() {
-            let facets = rest.iter().take_while(|w| same(wall, w)).count().max(1);
-            held = held.past(facets);
-            rest = rest.get(facets..).unwrap_or_default();
-        }
-        held
-    }
-
-    /// The counts that are in the two. One of them is odd and the other is even
-    /// only when a way missed a facet, and then the two say nothing.
-    fn and(self, other: Self) -> Option<Self> {
-        (self.lo % 2 == other.lo % 2).then(|| Self { lo: self.lo.max(other.lo), hi: self.hi.min(other.hi) })
-    }
-
-    fn impossible(self) -> bool {
-        self.lo > self.hi
-    }
 }
 
 /// How a facet reads at one place.
@@ -264,19 +211,10 @@ impl Mesh {
         rest.iter().try_fold(*first, |held, one| held.and(*one))
     }
 
-    /// How many closed bodies can hold `o`, read from the outside along the way
-    /// `d` from `o`? `o` is on no facet. `None` if the way passes within `tol` of
-    /// an edge.
+    /// [`held_along`] with the facets of the mesh that are near the way.
     fn held_along(&self, o: Point3, d: Point3, tol: f64) -> Option<Held> {
-        let mut walls: Vec<(f64, &Triangle)> = Vec::new();
-        for (_, t) in ray_index::facets_near(&self.tris, o, d, 2.0 * tol) {
-            match meet(t, o, d, tol) {
-                Some(m) if m.near && m.hi > 0.0 => return None,
-                Some(m) if !m.near && m.at > 0.0 => walls.push((m.at, t)),
-                _ => {}
-            }
-        }
-        Some(Held::NONE.past_all(walls, self.tol))
+        let near = ray_index::facets_near(&self.tris, o, d, 2.0 * tol).map(|(_, t)| t);
+        held_along(near, o, d, tol, self.tol)
     }
 
     /// The distance from `o` along `d` that has no crossing; `None` if the way
@@ -293,66 +231,6 @@ impl Mesh {
             .map(|m| if m.near { m.lo.max(0.0) } else { m.at })
             .reduce(f64::min)
     }
-}
-
-/// Is `t` parallel to the facet with the unit normal `n`?
-fn parallel(t: &Triangle, n: Point3) -> bool {
-    let off = n.cross(t.normal());
-    off.dot(off) <= PARALLEL * PARALLEL
-}
-
-/// Two unit vectors square to the unit vector `d` and to each other.
-fn square_to(d: Point3) -> (Point3, Point3) {
-    let flat = if d.x.abs() < 0.6 { Point3::new(1.0, 0.0, 0.0) } else { Point3::new(0.0, 1.0, 0.0) };
-    let u = d.cross(flat);
-    let len = u.dot(u).sqrt();
-    let u = Point3::new(u.x / len, u.y / len, u.z / len);
-    (u, d.cross(u))
-}
-
-/// Where a line meets a facet, as distances along the line.
-struct Meet {
-    at: f64,
-    /// The first and the last corner of the facet.
-    lo: f64,
-    hi: f64,
-    /// The line passes within the tolerance of a side of the facet.
-    near: bool,
-}
-
-/// Does the line through `o` along the unit vector `d` cross `t`, or pass it
-/// within `tol`?
-fn meet(t: &Triangle, o: Point3, d: Point3, tol: f64) -> Option<Meet> {
-    let v = [t.a - o, t.b - o, t.c - o];
-    // Seen along the line: the line is the point 0, 0.
-    let (u, w) = square_to(d);
-    let near = holds_zero(v.map(|q| (q.dot(u), q.dot(w))), tol)?;
-    // The place on the line, kept between the corners: a steep facet that the
-    // line passes beside has its plane far off.
-    let ends = v.map(|q| q.dot(d));
-    let (lo, hi) = ends.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), a| (lo.min(*a), hi.max(*a)));
-    let plane = (v[1] - v[0]).cross(v[2] - v[0]);
-    let at = plane.dot(v[0]) / plane.dot(d);
-    let at = if at.is_finite() { at.max(lo).min(hi) } else { hi };
-    Some(Meet { at, lo, hi, near })
-}
-
-/// Is the point 0, 0 in the triangle `p`, or within `tol` of it? The answer says
-/// if it is within `tol` of a side.
-fn holds_zero(p: [(f64, f64); 3], tol: f64) -> Option<bool> {
-    let sides = [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])];
-    let turn = sides.map(|(a, b)| a.0 * b.1 - a.1 * b.0);
-    let within = turn.iter().all(|c| *c >= 0.0) || turn.iter().all(|c| *c <= 0.0);
-    // A triangle seen on its edge has no inside: only its sides count.
-    let near = sides.iter().any(|(a, b)| {
-        let e = (b.0 - a.0, b.1 - a.1);
-        let len2 = e.0 * e.0 + e.1 * e.1;
-        let k = if len2 > 0.0 { (-(a.0 * e.0 + a.1 * e.1) / len2).clamp(0.0, 1.0) } else { 0.0 };
-        let off = (a.0 + e.0 * k, a.1 + e.1 * k);
-        off.0 * off.0 + off.1 * off.1 <= tol * tol
-    });
-    let area = (p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[1].1 - p[0].1) * (p[2].0 - p[0].0);
-    (near || (within && area != 0.0)).then_some(near)
 }
 
 #[cfg(test)]

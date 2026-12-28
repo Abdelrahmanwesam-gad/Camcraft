@@ -49,9 +49,32 @@ the pre-read of PR #9529: two closed meshes read as open.)
 - Read the direction of the facets. The check does not read it on purpose: the
   simulation does not read it, and a facet that faces the wrong way is no gap.
 
-**Time.** About the same as with the old rule (release build, the same Mac): 9.4 s
-and 7.6 s before for `qa-q01-plate.obj` two times, 6.0 s and 6.1 s for
-`hole-work.obj` two times, 8.5 s and 7.8 s for a ball of 155 680 facets.
+**Where the code is.** The count along one way (`Held`, `held_along`) and the helpers
+that it needs are in `camcraft_geometry::geometry::closed_count`: they read triangles,
+points, counts and a tolerance only. `pick/winding/sheet.rs` in app has the places and
+the ways to ask. It finds the facets near a way with `ray_index`, which stays in app,
+and passes them in. So `camcraft-geometry` needs no index, and there is no new
+dependency between crates.
+
+**Time.** It is not the same for each stock. The three meshes that were read first
+took about as long as with the old rule (release build, the same Mac): 9.4 s and 7.6 s
+before for `qa-q01-plate.obj` two times, 6.0 s and 6.1 s for `hole-work.obj` two times,
+8.5 s and 7.8 s for a ball of 155 680 facets. Review 1 of PR #9529 read more meshes
+(release build, one thread, a host with much other load, so read the ratio):
+
+| Stock | Facets | Old rule | New rule |
+|---|---|---|---|
+| closed, two grids in contact | 38 400 | 1.9 s | 2.4 s |
+| closed, two grids in contact | 504 600 | 20.0 s | 23.8 s |
+| closed, two grids in contact | 998 784 | 34.3 s | 41.0 s |
+| closed, the same mesh two times | 504 600 | 92.6 s | 95.4 s |
+| closed, five blocks on a plate of 600 mm | 72 | 1.44 s | 2.87 s |
+| open, large facets | 1 968 | 10.95 s | 78.0 s |
+| open, large facets, found by the new rule only | 2 128 | 124 s | 179 s |
+
+So a closed stock takes up to about 2 times as long, and an open one up to about 7
+times: the scan does not stop at the first sheet, because it looks for a place that is
+free on its two sides. The answer is kept for each mesh content.
 
 **Known limits.**
 
