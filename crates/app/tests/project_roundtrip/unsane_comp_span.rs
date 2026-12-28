@@ -178,6 +178,12 @@ fn unsane_comp_spans_mark_operation_stale_and_refuse_post_after_load() {
 fn valid_comp_spans_roundtrip_cleanly_and_post_all_four_rings() {
     for comp in [Compensation::Control, Compensation::Wear] {
         let world = four_ring_contour_world(comp);
+        let before_text = cnc::serialize(&posting::stream_records(&world).expect("streams before"));
+        let before = engine::run(&fanuc_post(), &posting::machine_value(&world), &before_text)
+            .expect("fanuc post before");
+        assert!(before.warnings.is_empty(), "{comp:?}: {:?}", before.warnings);
+        assert_eq!(before.program.matches("G41 ").count(), 4, "{comp:?}: {}", before.program);
+
         let saved = project::save_text(&world).expect("save project");
 
         let reloaded = new_world();
@@ -189,10 +195,11 @@ fn valid_comp_spans_roundtrip_cleanly_and_post_all_four_rings() {
         let cache = model::toolpath_of(&reloaded, &op).expect("cache");
         assert_eq!(cache.path.comps.len(), 4);
 
-        let text = cnc::serialize(&posting::stream_records(&reloaded).expect("streams"));
-        let out = engine::run(&fanuc_post(), &posting::machine_value(&reloaded), &text)
-            .expect("fanuc post");
-        assert!(out.warnings.is_empty(), "{comp:?}: {:?}", out.warnings);
-        assert_eq!(out.program.matches("G41 ").count(), 4, "{comp:?}: {}", out.program);
+        let after_text = cnc::serialize(&posting::stream_records(&reloaded).expect("streams after"));
+        let after = engine::run(&fanuc_post(), &posting::machine_value(&reloaded), &after_text)
+            .expect("fanuc post after");
+        assert!(after.warnings.is_empty(), "{comp:?}: {:?}", after.warnings);
+        assert_eq!(after.program, before.program, "{comp:?}: program must match byte for byte");
+        assert_eq!(after.program.matches("G41 ").count(), 4, "{comp:?}: {}", after.program);
     }
 }

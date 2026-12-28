@@ -6,7 +6,7 @@
 //! and records a load note.
 //! Provenance: our own `.camproj` loader; no vendor material.
 
-use super::{CompSpanDto, CycleDto, PathDto, ToolpathCache};
+use super::{CompSpanDto, CycleDto, GenStamp, OperationDto, PathDto, ProjectError, ToolpathCache};
 use crate::cl::Toolpath;
 
 /// The loaded toolpath cache and an optional load note when invalid
@@ -14,6 +14,28 @@ use crate::cl::Toolpath;
 pub(super) struct LoadedCache {
     pub cache: ToolpathCache,
     pub note: Option<String>,
+}
+
+/// Decode and validate one operation's cached path and stamp. When load
+/// drops any invalid move-indexed record, clear the stamp to `None` and
+/// append the load note to `notes` (which `wire.rs` logs).
+pub(super) fn load_for_op(
+    odto: &OperationDto,
+    op_name: &str,
+    notes: &mut Vec<String>,
+) -> Result<(Option<ToolpathCache>, Option<GenStamp>), ProjectError> {
+    let Some(decoded) = super::cache_codec::decode_cache(odto, op_name)? else {
+        return Ok((None, odto.stamp.map(GenStamp)));
+    };
+    let loaded = load(&decoded, op_name);
+    let stamp = match loaded.note {
+        Some(note) => {
+            notes.push(note);
+            None
+        }
+        None => odto.stamp.map(GenStamp),
+    };
+    Ok((Some(loaded.cache), stamp))
 }
 
 /// Build a [`ToolpathCache`] from `dto`. If any move-indexed record
@@ -59,11 +81,6 @@ pub(super) fn load(dto: &PathDto, op_name: &str) -> LoadedCache {
         None
     } else {
         let what = dropped.join(", ");
-        tracing::warn!(
-            op = op_name,
-            dropped = %what,
-            "cached path records failed sanity check on load; operation marked stale"
-        );
         Some(format!(
             "operation '{op_name}': dropped invalid {what} on load; generate the operation again before posting"
         ))
@@ -72,5 +89,108 @@ pub(super) fn load(dto: &PathDto, op_name: &str) -> LoadedCache {
     LoadedCache {
         cache: ToolpathCache::new(path, dto.warnings.clone()),
         note,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::{MoveDto, MoveKindDto};
+    use serde_json::json;
+
+    fn one_feed_path() -> PathDto {
+        PathDto {
+            moves: vec![MoveDto {
+                kind: MoveKindDto::Feed,
+                from: [0.0, 0.0, 0.0],
+                to: [10.0, 0.0, 0.0],
+                feed: Some(500.0),
+                arc: None,
+                axis: None,
+                rotary: None,
+            }],
+            warnings: Vec::new(),
+            cycles: Vec::new(),
+            notes: Vec::new(),
+            comps: Vec::new(),
+            threads: Vec::new(),
+            probes: Vec::new(),
+            breaks: Vec::new(),
+            plasma: None,
+            skipped: 0,
+            lost: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn unsane_probe_touch_is_dropped_with_note() {
+        let mut dto = one_feed_path();
+        dto.probes.push(
+            serde_json::from_value(json!({
+                "index": 99,
+                "target": [10.0, 0.0, 0.0]
+            }))
+            .expect("probe dto"),
+        );
+        let loaded = load(&dto, "Probe1");
+        assert!(loaded.cache.path.probes.is_empty());
+        let note = loaded.note.expect("load note");
+        assert!(note.contains("Probe1") && note.contains("probing touches"), "{note}");
+    }
+
+    #[test]
+    fn unsane_thread_cycle_is_dropped_with_note() {
+        let mut dto = one_feed_path();
+        dto.threads.push(
+            serde_json::from_value(json!({
+                "start": [0.0, 0.0, 0.0],
+                "end": [0.0, 0.0, -10.0],
+                "major_diameter": 10.0,
+                "minor_diameter": 8.5,
+                "lead": 1.5,
+                "height": 0.75,
+                "first_depth": 0.25,
+                "min_depth": 0.1,
+                "finish_allowance": 0.05,
+                "infeed_angle": 29.5,
+                "spring_passes": 1,
+                "pull_out": 1.5,
+                "first": 99,
+                "last": 100
+            }))
+            .expect("thread dto"),
+        );
+        let loaded = load(&dto, "Thread1");
+        assert!(loaded.cache.path.threads.is_empty());
+        let note = loaded.note.expect("load note");
+        assert!(note.contains("Thread1") && note.contains("threading cycles"), "{note}");
+    }
+
+    #[test]
+    fn unsane_plasma_cut_is_dropped_with_note() {
+        let mut dto = one_feed_path();
+        dto.plasma = Some(
+            serde_json::from_value(json!({
+                "kerf": 1.2,
+                "control_comp": false,
+                "pierce_height": 3.0,
+                "cut_height": 1.5,
+                "pierce_delay": 0.5,
+                "auto_feed": false,
+                "reversed": false,
+                "edge_start": false,
+                "torches": [{
+                    "contour": 0,
+                    "role": "outer",
+                    "on": 99,
+                    "off": 100
+                }]
+            }))
+            .expect("plasma dto"),
+        );
+        let loaded = load(&dto, "Plasma1");
+        assert!(loaded.cache.path.plasma.is_none());
+        let note = loaded.note.expect("load note");
+        assert!(note.contains("Plasma1") && note.contains("plasma cut record"), "{note}");
     }
 }

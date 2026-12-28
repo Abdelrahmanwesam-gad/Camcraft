@@ -888,13 +888,8 @@ pub(super) fn check_and_apply(world: &World, mut file: ProjectFile) -> Result<Ve
                 let odto = dto
                     .operation
                     .ok_or_else(|| corrupt("operation entity without a definition"))?;
-                let decoded_cache = super::cache_codec::decode_cache(&odto, &dto.name)?;
-                let loaded_cache = decoded_cache.map(|c| super::cache_load::load(&c, &dto.name));
-                let stamp = if loaded_cache.as_ref().is_some_and(|l| l.note.is_some()) {
-                    None
-                } else {
-                    odto.stamp.map(GenStamp)
-                };
+                let (loaded_cache, stamp) =
+                    super::cache_load::load_for_op(&odto, &dto.name, &mut notes)?;
                 let src = match &odto.src {
                     SrcDto::Stock => SrcRef::Stock,
                     SrcDto::Entity { name } => SrcRef::Entity(name.clone()),
@@ -926,11 +921,8 @@ pub(super) fn check_and_apply(world: &World, mut file: ProjectFile) -> Result<Ve
                         setup_work_offset_probe: odto.setup_work_offset_probe,
                     });
                 }
-                if let Some(loaded) = loaded_cache {
-                    if let Some(note) = loaded.note {
-                        notes.push(note);
-                    }
-                    entity.entity_view(world).set(loaded.cache);
+                if let Some(cache) = loaded_cache {
+                    entity.entity_view(world).set(cache);
                 }
                 // #4480: the record of a failed generation.
                 if let Some(f) = &odto.failure {
