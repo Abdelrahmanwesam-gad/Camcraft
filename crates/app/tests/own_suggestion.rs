@@ -131,6 +131,8 @@ fn a_typed_plunge_feed_above_the_suggestion_comes_down_to_it() {
 fn save_in_the_tool_writes_the_tool_and_its_operations_follow() {
     let mut d = Doc::new(mine(), "2D Pocket", &["A", "B", "C"], STEEL);
     d.patch("C", json!({ "spindle_rpm": 3000.0, "feed": 400.0 }));
+    let warned = |name: &str| recipe::missing(&d.w, &d.op(name), &d.tool()).is_some();
+    assert_eq!((warned("B"), warned("C")), (true, false), "no advice beside a speed and a feed that the user typed");
     d.own("A");
     let (own, typed) = (d.runs("A"), d.runs("C"));
     d.save("A");
