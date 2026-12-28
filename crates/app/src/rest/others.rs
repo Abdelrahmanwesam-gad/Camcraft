@@ -56,8 +56,22 @@ pub(super) fn cut_ahead(p: &Placing, chain: &Chain, turns: &[Vec<CarryTurn>], ta
 /// # Errors
 /// As [`chain_of`].
 pub(crate) fn blocks_of_others_at(world: &World, name: &str, setup: Option<&str>) -> Result<Vec<(V, Proof)>, String> {
+    blocks_at(world, name, setup, false)
+}
+
+/// [`blocks_of_others_at`], and the other copies of `name` itself. A copy of its own shows a block as each other place does: it is no
+/// proof that the place is on the first one. The first traverse asks this (#9377): it can go over each block on the table.
+///
+/// # Errors
+/// As [`chain_of`].
+pub(crate) fn blocks_past_the_first(world: &World, name: &str, setup: Option<&str>) -> Result<Vec<(V, Proof)>, String> {
+    blocks_at(world, name, setup, true)
+}
+
+/// `own`: with the other copies of `name`.
+fn blocks_at(world: &World, name: &str, setup: Option<&str>, own: bool) -> Result<Vec<(V, Proof)>, String> {
     let p = Placing::of_each(world, name);
-    if p.no_others() {
+    if p.no_others() && !(own && p.own.iter().any(|(_, c)| !near(*c, [0.0; 3]))) {
         return Ok(Vec::new());
     }
     let chain = chain_of(world, name, setup, false)?;
@@ -68,11 +82,11 @@ pub(crate) fn blocks_of_others_at(world: &World, name: &str, setup: Option<&str>
         (false, true) => Proof::Uncut,
         (false, false) => Proof::Part,
     };
-    let (outside, on_own_box) = outside(world, &p, name, &chain);
+    let (outside, on_own_box) = outside(world, &p, name, &chain, own);
     let ahead = ahead.into_iter().map(|(v, first)| (v, proof(first)));
     let outside = outside.into_iter().map(|v| (v, proof(!chain.crosses())));
     let on_own_box = on_own_box.into_iter().filter(|_| cut_behind).map(|v| (v, Proof::OwnBox));
-    Ok(elsewhere(&p, ahead.chain(outside).chain(on_own_box).collect()))
+    Ok(elsewhere(&p, ahead.chain(outside).chain(on_own_box).collect(), own))
 }
 
 /// A setup before the chain has an operation, and its stock stays on the table up to the chain. A setup with its own stock in the same
@@ -98,15 +112,17 @@ fn cut_behind(world: &World, chain: &Chain) -> bool {
 /// so a later folder on one plate makes no operation out of date. For each other stock the reader has the proof. That box can be
 /// larger than the block that stands there, so the blocks behind it must agree (#9445).
 pub(super) fn shown_outside(world: &World, p: &Placing, name: &str, chain: &Chain) -> Vec<V> {
-    outside(world, p, name, chain).0
+    if p.no_others() {
+        return Vec::new();
+    }
+    let places = outside(world, p, name, chain, false).0;
+    elsewhere(p, places.into_iter().map(|v| (v, Proof::None)).collect(), false).into_iter().map(|(v, _)| v).collect()
 }
 
-/// [`shown_outside`], and the places that it leaves out because they are on the box of the setup's own.
-fn outside(world: &World, p: &Placing, name: &str, chain: &Chain) -> (Vec<V>, Vec<V>) {
+/// The places of [`shown_outside`], and the ones that it leaves out because they are on the box of the setup's own. Each one as it is
+/// shown, also twice and also where `name` is cut itself. `with_own`: with the copies of `name`, which need the same proof.
+fn outside(world: &World, p: &Placing, name: &str, chain: &Chain, with_own: bool) -> (Vec<V>, Vec<V>) {
     let none = (Vec::new(), Vec::new());
-    if p.no_others() {
-        return none;
-    }
     let order = crate::setup::operation_order(world);
     let setup_of = |op: &crate::schema::Operation| crate::setup::effective(world, op.setup.as_deref());
     let Some((at, op)) = order.iter().enumerate().find(|(_, (n, _))| n == name).and_then(|(i, (_, e))| Some((i, crate::model::operation_of(world, e)?))) else {
@@ -116,7 +132,7 @@ fn outside(world: &World, p: &Placing, name: &str, chain: &Chain) -> (Vec<V>, Ve
     let names = crate::setup::names(world);
     let number = |setup: Option<&str>| names.iter().position(|n| Some(n.as_str()) == setup);
     let start = number(crate::setup::effective(world, chain.origin()).as_deref());
-    let mut places = Vec::new();
+    let mut places: Vec<V> = p.own.iter().filter(|_| with_own).map(|(_, c)| *c).collect();
     // The operations of one setup stand together, so its way is asked one time.
     let mut way = (own.clone(), Some(Vec::new()));
     for (i, (n, e)) in order.iter().enumerate().filter(|(i, _)| *i != at) {
@@ -141,9 +157,8 @@ fn outside(world: &World, p: &Placing, name: &str, chain: &Chain) -> (Vec<V>, Ve
     // Two boxes that are not one stand at least one box apart along an axis. A turned setup can have its copies along Z of this one.
     let behind = super::BehindClip::of(world, name, own.as_deref());
     let on_the_first = |v: &V| behind.one_block(*v) && plate.is_some_and(|(lo, hi)| in_one_block(*v, [lo.x, hi.x, lo.y, hi.y]) && in_one_block([v[2], 0.0, 0.0], [lo.z, hi.z, 0.0, 1.0]));
-    let (on_own_box, places): (Vec<V>, Vec<V>) = places.into_iter().partition(on_the_first);
-    let each = |places: Vec<V>| elsewhere(p, places.into_iter().map(|v| (v, Proof::None)).collect()).into_iter().map(|(v, _)| v).collect();
-    (each(places), each(on_own_box))
+    let (on_own_box, places) = places.into_iter().partition(on_the_first);
+    (places, on_own_box)
 }
 
 /// The turns that the stock takes from setup `from` into the later setup `to`. None where it does not go there: a setup on the way has a
@@ -181,9 +196,9 @@ fn level(v: f64) -> f64 {
     if near([v, 0.0, 0.0], [0.0; 3]) { 0.0 } else { v }
 }
 
-/// Each of `places` one time, less the ones where the operation itself is cut.
-fn elsewhere(p: &Placing, mut places: Vec<(V, Proof)>) -> Vec<(V, Proof)> {
-    places.retain(|(v, _)| !near(*v, [0.0; 3]) && !p.own.iter().any(|(_, c)| near(*c, *v)));
+/// Each of `places` one time, less the first one and, without `own`, less the ones where the operation itself is cut.
+fn elsewhere(p: &Placing, mut places: Vec<(V, Proof)>, own: bool) -> Vec<(V, Proof)> {
+    places.retain(|(v, _)| !near(*v, [0.0; 3]) && (own || !p.own.iter().any(|(_, c)| near(*c, *v))));
     places.sort_by(|(a, _), (b, _)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     // Of two at one place, one proof is enough.
     places.dedup_by(|a, b| {

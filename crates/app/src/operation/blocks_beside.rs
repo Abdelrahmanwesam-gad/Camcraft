@@ -1,9 +1,10 @@
-//! #9377: the blocks that only another pattern folder shows, as the first traverse reads them: a folder ahead, a later one of the setup,
+//! #9377: the blocks past the first one that the pattern folders show, as the first traverse reads them: a folder ahead, a later one of the setup,
 //! or one of a later setup that carries the stock on (#9356). That rapid comes from an unknown X/Y, so it can go over each block on the
 //! table. In a turned setup, or along a tilted axis, such a block can stand higher than the first one. Its points then raise the stock
 //! top, and they ride the rotaries with the work.
 //!
-//! - A place counts, unless it is proved to be on the part of the first place. No proof is no credit.
+//! - A place counts, unless it is proved to be on the part of the first place. No proof is no credit. That holds for a copy of the
+//!   operation itself too: that it cuts there does not say on which block.
 //! - Where the blocks are uncut the proof is a point that is in the uncut stock and in its copy there: two blocks cannot be in one
 //!   place. After an earlier setup the parts can be narrower, so the proof is `OnePart::holds`. A setup with its own
 //!   stock in the same hold does not say what the setups before it cut, so there no place has a proof.
@@ -18,21 +19,21 @@ use flecs_ecs::prelude::World;
 
 use crate::geometry::{Point3, Triangle};
 use crate::operation::SrcRef;
-use crate::rest::{OnePart, Proof, blocks_of_others_at};
+use crate::rest::{OnePart, Proof, blocks_past_the_first};
 
 /// The most facets, over all the places, that are read one by one. Over it each block is the box round it, and no place has a proof.
 const MOST_FACETS: usize = 400_000;
 
-const UNREAD: &str = "cannot be read, so the height of a block of another pattern folder is not known";
+const UNREAD: &str = "cannot be read, so the height of the block at a second place is not known";
 
-/// The points of the stock of the setup, moved to each block that only another folder shows. No point of such a block is higher than the
+/// The points of the stock of the setup, moved to each block that a place past the first one shows. No point of such a block is higher than the
 /// highest of them, along any axis. Empty for a job with no such block. `carried` is the stock that `carried_stock::judged` puts in
 /// place of the setup's own one.
 ///
 /// # Errors
 /// The program ahead is refused, or the block that stands cannot be read, so the blocks are not known.
 pub(super) fn points(world: &World, op_name: &str, setup: Option<&str>, carried: Option<&(Vec<Triangle>, (Point3, Point3))>) -> Result<Vec<Point3>, String> {
-    let places = blocks_of_others_at(world, op_name, setup)?;
+    let places = blocks_past_the_first(world, op_name, setup)?;
     if places.is_empty() {
         return Ok(Vec::new());
     }
