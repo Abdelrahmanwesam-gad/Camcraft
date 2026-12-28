@@ -101,10 +101,9 @@ fn a_part_that_was_cut_is_one_part_where_it_reaches_the_copy() {
         (Cut::Narrow, Own, FromPrevious, false, second),
         (Cut::OneSide, FromPrevious, Own, false, None),
         (Cut::Narrow, FromPrevious, Own, false, second),
-        // Setup2 is turned over, and Setup3 is back in the first hold. After a block of its own, the one of Setup3 is new and uncut.
+        // Setup2 is turned over, and Setup3 is back in the first hold with its own stock. That is a new block, and it is uncut.
         (Cut::Narrow, Own, Own, true, None),
-        // The part of Setup1 goes through Setup2, and the way back from Setup3 does not get to the cut.
-        (Cut::OneSide, FromPrevious, Own, true, second),
+        (Cut::Narrow, FromPrevious, Own, true, None),
     ] {
         let what = format!("{cut:?}, Setup2 {two:?}, Setup3 {three:?}, turned {turned}");
         let mut d = Doc::new(30.0, None);
@@ -170,7 +169,9 @@ fn the_copies_on_one_plate_are_no_second_one_in_a_turned_setup() {
         let w = &d.world;
         d.history.execute(w, CreateSetup::new(w, Some("Setup3"), Some("Setup2")).expect("Setup3"));
         stock_from(&mut d, "Setup3", StockSource::FromPrevious);
-        let (d, top) = drilled_in(d, "Setup3", -90.0, 10.0, false);
+        let (mut d, top) = drilled_in(d, "Setup3", -90.0, 10.0, false);
+        // The block of copy 3 is new to the first cut.
+        ["Trim", "Slot", "Drill1"].into_iter().for_each(|op| d.generate(op));
         if hit {
             held("copy 3", &d, "Drill1", top + 40.002);
         } else {
