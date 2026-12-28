@@ -30,7 +30,7 @@ fn doc(carry: bool) -> (World, History) {
         h.execute(&w, ActivateSetup::new(&w, Some(setup)).expect("active"));
         h.execute(&w, SetStock::new(&w, StockShape::Box { dx: 60.0, dy: 60.0, dz: 20.0 }, Default::default()).expect("stock"));
         if carry && from.is_some() {
-            h.execute(&w, SetSetupStockSource::new(&w, setup, Some(StockSource::FromPrevious)).expect("carry"));
+            h.execute(&w, SetSetupStockSource::new(&w, setup, StockSource::FromPrevious).expect("carry"));
         }
         let mut p = seed_params(KindInfo::ALL.iter().position(|k| k.label == "2D Pocket").expect("kind"));
         seed_for_tool(&w, &mut p, &t);
@@ -81,7 +81,7 @@ fn a_setup_with_its_own_block_has_its_own_material() {
     }
     assert_eq!((materials(&w), stock_material::source_setup(&w, Some("Setup2")).as_deref()), ([STEEL, BRASS], Some("Setup2")));
     assert_eq!(runs(&w, "InSetup2"), (5800.0, 3000.0));
-    h.execute(&w, SetSetupStockSource::new(&w, "Setup2", Some(StockSource::FromPrevious)).expect("carry"));
+    h.execute(&w, SetSetupStockSource::new(&w, "Setup2", StockSource::FromPrevious).expect("carry"));
     assert_eq!((materials(&w), runs(&w, "InSetup2")), ([STEEL, STEEL], (1500.0, 120.0)));
     h.undo(&w);
     assert_eq!((materials(&w), runs(&w, "InSetup2")), ([STEEL, BRASS], (5800.0, 3000.0)));
