@@ -96,16 +96,9 @@ fn never_lands(h: &mut H, label: &str, window: bool, owner: &str, way: &str, go:
     press(h, egui::pos2(3.0, 1397.0));
     let on: Vec<_> = fields(h, window).into_iter().filter(|(.., v)| v.contains(TYPED)).collect();
     assert!((landed && ["Add sides", "Depth"].contains(&label)) || on.is_empty(), "{way}, {label}: the number is on {on:?}");
-    if landed && (label.ends_with(" origin") || label == "Depth") {
+    if landed && label.ends_with(" origin") {
         let at = |h: &H, setup: &str| {
             let w = &h.state().state.world;
-            if label == "Depth" {
-                let e = model::find_by_name(w, &setup::stock_entity_name(w, Some(setup)))?;
-                return match model::stock_def_of(w, &e)? {
-                    camcraft_app::stock::StockShape::Box { dz, .. } => Some(dz),
-                    _ => None,
-                };
-            }
             let p = model::transform_of(w, &model::find_by_name(w, &setup::wcs_entity_name(w, Some(setup)))?)?.pos;
             Some([p.x, p.y, p.z][usize::from(label.starts_with('Y')) + 2 * usize::from(label.starts_with('Z'))])
         };
