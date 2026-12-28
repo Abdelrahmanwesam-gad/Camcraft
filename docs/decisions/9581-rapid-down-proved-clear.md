@@ -9,7 +9,7 @@ the wall of a channel (0.45 mm deep with a mill of 20 mm).
 Now the footprint of the tool, less the gouge tolerance, is divided into squares
 (`verify/dive_proof.rs`). A square is proved when it is out of the footprint, when
 no facet of the raw stock is over the tip in it, when it is a cell of the sure
-grid that a cut lowered, or when one move takes all of it
+grid that a cut lowered, or when one move takes all of it, or all the metal in it
 (`stock_sim/sure_cover.rs`). Each other square is divided into four, down to 5
 micrometres or less. A square that is not proved there keeps the finding.
 
@@ -23,6 +23,10 @@ micrometres or less. A square that is not proved there keeps the finding.
   nose and a ball.
 - One stamp word (`stamp_9581.rs`): a stored path with a cut ahead, and with its
   lowest tip under the top of the stock, reads Stale one time.
+- **Saved examples.** 23 stamps in 13 example projects are renewed, and two pinned
+  stamps in one test. For each example the old stamp is the digest without this
+  salt, so nothing else changed. Each one generates again with the same moves and
+  the same findings.
 
 **Why.** The grid has one height for each cell, so 0.05 mm in the wall and 0.05 mm
 clear of it can give the same cells. Only the moves have the place of the wall.
