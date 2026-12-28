@@ -63,7 +63,10 @@ fn held(d: &Doc) -> Option<String> {
         return None;
     }
     let feed = |w: &Warning| matches!(w, Warning::ShankHit { at, .. } if tp.path.moves[*at].kind != MoveKind::Rapid);
-    assert!(tp.warnings.iter().all(feed), "{:?}", tp.warnings);
+    // The note that the cut is deeper than the flutes (#9285) comes first and explains such a finding. It never stands alone.
+    let explained = usize::from(matches!(tp.warnings[0], Warning::FluteShort { .. }));
+    let found = &tp.warnings[explained..];
+    assert!(!found.is_empty() && found.iter().all(feed), "{:?}", tp.warnings);
     Some(posted.expect_err("a named holder holds the post"))
 }
 
