@@ -26,12 +26,21 @@ fn bar() -> RoundBar {
 /// Whether the rapid after `cuts` is held in `bar`, with the outline of its mesh
 /// and the top of its mesh beside it.
 fn held(bar: RoundBar, cuts: &[(Point3, Point3)], rapid: (Point3, Point3)) -> bool {
-    held_as(bar, cuts, rapid, None)
+    held_as(bar, cuts, rapid, None, Turn::Before)
+}
+
+/// Where the tool goes from upright to its lean.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Turn {
+    /// Over the bar, so the rapid has one pose.
+    Before,
+    /// Along the rapid itself.
+    Along,
 }
 
 /// [`held`] with the tool leaning along `lean` in the rapid. A part in the bar, far
 /// under each rapid, lets the posed re-read clear a finding.
-fn held_as(bar: RoundBar, cuts: &[(Point3, Point3)], rapid: (Point3, Point3), lean: Option<[f64; 3]>) -> bool {
+fn held_as(bar: RoundBar, cuts: &[(Point3, Point3)], rapid: (Point3, Point3), lean: Option<[f64; 3]>, turn: Turn) -> bool {
     let part = crate::geometry::cube(Point3::new(55.0, -2.0, -10.0), Point3::new(65.0, 2.0, 0.0));
     let pts = [(0.0, -MESH), (120.0, -MESH), (120.0, MESH), (0.0, MESH)].map(|(x, y)| Point2::new(x, y));
     let outline = Region::new(vec![Loop::new(pts.to_vec()).expect("loop")]).expect("region");
@@ -50,6 +59,10 @@ fn held_as(bar: RoundBar, cuts: &[(Point3, Point3)], rapid: (Point3, Point3), le
         ..VerifyContext::default()
     };
     let mut moves: Vec<Move> = cuts.iter().map(|&(a, b)| Move::new(MoveKind::Feed, a, b, Some(500.0))).collect();
+    if turn == Turn::Before {
+        let over = |x: f64| Point3::new(x, rapid.0.y, 90.0);
+        moves.push(Move { axis: lean, ..Move::new(MoveKind::Rapid, over(rapid.0.x - 1.0), over(rapid.0.x), None) });
+    }
     let at = moves.len();
     moves.push(Move { axis: lean, ..Move::new(MoveKind::Rapid, rapid.0, rapid.1, None) });
     verify(&Toolpath { moves, ..Toolpath::default() }, &cx).contains(&Warning::RapidInStock { at })
@@ -132,7 +145,9 @@ fn a_posed_rapid_keeps_the_finding_of_the_true_bar() {
     let way = (Point3::new(52.3, -2.6, 49.77), Point3::new(67.9, -2.39, 49.77));
     let cuts = web_on_top(0.08);
     assert!(held(bar(), &cuts, way), "upright control");
-    assert!(held_as(bar(), &cuts, way, lean(30.0, 90.0)), "the posed rapid");
+    for turn in [Turn::Along, Turn::Before] {
+        assert!(held_as(bar(), &cuts, way, lean(30.0, 90.0), turn), "the posed rapid, turned {turn:?}");
+    }
 }
 
 /// The tip goes through the web at each lean, so each rapid is held.
@@ -145,14 +160,17 @@ fn a_thin_web_is_held_at_each_lean_of_the_tool() {
             for yaw in [0.0, 90.0, 200.0, 270.0] {
                 for k in 0..4 {
                     let off = -2.6 + f64::from(k) * 1.31;
-                    if !held_as(bar(), &cuts, (Point3::new(52.3, off, 49.77), Point3::new(67.9, off + 0.21, 49.77)), lean(deg, yaw)) {
-                        missed.push((w, deg, yaw, off));
+                    let way = (Point3::new(52.3, off, 49.77), Point3::new(67.9, off + 0.21, 49.77));
+                    for turn in [Turn::Along, Turn::Before] {
+                        if !held_as(bar(), &cuts, way, lean(deg, yaw), turn) {
+                            missed.push((w, deg, yaw, off, turn));
+                        }
                     }
                 }
             }
         }
     }
-    assert!(missed.is_empty(), "{} of 96 posed rapids through a web pass, first {:?}", missed.len(), missed.first());
+    assert!(missed.is_empty(), "{} of 192 posed rapids through a web pass, first {:?}", missed.len(), missed.first());
 }
 
 /// The upright reading holds each of these ways. The tool that leans off the metal
@@ -169,12 +187,14 @@ fn a_posed_rapid_is_held_only_where_the_tool_meets_the_bar() {
     ];
     for (name, cuts, way, off, over) in rows {
         assert!(held(bar(), cuts, way), "{name}: upright");
-        assert!(!held_as(bar(), cuts, way, lean(30.0, off)), "{name}: the tool leans off the metal");
-        assert!(held_as(bar(), cuts, way, lean(30.0, over)), "{name}: the tool leans over it");
+        assert!(!held_as(bar(), cuts, way, lean(30.0, off), Turn::Before), "{name}: the tool leans off the metal");
+        assert!(held_as(bar(), cuts, way, lean(30.0, over), Turn::Before), "{name}: the tool leans over it");
     }
     let under = along(51.0, -20.0);
     assert!(held(bar(), &[], under), "under the widest line: upright");
-    assert!(!held_as(bar(), &[], under, lean(30.0, 90.0)), "the air under the side of the bar is air");
+    assert!(!held_as(bar(), &[], under, lean(30.0, 90.0), Turn::Before), "the air under the side of the bar is air");
+    // A tool that turns along the way is still upright at the end of the bar.
+    assert!(held_as(bar(), &[], under, lean(30.0, 90.0), Turn::Along), "the turn along the rapid");
 }
 
 /// The second read holds no rapid over cut ground, and it ends within its limit of
