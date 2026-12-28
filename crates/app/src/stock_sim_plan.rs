@@ -142,7 +142,7 @@ pub(crate) fn plan_program_until_ungenerated(
 }
 
 /// The tools that the plan leaves out: they carve nothing in the column model.
-fn left_out(kind: crate::tools::ToolKind) -> bool {
+pub(crate) fn left_out(kind: crate::tools::ToolKind) -> bool {
     matches!(kind, crate::tools::ToolKind::Probe | crate::tools::ToolKind::Torch | crate::tools::ToolKind::Wire)
 }
 

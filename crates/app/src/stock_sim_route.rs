@@ -22,11 +22,9 @@
 #[path = "stock_sim_old_copy.rs"]
 mod old_copy;
 
-use std::collections::{HashMap, HashSet};
-
 use flecs_ecs::prelude::*;
 
-use crate::schema::{Name, Operation, ToolDef};
+use crate::schema::{Name, Operation, SetupDef, ToolDef};
 use crate::setup_stock::{self, StockSource};
 
 /// How a setup gets its stock from a setup before it.
@@ -119,21 +117,25 @@ fn between(world: &World, from: &str, name: &str) -> Option<Vec<String>> {
 /// setup starts from that stock. On each way to the first cut the block is the one that its
 /// carry starts on.
 pub(crate) fn block_setup(world: &World, name: &str) -> String {
-    let mut before = crate::setup::names(world);
-    before.truncate(before.iter().position(|n| n == name).unwrap_or(0));
-    if before.is_empty() || setup_stock::stored(world, name) == Some(StockSource::Own) {
+    let chain = picks(world);
+    let picked = |s: &str| chain.iter().find(|(n, _)| n == s).and_then(|(_, pick)| *pick);
+    let at = chain.iter().position(|(n, _)| n == name).unwrap_or(0);
+    if at == 0 || picked(name) == Some(StockSource::Own) {
         return name.to_owned();
     }
+    let states = |from: &str, to: &str| match picked(to) {
+        Some(pick) => pick == StockSource::Own,
+        None => match kind(world, from, to) {
+            Kind::NewBlock => true,
+            Kind::Clip => setup_stock::effective(world, to) == Some(StockSource::Own),
+            Kind::Carry => false,
+        },
+    };
     let mut to = name.to_owned();
-    for from in cut_in(world, before).into_iter().rev() {
+    for from in cut_in(world, &chain[..at]).into_iter().rev() {
         let mut way: Vec<String> = route(world, Some(&from), Some(&to)).into_iter().flatten().collect();
         way.insert(0, from);
-        let states = |step: &[String]| match kind(world, &step[0], &step[1]) {
-            Kind::NewBlock => true,
-            Kind::Clip => setup_stock::effective(world, &step[1]) == Some(StockSource::Own),
-            Kind::Carry => false,
-        };
-        if let Some(step) = way.windows(2).rev().find(|step| states(step)) {
+        if let Some(step) = way.windows(2).rev().find(|step| states(&step[0], &step[1])) {
             return step[1].clone();
         }
         to = way.swap_remove(0);
@@ -141,22 +143,31 @@ pub(crate) fn block_setup(world: &World, name: &str) -> String {
     crate::setup_stock_copy::stands_on(world, &to)
 }
 
+/// The setups in the order of the program, each with the stock source that the user picked.
+fn picks(world: &World) -> Vec<(String, Option<StockSource>)> {
+    let mut all = Vec::new();
+    world.each_entity::<(&Name, &SetupDef)>(|_, (n, d)| all.push((d.order, n.0.clone(), d.stock_source)));
+    all.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    all.into_iter().map(|(_, name, pick)| (name, pick)).collect()
+}
+
 /// The ones of `setups`, the first setups of the document, in which the program cuts.
-fn cut_in(world: &World, mut setups: Vec<String>) -> Vec<String> {
-    let mut tools = HashMap::new();
+fn cut_in(world: &World, setups: &[(String, Option<StockSource>)]) -> Vec<String> {
+    let mut idle = Vec::new();
     world.each_entity::<(&Name, &ToolDef)>(|_, (n, t)| {
-        tools.insert(n.0.clone(), t.tool.kind);
-    });
-    let mut cut: HashSet<String> = HashSet::new();
-    world.each_entity::<&Operation>(|_, op| {
-        // No setup is the first one.
-        let Some(at) = op.setup.as_ref().or(setups.first()).filter(|_| !op.suppressed) else { return };
-        if !cut.contains(at) && super::cut_by(op, tools.get(&op.tool).copied()) == super::Cut::Counted {
-            cut.insert(at.clone());
+        if super::left_out(t.tool.kind) {
+            idle.push((n.0.clone(), t.tool.kind));
         }
     });
-    setups.retain(|n| cut.contains(n));
-    setups
+    let mut cut = vec![false; setups.len()];
+    world.each_entity::<&Operation>(|_, op| {
+        // No setup is the first one.
+        let at = op.setup.as_ref().map_or(Some(0), |s| setups.iter().position(|(n, _)| n == s));
+        let Some(cut) = at.and_then(|i| cut.get_mut(i)).filter(|cut| !**cut && !op.suppressed) else { return };
+        let kind = idle.iter().find(|(n, _)| *n == op.tool).map(|(_, kind)| *kind);
+        *cut = super::cut_by(op, kind) == super::Cut::Counted;
+    });
+    setups.iter().zip(cut).filter(|(_, cut)| *cut).map(|((name, _), _)| name.clone()).collect()
 }
 
 #[cfg(test)]

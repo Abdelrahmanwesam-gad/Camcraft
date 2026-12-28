@@ -36,7 +36,8 @@ pub fn of_setup(world: &World, setup: Option<&str>) -> Option<WorkMaterial> {
 /// Does `setup` run its own material on a block that it takes over (`SetupDef::own_material`)?
 #[must_use]
 pub fn keeps_its_own(world: &World, setup: Option<&str>) -> bool {
-    crate::setup::effective(world, setup).and_then(|s| crate::setup::def_of(world, &s)).is_some_and(|d| d.own_material)
+    let e = crate::setup::effective(world, setup).and_then(|s| model::find_by_name(world, &s));
+    e.is_some_and(|e| e.entity_view(world).try_get::<&crate::schema::SetupDef>(|d| d.own_material) == Some(true))
 }
 
 /// The name of the stock that `setup` works on: the one of [`source_setup`].
