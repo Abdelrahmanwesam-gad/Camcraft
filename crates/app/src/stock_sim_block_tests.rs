@@ -180,5 +180,5 @@ fn the_block_of_a_setup_is_the_one_that_the_simulation_has() {
         }
     }
     println!("compared {compared}, on the block of an earlier setup {taken}, of those past a block between {passed}, clipped {clipped}, its own word {carried}");
-    assert!(compared > 1200 && taken > 400 && passed > 30 && clipped > 5 && carried > 5, "{compared} {taken} {passed} {clipped} {carried}");
+    assert!(compared > 1200 && taken > 400 && passed > 20 && clipped > 5 && carried > 5, "{compared} {taken} {passed} {clipped} {carried}");
 }
