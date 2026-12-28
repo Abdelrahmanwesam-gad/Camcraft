@@ -34,13 +34,12 @@ pub(super) fn stock_material_row(ui: &mut Ui, state: &mut State) {
     if kept.is_some() {
         idx = names.len();
     }
-    ui.horizontal(|ui| {
-        // #1119: the label names the combo.
-        let lab = ui.label("Workpiece material");
-        super::layout::named_by(ui, lab.id, |ui| combo_with_missing(ui, "stock.material", &mut idx, &names, kept));
-    })
-    .response
-    .on_hover_text("Picks each tool's cutting-data row for this setup's operations: the stock's material, else the document's, else the tool's Unknown row");
+    super::layout::prop_row_hint(
+        ui,
+        "Workpiece material",
+        "Picks each tool's cutting-data row for this setup's operations: the stock's material, else the document's, else the tool's Unknown row",
+        |ui| combo_with_missing(ui, "stock.material", &mut idx, &names, kept),
+    );
     // #9632: one block has one material, also for a setup that takes it over.
     if let Some(source) = source.filter(|s| Some(s) != active.as_ref()) {
         let words = if kept.is_some() {
@@ -49,7 +48,7 @@ pub(super) fn stock_material_row(ui: &mut Ui, state: &mut State) {
         } else {
             format!("The stock of {source}, which this setup takes over. A pick here is for both.")
         };
-        super::layout::hint(ui, &words);
+        super::layout::note(ui, &words);
     }
     let picked = idx.checked_sub(1).and_then(|i| WorkMaterial::ALL.get(i).copied());
     let picks = if kept.is_some() { idx < names.len() } else { picked != now };
