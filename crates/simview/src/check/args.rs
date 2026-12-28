@@ -33,6 +33,11 @@ USAGE:
                `center-cut` or `no-center-cut` (the tool has an edge at its centre, or has
                none; a `ball` tool has one). A straight plunge into material by a tool
                that states neither is not judged
+               the end of the cutter is one of `flat`, `ball`, `corner=<radius>` (a bull
+               nose) and `point=<angle>` (a drill: the angle of its point in degrees; it
+               has an edge at its centre). A tool that states no end is cut as a flat
+               end, which removes more stock than a drill point or a bull corner: a note
+               names each such tool that the program uses
     --post     the post's manifest gives the dialect, units, work offsets and kinds served
     --dialect  rs274, linuxcnc, fanuc, haas, tormach, grblhal, tinyg or carvera (overrides the post's)
     --machine  the machine file: travel limits and the machine model (its URDF model
@@ -80,6 +85,26 @@ pub struct ToolSpec {
     pub holder: Option<(f64, f64)>,
     /// The tool has an edge at its centre (#7967); `None`: not stated.
     pub center_cut: Option<bool>,
+    /// The T map states a flat end (`flat`, #9519): the end that a tool with no end word is cut with.
+    pub flat: bool,
+    /// The corner radius of a bull nose (`corner=`).
+    pub corner: Option<f64>,
+    /// The point angle of a drill, in degrees (`point=`); [`Self::cone`] is what cuts.
+    pub point: Option<f64>,
+}
+
+impl ToolSpec {
+    /// The cotangent of the half point angle of a drill: the cone that the stock engine cuts.
+    #[must_use]
+    pub fn cone(&self) -> Option<f64> {
+        self.point.map(|angle| 1.0 / (0.5 * angle).to_radians().tan())
+    }
+
+    /// Whether the end of the cutter is stated; a tool that states none is cut as a flat end.
+    #[must_use]
+    pub fn end_stated(&self) -> bool {
+        self.ball || self.flat || self.corner.is_some() || self.point.is_some()
+    }
 }
 
 /// The parsed command line.
@@ -266,6 +291,22 @@ fn band(word: &str, s: &str) -> Result<(f64, f64), String> {
     Ok((length(word, d)?, length(word, l)?))
 }
 
+/// The corner radius of the bull nose T`n`: under half the diameter `d`.
+fn corner(n: u32, d: f64, s: &str) -> Result<f64, String> {
+    let r = length("corner", s)?;
+    if r >= 0.5 * d {
+        return Err(format!("--tools: T{n}: the corner radius {s} is not under half the diameter (a ball end has the word ball)"));
+    }
+    Ok(r)
+}
+
+/// The point angle of the drill T`n`, in degrees.
+fn point(n: u32, s: &str) -> Result<f64, String> {
+    number("point", s)
+        .filter(|a| *a > 0.0 && *a < 180.0)
+        .ok_or_else(|| format!("--tools: T{n}: point must be an angle over 0 and under 180 degrees (a twist drill has 118), not {s:?}"))
+}
+
 /// `T1=6,T2=10:ball,...` into `out`. A tool stated two times refuses.
 fn tool_map(s: &str, out: &mut BTreeMap<u32, ToolSpec>) -> Result<(), String> {
     if s.to_ascii_lowercase().ends_with(".camtools") {
@@ -283,10 +324,12 @@ fn tool_map(s: &str, out: &mut BTreeMap<u32, ToolSpec>) -> Result<(), String> {
             .ok_or_else(|| format!("--tools: {t:?} is not a tool number such as T1"))?;
         let mut words = rest.split(':');
         let d = length(&format!("T{n} diameter"), words.next().unwrap_or_default())?;
-        let mut spec = ToolSpec { diameter: d, ball: false, probe: false, flute: None, shank: None, holder: None, center_cut: None };
+        let mut spec =
+            ToolSpec { diameter: d, ball: false, probe: false, flute: None, shank: None, holder: None, center_cut: None, flat: false, corner: None, point: None };
         for w in words {
             match w.split_once('=') {
                 None if w == "ball" => spec.ball = true,
+                None if w == "flat" => spec.flat = true,
                 None if w == "probe" => spec.probe = true,
                 None if w == "center-cut" || w == "no-center-cut" => {
                     if spec.center_cut.replace(w == "center-cut").is_some() {
@@ -296,10 +339,20 @@ fn tool_map(s: &str, out: &mut BTreeMap<u32, ToolSpec>) -> Result<(), String> {
                 Some(("flute", v)) => spec.flute = Some(length("flute", v)?),
                 Some(("shank", v)) => spec.shank = Some(band("shank", v)?),
                 Some(("holder", v)) => spec.holder = Some(band("holder", v)?),
-                _ => return Err(format!("--tools: T{n}: unknown word {w:?} (ball, probe, flute=, shank=, holder=, center-cut, no-center-cut)")),
+                Some(("corner", v)) => spec.corner = Some(corner(n, d, v)?),
+                Some(("point", v)) => spec.point = Some(point(n, v)?),
+                _ => {
+                    return Err(format!(
+                        "--tools: T{n}: unknown word {w:?} (flat, ball, corner=, point=, probe, flute=, shank=, holder=, center-cut, no-center-cut)"
+                    ));
+                }
             }
         }
-        if spec.ball {
+        if [spec.flat, spec.ball, spec.corner.is_some(), spec.point.is_some()].iter().filter(|stated| **stated).count() > 1 {
+            return Err(format!("--tools: T{n} states more than one end (flat, ball, corner=, point=): a cutter has one"));
+        }
+        // A ball end and a drill point have an edge at the centre.
+        if spec.ball || spec.point.is_some() {
             spec.center_cut.get_or_insert(true);
         }
         if out.insert(n, spec).is_some() {
