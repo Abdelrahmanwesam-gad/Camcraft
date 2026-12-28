@@ -88,3 +88,34 @@ fn a_press_and_release_in_one_frame_on_a_header_keeps_the_number() {
     h.run_steps(8);
     kept(&h, steps, "header by one frame");
 }
+
+/// Every number and text field of the setup page (all groups and all their
+/// "Advanced" parts open): while it has the caret, the page has registered it
+/// with the typed-first rule, as the operation page does.
+#[test]
+fn every_field_of_the_setup_page_is_registered_while_it_has_the_caret() {
+    let mut h = setups();
+    target(&mut h, UiTarget::Stock);
+    h.state_mut().state.setup_groups.all = true;
+    h.state_mut().state.setup_groups.all_more = true;
+    h.run_steps(4);
+    let count = fields(&h, false).len();
+    assert!(count > 8, "the page has its fields: {count}");
+    let mut wrong = Vec::new();
+    for i in 0..count {
+        let all = fields(&h, false);
+        let Some((rect, label, _)) = all.get(i).cloned() else { break };
+        press(&mut h, rect.center());
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.run_steps(1);
+        h.event(egui::Event::Text(TYPED.into()));
+        h.run_steps(2);
+        let st = &h.state().state.op_page;
+        let focused = h.ctx.memory(|m| m.focused()).is_some();
+        if focused && !st.typing_here {
+            wrong.push(format!("{label} ({i})"));
+        }
+        press(&mut h, egui::pos2(3.0, 1397.0));
+    }
+    assert!(wrong.is_empty(), "not registered: {wrong:?}");
+}
