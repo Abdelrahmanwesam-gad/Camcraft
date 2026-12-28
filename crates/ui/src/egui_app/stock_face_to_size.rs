@@ -9,7 +9,7 @@
 
 use egui::{RichText, Ui};
 
-use camcraft_app::commands::FaceToSizeSpec;
+use camcraft_app::commands::{FaceToSizeSpec, face_to_size_feeds};
 use camcraft_app::model;
 
 use crate::state::{CommandKind, State};
@@ -65,8 +65,8 @@ fn first_draft(state: &State, tools: &[String]) -> FaceToSizeSpec {
         0.5,
         stepover,
         true,
-        1200.0,
-        300.0,
+        None, // The feeds of the tool, until the user types one (#9636).
+        None,
     )
 }
 
@@ -137,15 +137,22 @@ pub(super) fn group_body(ui: &mut Ui, state: &mut State) {
         ui.checkbox(&mut climb, "Climb cut");
         d.spec.set_climb(climb);
         ui.end_row();
+        // A feed that the user did not type shows, and stays, that of the tool.
+        let (shown, _) = face_to_size_feeds(&state.world, &d.spec).unwrap_or_default();
         ui.label("Feed");
-        let mut feed = d.spec.feed();
+        let mut feed = shown;
         num_feed_named(ui, u, &mut feed, "Feed");
-        d.spec.set_feed(feed);
+        if feed != shown {
+            d.spec.set_feed(feed);
+        }
         ui.end_row();
         ui.label("Plunge feed");
-        let mut plunge_feed = d.spec.plunge_feed();
+        let (_, shown) = face_to_size_feeds(&state.world, &d.spec).unwrap_or_default();
+        let mut plunge_feed = shown;
         num_feed_named(ui, u, &mut plunge_feed, "Plunge feed");
-        d.spec.set_plunge_feed(plunge_feed);
+        if plunge_feed != shown {
+            d.spec.set_plunge_feed(plunge_feed);
+        }
         ui.end_row();
     });
     d.spec.set_stock(set_stock.then_some(d.size));

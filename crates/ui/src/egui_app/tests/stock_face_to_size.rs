@@ -57,19 +57,20 @@ fn add_face_to_size_writes_the_drafts_passes_and_feeds_into_their_own_fields() {
         .and_then(|t| camcraft_app::model::tool_of(&st.world, &t))
         .expect("the Face's tool");
     // The draft: 0.5 mm per pass, 70 % of the tool as the stepover, and
-    // the feeds 1200 and 300 mm/min.
+    // #9636: the feed of the tool, a quarter of it to plunge.
     let stepover_draft = (tool.diameter * 0.7 * 100.0).round() / 100.0;
     let OpParams::Face { stepdown, stepover, feed, plunge_feed, .. } = op.params else {
         panic!("a Face: {:?}", op.params);
     };
-    let drafted = [0.5, stepover_draft, 1200.0, 300.0];
+    let quarter = (0.25 * tool.feed).floor();
+    let drafted = [0.5, stepover_draft, tool.feed, quarter];
     for (i, a) in drafted.iter().enumerate() {
         assert!(drafted[i + 1..].iter().all(|b| (a - b).abs() > 1e-9), "the four draft values differ: {drafted:?}");
     }
     assert_eq!(stepdown, Some(0.5), "the depth per pass");
     assert_eq!(stepover, stepover_draft, "the stepover");
-    assert_eq!(feed, 1200.0, "the cutting feed");
-    assert_eq!(plunge_feed, 300.0, "the plunge feed");
+    assert_eq!(feed, tool.feed, "the cutting feed");
+    assert_eq!(plunge_feed, quarter, "the plunge feed");
 }
 
 #[test]
@@ -123,4 +124,52 @@ fn a_refused_face_to_size_names_the_number_and_adds_nothing() {
     st.drain_actions();
     assert!(st.status.contains("below the top Z"), "{}", st.status);
     assert_eq!(st.history.done_len(), before, "nothing entered the history");
+}
+
+fn field(h: &Harness<'static, ShellUi>, label: &str) -> String {
+    h.get_by_role_and_label(egui::accesskit::Role::SpinButton, label).value().unwrap_or_default()
+}
+
+/// #9636: the group shows the feeds of the tool that it names. A feed that the user
+/// types stays with another tool, and the other one follows.
+#[test]
+fn a_typed_feed_stays_and_the_other_one_follows_the_tool() {
+    let mut h = stock_page();
+    let st = &mut h.state_mut().state;
+    let slow = camcraft_app::tools::catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").map(|(_, t)| t).expect("catalog");
+    // By name it is the first tool of the list.
+    let slow = camcraft_app::tools::Tool { rpm: 4000.0, feed: 400.0, cutting: Vec::new(), ..slow };
+    st.pending.push_back(CommandKind::AddTool { name: "A-SLOW".into(), tool: slow.clone() });
+    st.pending.push_back(CommandKind::AddTool { name: "A-SLOWER".into(), tool: camcraft_app::tools::Tool { feed: 200.0, ..slow } });
+    h.run_steps(2);
+    h.get_by_label("Facing tool").scroll_to_me();
+    h.run();
+    let pick = |h: &mut Harness<'static, ShellUi>, tool: &str| {
+        h.get_by_label("Facing tool").click();
+        h.run_steps(2);
+        h.get_by_role_and_label(egui::accesskit::Role::Button, tool).click();
+        h.run_steps(2);
+    };
+    pick(&mut h, "A-SLOW");
+    assert!(field(&h, "Feed").starts_with("400") && field(&h, "Plunge feed").starts_with("100"), "{} {}", field(&h, "Feed"), field(&h, "Plunge feed"));
+    h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Feed").click();
+    h.run();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Feed").type_text("350");
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert!(field(&h, "Plunge feed").starts_with("87"), "{}", field(&h, "Plunge feed"));
+    pick(&mut h, "A-SLOWER");
+    assert!(field(&h, "Feed").starts_with("350") && field(&h, "Plunge feed").starts_with("50"), "{} {}", field(&h, "Feed"), field(&h, "Plunge feed"));
+    h.get_by_label(APPLY).scroll_to_me();
+    h.run();
+    h.get_by_label(APPLY).click();
+    h.run_steps(3);
+    let st = &h.state().state;
+    let e = camcraft_app::model::find_by_name(&st.world, "Face to size").unwrap_or_else(|| panic!("{}", st.status));
+    let op = camcraft_app::model::operation_of(&st.world, &e).expect("an operation");
+    let OpParams::Face { feed, plunge_feed, .. } = op.params else { panic!("a Face: {:?}", op.params) };
+    assert_eq!((op.tool.as_str(), feed, plunge_feed), ("A-SLOWER", 350.0, 50.0), "what the group showed");
 }
