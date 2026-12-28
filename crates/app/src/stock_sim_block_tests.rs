@@ -12,8 +12,10 @@ use crate::commands::{ActivateSetup, AddTool, AlignPartToSetup, CreateOperation,
 use crate::operation::{KindInfo, SrcRef, seed_params};
 use crate::setup_stock::{self, StockSource};
 use crate::stock::StockShape;
+use crate::stock_material;
 use crate::stock_sim::Planned;
 use crate::stock_sim::carry::{Entry, entry, walk};
+use crate::tools::WorkMaterial;
 
 thread_local! {
     /// The questions to [`route`]: the setup where the stock is, and the next one.
@@ -146,6 +148,13 @@ fn the_block_of_a_setup_is_the_one_that_the_simulation_has() {
     let (mut dice, mut compared, mut taken, mut passed) = (Dice(9632), 0, 0, 0);
     for round in 0..400 {
         let (world, cuts) = chain(&mut dice);
+        let words = [None, Some(WorkMaterial::MildSteel), Some(WorkMaterial::Brass)];
+        for name in crate::setup::names(&world) {
+            stock_material::land(&world, &crate::setup::stock_entity_name(&world, Some(&name)), words[dice.roll(3)]);
+        }
+        for (name, material) in stock_material::in_force_each(&world) {
+            assert_eq!(material, stock_material::in_force(&world, Some(&name)), "round {round}, {name}");
+        }
         for name in &cuts {
             let Some(has) = walked(&world, name, &cuts) else { continue };
             let of = crate::setup::names(&world);

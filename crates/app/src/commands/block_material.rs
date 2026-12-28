@@ -18,7 +18,7 @@ use flecs_ecs::prelude::*;
 
 use super::Command;
 use crate::operation::OpParams;
-use crate::schema::{Operation, ToolDef};
+use crate::schema::Operation;
 use crate::tools::{Tool, WorkMaterial};
 use crate::{cutting, cutting_rows, model, posting, stock_material};
 
@@ -155,24 +155,15 @@ fn entry(links: &mut crate::links::Links) -> impl Iterator<Item = (&'static str,
     [("ramp entry feed", &mut a.ramp_feed), ("entry plunge feed", &mut a.plunge_feed)].into_iter().filter(|(_, v)| **v > 0.0)
 }
 
-/// Each operation with a tool, and where it stands.
-fn stands(world: &World) -> HashMap<Entity, (Operation, Stood)> {
-    let mut ops = Vec::new();
-    world.each_entity::<&Operation>(|e, op| ops.push((*e, op.clone())));
-    let mut tools: HashMap<String, Tool> = HashMap::new();
-    world.each_entity::<(&crate::schema::Name, &ToolDef)>(|_, (n, t)| {
-        if ops.iter().any(|(_, op)| op.tool == n.0) {
-            tools.insert(n.0.clone(), t.tool.clone());
-        }
+/// The material in force for each operation.
+fn materials(world: &World) -> HashMap<Entity, Option<WorkMaterial>> {
+    let setups = stock_material::in_force_each(world);
+    let (document, first) = (cutting::material_of(world), setups.first().map_or_else(|| stock_material::in_force(world, None), |s| s.1));
+    let mut out = HashMap::new();
+    world.each_entity::<&Operation>(|e, op| {
+        let of = |s: &String| setups.iter().find(|(n, _)| n == s).map_or(document, |(_, m)| *m);
+        out.insert(*e, op.setup.as_ref().map_or(first, of));
     });
-    let mut setups: HashMap<Option<String>, Option<WorkMaterial>> = HashMap::new();
-    let mut out = HashMap::with_capacity(ops.len());
-    for (e, op) in ops {
-        let Some(tool) = tools.get(&op.tool) else { continue };
-        let material = *setups.entry(op.setup.clone()).or_insert_with_key(|setup| stock_material::in_force(world, setup.as_deref()));
-        let stood = Stood::at(&op, tool, material);
-        out.insert(e, (op, stood));
-    }
     out
 }
 
@@ -184,15 +175,33 @@ struct WithNumbers {
 
 /// Apply `command`; what is returned undoes and redoes it with the numbers of the operations.
 pub(super) fn apply(world: &World, command: impl Command + 'static) -> Box<dyn Command> {
-    let before = stands(world);
+    let before = materials(world);
     command.apply(world);
+    let mut changed: Vec<String> = materials(world)
+        .into_iter()
+        .filter(|(e, now)| before.get(e).is_some_and(|was| was != now))
+        .filter_map(|(e, _)| model::name_of(world, &e))
+        .collect();
+    changed.sort();
     let command: Box<dyn Command> = Box::new(command);
+    if changed.is_empty() {
+        return command;
+    }
+    // Few commands get here, so only they pay for the numbers of before: back and again, as undo
+    // and redo do.
+    let read = |name: &String| {
+        let op = model::find_by_name(world, name).and_then(|e| model::operation_of(world, &e))?;
+        Some((Stood::of(world, &op)?, op))
+    };
+    command.invert(world);
+    let stood: Vec<_> = changed.iter().map(read).collect();
+    command.apply(world);
     let document = cutting::material_of(world);
     let mut ops = Vec::new();
-    for (e, (now, to)) in stands(world) {
-        let Some((was, from)) = before.get(&e).filter(|(_, from)| from.material != to.material) else { continue };
-        let (Some(name), Some(tool)) = (model::name_of(world, &e), tool(world, &now.tool)) else { continue };
-        if let Some(params) = lower(&was.params, &now.params, &tool, (*from, to), document) {
+    for (name, was) in changed.into_iter().zip(stood) {
+        let (Some((from, was)), Some((to, now))) = (was, read(&name)) else { continue };
+        let Some(tool) = tool(world, &now.tool) else { continue };
+        if let Some(params) = lower(&was.params, &now.params, &tool, (from, to), document) {
             let next = Operation { params, stamp: None, ..now.clone() };
             ops.push((name, now, next));
         }

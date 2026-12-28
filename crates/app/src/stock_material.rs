@@ -87,6 +87,24 @@ pub fn in_force(world: &World, setup: Option<&str>) -> Option<WorkMaterial> {
     of_setup(world, setup).or_else(|| crate::cutting::material_of(world))
 }
 
+/// [`in_force`] for each setup, read in one pass.
+pub(crate) fn in_force_each(world: &World) -> Vec<(String, Option<WorkMaterial>)> {
+    use crate::stock_sim::route;
+    let (chain, document) = (route::picks(world), crate::cutting::material_of(world));
+    let (mut stocks, mut words) = (vec![(String::new(), false); chain.len()], Vec::new());
+    world.each_entity::<(&crate::schema::Name, &crate::schema::SetupDef)>(|_, (n, d)| {
+        if let Some(i) = chain.iter().position(|(name, _)| *name == n.0) {
+            stocks[i] = (d.stock.clone(), d.own_material);
+        }
+    });
+    world.each_entity::<(&crate::schema::Name, &StockMaterial)>(|_, (n, m)| words.push((n.0.clone(), m.0)));
+    let word = |stock: &str| words.iter().find(|(name, _)| name == stock).map(|(_, m)| *m);
+    let blocks = route::block_setups(world, &chain);
+    let of = |i: usize| word(&stocks[if stocks[i].1 { i } else { blocks[i] }].0).or(document);
+    let each: Vec<_> = (0..chain.len()).map(of).collect();
+    chain.into_iter().map(|(name, _)| name).zip(each).collect()
+}
+
 /// #8143: the material in force for a setup, in words for a read-only
 /// line: the material and where it comes from ("Mild steel (stock of
 /// Setup1)", "Brass (document)", or that none is stated).
