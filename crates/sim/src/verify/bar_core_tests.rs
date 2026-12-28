@@ -193,8 +193,10 @@ fn a_posed_rapid_is_held_only_where_the_tool_meets_the_bar() {
     let under = along(51.0, -20.0);
     assert!(held(bar(), &[], under), "under the widest line: upright");
     assert!(!held_as(bar(), &[], under, lean(30.0, 90.0), Turn::Before), "the air under the side of the bar is air");
-    // A tool that turns along the way is still upright at the end of the bar.
-    assert!(held_as(bar(), &[], under, lean(30.0, 90.0), Turn::Along), "the turn along the rapid");
+    // A tool that turns along the way is still upright at the end of the bar. The first move of a path has
+    // no pose before it, so an upright one in the air comes first.
+    let air = [(Point3::new(-20.0, 200.0, 90.0), Point3::new(-10.0, 200.0, 90.0))];
+    assert!(held_as(bar(), &air, under, lean(30.0, 90.0), Turn::Along), "the turn along the rapid");
 }
 
 /// The second read holds no rapid over cut ground, and it ends within its limit of
