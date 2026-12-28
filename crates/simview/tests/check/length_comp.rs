@@ -59,7 +59,7 @@ fn named(body: &str) -> Vec<String> {
 fn run(name: &str, body: &str, flags: &[&str]) -> (Option<i32>, String) {
     let nc = tmp(&format!("length-{name}.nc"), body);
     let (post, mch) = (at("assets/posts/fanuc.cps"), tree_mch());
-    let mut args = vec![nc.as_str(), "--post", &post, "--machine", &mch, "--stock", STOCK, "--tools", TOOLS, "--wcs", "G54=0,0,50", "--start", "-30,0,100"];
+    let mut args = vec![nc.as_str(), "--post", &post, "--machine", &mch, "--stock", STOCK, "--tools", TOOLS, "--wcs", "G54=0,0,50", "--start", "-30,0,100", "--no-fixture"];
     args.extend_from_slice(flags);
     let o = check(&args);
     (o.status.code(), text(&o))
