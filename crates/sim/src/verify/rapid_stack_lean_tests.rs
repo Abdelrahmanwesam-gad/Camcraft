@@ -188,6 +188,50 @@ fn a_held_pose_and_a_turn_are_read() {
     assert_eq!(judged(vec![start, hop(36.0, lean(50.0))], &tool(50.0), Mode::Boundary, None), hit(1), "between two leans");
 }
 
+/// A swing at a standstill whose pose turns in both letters. Over ground that
+/// the program ahead cut to Z 5 it is clean. A block that only the poses
+/// between the two ends reach is named.
+#[test]
+fn a_turn_in_two_letters_reads_the_stock() {
+    let (s, c) = 60.0f64.to_radians().sin_cos();
+    let at = (0.0, 0.0, 24.0);
+    let swing = || vec![go(MoveKind::Rapid, at, at, Some([-s, 0.0, c])), go(MoveKind::Rapid, at, at, Some([0.0, -s, c]))];
+    let named = |g: &Dexel| alone(swing(), &tool(20.0), Mode::Boundary, Some(g));
+    assert_eq!(named(&grid(|p| p.x > -11.0 || p.y > -11.0)), hit(1), "a block under the turn");
+    assert_eq!(named(&grid(|_| true)), vec![], "only air under the swing");
+}
+
+/// No step of a turn is over [`STEP`], whichever letters it turns in: only a
+/// walk at its count cap is too coarse to read.
+#[test]
+fn each_step_of_a_turn_is_short_enough_to_read() {
+    use crate::cl::{ArcMove, ArcPlane, angles_to_axis};
+    let leans = [[0.0, -60.0], [60.0, 0.0], [-75.0, 20.0], [80.0, 85.0], [30.0, -90.0], [-5.0, 40.0]];
+    let axis = |l: [f64; 2]| angles_to_axis([l[0], l[1], 0.0]).expect("axis");
+    let still = hop(31.0, None);
+    let still = Move { to: still.from, ..still };
+    let round = go(MoveKind::Rapid, (10.0, 0.0, 40.0), (-10.0, 0.0, 45.0), None);
+    let round = Move { arc: Some(ArcMove { center: Point2::new(0.0, 0.0), ccw: true, plane: ArcPlane::Xy }), ..round };
+    for (from, to) in leans.iter().flat_map(|a| leans.iter().map(move |b| (*a, *b))).filter(|(a, b)| a != b) {
+        for m in [still, hop(31.0, None), round] {
+            let (at, widest) = places(&m, (Some(axis(from)), Some(axis(to))), 37.0, 0.01).expect("places");
+            assert!(widest <= STEP + 1e-6, "{from:?} to {to:?}: a step of {widest} mm in {} places", at.len());
+        }
+    }
+}
+
+/// From B 100 to B -100 the letters go through the upright, but a machine can go
+/// the short way, under the tip. The rim of the holder is 0.25 mm over the block
+/// at both ends (61.3 + 37 cos 100 - 25 sin 100) and 5.7 mm in it on the short way.
+#[test]
+fn a_turn_that_can_go_two_ways_round_stays_named() {
+    let at = |z: f64| (0.0, 0.0, z);
+    let b = |deg: f64| Some([deg.to_radians().sin(), 0.0, deg.to_radians().cos()]);
+    let swing = |z: f64| vec![go(MoveKind::Rapid, at(z), at(z), b(100.0)), go(MoveKind::Rapid, at(z), at(z), b(-100.0))];
+    assert_eq!(alone(swing(61.3), &tool(50.0), Mode::Boundary, None), hit(1));
+    assert_eq!(alone(swing(80.0), &tool(50.0), Mode::Boundary, None), vec![], "clear each way");
+}
+
 /// Down through the block is a hit in any direction. A run back up the tool's
 /// own axis is clear here: the far end of the holder starts over the block.
 #[test]

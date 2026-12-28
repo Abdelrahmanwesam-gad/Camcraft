@@ -47,7 +47,7 @@ use super::tilt_band;
 use super::types::{Mode, VerifyContext, Warning};
 use super::upright::is_upright;
 
-use crate::cl::{normalize_axis, Move, MoveKind, Toolpath};
+use crate::cl::{axis_to_angles, normalize_axis, Move, MoveKind, Toolpath};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
@@ -56,7 +56,8 @@ mod lattice;
 use lattice::{cell_tops, Lattice, Points};
 
 /// The most travel at the stack's far end between two poses, mm:
-/// [`midpose`]'s own interval. A wider one is a walk at its count cap.
+/// [`midpose`]'s own interval. A wider one is a walk at its count cap, or a turn
+/// that can go two ways round.
 const STEP: f64 = 0.5;
 /// The ladder that the overhang planes are rounded up to, mm
 /// ([`super::rapids_posed`]'s).
@@ -125,7 +126,11 @@ fn places(m: &Move, pose: (Pose, Pose), reach: f64, chord_tol: f64) -> Option<(V
     if !reach.is_finite() {
         return None;
     }
-    let ivs = midpose::intervals(m, a, b, reach, chord_tol);
+    // B more than 180 degrees apart: the letters do not say which way round the machine
+    // goes (#8085). Such a turn keeps the steps of the straight angle: too wide to read.
+    let long_way = (axis_to_angles(b)[1] - axis_to_angles(a)[1]).abs() > 180.0;
+    let walk = if long_way { midpose::intervals } else { midpose::even_intervals };
+    let ivs = walk(m, a, b, reach, chord_tol);
     let mut out: Vec<At> = Vec::with_capacity(ivs.len() + 1);
     let mut widest = 0.0f64;
     for iv in &ivs {
@@ -212,8 +217,8 @@ fn read(m: &Move, pose: (Pose, Pose), bands: &[Band], cx: &VerifyContext) -> Rea
         };
     }
     let Some((at, widest)) = places(m, pose, reach, cx.gouge_tol) else { return Reading::Unread };
-    // A walk at its count cap: between two of its poses the stack can come
-    // lower by that much, so only a rapid that is clear by more is clear.
+    // A walk at its count cap, or the long way round: between two of its poses the
+    // stack can come lower by that much, so only a rapid that is clear by more is clear.
     let coarse = widest > STEP + 1e-6;
     let top = if coarse { top + widest } else { top };
     match low_bands(bands, &at, excess, top) {

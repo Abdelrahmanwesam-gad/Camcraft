@@ -19,8 +19,15 @@
   own axis goes back through the place where the stack stood, but the far end of
   the holder goes into new space. There the law reads that new space alone: each
   far end, drawn out by the length of the run.
-- Each multi-axis operation that is not a rotary one is stale one time
-  (`stamp_9056`). The five-axis example is rebuilt: its NC file is the same.
+- A turn of the pose is cut by the travel of its letters
+  (`midpose::even_intervals`), so no step is over 0.5 mm at the far end of the
+  stack. "Can not be read" is left for a walk at its count cap. A turn with B more
+  than 180 degrees apart keeps the steps of the straight angle, and so its
+  refusal: the letters do not say which way round the machine goes (#8085).
+- Each operation that can lean its tool, and whose rapids the law reads, is stale
+  one time (`stamp_9056`): each multi-axis operation that is not a rotary one, and
+  each 3D Finish with a holder tilt. A 3D Finish without one keeps its stamp. The
+  five-axis example is rebuilt: its NC file is the same.
 
 **Why.** Law (d) stands down where the tip is at or over the stock top. The rim
 of a leaning holder stands under the tip: 8.2 mm in the issue's first row. A band
@@ -43,6 +50,14 @@ column under a lean. Law (c) does the same.
 - The shadow of the facets by cell, as law (d6) reads it: a cell that the edge of
   the block goes through is then stock in full, and a rapid was refused where this
   path cut the block down to its edge.
+- The steps of a turn from the straight angle between its poses, as the first
+  reviewed head had them: a turn in two letters is longer and uneven, so one step
+  of 0.56 mm was taken for a walk at its count cap, and a swing over air was
+  refused.
+- The even steps in each law that reads a turn (`midpose::intervals`): the
+  verdicts of the other laws would move, and this change is about law (d7).
+- A salt by the section of the kind alone: a 3D Finish is in the 3D section, but
+  its holder tilt leans the tool. A saved path that the law refuses then posted.
 - A salt that asks for the lowest rim: the poses are in the path, not in the
   parameters.
 
