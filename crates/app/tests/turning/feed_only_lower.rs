@@ -70,6 +70,17 @@ fn an_insert_there_and_back_does_not_raise_a_typed_feed() {
     }
 }
 
+/// The feeds of a slow insert, 4 and 2 mm/min, are F0 at S6000.
+#[test]
+fn a_start_value_that_would_be_f0_with_the_new_insert_becomes_its_own() {
+    let (world, mut h, _) = facing(&json!({}), stated(200.0, 0.02));
+    assert_eq!(feeds(&world), (4.0, 2.0));
+    let fast = Tool { rpm: 6000.0, feed: 600.0, turning: None, ..insert(&world) };
+    h.execute(&world, AddTool::new(&world, "FAST", fast).expect("second insert"));
+    swap(&world, &mut h, "FAST");
+    assert_eq!(feeds(&world), (600.0, 300.0));
+}
+
 #[test]
 fn another_material_does_not_raise_a_typed_plunge_feed() {
     let (world, mut h, _) = facing(&json!({}), |t| {
