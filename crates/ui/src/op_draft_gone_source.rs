@@ -5,7 +5,7 @@
 //! Provenance: our own page law. The hole centres are by hand.
 
 use camcraft_app::commands::turn_places::Lost;
-use camcraft_app::commands::{DeleteEntity, SetStock};
+use camcraft_app::commands::{DeleteEntity, EditOperationLinks, SetStock};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::operation::{OpParams, OpType, SrcRef};
 use camcraft_app::schema::Location;
@@ -13,7 +13,8 @@ use camcraft_app::stock::StockShape;
 
 use super::live;
 use super::new_source::{A, frames, job, note, places, plate, post};
-use super::two_bodies::{go, lay};
+use super::turn_doors::agent;
+use super::two_bodies::{go, lay, two};
 use crate::state::State;
 
 fn holes(st: &mut State, at: &[(f64, f64)]) {
@@ -98,4 +99,43 @@ fn a_hole_is_lost_with_its_plate() {
             assert!(nc.starts_with("STOP"), "{gone}: {nc}");
         }
     }
+}
+
+/// The setup turns both plates: a list over both goes along as one. And a page
+/// without a hole has nothing to lose when one plate moves.
+#[test]
+fn a_list_over_two_plates_turns_with_the_setup() {
+    let mut st = job(OpType::Drill, plate(A, (0.0, 40.0)));
+    st.op_ui.set_src(&SrcRef::Stock);
+    frames(&mut st, 1);
+    holes(&mut st, &[(15.0, 3.0), (15.0, 43.0)]);
+    let before = places(&st.op_ui.params);
+    agent(&mut st, "turn_part", serde_json::json!({ "setup": "Setup1", "deg": [0.0, 0.0, 180.0] }));
+    frames(&mut st, 1);
+    let after = places(&st.op_ui.params);
+    assert_eq!((after.len(), after[0].1 - after[1].1), (2, before[1].1 - before[0].1), "{after:?} {}", *st.status);
+    apply(&mut st);
+    assert!(!dropped(&st), "{:?}", note(&st));
+
+    let mut st = job(OpType::Drill, plate(A, (0.0, 40.0)));
+    st.op_ui.set_src(&SrcRef::Stock);
+    frames(&mut st, 1);
+    holes(&mut st, &[]);
+    go(&mut st, "A", lay((4.0, 0.0), 0));
+    frames(&mut st, 1);
+    assert!(!st.status.contains("could not follow") && places(&st.op_ui.params).is_empty(), "{}", *st.status);
+}
+
+/// A slot in the middle of a block, farther from each edge than Generate takes a
+/// start. Another door makes the Source smaller, to that block: the slot is on it.
+#[test]
+fn a_slot_inside_a_block_lies_on_it() {
+    let mut st = two(OpType::Slot);
+    let OpParams::Slot { a, b, .. } = &mut st.op_ui.params else { panic!("a slot") };
+    (*a, *b) = (Point2::new(-10.0, 0.0), Point2::new(10.0, 0.0));
+    frames(&mut st, 1);
+    st.execute_edit(EditOperationLinks::new(&st.world, "Cut", None, Some(SrcRef::Entity("Plate".into()))).unwrap());
+    apply(&mut st);
+    assert_eq!(places(&live(&st, "Cut").params), [(-10.0, 0.0), (10.0, 0.0)], "{}", *st.status);
+    assert!(!note(&st).iter().any(|n| Lost::NOTES.contains(&n.as_str())), "{:?}", note(&st));
 }

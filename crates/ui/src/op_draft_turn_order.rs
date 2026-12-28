@@ -44,7 +44,7 @@ fn a_hidden_page_lands_once_and_brings_no_hole_back() {
     keep_the_right_hole(&mut st);
     (st.properties_shown, st.panels_open.properties) = (false, false);
     agent_half_turn(&mut st);
-    crate::actions::target(&mut st, UiTarget::Setups);
+    crate::actions::target(&mut st, UiTarget::SetupNode("Setup1".into(), crate::state::SetupPage::Settings));
     for drain in 0..3 {
         st.drain_actions();
         one_hole(&live(&st, "Cut").params, -15.0, -3.0, 137.0, &format!("stored, drain {drain}"));
@@ -60,7 +60,7 @@ fn a_page_that_was_left_is_a_mirror_when_its_edits_land() {
     st.run(half_turn());
     open(&mut st, "Cut");
     keep_the_right_hole(&mut st);
-    crate::actions::target(&mut st, UiTarget::Setups);
+    crate::actions::target(&mut st, UiTarget::SetupNode("Setup1".into(), crate::state::SetupPage::Settings));
     st.park_left_page();
     st.run(CommandKind::Undo);
     for drain in 0..3 {
@@ -200,7 +200,7 @@ fn a_loss_on_a_page_that_was_left_is_said_beside_what_was_applied() {
     // No hole of the part is here.
     holes[0].xy.x += 2.0;
     *plunge_feed = 137.0;
-    crate::actions::target(&mut st, UiTarget::Setups);
+    crate::actions::target(&mut st, UiTarget::SetupNode("Setup1".into(), crate::state::SetupPage::Settings));
     st.park_left_page();
     st.run(CommandKind::Undo);
     st.drain_actions();

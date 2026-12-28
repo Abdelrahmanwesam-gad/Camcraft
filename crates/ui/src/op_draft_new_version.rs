@@ -134,7 +134,7 @@ fn a_lost_place_makes_the_post_wait_until_the_user_says_so() {
         match way {
             "generate" => {}
             "apply" => st.apply_operation_params("Cut"),
-            "leave" => crate::actions::target(&mut st, crate::state::UiTarget::Setups),
+            "leave" => crate::actions::target(&mut st, crate::state::UiTarget::SetupNode("Setup1".into(), crate::state::SetupPage::Settings)),
             _ => st.discard_page_edits(),
         }
         st.drain_actions();

@@ -334,10 +334,9 @@ pub(super) mod new_source;
 mod new_source_doors;
 #[path = "op_draft_new_version.rs"]
 mod new_version;
-#[path = "op_draft_other_source.rs"]
-mod other_source;
-#[path = "op_draft_gone_source.rs"]
-mod gone_source;
+#[path = "op_draft_other_source.rs"] mod other_source;
+#[path = "op_draft_subject.rs"] mod subject;
+#[path = "op_draft_gone_source.rs"] mod gone_source;
 #[path = "op_draft_two_bodies.rs"]
 mod two_bodies;
 #[path = "op_draft_turn_doors.rs"]

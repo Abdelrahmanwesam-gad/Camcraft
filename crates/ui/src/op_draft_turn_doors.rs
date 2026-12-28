@@ -183,7 +183,7 @@ fn posted(mut st: State, door: Door, quarters: i32, edit: impl Fn(&mut OpParams,
     assert!(st.has_page_edits());
     match door {
         Door::SetupPage => {
-            crate::actions::target(&mut st, UiTarget::Setups);
+            crate::actions::target(&mut st, UiTarget::SetupNode("Setup1".into(), crate::state::SetupPage::Settings));
             st.pending.push_back(turn());
         }
         Door::Undo => st.pending.push_back(CommandKind::Undo),

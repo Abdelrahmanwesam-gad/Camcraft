@@ -298,7 +298,7 @@ fn a_refused_page_does_not_turn_twice() {
     holes.remove(0);
     *plunge_feed = -1.0;
     // The user leaves the page, and the turn goes back before the edits land.
-    crate::actions::target(&mut st, crate::state::UiTarget::Setups);
+    crate::actions::target(&mut st, crate::state::UiTarget::SetupNode("Setup1".into(), crate::state::SetupPage::Settings));
     st.park_left_page();
     st.run(CommandKind::Undo);
     st.drain_actions();
