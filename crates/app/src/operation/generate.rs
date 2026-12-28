@@ -1212,10 +1212,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 lk = pp.links;
             }
             let mut path = pocket(&pp)?;
-            if let Some(m) = ls.carry_need_linked(&relieved_region, &mut path, (pp.links.approach.plunge_height, pp.clearance_z), &mut verify_prior) {
+            if let Some(m) = ls.carry_need(&relieved_region, &path, &mut verify_prior) {
                 pp.links.approach.material_top = Some(m);
-                (path, pp.links.approach.retract_links) = ls.planned_over((m, stock_top_z), (super::top_stock::nose(&tool), verify_prior.get()), |old| { pp.links.approach.retract_links = old; pocket(&pp) })?; // #8946
                 lk = pp.links;
+                path = pocket(&pp)?;
             }
             super::predrilled_typed::say(&mut path, hole_notes, &pp.links.approach, yaw_now);
             // #1449: a typed hole that ends above the deepest cut.
@@ -1409,10 +1409,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let raw = pp.links.approach.stock_top;
             if rest.is_none() && *method == machining2d::AdaptiveMethod::Spiral && let Some(p) = ls.reread(&mut verify_prior, &mut lv, raw, &path, |st, _| { pp.links.approach.stock_top = st; adaptive(&pp) }, |p| p)? { lk = pp.links; path = p; }
             pp.links.approach.stock_top = lk.approach.stock_top;
-            if let Some(m) = ls.carry_need_linked(&relieved_region, &mut path, (pp.links.approach.plunge_height, pp.clearance_z), &mut verify_prior) {
+            if let Some(m) = ls.carry_need(&relieved_region, &path, &mut verify_prior) {
                 pp.links.approach.material_top = Some(m);
-                (path, pp.links.approach.retract_links) = ls.planned_over((m, stock_top_z), (super::top_stock::nose(&tool), verify_prior.get()), |old| { pp.links.approach.retract_links = old; adaptive(&pp) })?; // #8946
                 lk = pp.links;
+                path = adaptive(&pp)?;
             }
             path.notes.extend(lv);
             // #1446 / #3355 / #3696: name ignored pass-start and entry choices.
@@ -1516,10 +1516,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let raw = pp.links.approach.stock_top;
             if let Some(p) = ls.reread(&mut verify_prior, &mut lv, raw, &path, |st, _| { pp.links.approach.stock_top = st; cut(&pp) }, |p| p)? { lk = pp.links; path = p; }
             pp.links.approach.stock_top = lk.approach.stock_top;
-            if let Some(m) = ls.carry_need_linked(&relieved_region, &mut path, (pp.links.approach.plunge_height, pp.clearance_z), &mut verify_prior) {
+            if let Some(m) = ls.carry_need(&relieved_region, &path, &mut verify_prior) {
                 pp.links.approach.material_top = Some(m);
-                (path, pp.links.approach.retract_links) = ls.planned_over((m, stock_top_z), (super::top_stock::nose(&tool), verify_prior.get()), |old| { pp.links.approach.retract_links = old; cut(&pp) })?; // #8946
                 lk = pp.links;
+                path = cut(&pp)?;
             }
             path.notes.extend(lv);
             relief_zones = zones;
@@ -3613,10 +3613,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let raw = cp.links.approach.stock_top;
             if cp.pass_start == machining2d::PassStart::Auto && let Some(p) = ls.reread(&mut verify_prior, &mut lv, raw, &path, |st, _| { cp.links.approach.stock_top = st; machining2d::circular_picked(&region, &cp, &seat) }, |p| p)? { lk = cp.links; path = p; }
             cp.links.approach.stock_top = lk.approach.stock_top;
-            if let Some(m) = ls.carry_need_linked(&region, &mut path, (cp.links.approach.plunge_height, cp.clearance_z), &mut verify_prior) {
+            if let Some(m) = ls.carry_need(&region, &path, &mut verify_prior) {
                 cp.links.approach.material_top = Some(m);
-                (path, cp.links.approach.retract_links) = ls.planned_over((m, stock_top_z), (super::top_stock::nose(&tool), verify_prior.get()), |old| { cp.links.approach.retract_links = old; machining2d::circular_picked(&region, &cp, &seat) })?; // #8946
                 lk = cp.links;
+                path = machining2d::circular_picked(&region, &cp, &seat)?;
             }
             path.notes.extend(lv);
             (region, path)

@@ -51,7 +51,6 @@ pub mod load;
 pub mod finishing3d;
 pub mod machining2d;
 pub mod machining3d;
-pub mod open_column;
 pub mod plunge_law;
 pub mod plasma;
 // #1883: the 2D sheet kernel shared by plasma, wire EDM and waterjet.

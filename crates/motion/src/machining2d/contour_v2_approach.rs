@@ -49,7 +49,6 @@ pub(super) fn setting(a: &Approach) -> Option<&'static str> {
         tool_flute: _,
         material_top: _,
         stay_down_closed: _,
-        retract_links: _,
     } = *a;
     let set = [
         (lead_out != d.lead_out, "lead-out shape"),

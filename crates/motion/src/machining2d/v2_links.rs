@@ -43,7 +43,6 @@ pub(super) fn supported_approach(links: &Links) -> Result<(), &'static str> {
     a.stock_top = d.stock_top;
     a.material_top = d.material_top;
     a.stay_down_closed = d.stay_down_closed;
-    a.retract_links = d.retract_links;
     // The level ladder reads this one (`equal_steps::cut_levels_for`).
     a.equal_steps = d.equal_steps;
     if a != d {

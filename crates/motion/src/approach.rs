@@ -234,13 +234,6 @@ pub struct Approach {
     /// the link as `Clearance`. `false` - every other op - keeps the level
     /// link as stated.
     pub stay_down_closed: bool,
-    /// #8946: the links stay on the retract plane under the carried stock
-    /// ([`Self::material_top`]), as before that change. Not a saved
-    /// parameter: the application sets it where the plan with the links
-    /// over the stock is refused or has a new axial feed into solid, so an
-    /// operation that was made is still made as it was, and the post judges
-    /// its rapids as before. `false`: the links cross over the stock.
-    pub retract_links: bool,
 }
 
 /// The note prefix of a non-centre-cutting fallback.
