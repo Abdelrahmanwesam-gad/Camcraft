@@ -62,14 +62,15 @@ fn add_face_to_size_writes_the_drafts_passes_and_feeds_into_their_own_fields() {
     let OpParams::Face { stepdown, stepover, feed, plunge_feed, .. } = op.params else {
         panic!("a Face: {:?}", op.params);
     };
-    let quarter = (0.25 * tool.feed).floor();
-    let drafted = [0.5, stepover_draft, tool.feed, quarter];
+    let its = tool.feed.min(1200.0);
+    let quarter = (0.25 * its).floor();
+    let drafted = [0.5, stepover_draft, its, quarter];
     for (i, a) in drafted.iter().enumerate() {
         assert!(drafted[i + 1..].iter().all(|b| (a - b).abs() > 1e-9), "the four draft values differ: {drafted:?}");
     }
     assert_eq!(stepdown, Some(0.5), "the depth per pass");
     assert_eq!(stepover, stepover_draft, "the stepover");
-    assert_eq!(feed, tool.feed, "the cutting feed");
+    assert_eq!(feed, its, "the cutting feed");
     assert_eq!(plunge_feed, quarter, "the plunge feed");
 }
 

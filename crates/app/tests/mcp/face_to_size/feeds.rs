@@ -102,6 +102,17 @@ fn face_to_size_without_feeds_posts_those_of_its_tool_for_the_material_of_the_st
     }
 }
 
+/// The catalog mill states F3000. A face to size had F1200 and F300 before, and has them still.
+#[test]
+fn a_faster_tool_does_not_raise_the_feeds_that_nobody_gave() {
+    let mut c = Client::new();
+    c.ok("add_tool", json!({ "catalog": CUTTER }));
+    assert_eq!(posted(&mut c, "fast", &json!({})), ["S5800", "F300.", "F1200."]);
+    let mut c = Client::new();
+    c.ok("add_tool", json!({ "catalog": CUTTER }));
+    assert_eq!(posted(&mut c, "fast-given", &json!({ "feed": 2500.0 })), ["S5800", "F300.", "F2500."]);
+}
+
 #[test]
 fn a_feed_of_zero_or_below_is_refused_when_it_stands_alone() {
     for key in ["feed", "plunge_feed"] {
