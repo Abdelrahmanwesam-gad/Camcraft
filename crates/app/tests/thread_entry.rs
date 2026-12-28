@@ -9,9 +9,9 @@
 //! minor diameter, deeper than the thread); our own fixtures.
 //!
 //! Gate map (M4.4): covers app::operation (thread_entry, thread_op,
-//! drill_prior, stamp), app::rest (prior_plan, prior_digest),
-//! app::commands (GenerateOperation, ReorderOperation), app::posting,
-//! sim::verify (#7461: the thread-wall grant, solid_index).
+//! drill_prior, stamp, wcs_yaw), app::rest (prior_plan, prior_digest),
+//! app::commands (GenerateOperation, ReorderOperation, SetWcsOrigin), app::posting,
+//! sim::verify (#7461: the thread-wall grant, solid_index). #8954: a turned WCS.
 //! Lane shape (M4.4): all tests here run in seconds.
 
 mod common;
@@ -394,3 +394,7 @@ fn a_tap_after_a_shallow_drill_in_a_lying_bar_is_refused() {
     let msg = GenerateOperation::new(&world, "Tap1").err().expect("shallow drill refuses tap").to_string();
     assert!(msg.contains("not drilled yet") && msg.contains("above the tap's lowest point") && !msg.contains("20.000"), "{msg}");
 }
+
+// #8954: the turned-WCS rows live beside this binary (the 400-line law).
+#[path = "thread_yaw/hole.rs"]
+mod turned_wcs;
