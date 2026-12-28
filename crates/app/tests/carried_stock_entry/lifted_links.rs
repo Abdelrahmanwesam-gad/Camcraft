@@ -35,24 +35,29 @@ const CLEARANCE: f64 = 20.0;
 
 /// A `w` x `h` rectangle about the origin in a 40 x 40 stock to `stock`.
 fn world(w: f64, h: f64, stock: f64) -> (World, History) {
-    turned_world(w, h, 0.0, stock)
+    drawn(&[rectangle(w, h, 0.0)], stock)
 }
 
-/// The same with the rectangle turned by `turn` radians.
-fn turned_world(w: f64, h: f64, turn: f64, stock: f64) -> (World, History) {
+/// The corners of a `w` x `h` rectangle about the origin, turned by `turn` radians.
+fn rectangle(w: f64, h: f64, turn: f64) -> [(f64, f64); 4] {
+    let (x, y) = (w / 2.0, h / 2.0);
+    let (sin, cos) = turn.sin_cos();
+    let um = |v: f64| (v * 1e3).round() / 1e3;
+    [(-x, -y), (x, -y), (x, y), (-x, y)].map(|(x, y)| (um(x * cos - y * sin), um(x * sin + y * cos)))
+}
+
+/// `outlines` in a 40 x 40 stock to `stock`; one inside another is an island.
+fn drawn(outlines: &[[(f64, f64); 4]], stock: f64) -> (World, History) {
     let world = camcraft_app::world::new_world();
     let mut hist = History::default();
     let shape = StockShape::Box { dx: 40.0, dy: 40.0, dz: stock };
     hist.execute(&world, SetStock::new(&world, shape, Default::default()).expect("stock"));
     let tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog");
     hist.execute(&world, AddTool::new(&world, TOOL, tool).expect("tool"));
-    let (x, y) = (w / 2.0, h / 2.0);
-    let (sin, cos) = turn.sin_cos();
-    let um = |v: f64| (v * 1e3).round() / 1e3;
-    let corner = |(x, y): (f64, f64)| format!("10\n{}\n20\n{}\n", um(x * cos - y * sin), um(x * sin + y * cos));
-    let corners: String = [(-x, -y), (x, -y), (x, y), (-x, y)].map(corner).concat();
+    let corners = |o: &[(f64, f64); 4]| o.map(|(x, y)| format!("10\n{x}\n20\n{y}\n")).concat();
+    let lines: String = outlines.iter().map(|o| format!("0\nLWPOLYLINE\n8\nr\n90\n4\n70\n1\n{}", corners(o))).collect();
     let dxf = format!(
-        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\nr\n90\n4\n70\n1\n{corners}0\nENDSEC\n0\nEOF\n"
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{lines}0\nENDSEC\n0\nEOF\n"
     );
     hist.execute(&world, ImportDxf::from_bytes(&world, None, "r.dxf", dxf.as_bytes(), &DxfOptions::default()).expect("dxf"));
     (world, hist)
@@ -241,6 +246,19 @@ fn a_clearance_plane_in_the_stock_and_a_mill_turn_keep_the_plan() {
     assert_not_lifted(&turn, &mut h, "mill-turn");
 }
 
+/// The laws find nothing in the lifted path of this program, but a rapid of it comes down to Z 8 at (-7.110, -8.571). There 0.28 mm2
+/// of the stock stand to Z 10, up to 0.5 mm inside the disc of the tool.
+#[test]
+fn a_way_down_that_only_the_whole_disc_shows_closed_keeps_the_plan() {
+    let mut p = op(OpType::Pocket, Link::KeepDown, Entry3D::Plunge, false);
+    let OpParams::Pocket { stepover, bottom_z, links, .. } = &mut p else { unreachable!("a Pocket") };
+    (*stepover, *bottom_z, links.pass) = (1.3, Height::fixed(4.0), Link::Retract);
+    let island = rectangle(7.0, 7.0, 0.0).map(|(x, y)| (x - 0.8, y - 2.4));
+    let (world, mut h) = drawn(&[rectangle(23.7, 24.9, 0.0), island], STOCK);
+    create(&world, &mut h, p);
+    assert_not_lifted(&world, &mut h, "a closed way down");
+}
+
 /// The distance of `p` from the axis of the tool on the chord `a`-`b`, in XY.
 fn off_axis((a, b): (Point3, Point3), p: (f64, f64)) -> f64 {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
@@ -259,7 +277,7 @@ fn a_link_through_a_sliver_that_the_law_does_not_name_is_lifted_too() {
     let OpParams::Adaptive2D { optimal_load, .. } = &mut p else { unreachable!("an Adaptive") };
     *optimal_load = 0.35;
     let made = |in_folder: bool| {
-        let (world, mut h) = turned_world(15.0, 13.5, 0.3, STOCK);
+        let (world, mut h) = drawn(&[rectangle(15.0, 13.5, 0.3)], STOCK);
         create(&world, &mut h, p.clone());
         if in_folder {
             folder(&world, &mut h);
