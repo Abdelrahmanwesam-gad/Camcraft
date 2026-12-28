@@ -66,7 +66,9 @@ fn a_clearance_over_the_uncut_second_block_posts_after_a_cut_of_the_first() {
 fn a_cut_from_above_makes_the_second_block_no_lower() {
     for (copy_2, clearance, want) in [(true, 25.0, Some(30.0)), (true, 35.0, None), (false, 25.0, None)] {
         let mut d = slot_on(Doc::new(30.0, None), &PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 2, spacing: 60.0 });
-        slot_copy(&mut d, 2, copy_2);
+        if !copy_2 {
+            slot_copy(&mut d, 2, false);
+        }
         trim(&mut d, 0.0, 50.0, 20.0);
         d.activate("Setup2");
         let mut params = drill(20.0, 18.0, 22.0);
