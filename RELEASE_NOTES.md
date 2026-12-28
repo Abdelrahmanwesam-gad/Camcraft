@@ -242,13 +242,13 @@ of a pattern folder** (#9342, #9433, #9477).
 Issues where a program can cut wrong, or where a check can pass a wrong
 program (all `P1`). A way round is given only where the issue has one. For the
 others, examine the program before you cut.
-- #9569 An operation page with edits that are not applied keeps its old places
-  when the part turns under it (Undo, Redo, or a turn or an undo by an agent).
-  Apply then writes the old places: the tool can drill the wrong hole, or go
-  down at the wrong start point, and the program posts with no message
+- #9569 With an operation page open and edits that are not applied, Undo, Redo
+  or a turn by an agent can leave old hole or start places in the page. Apply
+  writes them: the tool can drill the wrong hole, or go down at the wrong start
+  point, and the program posts with no message
   - Way round: Click Apply or leave the operation page before you turn the
-    part, undo or redo. After a turn, look at the picked holes and the start
-    point before Generate, then simulate (by reading, not run).
+    part, undo or redo. After it, look at the picked holes and the start point
+    before Generate and before Post, then simulate (by reading, not run).
 - #9556 Plasma Profile on a DXF with a broken outline (a gap, very short
   pieces, a branch, a side that two plates share) posts a wrong program: the
   outline is cut on its line, or it is left out, and the gate says ok
