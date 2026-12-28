@@ -28,8 +28,11 @@ use crate::state::{CommandKind, HoldingCmd, HoldingEdit, HoldingField, State};
 pub(crate) const JAW_OPENING: &str = "Jaw opening";
 pub(crate) const PART_TURNED: &str = "Part turned";
 pub(crate) const ABOVE: &str = "Above the jaws";
-/// How much of the height of the stock the jaws hold: a small number is normal.
-pub(crate) const GRIP: &str = "Grip depth";
+/// The word that starts the line of the grip, above the buttons of the group.
+pub(crate) const GRIPS: &str = "Grips";
+/// The quiet words inside the fields: what nobody typed, and where the stock lies.
+pub(crate) const AUTOMATIC: &str = "automatic";
+pub(crate) const ON_FLOOR: &str = "on the floor";
 /// The parallels in a vise that has no good word on its hold.
 pub(crate) const PARALLELS: &str = "Parallels in it";
 /// The line in place of the good words.
@@ -50,24 +53,26 @@ fn numbers(ui: &mut Ui, state: &mut State, name: &str, p: &ViseParams, setup: Op
     let u = state.units();
     let len = |v: f64| format!("{} {}", units::len(v, u, 3), u.suffix());
     let fact = vise_facts::of(state, name, setup);
-    field(ui, state, name, setup, JAW_OPENING, HoldingField::Opening, p.opening);
     // The good words: only where the seat check has nothing against this vise.
     let seat = fact.as_ref().and_then(|f| f.sound());
-    if let Some(wide) = fact.as_ref().and_then(|f| f.wide).filter(|w| (w - p.opening).abs() > vise_facts::SAME) {
+    let wide = fact.as_ref().and_then(|f| f.wide).filter(|w| (w - p.opening).abs() > vise_facts::SAME);
+    let closed = seat.is_some() && wide.is_none();
+    let quiet = closed.then_some((AUTOMATIC, "Closed on the stock."));
+    field(ui, state, name, setup, JAW_OPENING, HoldingField::Opening, p.opening, quiet);
+    if let Some(wide) = wide {
         note(ui, format!("The stock is {} wide between the jaws.", len(wide)));
         // "Put the part in the vise" closes the jaws too: one way out at a time.
         if !super::fixture_says::held(state, name) && button(ui, CLOSE).on_hover_text("Move the jaws against the stock, as the vise stands").clicked() {
             state.pending.push_back(CommandKind::SetVise { name: name.to_owned(), params: p.clone(), from_stock: true });
         }
-    } else if seat.is_some() {
-        note(ui, "Closed on the stock.");
     }
     if let Some(s) = setup.map(str::to_owned).or_else(|| camcraft_app::setup::active(&state.world)) {
         let words = super::setup_home::part_turn::words(state, &s);
         let go = prop_row(ui, PART_TURNED, |ui| {
             ui.horizontal(|ui| {
                 ui.label(words);
-                button(ui, "Stock").on_hover_text("Open the Stock group, where the part is turned").clicked()
+                let link = ui.link("Stock \u{203a}").on_hover_text("Open the Stock group, where the part is turned");
+                super::fields::named(link, "Stock").clicked()
             })
             .inner
         });
@@ -76,15 +81,13 @@ fn numbers(ui: &mut Ui, state: &mut State, name: &str, p: &ViseParams, setup: Op
             super::browser_pane::open_stock(state, &s);
         }
     }
-    if let Some(seat) = seat {
-        prop_row(ui, GRIP, |ui| ui.label(len(seat.grip)));
-    }
     let Some(above) = fact.as_ref().and_then(|f| f.above) else { return };
     if p.seat_height() > 0.0 {
         // The stock lies on the step of the jaws: no pair goes under it.
         prop_row(ui, ABOVE, |ui| ui.label(len(above)));
     } else {
-        field(ui, state, name, setup, ABOVE, HoldingField::Above, above);
+        let floor = seat.is_some_and(|s| matches!(s.on, On::Floor));
+        field(ui, state, name, setup, ABOVE, HoldingField::Above, above, floor.then_some((ON_FLOOR, "On the vise floor. A height typed here raises the stock on parallels.")));
         table_note(ui, state, name, p, setup, above);
     }
     let Some(seat) = seat else {
@@ -94,7 +97,8 @@ fn numbers(ui: &mut Ui, state: &mut State, name: &str, p: &ViseParams, setup: Op
         return;
     };
     let words = match &seat.on {
-        On::Floor => "On the vise floor. A height typed here raises the stock on parallels.".to_owned(),
+        // The quiet word in the field says it ("on the floor").
+        On::Floor => return,
         On::Step => "On the step of the jaws.".to_owned(),
         On::Steel { names, height } if one_pair(state, names) => format!("On parallels of {}.", len(*height)),
         On::Steel { names, height } => format!("On {} of {}.", names.join(", "), len(*height)),
@@ -189,15 +193,52 @@ fn one_pair(state: &State, names: &[String]) -> bool {
 }
 
 /// One number of the vise: it shows the document, or the number of a drag.
-fn field(ui: &mut Ui, state: &mut State, vise: &str, setup: Option<&str>, label: &str, what: HoldingField, live: f64) {
+#[allow(clippy::too_many_arguments)]
+fn field(ui: &mut Ui, state: &mut State, vise: &str, setup: Option<&str>, label: &str, what: HoldingField, live: f64, quiet: Option<(&str, &str)>) {
     let mine = |e: &&HoldingEdit| e.vise == vise && e.field == what;
     let shown = state.holding.edit.as_ref().filter(mine).map_or(live, |e| e.value);
     let mut v = shown;
     let u = state.units();
-    prop_row(ui, label, |ui| num_row(ui, u, &mut v));
+    let rect = prop_row(ui, label, |ui| super::fields::num_rect(ui, u, &mut v));
+    if let Some((word, hover)) = quiet {
+        quiet_word(ui, rect, word, hover);
+    }
     // The field writes its value only when the user edited it.
     if v.to_bits() != shown.to_bits() {
         state.holding.edit = Some(HoldingEdit { vise: vise.to_owned(), setup: setup.map(str::to_owned), field: what, value: v });
+    }
+}
+
+/// A quiet word at the right end of a field, in place of a grey line under it. It is
+/// drawn only where the field has room beside its number.
+fn quiet_word(ui: &mut Ui, field: Rect, word: &str, hover: &str) {
+    if field.width() < 110.0 {
+        return;
+    }
+    let room = Rect::from_min_max(egui::pos2(field.right() - 100.0, field.top()), egui::pos2(field.right() - 6.0, field.bottom()));
+    let text = egui::RichText::new(word).small().color(ui.visuals().weak_text_color());
+    let label = egui::Label::new(text).selectable(false).sense(egui::Sense::hover());
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(room).layout(layout), |ui| ui.add(label).on_hover_text(hover));
+}
+
+/// The line of the grip, above the way to add more: how much of the stock the jaws hold, and
+/// when the top of the stock lies below the top of the jaws, what to type.
+pub(super) fn grip_line(ui: &mut Ui, state: &State, setup: Option<&str>) {
+    let vise = camcraft_app::fixture::tagged(&state.world, setup)
+        .into_iter()
+        .find(|(_, e)| camcraft_app::fixture::def_of(&state.world, e).is_some_and(|d| d.vise.is_some()))
+        .map(|(n, _)| n);
+    let Some(fact) = vise.and_then(|n| vise_facts::of(state, &n, setup)) else { return };
+    let Some(seat) = fact.sound() else { return };
+    let u = state.units();
+    let len = |v: f64| format!("{} {}", units::len(v, u, 3), u.suffix());
+    match fact.above.filter(|a| *a < -vise_facts::SAME) {
+        Some(below) => note(
+            ui,
+            format!("{GRIPS} {} of stock, but its top lies {} below the top of the jaws. Type a height above the jaws to raise it.", len(seat.grip), len(-below)),
+        ),
+        None => note(ui, format!("{GRIPS} {} of stock.", len(seat.grip))),
     }
 }
 

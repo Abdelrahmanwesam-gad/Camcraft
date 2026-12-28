@@ -54,6 +54,8 @@ pub(super) fn fixtures_section(ui: &mut Ui, state: &mut State, ctx: Option<&str>
         super::fields::owner::owned(ui, &id, &name, |ui| super::fixture_rows::row(ui, state, &name, &loc, fixed));
         ui.separator();
     }
+    // What the jaws hold, just above the way to add more.
+    super::vise_card::grip_line(ui, state, ctx);
     add_menu(ui, state, ctx);
 }
 
@@ -82,7 +84,7 @@ fn add_menu(ui: &mut Ui, state: &mut State, ctx: Option<&str>) {
         items.push(Item::sep());
         items.push(Item::action("mark", &format!("Mark {name} as fixture"), ""));
     }
-    let r = super::fields::named(super::layout::button(ui, format!("{ADD}\u{2026}")), ADD);
+    let r = super::fields::named(super::layout::kit_primary(ui, true, &format!("{ADD}\u{2026}")), ADD);
     let Some(picked) = Menu::button_items(&r, &items) else { return };
     state.pending.push_back(match picked.id.as_str() {
         // #788: a generic parametric vise, placed in one undoable step.

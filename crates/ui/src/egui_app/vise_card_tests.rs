@@ -66,7 +66,7 @@ fn stepped() -> ViseParams {
     p
 }
 
-const GOOD: [&str; 5] = ["Closed on the stock", "Grip depth", "On the step of the jaws", "On the vise floor", "On parallels of"];
+const GOOD: [&str; 5] = ["automatic", "Grips", "On the step of the jaws", "on the floor", "On parallels of"];
 
 /// The good words that the page has.
 fn good(h: &Harness<'_, State>) -> Vec<&'static str> {
@@ -78,7 +78,7 @@ fn no_good_word_on_a_vise_that_the_check_finds_wrong() {
     let mut st = job(true, (100.0, 60.0));
     let v = place(&mut st, &stepped(), Some("Setup1"), VisePlacement::FitStock);
     let mut h = page_of(st, Some("Setup1"));
-    assert_eq!(good(&h), ["Closed on the stock", "Grip depth", "On the step of the jaws"]);
+    assert_eq!(good(&h), ["automatic", "Grips", "On the step of the jaws"]);
     assert!(h.query_by_label("3.000 mm").is_some(), "the grip of the step");
     // Slid along the stock until nothing is in it.
     put(h.state_mut(), &v, at(500.0, 0.0, 0.0));
@@ -92,7 +92,7 @@ fn no_good_word_on_a_vise_that_the_check_finds_wrong() {
     let bars = fixture::tagged(&st.world, Some("Setup1")).into_iter().map(|(n, _)| n).find(|n| *n != v).expect("a pair");
     assert!(st.status.contains(&format!("moved: {bars}, {v}")), "{}", *st.status);
     let mut h = page_of(st, Some("Setup1"));
-    assert_eq!(good(&h), ["Closed on the stock", "Grip depth", "On parallels of"]);
+    assert_eq!(good(&h), ["automatic", "Grips", "On parallels of"]);
     let z = model::transform_of(&h.state().world, &model::find_by_name(&h.state().world, &bars).expect("there")).expect("placed").pos.z;
     put(h.state_mut(), &bars, at(0.0, 0.0, z - 2.0));
     h.run_steps(4);
@@ -365,9 +365,10 @@ fn an_imported_shape_has_its_place_only() {
     over(h.state_mut(), &v);
     h.run_steps(3);
     assert!(h.query_by_label_contains("Built-in vise").is_none());
-    for row in [JAW_OPENING, ABOVE, "Grip depth", PARALLELS] {
+    for row in [JAW_OPENING, ABOVE, PARALLELS] {
         assert!(h.query_by_label(row).is_none(), "{row}");
     }
+    assert!(h.query_by_label_contains("Grips").is_none(), "no grip line for a vise that is not built in");
     assert_eq!(h.query_all_by_label("Position").count(), 2, "their places");
 }
 
