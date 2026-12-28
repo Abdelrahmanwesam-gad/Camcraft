@@ -139,7 +139,7 @@ fn sequence(seed: u64) -> usize {
                 // the user of `main` picked it there one by one. This is the one rule that `main`
                 // does not have: there each setup has a word of its own for one piece of metal.
                 let of: Vec<String> = setup::names(&d.w).into_iter().filter(|s| stock_material::block_of(&d.w, Some(s)) == pick.stock_name()).collect();
-                let take = |main: &mut Main| of.iter().for_each(|s| drop(main.own.insert(s.clone(), m)));
+                let take = |main: &mut Main| main.own.extend(of.iter().map(|s| (s.clone(), m)));
                 main.pick(&d, take, Some(&of));
                 named = before.iter().filter(|(_, op)| setup::stock_entity_name(&d.w, op.setup.as_deref()) == pick.stock_name()).map(|(n, _)| n.clone()).collect();
                 d.h.execute(&d.w, pick);
