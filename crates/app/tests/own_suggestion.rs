@@ -6,7 +6,7 @@
 //! Provenance: our own tests; F = fz z n of any machining handbook.
 
 use camcraft_app::commands::{AddTool, ApplyCuttingData, CreateOperation, EditOperationParams, History, SetStock, SetStockMaterial};
-use camcraft_app::operation::{KindInfo, OpParams, SrcRef, feed_rating, recipe, seed_for_tool, seed_params};
+use camcraft_app::operation::{KindInfo, OpParams, SrcRef, feed_hold, feed_rating, recipe, seed_for_tool, seed_params};
 use camcraft_app::schema::Operation;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::{Tool, ToolMaterial, WorkMaterial, catalog};
@@ -100,6 +100,8 @@ fn use_suggestion_changes_this_operation_only_in_one_step() {
     assert_eq!(d.line("A"), "Mild steel \u{b7} the suggestion, in this operation only");
     assert!(recipe::missing(&d.w, &d.op("A"), &d.tool()).is_none() && recipe::missing(&d.w, &d.op("B"), &d.tool()).is_some());
     assert!(ApplyCuttingData::own(&d.w, "A").is_err(), "it runs already");
+    let more = feed_hold::words(&d.w, &d.op("A"), &d.tool());
+    assert_eq!(more, None, "the general values of the tool are no advice beside it");
     d.h.undo(&d.w);
     assert_eq!((d.op("A"), d.op("B"), d.tool()), (before.0, before.1, tool), "one undo step");
     d.h.redo(&d.w);

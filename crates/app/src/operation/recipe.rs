@@ -63,7 +63,7 @@ fn typed(op: &Operation) -> Option<&'static str> {
 }
 
 /// Does `op` run the numbers that "Use suggestion" states?
-fn is_own_suggestion(world: &World, op: &Operation, cut: &Cut<'_>) -> bool {
+pub(super) fn is_own_suggestion(world: &World, op: &Operation, cut: &Cut<'_>) -> bool {
     let Some(s) = cut.material.and_then(|m| cutting::suggest_for(world, op, cut.tool, m).ok()) else { return false };
     let s = cutting_hole::held_to_tool(world, op, cut.tool, s);
     let main = cut_feeds::main_feed(&op.params);
