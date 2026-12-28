@@ -94,8 +94,7 @@ impl SetWorkMaterial {
     /// What it did with the tools and the operations, for the status line.
     #[must_use]
     pub fn said(&self) -> String {
-        let (tools, ops) = self.seeded();
-        said(&(if tools + ops == 0 { String::new() } else { format!("{tools} tool(s), {ops} operation(s)") }), &self.kept)
+        said(&(if self.tools.is_empty() { String::new() } else { format!("{} tool(s)", self.tools.len()) }), &self.kept)
     }
 
     /// Each operation that kept a number, and the words on it.

@@ -76,10 +76,11 @@ impl SetStockMaterial {
         self.moved
     }
 
-    /// What it did with the operations' numbers, for the status line.
+    /// What the operations kept, for the status line; what moved is in the history
+    /// (`History::followed`).
     #[must_use]
     pub fn said(&self) -> String {
-        said(&(if self.seeded() == 0 { String::new() } else { format!("{} operation(s)", self.seeded()) }), &self.kept)
+        said("", &self.kept)
     }
 
     /// Each operation that kept a number, and the words on it.
