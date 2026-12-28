@@ -15,6 +15,7 @@ use crate::commands::{Command, CommandError};
 use crate::cut_recipe::CutRecipe;
 use crate::model;
 use crate::operation::{OpParams, SrcRef};
+use crate::tools::WorkMaterial;
 
 use super::CreateOperation;
 

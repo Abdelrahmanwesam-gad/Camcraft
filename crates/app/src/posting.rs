@@ -62,6 +62,7 @@ mod spindle_rpm;
 #[path = "posting_belt_range.rs"]
 pub mod belt_range;
 pub use spindle_rpm::{SYNCED_FEED_REFUSAL, feed_depends_on_spindle, is_g97, posted_rpm, posted_rpm_for, posted_rpm_in, spins_spindle};
+pub(crate) use spindle_rpm::posted_rpm_at;
 
 /// The registry entries that speak TURNING (M13.5): X as a diameter
 /// on one meridian, G18, G99, the face cycles. Everything else in
