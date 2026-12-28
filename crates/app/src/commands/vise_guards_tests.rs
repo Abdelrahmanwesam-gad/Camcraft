@@ -183,3 +183,85 @@ fn a_pair_off_the_middle_of_the_jaws_stops_the_turn() {
     let why = j.turn([0.0, 0.0, 180.0]).err().expect("refused");
     assert!(why.contains(&bars) && why.contains("does not stand against both jaws"), "{why}");
 }
+
+/// A block of another setup stands on the very place of the pair. The user moves the block:
+/// the vise and its pair are not touched by that.
+#[test]
+fn a_touch_of_another_thing_on_the_same_place_ends_nothing() {
+    let (mut j, v, bars) = raised();
+    let home = stands(&j, &bars);
+    j.h.execute(&j.w, crate::commands::CreateSetup::new(&j.w, Some("Setup2"), None).expect("Setup2"));
+    let block = Accessory::Block { length: 10.0, width: 10.0, height: 10.0 };
+    let cmd = InsertAccessory::new(&j.w, &block, Some("Setup2"), AccessoryPlacement::At(home)).expect("a block");
+    let name = cmd.name().to_owned();
+    j.h.execute(&j.w, cmd);
+    assert_eq!(stands(&j, &name), home, "the input state");
+    j.place(&name, shifted(home, [50.0, 0.0, 0.0]));
+    assert!(owns(&j.w, &v, &bars) && Fit::stands(&j.w, &v));
+}
+
+/// The pair of CamCraft in one vise reaches into a second one, which the user put beside it:
+/// a step would take it from under the part there too.
+#[test]
+fn a_pair_that_reaches_into_a_second_vise_stays() {
+    let mut j = Job::new(Some("Setup1"), (400.0, 60.0));
+    let p = listed("125 mm").with_opening(60.0);
+    let one = j.vise(&p, VisePlacement::At(at(-70.0, 30.0, 0.0)));
+    j.raise(&one, 5.0);
+    let (bars, z) = (j.bars().remove(0), j.pos(&one)[2]);
+    let two = j.vise(&p, VisePlacement::At(at(80.0, 30.0, z)));
+    assert!(owns(&j.w, &one, &bars) && [&one, &two].iter().all(|v| j.fact(v).steel == [bars.clone()]), "the input state");
+    let was = j.file();
+    let why = RaiseInVise::new(&j.w, j.setup, &one, 6.0).err().expect("refused").to_string();
+    assert!(why.contains(&format!("'{bars}' stands in '{two}' too")), "{why}");
+    assert_eq!(j.file(), was);
+}
+
+/// Two vises that hold one bar, each with a pair of its own: each pair is made for one of
+/// them, and a height typed for one changes its own pair.
+#[test]
+fn each_vise_has_its_own_pair() {
+    let mut j = Job::new(Some("Setup1"), (400.0, 60.0));
+    let p = listed("125 mm").with_opening(60.0);
+    let one = j.vise(&p, VisePlacement::At(at(-70.0, 30.0, 0.0)));
+    j.raise(&one, 5.0);
+    let first = j.bars().remove(0);
+    let two = j.vise(&p, VisePlacement::At(at(100.0, 30.0, 0.0)));
+    j.raise(&two, 5.0);
+    let second = j.bars().into_iter().find(|n| *n != first).expect("its own pair");
+    assert!(owns(&j.w, &one, &first) && owns(&j.w, &two, &second));
+    assert!(!owns(&j.w, &one, &second) && !owns(&j.w, &two, &first));
+    assert_eq!(j.raise(&two, 6.0), [second, two]);
+}
+
+/// The pair is deleted, by the page or by the Browser, and the user makes one that is equal:
+/// the vise is not as CamCraft placed it any more.
+#[test]
+fn a_vise_whose_pair_was_deleted_stands_as_the_user_left_it() {
+    for page in [false, true] {
+        let (mut j, v, bars) = raised();
+        let (a, to) = (def(&j, &bars).accessory.expect("bars"), stands(&j, &bars));
+        if page {
+            j.h.execute(&j.w, crate::commands::DeleteFixture::new(&j.w, &bars).expect("deletes"));
+        } else {
+            delete(&mut j, &bars);
+        }
+        j.h.execute(&j.w, InsertAccessory::new(&j.w, &a, j.setup, AccessoryPlacement::At(to)).expect("bars"));
+        assert!(!Fit::stands(&j.w, &v), "page {page}");
+        assert!(j.h.undo(&j.w) && j.h.undo(&j.w) && Fit::stands(&j.w, &v), "page {page}: undone");
+    }
+}
+
+/// What another vise gives the part to lie on: its floor and the pair in it, and nothing of
+/// the ones that an import made to another shape.
+#[test]
+fn an_imported_shape_supports_nothing() {
+    let feet = |j: &Job| crate::commands::vise_refit::supports(&crate::commands::rehearsal::placed_in(&j.w, j.setup), "another vise").len();
+    let block = || cube(Point3::new(-5.0, -5.0, -60.0), Point3::new(5.0, 5.0, -50.0));
+    let (mut j, v, bars) = raised();
+    assert_eq!(feet(&j), 3, "the floor and two bars");
+    j.h.execute(&j.w, UpdateModel::new(&j.w, &bars, block()).expect("imported"));
+    assert_eq!(feet(&j), 1, "the floor");
+    j.h.execute(&j.w, UpdateModel::new(&j.w, &v, block()).expect("imported"));
+    assert_eq!(feet(&j), 0);
+}

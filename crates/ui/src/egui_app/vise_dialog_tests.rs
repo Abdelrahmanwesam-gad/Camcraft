@@ -88,7 +88,7 @@ fn a_vise_of_the_other_kind_is_named_too() {
 /// user asks. Another figure asks again.
 #[test]
 fn a_large_job_reads_the_hold_when_the_user_asks() {
-    use crate::egui_app::fixture_vise_dialog::{CHECK_HOLD, LARGE_JOB};
+    use crate::egui_app::fixture_vise_dialog::CHECK_HOLD;
     let small = dialog(job(true, (100.0, 60.0)), "Setup1", "125 mm", 0.0);
     assert!(small.query_by_label(CHECK_HOLD).is_none() && small.query_by_label_contains("the stock sits on").is_some());
     let mut st = job(true, (100.0, 60.0));
@@ -99,16 +99,32 @@ fn a_large_job_reads_the_hold_when_the_user_asks() {
     model::set_facets(&st.world, &e, many.into());
     st.doc_version += 1;
     let mut h = dialog(st, "Setup1", "125 mm", 0.0);
-    assert!(h.query_by_label(LARGE_JOB).is_some() && h.query_by_label_contains("Goes to the stock at").is_some());
+    assert!(h.query_by_label(CHECK_HOLD).is_some() && h.query_by_label_contains("Goes to the stock at").is_some());
     let Some(FixtureLibDialog::Vise(d)) = &h.state().fixture_lib else { panic!("open") };
     assert!(d.advice.is_none() && !d.holds, "nothing was judged");
     h.get_by_label(CHECK_HOLD).click();
     h.run();
     h.run();
-    assert!(h.query_by_label(CHECK_HOLD).is_none(), "read");
+    assert!(h.query_by_label(CHECK_HOLD).is_none() && h.query_by_label_contains("the stock sits on").is_some(), "read");
     let Some(FixtureLibDialog::Vise(d)) = h.state_mut().fixture_lib.as_mut() else { panic!("open") };
     d.params.base_height += 1.0;
     h.run();
     h.run();
     assert!(h.query_by_label(CHECK_HOLD).is_some(), "another vise");
+}
+
+/// Where the check has no good word the dialog says why: a stock that is a model, and a place
+/// where another fixture stands.
+#[test]
+fn the_dialog_says_why_there_is_no_word() {
+    let mut st = job(true, (100.0, 60.0));
+    st.history.execute(&st.world, SetStock::new(&st.world, StockShape::FromModel { source: "part".into() }, Location::default()).expect("a stock"));
+    st.doc_version += 1;
+    let h = dialog(st, "Setup1", "125 mm", 0.0);
+    assert!(h.query_by_label_contains("finds nothing against it. How it holds is not judged: the stock is not a plain box").is_some());
+    let mut st = job(true, (100.0, 60.0));
+    let first = place(&mut st, &listed("125 mm"), Some("Setup1"), VisePlacement::FitStock);
+    let h = dialog(st, "Setup1", "125 mm", 0.0);
+    let why = format!("It would not stand right there: '{first} (2)' would stand in the space of '{first}'");
+    assert!(h.query_by_label_contains(&why).is_some());
 }

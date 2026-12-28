@@ -3,7 +3,7 @@
 //! Provenance: our own tests.
 
 use super::*;
-use crate::commands::{InsertPlate, PlaceOnPlate, PlatePlacement, SetAccessory, TagFixture, UntagFixture};
+use crate::commands::{ImportFixture, InsertPlate, PlaceOnPlate, PlatePlacement, SetAccessory, TagFixture, UntagFixture};
 use crate::plate::MountAt;
 use crate::vise_print::owns;
 
@@ -158,4 +158,23 @@ fn the_mark_has_keys_of_its_own_in_the_file() {
         assert!(!Fit::stands(&w, n));
     }
     assert!(!owns(&w, &v, &bars));
+}
+
+/// A vise of a file (a STEP or a mesh), marked as a fixture: it has no sizes, so it is no
+/// built-in vise that somebody changed. The answers are those of `main`: the document does
+/// not know its seat, nobody holds the post for it, and a turn of the part leaves it.
+#[test]
+fn a_vise_of_a_file_has_the_answers_of_main() {
+    let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
+    let steel = Mesh::from_facets(listed("125 mm").with_opening(60.0).mesh().expect("a mesh"));
+    j.h.execute(&j.w, ImportFixture::new(&j.w, ImportModel::from_mesh("My vise", steel), j.setup).expect("a fixture"));
+    j.place("My vise", at(0.0, 30.0, -5.0));
+    let e = model::find_by_name(&j.w, "My vise").expect("there");
+    assert!(!crate::vise_print::reshaped(&j.w, &e));
+    let was = j.file();
+    let why = SeatFixture::new(&j.w, "My vise").err().expect("refused").to_string();
+    assert!(why.contains("does not know the seat of 'My vise'") && !why.contains("imported shape"), "{why}");
+    assert!(crate::seat_check::findings(&j.w).iter().all(|f| f.level != crate::seat_check::Level::Hold));
+    assert_eq!(j.turn([0.0, 0.0, 90.0]).expect("turns").left(), ["My vise".to_owned()]);
+    assert_eq!(j.file(), was);
 }

@@ -162,6 +162,9 @@ fn fit_lines(ui: &mut Ui, u: Unit, d: &ViseDraft) -> Option<FitAct> {
             if !d.holds {
                 let low = if seat > 0.0 { "grip steps" } else { "jaw floor" };
                 ui.label(format!("Goes to the stock at X {x}, Y {y}, with the jaws {} apart and the {low} at Z {z}.", l(*opening)));
+                if let Some(why) = &d.no_word {
+                    ui.label(format!("{why}."));
+                }
                 return None;
             }
             let width_axis = if *turn_deg == 90 || *turn_deg == 270 { "X" } else { "Y" };
@@ -265,7 +268,13 @@ pub(crate) fn body(ui: &mut Ui, u: Unit, d: &mut ViseDraft) -> Option<CommandKin
         ui.add_enabled(false, egui::Checkbox::new(&mut off, fit))
             .on_disabled_hover_text("Fit to the stock needs a stock: this setup has none yet.");
     } else {
-        ui.checkbox(&mut d.fit_stock, fit);
+        // Beside the tick: the lines under it can be below the edge of a small window.
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut d.fit_stock, fit);
+            if fitting(d) && d.hold == HoldRead::Waits && super::layout::button(ui, CHECK_HOLD).on_hover_text(LARGE_JOB).clicked() {
+                d.hold = HoldRead::Asked;
+            }
+        });
     }
     let mut queued = None;
     match fit_lines(ui, u, d) {
@@ -276,12 +285,6 @@ pub(crate) fn body(ui: &mut Ui, u: Unit, d: &mut ViseDraft) -> Option<CommandKin
         None => {}
     }
     let fit_on = fitting(d);
-    if fit_on && d.hold == HoldRead::Waits && d.fit.is_some() {
-        ui.label(RichText::new(LARGE_JOB).small());
-        if super::layout::button(ui, CHECK_HOLD).clicked() {
-            d.hold = HoldRead::Asked;
-        }
-    }
     if !fit_on {
         prop_row(ui, "Jaw opening", |ui| num_row(ui, u, &mut d.params.opening));
         let axes = if centred { ["Centre X", "Centre Y", "Floor Z"] } else { ["Fixed jaw X", "Fixed jaw Y", "Floor Z"] };

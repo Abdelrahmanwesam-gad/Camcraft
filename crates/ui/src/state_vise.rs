@@ -53,6 +53,8 @@ pub struct ViseDraft {
     /// The seat check has a good word on the vise as "Place" would put it: only then the
     /// dialog says on what the stock sits. Read with `fit`.
     pub holds: bool,
+    /// Why the check has no good word on it.
+    pub no_word: Option<String>,
     pub hold: HoldRead,
 }
 
@@ -62,7 +64,7 @@ impl ViseDraft {
     pub fn new(setup: String, size: usize) -> Self {
         let size = size.min(vise::presets().count().saturating_sub(1));
         let params = vise::preset(size).map_or_else(empty_params, vise::ViseSize::half_open);
-        Self { setup, size, params, fit_stock: true, pos: [0.0; 3], yaw_deg: 0.0, error: None, fit: None, fit_of: None, advice: None, holds: false, hold: HoldRead::Waits }
+        Self { setup, size, params, fit_stock: true, pos: [0.0; 3], yaw_deg: 0.0, error: None, fit: None, fit_of: None, advice: None, holds: false, no_word: None, hold: HoldRead::Waits }
     }
 
     /// Pick size row `size`: its figures replace the draft's.

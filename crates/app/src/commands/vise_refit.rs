@@ -252,7 +252,7 @@ fn against_both(p: &ViseParams, plan: &Plan, o: &Placed) -> Option<Pair> {
 
 /// What the other vises of the setup give the part to lie on, as the seat check takes
 /// it: their floors, and the parallels in them.
-fn supports(placed: &[Placed], but: &str) -> Vec<(Plan, Foot)> {
+pub(super) fn supports(placed: &[Placed], but: &str) -> Vec<(Plan, Foot)> {
     let mut out = Vec::new();
     for v in placed.iter().filter(|v| v.built && v.name != but) {
         let (Some(p), Some(plan)) = (v.def.vise.as_ref(), Plan::of(&v.at)) else { continue };

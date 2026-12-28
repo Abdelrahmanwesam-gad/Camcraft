@@ -67,13 +67,14 @@ pub struct Stood {
 }
 
 impl Stood {
-    /// The built-in vise `name` as it stands now. `None`: it is not built in ([`built_in`]),
-    /// or something between its jaws is not, it is tilted, or its stock is not known.
+    /// The vise `name` as it stands now. `None`: it has no sizes, something between its jaws
+    /// is not built in ([`built_in`]), it is tilted, or its stock is not known. An import
+    /// over the vise ends its mark, and no step places it then.
     fn now(world: &World, name: &str) -> Option<Self> {
         let e = model::find_by_name(world, name)?;
         let def = fixture::def_of(world, &e)?;
         let at = model::transform_of(world, &e).unwrap_or_default();
-        if def.vise.is_none() || Plan::of(&at).is_none() || !built_in(world, &e) {
+        if def.vise.is_none() || Plan::of(&at).is_none() {
             return None;
         }
         let within = between(world, name);

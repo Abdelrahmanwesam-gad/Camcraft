@@ -11,7 +11,8 @@
 //!   that the user has: a model that a stock or an operation names stays.
 //! - **On what the stock lies**, before and after, is said by the seat check
 //!   (`seat_check::facts`), or by nobody.
-//! - **Refused by name**: a lower height than on the floor, a grip-jaw vise, a pair
+//! - **Refused by name**: a vise with an imported shape (`accessory::fit_under_stock`), a
+//!   lower height than on the floor, a grip-jaw vise, a pair
 //!   that does not fit between the jaws, and each result that
 //!   is not right as a whole setup (`rehearsal`).
 //!
@@ -27,7 +28,6 @@ use crate::accessory::Accessory;
 use crate::commands::{AccessoryPlacement, BatchCommand, Command, CommandError, DeleteEntity, InsertAccessory, MoveFixture, SetAccessory};
 use crate::held_stock::{self, Plan, TOL};
 use crate::seat_check::facts::{On, ViseFact, vise_facts};
-use crate::vise_print::not_built;
 
 /// See the module.
 pub struct RaiseInVise {
@@ -45,9 +45,6 @@ impl RaiseInVise {
         let v = placed.iter().find(|p| p.name == vise).ok_or_else(|| CommandError::NotFound(vise.to_owned()))?;
         let refused = |why: &str| CommandError::Invalid(format!("'{vise}': {why}"));
         let p = v.def.vise.as_ref().ok_or_else(|| refused("is not a built-in vise"))?;
-        if !v.built {
-            return Err(CommandError::Invalid(not_built(vise)));
-        }
         Plan::of(&v.at).ok_or_else(|| refused("is tilted: stand it upright first"))?;
         let facts = vise_facts(world, setup);
         let fact = facts.iter().find(|f| f.vise == vise).ok_or_else(|| refused("is not in this setup"))?;

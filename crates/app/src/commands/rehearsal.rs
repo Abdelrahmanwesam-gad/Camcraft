@@ -117,12 +117,8 @@ impl Rehearsal {
 
     /// CamCraft placed vise `name` with these steps (`whole`), or moved the steel that it
     /// made for it: write down what stands. Only the steel that was CamCraft's before the
-    /// step is, and none becomes so. Nothing is written for an imported shape: nobody knows
-    /// how it holds.
+    /// step is, and none becomes so. An imported shape gets no placement (`vise_print`).
     pub(super) fn record(&mut self, name: &str, whole: bool) {
-        if !self.is_vise(name) || self.keeps_its_shape(name).is_err() {
-            return;
-        }
         // The mark of a pair that the step took out is nothing.
         let mine: Vec<Marks> = self.made.iter().filter(|(v, _)| v == name).map(|(_, n)| Marks::of_steel(&self.twin, name, n)).collect();
         mine.into_iter().for_each(|mark| self.run(mark));
