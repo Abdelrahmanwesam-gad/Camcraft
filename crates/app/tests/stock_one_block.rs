@@ -271,6 +271,11 @@ fn only_a_file_that_reads_otherwise_before_has_the_new_version() {
     d.material(2, BRASS);
     d.source(2, StockSource::FromPrevious);
     assert_eq!(version(&project::save_text(&d.w).expect("save")), plain, "both readings are brass");
+    let counts = |active: usize, d: &mut Doc| {
+        d.on(active);
+        SetStockMaterial::new(&d.w, STEEL).expect("steel").seeded()
+    };
+    assert_eq!((counts(1, &mut d), counts(2, &mut d)), (2, 2), "an agent hears of both operations");
     d.material(1, STEEL);
     let text = project::save_text(&d.w).expect("save");
     assert!(version(&text) == newest && text.contains("block_material"));
