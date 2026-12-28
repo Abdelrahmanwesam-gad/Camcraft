@@ -242,7 +242,7 @@ fn a_raise_does_not_come_down_over_bars_of_the_user() {
     let (mut j, name) = (Job::new(Some("Setup1"), (100.0, 60.0)), v.clone());
     assert_eq!(j.vise(&listed("125 mm"), VisePlacement::FitStock), name);
     j.raise(&v, 5.0);
-    assert_eq!(j.bars(), [bars.clone()]);
+    assert_eq!(j.bars(), std::slice::from_ref(&bars));
     j.place(&bars, at(0.0, 34.5, -15.0));
     j.h.execute(&j.w, SeatFixture::new(&j.w, &v).expect("seats"));
     stops(&j);
