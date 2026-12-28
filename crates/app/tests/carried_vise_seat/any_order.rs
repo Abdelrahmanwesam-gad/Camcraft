@@ -334,6 +334,12 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
             let was = clashes(&before);
             let new: Vec<_> = clashes(&now).into_iter().filter(|c| !was.contains(c)).collect();
             assert!(new.is_empty(), "job {k}: {step} brings {new:?} into one space");
+            // Seen by the boxes: no vise comes over bars that were not in it.
+            for v in vises.iter().filter(|_| step != "put the part in the vise") {
+                let was = bars_in(&before, &before[v]);
+                let over: Vec<String> = bars_in(&now, &now[v]).into_iter().filter(|n| before.contains_key(n) && !was.contains(n) && !own_bars.contains(n)).collect();
+                assert!(over.is_empty(), "job {k}: {step} takes {v} over {over:?}");
+            }
         }
         if !["undo", "redo"].contains(&step) {
             assert_eq!(picture(&r.w, SETUPS[usize::from(setup == SETUPS[0])]), others, "job {k}: {step} in {setup} moved steel of the other setup");

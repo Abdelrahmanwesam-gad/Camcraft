@@ -133,3 +133,55 @@ fn an_undo_gives_the_same_pair_back() {
     assert!(j.bars().is_empty() && j.h.undo(&j.w));
     assert_eq!(j.file(), was);
 }
+
+/// Bars that the user put too low and across the fixed jaw: they are in the bed of the vise,
+/// and not between its jaws. A raise takes the vise down over them, and a second pair would
+/// stand there.
+#[test]
+fn a_raise_does_not_come_down_over_bars_of_the_user() {
+    // The bars stood there from the start.
+    let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
+    let v = j.vise(&listed("125 mm"), VisePlacement::FitStock);
+    let bars = pair(&mut j, at(0.0, 34.5, -15.0), 54.0);
+    let stops = |j: &Job| {
+        assert!(j.fact(&v).steel.is_empty() && j.bars() == [bars.clone()], "the input state: {:?}", j.fact(&v));
+        let was = j.file();
+        let why = RaiseInVise::new(&j.w, j.setup, &v, 5.0).err().expect("a second pair").to_string();
+        assert!(why.contains(&format!("'{bars}' would then stand between the jaws of '{v}'")), "{why}");
+        assert_eq!(j.file(), was);
+    };
+    stops(&j);
+    // The pair that CamCraft made, slid there by the user, and the part put in the vise again.
+    let (mut j, name) = (Job::new(Some("Setup1"), (100.0, 60.0)), v.clone());
+    assert_eq!(j.vise(&listed("125 mm"), VisePlacement::FitStock), name);
+    j.raise(&v, 5.0);
+    assert_eq!(j.bars(), [bars.clone()]);
+    j.place(&bars, at(0.0, 34.5, -15.0));
+    j.h.execute(&j.w, SeatFixture::new(&j.w, &v).expect("seats"));
+    stops(&j);
+    // Out of the way they stop nothing.
+    j.place(&bars, at(400.0, 0.0, -15.0));
+    j.raise(&v, 5.0);
+    assert!(j.bars().len() == 2 && j.fact(&v).steel.len() == 1);
+}
+
+/// Low bars of the user stand in the space of the moving jaw. A turn, or a wider stock, opens
+/// the vise over them: the turn is refused, and the vise stays under the new stock.
+#[test]
+fn a_vise_does_not_open_over_bars_of_the_user() {
+    let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
+    let v = j.vise(&listed("125 mm"), VisePlacement::FitStock);
+    j.raise(&v, 5.0);
+    let low = Accessory::Parallels { height: 10.0, thickness: 3.0, length: 60.0, spacing: 4.0 };
+    let cmd = InsertAccessory::new(&j.w, &low, j.setup, AccessoryPlacement::At(at(0.0, -38.0, -15.0))).expect("bars");
+    let bars = cmd.name().to_owned();
+    j.h.execute(&j.w, cmd);
+    assert!(!j.fact(&v).steel.contains(&bars) && Fit::stands(&j.w, &v), "the input state");
+    let words = format!("'{bars}' would then stand between the jaws of '{v}'");
+    let was = j.file();
+    let why = j.turn([0.0, 0.0, 90.0]).err().expect("refused");
+    assert!(why.contains(&words), "{why}");
+    assert_eq!(j.file(), was);
+    let said = j.follow(100.0, 100.0);
+    assert!(said.moved.is_empty() && said.stayed.len() == 1 && said.stayed[0].1.contains(&words), "{:?}", said.stayed);
+}

@@ -6,7 +6,8 @@
 //!   not move: the vise and the parallels do.
 //! - **Only a pair that CamCraft made for this vise** is changed or taken out
 //!   (`vise_refit::own_steel`). Each other thing that reaches into the room between the
-//!   jaws, or that a second vise has too, stops the step by its name.
+//!   jaws, or that a second vise has too, stops the step by its name. So does one that the
+//!   vise would only reach on its way down or up.
 //! - **The height that the vise floor gives** takes the pair out again, with the delete
 //!   that the user has: a model that a stock or an operation names stays.
 //! - **On what the stock lies**, before and after, is said by the seat check

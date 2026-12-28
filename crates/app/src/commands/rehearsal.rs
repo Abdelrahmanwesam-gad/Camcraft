@@ -5,6 +5,9 @@
 //! - **Each command is built on the twin as the commands before it left it.**
 //! - **No two fixtures in one space.** Two that stand clear of each other before the
 //!   step stand clear after it. Two that overlap already are the user's own.
+//! - **No vise comes over a thing that was not in it** ([`Rehearsal::wrong`]), also where the
+//!   two shared a space before: the step would double the parallels, or count steel of the
+//!   user as its own. The step stops at it by name.
 //! - **The seat check has the last word** ([`Rehearsal::wrong`]): a vise that the step
 //!   moves holds the stock, and nothing holds the post there. What the check cannot
 //!   judge (a look at the machine) is asked after the step, as before it.
@@ -22,7 +25,7 @@ use crate::document_copy::twin;
 use crate::fixture_clash::{PENETRATION_MM, Solid, place};
 use crate::geometry::Triangle;
 use crate::schema::{FixtureDef, Location};
-use crate::seat_check::facts::vise_facts;
+use crate::seat_check::facts::{ViseFact, vise_facts};
 use crate::vise_print::{Fit, Marks};
 use crate::{fixture, model, vise_print};
 
@@ -67,6 +70,8 @@ pub(super) struct Rehearsal {
     fitted: Vec<String>,
     /// The steel that was CamCraft's before the step, each with its vise.
     made: Vec<(String, String)>,
+    /// What each vise had between its jaws before the step.
+    within: Vec<(String, Vec<String>)>,
     steps: Steps,
 }
 
@@ -77,7 +82,8 @@ impl Rehearsal {
         let marked = |vise: bool| before.iter().filter(move |p| p.def.fitted.is_some() && p.def.vise.is_some() == vise).map(|p| p.name.as_str());
         let of = |v: &str| marked(false).filter(|n| vise_print::owns(world, v, n)).map(|n| (v.to_owned(), n.to_owned())).collect::<Vec<_>>();
         let made = marked(true).flat_map(of).collect();
-        Self { twin: twin::of_the_holds(world), setup: setup.map(str::to_owned), before, fitted, made, steps: Vec::new() }
+        let within = vise_facts(world, setup).into_iter().map(|f| (f.vise, f.steel)).collect();
+        Self { twin: twin::of_the_holds(world), setup: setup.map(str::to_owned), before, fitted, made, within, steps: Vec::new() }
     }
 
     /// The document as the steps so far leave it.
@@ -166,7 +172,17 @@ impl Rehearsal {
                 return Some((name.clone(), format!("'{name}' would not hold the stock")));
             }
         }
-        None
+        self.taken_in(&facts)
+    }
+
+    /// A thing that stood there before the step, and that only the step brings between the
+    /// jaws of a vise: that vise, and why it is wrong.
+    fn taken_in(&self, now: &[ViseFact]) -> Option<(String, String)> {
+        now.iter().find_map(|f| {
+            let (_, was) = self.within.iter().find(|(v, _)| *v == f.vise)?;
+            let n = f.steel.iter().find(|n| !was.contains(n) && self.before.iter().any(|p| p.name == **n))?;
+            Some((f.vise.clone(), format!("'{n}' would then stand between the jaws of '{}': move or delete '{n}' first", f.vise)))
+        })
     }
 
     /// Each of `vises` that stood as CamCraft placed it does so again, with the steel that
