@@ -217,11 +217,12 @@ fn a_path_from_before_thin_stock_was_read_is_out_of_date() {
     let (own, others) = (crate::rest::places(&w, "In"), crate::rest::places_of_others(&w, "Out", None).expect("places"));
     assert_eq!(others.len(), 1, "copy 2 of the folder");
     // #9377 changed the word beside a block of another folder, and wrote the proof behind each place.
-    let words: [(_, &[u8], &[u8], &[u8], _, &[u8]); 2] = [
-        ("In", b"each-rapid-at-each-copy-9281", b"each-rapid-at-each-copy-9281", b"each-feed-at-each-copy-9342", own, &[]),
-        ("Out", b"blocks-of-other-folders-9280", b"blocks-of-other-folders-9377", b"feeds-beside-blocks-of-other-folders-9342", others, &[crate::rest::Proof::Uncut as u8]),
+    type Word = &'static [u8];
+    let words: [(_, [Word; 3], _, &[u8]); 2] = [
+        ("In", [b"each-rapid-at-each-copy-9281", b"each-rapid-at-each-copy-9281", b"each-feed-at-each-copy-9342"], own, &[]),
+        ("Out", [b"blocks-of-other-folders-9280", b"blocks-of-other-folders-9377", b"feeds-beside-blocks-of-other-folders-9342"], others, &[crate::rest::Proof::Uncut as u8]),
     ];
-    for (name, before, word, feeds, read, proof) in words {
+    for (name, [before, word, feeds], read, proof) in words {
         let by_hand = |salts: &[&[u8]], proof: &[u8]| {
             let mut d = std::hash::DefaultHasher::new();
             salts.iter().for_each(|s| d.write(s));
