@@ -47,7 +47,7 @@ fn doc(size: [f64; 3], own: Own, copy_3: bool) -> Doc {
 }
 
 /// "Drill1" in Setup3 at Y0, over the own stock. Its own path is clear of the second block.
-fn drill_in_setup3(d: &mut Doc, top: f64, clearance: f64) {
+fn drill_at(d: &mut Doc, top: f64, clearance: f64, xs: Option<[f64; 2]>) {
     let tool = Tool { diameter: 6.0, flute_len: 8.0, shank_d: 6.0, shank_len: 4.0, holder_d: 14.0, holder_len: 25.0, ..catalog_tool("DR-0600") };
     let w = &d.world;
     d.history.execute(w, AddTool::new(w, "Drill", tool).expect("tool"));
@@ -55,8 +55,18 @@ fn drill_in_setup3(d: &mut Doc, top: f64, clearance: f64) {
     if let OpParams::Drill { clearance_z, top_z, holes, .. } = &mut params {
         (*clearance_z, *top_z) = (Height::fixed(clearance), Height::fixed(top));
         holes.iter_mut().for_each(|hole| (hole.entry_z, hole.floor_z) = (top, top - 2.0));
+        holes.iter_mut().zip(xs.into_iter().flatten()).for_each(|(hole, x)| hole.xy.x = x);
     }
     d.add("Drill1", "Drill", SrcRef::Stock, params);
+}
+
+fn drill_in_setup3(d: &mut Doc, top: f64, clearance: f64) {
+    drill_at(d, top, clearance, None);
+}
+
+/// The holes are past the end of the blocks at X50, so no copy of the drill goes near one but on the first traverse.
+fn drill_past_the_end(d: &mut Doc, top: f64, clearance: f64) {
+    drill_at(d, top, clearance, Some([70.0, 85.0]));
 }
 
 /// The row of the issue: the own stock is 10 mm lower than the block that stands. With a model as the own stock the post stops earlier,
@@ -105,7 +115,7 @@ fn own_row(d: &mut Doc) {
 fn a_copy_of_its_own_does_not_hide_the_second_block() {
     for (copy_3, clearance, hit) in [(true, 25.0, true), (false, 25.0, true), (true, 35.0, false), (false, 35.0, false)] {
         let mut d = doc([100.0, 40.0, 20.0], Own::Box, copy_3);
-        drill_in_setup3(&mut d, 20.0, clearance);
+        drill_past_the_end(&mut d, 20.0, clearance);
         own_row(&mut d);
         let what = format!("copy 3 of the slot {copy_3}, clearance {clearance}");
         if hit {
