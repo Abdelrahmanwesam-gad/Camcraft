@@ -18,8 +18,8 @@
 //!   value: that of the kind, or that of the insert before for ANY of its materials,
 //!   so also after a material without a row. It raises none: the document does not
 //!   say who typed a number.
-//! - A stated feed that a program would write as zero counts as not stated
-//!   ([`LEAST_PER_TURN`]).
+//! - Each stated feed above zero counts. A post that can only write it as F0
+//!   refuses it by name.
 //! - An operation that feeds above what its insert states gets a note
 //!   ([`finding`]). The note never holds the post.
 //!
@@ -40,11 +40,9 @@ use crate::units::{self, MM_PER_INCH, Unit};
 
 /// The plunge feed as a share of the cutting feed.
 const PLUNGE_SHARE: f64 = 0.5;
-/// The least feed for one turn (mm) that each lathe post writes as a number above
-/// zero, in mm and in inch. The coarsest F has four decimals of an inch, so half of
-/// its last digit is the limit; half of the last digit of a feed in the stream (0.001
-/// mm/min) comes on top, for a spindle that turns one time in a minute.
-pub const LEAST_PER_TURN: f64 = 0.5 * (1e-4 * MM_PER_INCH + 1e-3);
+/// The least feed, mm/min, that the stream of a program holds: it has thousandths,
+/// and a move at less would have no feed at all.
+const LEAST_FEED: f64 = 5e-4;
 /// Two feeds (mm/min) that are the same number.
 const SAME: f64 = 1e-6;
 
@@ -54,14 +52,13 @@ type Feeds = (f64, f64);
 /// The feed for one turn (mm) that `tool` states for `material`: its turning
 /// data. Else its feed and its speed, from the row in force. A row that names
 /// the material can lower the turning data, and never raise it. `None` when the
-/// tool states no usable pair: one whose plunge feed is a number in each program.
+/// tool states no usable pair.
 #[must_use]
 pub fn stated(tool: &Tool, material: Option<WorkMaterial>) -> Option<f64> {
-    let written = |per_turn: &f64| per_turn.is_finite() && PLUNGE_SHARE * per_turn >= LEAST_PER_TURN;
-    let per = |feed: f64, rpm: f64| Some(feed / rpm).filter(|f| rpm > 0.0 && written(f));
+    let per = |feed: f64, rpm: f64| Some(feed / rpm).filter(|f| rpm > 0.0 && f.is_finite() && *f > 0.0);
     let row = row_in(tool, material);
     let pair = row.as_ref().and_then(|r| per(r.feed, r.rpm)).or_else(|| per(tool.feed, tool.rpm));
-    match tool.turning.filter(camcraft_tools::turning_data::TurningData::is_sane).map(|t| t.feed_per_rev).filter(written) {
+    match tool.turning.filter(camcraft_tools::turning_data::TurningData::is_sane).map(|t| t.feed_per_rev) {
         Some(own) if row.is_some_and(|r| r.material.is_some()) => Some(pair.map_or(own, |p| p.min(own))),
         Some(own) => Some(own),
         None => pair,
@@ -85,7 +82,7 @@ impl Run<'_> {
     /// The feeds of a new operation: those of the insert, each at most the start
     /// value `kind`; `kind` itself where the insert states none.
     fn start(&self, kind: Feeds) -> Feeds {
-        let its = stated(self.tool, self.material).map(|f| f * self.rpm()).filter(|f| f.is_finite() && *f > 0.0);
+        let its = stated(self.tool, self.material).map(|f| f * self.rpm()).filter(|f| f.is_finite() && PLUNGE_SHARE * f >= LEAST_FEED);
         its.map_or(kind, |f| (kind.0.min(f), kind.1.min(PLUNGE_SHARE * f)))
     }
 
@@ -213,7 +210,7 @@ pub(crate) fn finding(world: &World, name: &str, op: &Operation, tool: &Tool, rp
     let Some(most) = stated(tool, crate::stock_material::in_force(world, op.setup.as_deref())) else {
         return kind_start(&op.params).is_some_and(|s| same(s.0, feed) || same(s.1, plunge)).then(|| Finding {
             factor: 1.0,
-            message: format!("{name}: tool {} states no feed per turn that a program can hold, so the feed of this operation is a start value - state the feed of the insert", op.tool),
+            message: format!("{name}: tool {} states no feed per turn, so the feed of this operation is a start value - state the feed of the insert", op.tool),
             phrase: format!("the feed is a start value: {} states no feed per turn", op.tool),
         });
     };

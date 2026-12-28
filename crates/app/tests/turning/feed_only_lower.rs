@@ -19,7 +19,6 @@ use camcraft_app::operation::OpParams;
 use camcraft_app::schema::{PostOptions, ThreadingOutput};
 use camcraft_app::tool_cutting_rows::CuttingRow;
 use camcraft_app::tools::{Tool, TurningData, WorkMaterial};
-use camcraft_app::turn_feed::LEAST_PER_TURN;
 use camcraft_app::units::Unit;
 
 const LATHES: [(&str, &str); 6] = [
@@ -132,47 +131,45 @@ fn another_material_does_not_raise_a_typed_plunge_feed() {
     assert_eq!(feeds(&world), (900.0, 300.0));
 }
 
+/// 0.003 mm for one turn is a feed like each other one: F0.003 and F0.0015 in mm. In inch
+/// the plunge feed is under the step of three posts, and they refuse it by name.
 #[test]
-fn a_stated_feed_that_a_program_writes_as_zero_is_not_stated() {
-    // The last one is a number for the cut, 0.002, and a zero for the plunge, 0.001.
-    for (rpm, feed) in [(12000.0, 1.0), (2000.0, 0.0004), (2000.0, 4.0)] {
-        for unit in [Unit::Millimeters, Unit::Inches] {
-            let (world, mut h, op) = example("cone-thread", "facing");
-            if unit == Unit::Inches {
-                h.execute(&world, SetUnits::new(&world, unit).expect("inch"));
-            }
-            let tool = with_insert(&world, &mut h, &op, |t| (t.rpm, t.feed, t.turning) = (rpm, feed, None));
-            new_like(&world, &mut h, &op, &tool, &json!({}));
-            assert_eq!(feeds(&world), (1200.0, 300.0));
-            assert!(notes(&world)[0].contains("is a start value"), "{:?}", notes(&world));
-        }
-    }
-}
-
-/// The limit from the decimals of the posts: at it each program has its F, and
-/// just under it one of the posts refuses. No program has F0.
-#[test]
-fn the_least_feed_per_turn_is_a_number_in_each_lathe_program() {
-    let mut refused = 0;
+fn a_very_small_stated_feed_counts_and_no_program_has_f0() {
     for unit in [Unit::Millimeters, Unit::Inches] {
-        let (world, mut h, _) = facing(&json!({}), stated(1000.0, 0.15));
+        let (world, mut h, op) = example("cone-thread", "facing");
         if unit == Unit::Inches {
             h.execute(&world, SetUnits::new(&world, unit).expect("inch"));
         }
-        for share in [1.0, 0.7, 0.01] {
-            let least = share * LEAST_PER_TURN * 1000.0;
-            set_feeds(&world, &mut h, 2.0 * least, least);
-            generate(&world, &mut h);
-            for (what, cps) in LATHES {
-                let f = f_words(&section(&world, cps, &machine(12000.0)));
-                assert!(!f.contains(&0.0), "{what}, {unit:?}, {share}: {f:?}");
-                // The Sinumerik control takes no F below 0.001.
-                assert!(share < 1.0 || !f.is_empty() || what == "sinumerik", "{what}, {unit:?}: no F");
-                refused += usize::from(share > 0.5 && share < 1.0 && f.len() < 2 && what != "sinumerik");
+        let tool = with_insert(&world, &mut h, &op, |t| (t.rpm, t.feed, t.turning) = (2000.0, 6.0, None));
+        new_like(&world, &mut h, &op, &tool, &json!({}));
+        assert_eq!(feeds(&world), (6.0, 3.0));
+        assert_eq!(notes(&world), Vec::<String>::new());
+        for (what, cps) in LATHES {
+            let out = run(&world, cps, &machine(12000.0), None);
+            let f = f_words(&section(&world, cps, &machine(12000.0)));
+            assert!(!f.contains(&0.0), "{what}, {unit:?}: {f:?}");
+            let refused = out.warnings.iter().any(|w| w.contains("(F0)") || w.contains("outside control F range"));
+            match (unit, what) {
+                (Unit::Millimeters, "sinumerik") => assert!(!refused && f == [0.002, 0.003], "{f:?} {:?}", out.warnings),
+                (Unit::Millimeters, _) => assert!(!refused && f == [0.0015, 0.003], "{what}: {f:?} {:?}", out.warnings),
+                (Unit::Inches, "tormach") => assert!(!refused && f == [0.00006, 0.00012], "{f:?}"),
+                (Unit::Inches, _) => assert!(refused || f.iter().all(|v| *v > 0.0), "{what}: {f:?}"),
             }
         }
+        // The operation above such an insert gets its note.
+        set_feeds(&world, &mut h, 900.0, 3.0);
+        assert!(notes(&world)[0].contains("per turn at 2000 rpm, above the"), "{:?}", notes(&world));
     }
-    assert!(refused > 0, "the limit is not too high");
+}
+
+/// Less than half a thousandth of a mm/min is no feed in the stream of a program.
+#[test]
+fn a_stated_feed_that_the_stream_does_not_hold_leaves_the_start_values() {
+    for (feed, want) in [(0.0004, (1200.0, 300.0)), (0.0012, (0.0012, 0.0006))] {
+        let (world, _h, _) = facing(&json!({}), |t| (t.rpm, t.feed, t.turning) = (2000.0, feed, None));
+        assert_eq!(feeds(&world), want);
+        assert_eq!(notes(&world).len(), usize::from(want.0 > 1.0), "{:?}", notes(&world));
+    }
 }
 
 #[test]
@@ -335,7 +332,8 @@ fn no_chain_of_changes_feeds_faster_than_the_fixed_start_values_or_writes_zero()
             let most = |f: &[f64]| f.iter().copied().fold(0.0, f64::max);
             // A post refuses a feed that it can only write as F0, and then has no F here.
             assert!(!ours.contains(&0.0), "{said}, {name}: F {ours:?}");
-            assert!(step > 0 || !ours.is_empty() || name == "sinumerik", "{said}, {name}: a new operation has its F");
+            let said_so = || run(&world, cps, &machine(12000.0), mode).warnings.iter().any(|w| w.contains("(F0)") || w.contains("outside control F range"));
+            assert!(!ours.is_empty() || said_so(), "{said}, {name}: no F and no word");
             assert!(most(&ours) <= most(&before), "{said}, {name}: F {ours:?} above {before:?}");
             if step == 0 && mode.is_none() {
                 let material = None;

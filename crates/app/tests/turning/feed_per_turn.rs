@@ -384,7 +384,7 @@ fn an_insert_without_a_feed_keeps_the_start_values_and_the_operation_says_so() {
     assert_eq!(cutting_turn::turn_feeds_mut(&mut p).map(|(f, d)| (*f, *d)), Some((1200.0, 300.0)), "no feed is made up");
     e.entity_view(&world).set(camcraft_app::schema::ToolDef { tool: none, number: Some(1) });
     set_feeds(&world, &mut h, 1200.0, 300.0);
-    assert!(notes(&world)[0].contains("states no feed per turn that a program can hold, so the feed of this operation is a start value"), "{:?}", notes(&world));
+    assert!(notes(&world)[0].contains("states no feed per turn, so the feed of this operation is a start value"), "{:?}", notes(&world));
     set_feeds(&world, &mut h, 100.0, 50.0);
     assert_eq!(notes(&world), Vec::<String>::new(), "typed feeds are no start values");
     // Without a speed there is no feed per turn to judge.

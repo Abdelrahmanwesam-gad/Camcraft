@@ -17,17 +17,20 @@ at its lead; only its infeed has the plunge feed.
 - **This change only lowers a feed.** Each start feed is at most the fixed one of
   before, 1200 and 300. So no program can feed faster than before it, also with a
   number that the insert states wrongly high.
-- **An insert that states no usable feed** leaves the fixed start values, and the
-  operation says that its feed is a start value. A stated feed that a lathe post
-  would write as F0 counts as no feed. The limit comes from the decimals of the
-  posts (`LEAST_PER_TURN`, 0.0018 mm).
+- **Each stated feed above zero counts**, also a very small one. A post that can only
+  write it as F0 refuses it by name. An insert that states no usable feed leaves the
+  fixed start values, and the operation says that its feed is a start value. So does
+  less than 0.0005 mm/min: the stream of a program has thousandths, and a move at less
+  would have no feed at all.
 - **A blade and a form gauge** have only the plunge feed in their program, so a new
   one cuts at half of the feed that it states. "Suggested" gives the same. It is
   the safe side; a full feed there is a change of "Suggested" too.
-- **Another insert, another material** can lower a feed that is still a start value
-  (that of the kind, or that of the insert before). It raises none, because the
-  document does not say who typed a number. #9497 stores that, so a faster insert
-  can raise a feed there.
+- **Another insert, another material** can lower a feed that is still a start value:
+  that of the kind, or that of the insert before in any material that it has a row
+  for. So a feed that nobody typed goes down also after a material without a row.
+  It raises none, because the document does not say who typed a number. #9497 stores
+  that, so a faster insert can raise a feed there. An edit of the insert between two
+  materials can leave the feed as it is; the warning names it.
 - **An operation that feeds above its insert gets a warning** and never a
   refusal. It uses the chip load warning (`chip_pair`), so the gate, each post,
   the operation row and MCP show it. Its factor is held to the limit of that
