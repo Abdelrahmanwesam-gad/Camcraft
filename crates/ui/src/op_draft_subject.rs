@@ -18,6 +18,9 @@ use crate::state::{CommandKind, State, UiTarget};
 /// has edits, and the line.
 type Window = (UiTarget, Vec<String>, Vec<(f64, f64)>, bool, String);
 
+/// A change of the document, and its name.
+type Change<'a> = (&'a str, &'a dyn Fn(&mut State));
+
 /// The page of "Cut" with one hole taken off; then `change` in the document alone,
 /// and the two steps.
 fn window(change: impl Fn(&mut State), subject_first: bool) -> Window {
@@ -63,7 +66,7 @@ fn the_subject_and_the_places_come_in_any_order() {
         st.run(CommandKind::ActivateSetup(Some("Setup2".into())));
         turn(st);
     };
-    let all: [(&str, &dyn Fn(&mut State)); 4] = [("turn", &turn), ("gone", &gone), ("another", &another), ("elsewhere", &elsewhere)];
+    let all: [Change; 4] = [("turn", &turn), ("gone", &gone), ("another", &another), ("elsewhere", &elsewhere)];
     for (what, change) in all {
         let (one, two) = (window(change, true), window(change, false));
         assert_eq!(one, two, "{what}");
