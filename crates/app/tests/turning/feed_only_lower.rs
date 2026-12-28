@@ -99,6 +99,27 @@ fn a_typed_feed_that_is_a_start_value_of_another_insert_does_not_go_up() {
     }
 }
 
+/// 0.15 in mild steel, no row for brass, 0.08 in stainless.
+#[test]
+fn a_feed_that_nobody_gave_follows_over_a_material_without_a_row() {
+    let stainless = CuttingRow::plain(Some(WorkMaterial::Stainless304), 1500.0, 120.0);
+    let rows = vec![CuttingRow::plain(None, 2000.0, 400.0), steel(2000.0, 300.0), stainless];
+    for (more, want) in [(json!({}), [0.04, 0.08]), (json!({ "feed": 210.0 }), [0.04, 0.14])] {
+        let (world, mut h, op) = example("cone-thread", "facing");
+        h.execute(&world, SetStockMaterial::new(&world, Some(WorkMaterial::MildSteel)).expect("steel"));
+        let tool = with_insert(&world, &mut h, &op, |t| (t.rpm, t.feed, t.turning, t.cutting) = (2000.0, 400.0, None, rows.clone()));
+        new_like(&world, &mut h, &op, &tool, &more);
+        for to in [WorkMaterial::Brass, WorkMaterial::Stainless304] {
+            h.execute(&world, SetStockMaterial::new(&world, Some(to)).expect("another bar"));
+        }
+        generate(&world, &mut h);
+        for (what, cps) in LATHES {
+            let f = f_words(&section(&world, cps, &machine(12000.0)));
+            assert_eq!(f, want, "{what}, {more}");
+        }
+    }
+}
+
 #[test]
 fn another_material_does_not_raise_a_typed_plunge_feed() {
     let (world, mut h, _) = facing(&json!({}), |t| {
