@@ -34,7 +34,7 @@ pub(super) const FANUC: &str = include_str!("../../../../assets/posts/fanuc-lath
 pub(super) const TORMACH: &str = include_str!("../../../../assets/posts/tormach-lathe.cps");
 
 /// Each turning kind: its shipped example and the operation there.
-const KINDS: [(&str, &str); 12] = [
+pub(super) const KINDS: [(&str, &str); 12] = [
     ("cone-thread", "facing"),
     ("cone-thread", "profile_rough"),
     ("cone-thread", "profile_finish"),
@@ -378,30 +378,4 @@ fn an_insert_without_a_feed_keeps_the_start_values_and_the_operation_says_so() {
     let still = Tool { rpm: 0.0, turning: Some(TurningData { vc: 150.0, feed_per_rev: 0.15, max_rpm: None }), ..model::tool_of(&world, &e).expect("tool") };
     e.entity_view(&world).set(camcraft_app::schema::ToolDef { tool: still, number: Some(1) });
     assert_eq!(notes(&world), Vec::<String>::new());
-}
-
-#[test]
-fn a_blade_a_gauge_and_a_thread_are_judged_by_the_feed_that_they_post() {
-    for (case, kind) in KINDS {
-        let (world, mut h, op) = example(case, kind);
-        let tool = with_insert(&world, &mut h, &op, stated(1000.0, 0.15));
-        new_like(&world, &mut h, &op, &tool, &json!({ "feed": 900.0 }));
-        let plunges = ["groove_rough", "groove_finish", "part", "form_turning", "threading"].contains(&kind);
-        assert_eq!(notes(&world).len(), usize::from(!plunges), "{kind}: {:?}", notes(&world));
-        let mut p = op_named(&world, "NEW").params;
-        set_plunge(&mut p, 300.0);
-        h.execute(&world, EditOperationParams::new(&world, "NEW", p).expect("plunge"));
-        assert_eq!(notes(&world).len(), 1, "{kind}: {:?}", notes(&world));
-    }
-}
-
-fn set_plunge(p: &mut OpParams, to: f64) {
-    match p {
-        OpParams::Threading { plunge_feed, .. } => *plunge_feed = to,
-        other => {
-            if let Some((_, d)) = cutting_turn::turn_feeds_mut(other) {
-                *d = to;
-            }
-        }
-    }
 }

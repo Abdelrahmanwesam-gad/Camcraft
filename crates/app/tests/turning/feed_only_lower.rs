@@ -12,8 +12,10 @@ use flecs_ecs::prelude::World;
 use serde_json::json;
 
 use super::feed_per_turn::*;
-use camcraft_app::commands::{AddTool, EditOperationLinks, GenerateOperation, History, SetPostOptions, SetStockMaterial, SetUnits, SetWorkMaterial};
+use camcraft_app::commands::{AddTool, EditOperationLinks, EditOperationParams, GenerateOperation, History, SetPostOptions, SetStockMaterial, SetUnits, SetWorkMaterial};
+use camcraft_app::cutting_turn;
 use camcraft_app::model;
+use camcraft_app::operation::OpParams;
 use camcraft_app::schema::{PostOptions, ThreadingOutput};
 use camcraft_app::tool_cutting_rows::CuttingRow;
 use camcraft_app::tools::{Tool, TurningData, WorkMaterial};
@@ -135,6 +137,32 @@ fn no_note_speaks_of_a_number_that_the_program_does_not_have() {
     assert_eq!(notes(&world).len(), 1);
     h.execute(&world, SetUnits::new(&world, Unit::Inches).expect("inch"));
     assert_eq!(notes(&world), Vec::<String>::new());
+}
+
+#[test]
+fn a_blade_a_gauge_and_a_thread_are_judged_by_the_feed_that_they_post() {
+    for (case, kind) in KINDS {
+        let (world, mut h, op) = example(case, kind);
+        let tool = with_insert(&world, &mut h, &op, stated(1000.0, 0.15));
+        new_like(&world, &mut h, &op, &tool, &json!({ "feed": 900.0 }));
+        let plunges = ["groove_rough", "groove_finish", "part", "form_turning", "threading"].contains(&kind);
+        assert_eq!(notes(&world).len(), usize::from(!plunges), "{kind}: {:?}", notes(&world));
+        let mut p = op_named(&world, "NEW").params;
+        set_plunge(&mut p, 300.0);
+        h.execute(&world, EditOperationParams::new(&world, "NEW", p).expect("plunge"));
+        assert_eq!(notes(&world).len(), 1, "{kind}: {:?}", notes(&world));
+    }
+}
+
+fn set_plunge(p: &mut OpParams, to: f64) {
+    match p {
+        OpParams::Threading { plunge_feed, .. } => *plunge_feed = to,
+        other => {
+            if let Some((_, d)) = cutting_turn::turn_feeds_mut(other) {
+                *d = to;
+            }
+        }
+    }
 }
 
 /// A small generator of numbers, the same in each run.
