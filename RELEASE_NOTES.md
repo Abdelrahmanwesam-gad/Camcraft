@@ -245,8 +245,10 @@ others, examine the program before you cut.
 - #9556 Plasma Profile on a DXF with a broken outline (a gap, very short
   pieces, a branch, a side that two plates share) posts a wrong program: the
   outline is cut on its line, or it is left out, and the gate says ok
-  - Way round: Read the import summary. If it gives an open or a rejected
-    contour, repair the drawing before you cut (by reading, not run).
+  - Way round: Read the summary after the DXF import. If it gives an open or a
+    rejected piece, do not cut: repair the outline in the drawing first. Then
+    check in the simulation that the outline is there, and that the torch runs
+    beside the line and not on it (by reading, not run).
 - #9540 A rapid to the side goes through metal that an earlier setup left on a
   stock model, and the program posts: the axis of the tool is off the block,
   and the cutter reaches over its edge
