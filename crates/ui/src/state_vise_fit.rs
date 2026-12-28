@@ -8,8 +8,8 @@ use camcraft_app::vise_fit;
 use super::super::{FixtureLibDialog, State};
 
 /// The seat check finds nothing against the vise, and has no good word either: a new vise is
-/// placed by CamCraft, so the stock is the cause, or steel that stood there before.
-const NOT_A_BOX: &str = "The seat check finds nothing against it. How it holds is not judged: the stock is not a plain box, or something stands in the vise";
+/// placed by CamCraft, so the stock is the cause.
+const NOT_A_BOX: &str = "The seat check finds nothing against it. How it holds is not judged: the stock is not a plain box";
 
 /// `ViseDraft::advice` and `holds`: a large job reads them when the user asks, not at each
 /// edit of the dialog (`slow_to_judge`).

@@ -83,9 +83,10 @@ fn a_block_in_a_jaw_takes_the_good_words_away() {
             st.doc_version += 1;
             (st, name)
         };
-        let h = super::dialog(made().0, "Setup1", "125 mm", 0.0);
-        assert_eq!(h.query_by_label_contains("or something stands in the vise").is_none(), good, "{y}");
         let (mut st, name) = made();
+        let h = super::dialog(made().0, "Setup1", "125 mm", 0.0);
+        let clash = format!("would stand in the space of '{name}'");
+        assert_eq!(h.query_by_label_contains(&clash).is_none(), good, "{y}");
         let v = place(&mut st, &listed("125 mm"), Some("Setup1"), VisePlacement::FitStock);
         assert_eq!(super::super::seated_words(&st, &v, Some("Setup1")) == "seated on the stock", good, "{y}");
         let h = super::page_of(st, Some("Setup1"));
