@@ -60,6 +60,11 @@ mod tests {
         assert!(disc_open(&[arc], at, 12.0, 3.0), "over the cut");
         assert!(!disc_open(&[arc], at, 9.5, 3.0), "under the cut");
         assert!(!disc_open(&[arc], Point2::new(0.0, 5.01), 10.0, 3.0), "beside the stand");
+        // The stand is that very point: a few micrometres beside it, or
+        // under it, no skin of stock is taken for cut.
+        assert!(!disc_open(&[arc], Point2::new(0.0, 5.004), 10.0, 3.0), "0.004 mm beside the stand");
+        assert!(!disc_open(&[arc], Point2::new(0.004, 5.0), 10.0, 3.0), "0.004 mm beside the stand, along X");
+        assert!(!disc_open(&[arc], at, 9.96, 3.0), "0.04 mm under the cut");
     }
 
     /// A rapid that ended there cut nothing, and the start of a cut is no

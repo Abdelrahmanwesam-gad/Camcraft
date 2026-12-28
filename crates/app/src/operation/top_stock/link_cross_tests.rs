@@ -308,3 +308,65 @@ fn the_way_down_after_a_raised_link_has_the_plunge_feed() {
     let down: Vec<_> = out.iter().filter(|mv| mv.kind == Plunge && mv.to.x == 10.0).map(|mv| (mv.from.z, mv.to.z, mv.feed)).collect();
     assert_eq!(down, [(21.0, 15.0, Some(40.0))]);
 }
+
+/// A cut along Y `y` at Z 13, then, with `down`, a rapid at the origin down
+/// to Z 13.5. Tool radius 3: on Y 1 the cut opened the core of that column
+/// and left the rim on Y under -2; on Y 0 it opened the full disc.
+fn rapid_beside_a_cut(y: f64, down: bool) -> Toolpath {
+    let mut b = PathBuilder::new(Point3::new(-40.0, y, 30.0));
+    b.push(MoveKind::Plunge, Point3::new(-40.0, y, 13.0), Some(100.0));
+    b.push(MoveKind::Feed, Point3::new(20.0, y, 13.0), Some(100.0));
+    b.push(MoveKind::Rapid, Point3::new(20.0, y, 30.0), None);
+    b.push(MoveKind::Rapid, Point3::new(0.0, 0.0, 30.0), None);
+    if down {
+        b.push(MoveKind::Rapid, Point3::new(0.0, 0.0, 13.5), None);
+    }
+    b.finish()
+}
+
+/// A rapid down at a new place needs the full disc of the tool cut too:
+/// down a column whose core is cut and whose rim stands, the plan of
+/// before stands. The cuts of the two plans are the same.
+#[test]
+fn a_rapid_down_a_cut_core_with_a_standing_rim_keeps_the_plan_of_before() {
+    let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, CARRIED)).facets.to_vec();
+    let ls = LevelStock { upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true, top: Some(CARRIED), tool_r: 3.0, doubt: None };
+    let last = rapid_beside_a_cut(1.0, true);
+    let done = last.moves.get(..last.moves.len() - 1).unwrap_or_default();
+    assert!(!camcraft_motion::plunge_law::into_solid_at(done, Point2::new(0.0, 0.0), 13.5, f64::INFINITY, 3.0), "the core of the column is cut");
+    let old = |y: f64| ls.planned_over((CARRIED, CARRIED), FLAT, |old| Ok::<_, ()>(rapid_beside_a_cut(y, !old))).expect("a plan").1;
+    assert!(old(1.0), "the rim stands under the rapid");
+    assert!(!old(0.0), "the full disc is cut");
+}
+
+/// A link on Y 0 from X 20 to the origin at Z 12, under the carried stock,
+/// then a cut from there. Before it the tool stood at the origin at Z
+/// `stood`, by a feed straight down. [`raise_links`] with a plane of Z 25.
+fn raised_over(stood: f64) -> (Vec<Move>, Vec<Move>) {
+    let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, CARRIED)).facets.to_vec();
+    let mut b = PathBuilder::new(Point3::new(0.0, 0.0, 30.0));
+    b.push(MoveKind::Plunge, Point3::new(0.0, 0.0, stood), Some(100.0));
+    b.push(MoveKind::Rapid, Point3::new(0.0, 0.0, 30.0), None);
+    b.push(MoveKind::Rapid, Point3::new(20.0, 0.0, 30.0), None);
+    b.push(MoveKind::Plunge, Point3::new(20.0, 0.0, 12.0), Some(100.0));
+    b.push(MoveKind::Rapid, Point3::new(0.0, 0.0, 12.0), None);
+    b.push(MoveKind::Feed, Point3::new(-5.0, 0.0, 12.0), Some(100.0));
+    let plain = b.finish().moves.to_vec();
+    let mut moves = plain.clone();
+    raise_links(&mut moves, 25.0, &Read { m: CARRIED, stock: &stock, prior: None, tool_r: 3.0 });
+    (moves, plain)
+}
+
+/// The column the tool comes down from a raised link is proved open at the
+/// height the tool goes down to, not at the carried top: a column that
+/// the path cut only to Z 15 is no way down to Z 12. No link rises there.
+#[test]
+fn the_way_down_from_a_raised_link_is_proved_open_at_the_height_it_ends_at() {
+    let (moves, plain) = raised_over(15.0);
+    assert_eq!(moves, plain, "the column is cut to Z 15 only: the path of before");
+    let (moves, plain) = raised_over(12.05);
+    assert_eq!(moves, plain, "0.05 mm over the end of the way down");
+    let (moves, plain) = raised_over(12.0);
+    assert_ne!(moves, plain, "cut to Z 12: the link rises");
+    assert!(moves.iter().any(|mv| mv.kind == MoveKind::Rapid && mv.from.z == 25.0 && mv.to.z == 25.0 && mv.to.x == 0.0), "it crosses at Z 25: {moves:?}");
+}
