@@ -156,7 +156,7 @@ fn each_new_operation_follows_over_a_material_without_a_row() {
         println!("{kind}: {words:?}");
         let feeds: Vec<f64> = words.iter().filter_map(|w| w.strip_prefix('F')?.trim_end_matches('.').parse().ok()).collect();
         assert_eq!(words[0], "S1500", "{kind}");
-        assert!(!feeds.is_empty() && feeds.iter().all(|f| *f == 80.0 || *f == 75.0), "{kind}: {words:?}");
+        assert!(feeds.contains(&80.0) && feeds.iter().all(|f| *f == 80.0 || *f == 20.0), "{kind}: {words:?}");
     }
 }
 

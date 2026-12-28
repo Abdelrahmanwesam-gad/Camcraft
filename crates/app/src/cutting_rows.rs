@@ -272,7 +272,7 @@ pub fn reseeded_params(
             *feed = to;
             moved = true;
         }
-        moved |= crate::start_feeds::follow_plunge(&mut next, tool, r.feed);
+        moved |= crate::start_feeds::follow_plunge(&mut next, was, tool, r.feed);
     }
     // #8143: a Drill or Thread op takes the tool's stated feed (#2598) like the milling kinds, each
     // field on its own: a feed or a plunge feed the user typed stays.

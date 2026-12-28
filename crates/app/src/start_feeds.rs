@@ -5,7 +5,8 @@
 //! start value while it is a number that its tool can give: the feed of ANY of
 //! its rows (not only the row of the material before), its general feed, or the
 //! start value of the kind. A plunge feed counts as one while it is the quarter
-//! of such a feed ([`plunge_of`]), or the start value of the kind.
+//! of such a feed, or of the feed that the operation runs ([`plunge_of`]), or the
+//! start value of the kind.
 //!
 //! - Another material: from the row of the material before, and from the start
 //!   value of the kind, a feed goes to the new row up or down
@@ -116,11 +117,12 @@ pub(crate) fn lower(tool: &Tool, feed: f64, row: f64) -> f64 {
     if has(&feeds_of(tool), feed) { feed.min(row) } else { feed }
 }
 
-/// The plunge feed of `params`, whose cutting feed is the new one, where `row` is
-/// the feed of the new material's row on `tool`. `true` when it moved.
-pub(crate) fn follow_plunge(params: &mut OpParams, tool: &Tool, row: f64) -> bool {
+/// The plunge feed of `params`, whose cutting feed was `before` and is the new one,
+/// where `row` is the feed of the new material's row on `tool`. `true` when it moved.
+pub(crate) fn follow_plunge(params: &mut OpParams, before: f64, tool: &Tool, row: f64) -> bool {
     let Some(kind) = kind_start(params) else { return false };
-    let starts = plunges_of(&feeds_of(tool));
+    let mut starts = plunges_of(&feeds_of(tool));
+    starts.push(plunge_of(before));
     let Some((feed, plunge)) = feeds_mut(params) else { return false };
     let to = plunge_of(feed.min(row));
     let moves = (has(&starts, *plunge) || same(*plunge, kind.1)) && !same(*plunge, to);
@@ -155,14 +157,10 @@ pub fn on_tool(params: &OpParams, was: &Tool, now: &Tool, material: Option<WorkM
         };
     }
     let (old, new) = (plunges_of(&old), plunges_of(&new));
-    if has(&old, *plunge) && !same(*plunge, kind.1) {
-        *plunge = if same(*plunge, plunge_of(before.0)) {
-            plunge_of(*feed)
-        } else if has(&new, *plunge) {
-            *plunge
-        } else {
-            next_lower(&new, *plunge)
-        };
+    if same(*plunge, plunge_of(before.0)) && !same(*plunge, kind.1) {
+        *plunge = plunge_of(*feed);
+    } else if has(&old, *plunge) && !same(*plunge, kind.1) && !has(&new, *plunge) {
+        *plunge = next_lower(&new, *plunge);
     }
     (before != (*feed, *plunge)).then_some(next)
 }
@@ -195,14 +193,15 @@ pub fn retargeted(params: &OpParams, was: Option<&Tool>, now: &Tool, material: O
 
 fn off_the_old_tool(prev: &OpParams, next: &OpParams, was: &Tool, now: &Tool, material: Option<WorkMaterial>) -> Option<OpParams> {
     let feed_of = |p: &OpParams| feeds_mut(&mut p.clone()).map(|(f, _)| *f);
-    if same(feed_of(prev)?, feed_of(next)?) {
+    let before = feed_of(prev)?;
+    if same(before, feed_of(next)?) {
         return on_tool(next, was, now, material, false);
     }
     // The row of the new tool gave the feed; the plunge feed is still that of the old one.
     let mut after = next.clone();
     let (feed, plunge) = feeds_mut(&mut after)?;
     let to = plunge_of(*feed);
-    if same(*plunge, to) || !has(&plunges_of(&feeds_of(was)), *plunge) {
+    if same(*plunge, to) || !(same(*plunge, plunge_of(before)) || has(&plunges_of(&feeds_of(was)), *plunge)) {
         return None;
     }
     *plunge = to;
