@@ -62,6 +62,7 @@ fn a_clearance_over_the_uncut_second_block_posts_after_a_cut_of_the_first() {
 }
 
 /// Setup2 is as Setup1. The cut takes 10 mm off the top of the first block, and the second one, 60 mm along Y-, stands at 30.
+/// The drill reads the model: on the Stock its own material is the uncut stock, so each case would be read at 30.
 #[test]
 fn a_cut_from_above_makes_the_second_block_no_lower() {
     for (copy_2, clearance, want) in [(true, 25.0, Some(30.0)), (true, 35.0, None), (false, 25.0, None)] {
@@ -81,7 +82,7 @@ fn a_cut_from_above_makes_the_second_block_no_lower() {
                 (hole.xy.x, hole.entry_z, hole.floor_z) = (x, 20.0, 18.0);
             }
         }
-        d.add("Drill1", "Drill", SrcRef::Stock, params);
+        d.add("Drill1", "Drill", SrcRef::Entity("part".into()), params);
         both_read(&format!("copy 2: {copy_2}, clearance {clearance}"), &d, "Drill1", want);
     }
 }
