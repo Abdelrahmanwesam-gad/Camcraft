@@ -6,11 +6,11 @@
 //! than the cutter meets it one move later: the edge of the cutter passes a column first, and the neck comes to it only when the
 //! path has gone on by the gap between the two. In a path of moves shorter than that gap no move met both, and none was named.
 //!
-//! Here each earlier cut takes one span out of the column: from the height it proves ([`Rest::cut`]) to the flute length over the
-//! highest point of the tip while the column was within its radius. A move that goes down cuts from its high end, so a plunge or a
-//! ramp from over the stock clears the column whole. What no span takes still stands. The spans do not depend on the order of the
-//! cuts, and a path gives the same answer in long moves and in short ones. Each span is a true one or is too short: against
-//! `surface_before` a column can only stand higher, so a verdict can gain a conviction from it, never lose one.
+//! Here each earlier cut takes one span out of the column: from the lowest to the highest point of the tip while the column was
+//! within its radius, and the flute length over that. A plunge or a ramp from over the stock thus clears the column whole, and the
+//! turns of a helix join when each falls by less than the flutes. What no span takes still stands. The spans do not depend on the
+//! order of the cuts, and a path gives the same answer in long moves and in short ones. Under the first span `surface_before`
+//! decides as it did: a column can only stand higher than it reads, so a verdict can gain a conviction, never lose one.
 
 use super::super::rest::{Cut, Rest};
 use crate::cl::{Move, Toolpath};
@@ -38,17 +38,20 @@ impl Left<'_, '_, '_> {
             return false; // no cut is read: over air no section of the part is asked
         }
         let (cuts, floor) = (self.rest.cut(), self.rest.island_threshold(q));
-        // Each step looks for a cut that starts under `clear` and ends over it, from the highest start down: in a ladder of levels
-        // that is the level next under it. When there is none, what is over `clear` stands.
+        // Each step looks for a cut that starts under `clear` and ends over it: first those proved under it, from the highest
+        // down (in a ladder of levels the one next under it), then the sloped ones that were under it only in a part of their
+        // run. When there is none, what is over `clear` stands.
         while cap > clear {
             let end = cuts.partition_point(|c| c.2 <= clear);
-            let next = self.rest.index.near_down(q, floor, end).find_map(|k| {
+            let top = |k: usize| {
                 let c = cuts.get(k)?;
                 let m = self.path.moves.get(c.3).filter(|_| c.3 < self.at)?;
-                // The ends hold the highest point of a move: no reading of the column for a cut that is too low.
-                let over = |high: f64| high + more > clear;
-                (over(m.from.z.max(m.to.z)) && self.rest.clears(c, q)).then(|| high_over(m, c, q, r, self.tol)).filter(|&h| over(h))
-            });
+                // The ends hold each point of a move: no reading of the column for a cut that is too low or too high.
+                let near = m.from.z.min(m.to.z) <= clear && m.from.z.max(m.to.z) + more > clear;
+                (near && self.rest.clears(c, q)).then(|| high_over(m, c, q, r, self.tol, clear))?.filter(|high| high + more > clear)
+            };
+            let next = self.rest.index.near_down(q, floor, end).find_map(top);
+            let next = next.or_else(|| (!self.stands_if_cut_whole(q, limit)).then(|| self.rest.index.near(q, end).find_map(top))?);
             match next {
                 Some(high) => clear = high + more,
                 None => return true,
@@ -63,40 +66,21 @@ impl Left<'_, '_, '_> {
     }
 }
 
-/// The highest point of the tip with q within `r`, on the move `m` of the cut `c`. The cut at the deeper end of a sloped move
-/// counts only the stay that holds that end: in a stay before it the tool may have stood higher by more than the flutes.
-fn high_over(m: &Move, c: &Cut, q: Point2, r: f64, chord_tol: f64) -> f64 {
+/// The highest point of the tip with q within `r`, on the pieces of the move `m` of the cut `c` that start at `clear` or under it:
+/// the flutes took the column from there up with no gap. `None` when no piece does.
+fn high_over(m: &Move, c: &Cut, q: Point2, r: f64, chord_tol: f64, clear: f64) -> Option<f64> {
     let (z0, z1) = (m.from.z, m.to.z);
+    let proved = c.2 <= clear;
     if z0 == z1 || !(z0.is_finite() && z1.is_finite()) {
-        return c.2;
+        return proved.then_some(c.2);
     }
-    let mut chords = if m.arc.is_some() { m.segments3(chord_tol) } else { vec![(m.from, m.to)] };
-    let low = z0.min(z1);
-    if c.2 != low {
-        return chords.iter().filter_map(|&(a, b)| stay(a, b, q, r)).map(|s| s.2).fold(low, f64::max);
-    }
-    // From the deeper end back.
-    if z1 < z0 {
-        chords.reverse();
-        chords.iter_mut().for_each(|s| *s = (s.1, s.0));
-    }
-    let mut high = low;
-    for (a, b) in chords {
-        match stay(a, b, q, r) {
-            Some((t0, t1, z)) if t0 <= 0.0 => {
-                high = high.max(z);
-                if t1 < 1.0 {
-                    break;
-                }
-            }
-            _ => break,
-        }
-    }
-    high
+    let chords = if m.arc.is_some() { m.segments3(chord_tol) } else { vec![(m.from, m.to)] };
+    let pieces = chords.iter().filter_map(|&(a, b)| stay(a, b, q, r)).filter(|p| p.0 <= clear).map(|p| p.1);
+    pieces.chain(proved.then_some(z0.min(z1))).reduce(f64::max)
 }
 
-/// The part of the chord `a` to `b` with q within `r`: `(start, end, highest Z)`, the first two as fractions of the chord.
-fn stay(a: Point3, b: Point3, q: Point2, r: f64) -> Option<(f64, f64, f64)> {
+/// The lowest and the highest Z on the part of the chord `a` to `b` with q within `r`.
+fn stay(a: Point3, b: Point3, q: Point2, r: f64) -> Option<(f64, f64)> {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let (wx, wy) = (a.x - q.x, a.y - q.y);
     let (l2, half, c) = (dx * dx + dy * dy, wx * dx + wy * dy, wx * wx + wy * wy - r * r);
@@ -115,7 +99,7 @@ fn stay(a: Point3, b: Point3, q: Point2, r: f64) -> Option<(f64, f64, f64)> {
         (0.0, 1.0)
     };
     let z = |t: f64| a.z + (b.z - a.z) * t;
-    (t0 <= t1).then(|| (t0, t1, z(t0).max(z(t1))))
+    (t0 <= t1).then(|| (z(t0).min(z(t1)), z(t0).max(z(t1))))
 }
 
 #[cfg(test)]

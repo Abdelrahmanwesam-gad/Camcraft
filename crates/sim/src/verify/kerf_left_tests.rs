@@ -52,7 +52,19 @@ fn a_move_down_cuts_from_its_high_end_and_only_in_reach() {
     // A ramp through the column, Z38 to Z20: the tip comes within the radius at Z31.25, so its flutes reach over the top.
     let through = [feed((-20.0, 0.0, 38.0), (20.0, 0.0, 20.0))];
     assert!(!stands(&through, 38.0), "nothing stands over its high end");
-    assert!(stands(&through, 37.0), "it proves nothing under that");
+    assert!(stands(&through, 37.0), "under that the rest model decides, and it proves only the high end");
+}
+
+/// A run down and back over the column, 8 lower at each end. At the column the tip falls by 2, so each run takes 12 there. The
+/// runs are 8 apart and leave nothing between them (a thread mill down a boss, one pitch at each turn).
+#[test]
+fn the_runs_of_a_falling_path_join_when_their_flutes_overlap() {
+    let run = |k: usize, top: f64| {
+        let (a, b) = if k.is_multiple_of(2) { (-20.0, 20.0) } else { (20.0, -20.0) };
+        feed((a, 0.0, top), (b, 0.0, top - 8.0))
+    };
+    assert!(!stands(&[run(0, 40.0), run(1, 32.0), run(2, 24.0)], 24.0), "8 apart, 12 each");
+    assert!(stands(&[run(0, 40.0), run(1, 24.0)], 24.0), "16 apart: Z31 to Z35 stands");
 }
 
 #[test]
