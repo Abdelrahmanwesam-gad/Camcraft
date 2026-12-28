@@ -18,6 +18,8 @@ use crate::state::{CommandKind, FixtureUi, SetupPage, UiTarget};
 
 #[path = "number_owner_guard.rs"]
 mod guards;
+#[path = "setup_typed_first.rs"]
+mod setup_typed_first;
 
 type H = Harness<'static, ShellUi>;
 type Go = fn(&mut H);
