@@ -107,6 +107,24 @@ fn a_place_that_is_left_lower_is_more() {
     assert!(!more(&[(0.0, 17.5, 17.5), (0.0, 15.0, 15.0)], before));
 }
 
+/// A feed straight down is no sideways cut: the dives of the two plans are
+/// compared by their own rule. One plunge of 7 mm, or the same in two, to
+/// the same floor, is not more.
+#[test]
+fn a_feed_straight_down_is_no_sideways_cut() {
+    let down = |stops: &[f64]| {
+        let mut moves = vec![Move::new(MoveKind::Rapid, Point3::new(0.0, 0.0, 30.0), Point3::new(0.0, 0.0, TOP), None)];
+        let mut z = TOP;
+        for &to in stops {
+            moves.push(cut((0.0, 0.0, z), (0.0, 0.0, to)));
+            z = to;
+        }
+        moves
+    };
+    assert!(!more_with(&down(&[13.0]), &down(&[16.5, 13.0]), None, Some(0.0)));
+    assert!(more_with(&down(&[12.0]), &down(&[16.5, 13.0]), None, Some(0.0)), "1 mm lower at the end");
+}
+
 /// The cuts are compared to a micrometre, each of the two measures alone.
 #[test]
 fn a_hundredth_of_a_millimetre_more_is_more() {
