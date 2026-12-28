@@ -163,6 +163,7 @@ fn the_suggested_feed_that_the_drill_page_shows_is_the_f_that_posts() {
     let mut h = page_of(st, "Drill", "DR-0600");
     let s = camcraft_app::cutting::suggest_own(&h.state().world, "Op").expect("a suggestion");
     assert!(h.query_by_label_contains(&format!("Suggested: S{:.0} F{:.0}.", s.rpm, s.feed)).is_some(), "the page shows it");
+    assert!(h.query_by_label_contains(&format!("115 -> {:.0}", s.feed)).is_some(), "the row under the numbers too");
     let tool = |st: &State| model::find_by_name(&st.world, "DR-0600").and_then(|e| model::tool_of(&st.world, &e));
     let before = tool(h.state());
     h.get_by_role_and_label(Role::Button, "Use suggestion").click();
