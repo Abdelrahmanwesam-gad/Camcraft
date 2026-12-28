@@ -163,6 +163,24 @@ fn the_limits_of_a_feed_that_follows() {
     assert_eq!(posted(&mut c, "limit-given"), ["S1500", "F20.", "F100."]);
 }
 
+/// An edit of a tool moves a start value of its plunge feed alone too, and nothing on another tool.
+#[test]
+fn an_edit_of_a_tool_reaches_each_start_value_on_that_tool_alone() {
+    let mut c = in_mild_steel();
+    mill(&mut c, "OTHER", 150.0);
+    face(&mut c, json!({ "name": "GIVEN", "feed": 210.0 }));
+    face(&mut c, json!({ "name": "ON OTHER", "tool": "OTHER" }));
+    let feeds = |c: &mut Client| -> Vec<(f64, f64)> {
+        let of = |op: &Value, key: &str| op["params"]["face"][key].as_f64().expect("a feed");
+        c.ops().iter().map(|op| (of(op, "feed"), of(op, "plunge_feed"))).collect()
+    };
+    assert_eq!(feeds(&mut c), [(210.0, 37.0), (150.0, 37.0)]);
+    c.ok("edit_tool", rows(CUTTER, 130.0));
+    assert_eq!(feeds(&mut c), [(210.0, 32.0), (150.0, 37.0)], "32 is the quarter of 130");
+    c.ok("undo", json!({}));
+    assert_eq!(feeds(&mut c), [(210.0, 37.0), (150.0, 37.0)]);
+}
+
 /// The chain of the issue for a new operation OP on `source`.
 fn chain(kind: &str, source: &str, params: &Value, block: impl Fn(&mut Client)) -> Vec<String> {
     let mut c = in_mild_steel();
