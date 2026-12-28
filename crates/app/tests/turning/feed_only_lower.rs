@@ -43,17 +43,32 @@ fn generate(world: &World, h: &mut History) {
     h.execute(world, GenerateOperation::new(world, "NEW").expect("generate"));
 }
 
+/// The Haas and Doosan posts refuse feed per minute (G98) with G96 (#9661).
+fn refuses_per_minute(world: &World, cps: &str) -> bool {
+    let said = run(world, cps, &machine(12000.0), Some("G98")).warnings;
+    said.iter().any(|w| w.contains("G96 constant surface speed cannot be used with G98 feed per minute"))
+}
+
 #[test]
-fn a_feed_per_minute_under_a_capped_spindle_is_not_above_the_old_start_value() {
-    // S6000 at 0.30 is 1800 mm/min; a chuck of 4000 turns that into 0.45 for one turn.
-    let (world, mut h, _) = facing(&json!({}), |t| {
-        stated(6000.0, 0.30)(t);
-        t.turning = Some(TurningData { vc: 200.0, feed_per_rev: 0.30, max_rpm: None });
-    });
-    assert_eq!(feeds(&world), (1200.0, 300.0));
+fn a_fast_insert_does_not_start_above_the_old_feed_also_in_a_capped_chuck() {
+    // S6000 at 0.30 is 1800 mm/min, above the 1200 of before.
+    let fast = |turning| {
+        facing(&json!({}), move |t| {
+            stated(6000.0, 0.30)(t);
+            t.turning = turning;
+        })
+    };
+    let (world, mut h, _) = fast(Some(TurningData { vc: 200.0, feed_per_rev: 0.30, max_rpm: None }));
     h.execute(&world, SetSetupWorkholdingRpm::new(&world, "Turning", Some(4000.0)).expect("a chuck of 4000"));
+    assert_eq!(feeds(&world), (1200.0, 300.0));
+    // With a fixed speed the same feeds go out in mm/min.
+    let (fixed, _h, _) = fast(None);
+    assert_eq!(feeds(&fixed), (1200.0, 300.0));
     for (what, cps) in &LATHES[2..4] {
-        assert_eq!(f_words(&section_with(&world, cps, &machine(12000.0), Some("G98"))), [300.0, 1200.0], "{what}");
+        assert_eq!(f_words(&section(&world, cps, &machine(12000.0))), [0.05, 0.2], "{what}, G96");
+        assert!(refuses_per_minute(&world, cps), "{what}, G96 with G98");
+        assert!(!refuses_per_minute(&fixed, cps), "{what}, G97 with G98");
+        assert_eq!(f_words(&section_with(&fixed, cps, &machine(12000.0), Some("G98"))), [300.0, 1200.0], "{what}, G97");
     }
 }
 
@@ -224,9 +239,16 @@ impl Dice {
     }
 }
 
+/// Does the program of NEW command a fixed speed (G97)?
+fn fixed_speed(world: &World) -> bool {
+    let op = op_named(world, "NEW");
+    let tool = model::find_by_name(world, &op.tool).and_then(|e| model::tool_of(world, &e)).expect("its tool");
+    camcraft_app::posting::is_g97(&op, &tool)
+}
+
 #[test]
 fn no_chain_of_changes_feeds_faster_than_the_fixed_start_values_or_writes_zero() {
-    let mut dice = Dice(9631);
+    let (mut dice, mut g98) = (Dice(9631), [0, 0]);
     for chain in 0..24 {
         let (world, mut h, op) = example("cone-thread", "facing");
         let inch = dice.of(2) == 0;
@@ -275,7 +297,13 @@ fn no_chain_of_changes_feeds_faster_than_the_fixed_start_values_or_writes_zero()
             assert!(now.0 <= old.0 && now.1 <= old.1, "{said}: {now:?} above {old:?}");
             generate(&world, &mut h);
             let (name, cps) = LATHES[dice.of(6)];
-            let mode = (matches!(name, "haas" | "doosan") && dice.of(2) == 0).then_some("G98");
+            let per_minute = matches!(name, "haas" | "doosan") && dice.of(2) == 0;
+            let css = !fixed_speed(&world);
+            if per_minute {
+                assert_eq!(refuses_per_minute(&world, cps), css, "{said}, {name}: G98");
+                g98[usize::from(css)] += 1;
+            }
+            let mode = (per_minute && !css).then_some("G98");
             let posted = |world: &World| f_words(&section_with(world, cps, &machine(12000.0), mode));
             let ours = posted(&world);
             set_feeds(&world, &mut h, old.0, old.1);
@@ -299,4 +327,5 @@ fn no_chain_of_changes_feeds_faster_than_the_fixed_start_values_or_writes_zero()
             }
         }
     }
+    assert!(g98.iter().all(|n| *n > 0), "G98 with a fixed speed and with G96: {g98:?}");
 }

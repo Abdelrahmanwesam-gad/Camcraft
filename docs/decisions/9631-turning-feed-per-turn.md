@@ -15,9 +15,8 @@ at its lead; only its infeed has the plunge feed.
 - **The speed is the one that is commanded**, not the one that a maximum of the
   machine, the chuck or the tool leaves. With a lower one the F would go up.
 - **This change only lowers a feed.** Each start feed is at most the fixed one of
-  before, 1200 and 300. A spindle that turns slower than the stated speed (a capped
-  chuck) gives a post with feed per minute more feed per turn. So a higher number
-  than before could cut faster than before.
+  before, 1200 and 300. So no program can feed faster than before it, also with a
+  number that the insert states wrongly high.
 - **An insert that states no usable feed** leaves the fixed start values, and the
   operation says that its feed is a start value. A stated feed that a lathe post
   would write as F0 counts as no feed. The limit comes from the decimals of the

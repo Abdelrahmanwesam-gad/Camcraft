@@ -122,6 +122,13 @@ pub(super) fn section(world: &World, cps: &str, machine: &Machine) -> String {
 
 /// [`section`] with the feed mode of the post.
 pub(super) fn section_with(world: &World, cps: &str, machine: &Machine, feed_mode: Option<&str>) -> String {
+    let out = run(world, cps, machine, feed_mode);
+    let at = out.program.rfind("G96 ").or_else(|| out.program.rfind("G97 S")).unwrap_or_else(|| panic!("{:?} {}", out.warnings, out.program));
+    out.program[at..].to_owned()
+}
+
+/// The document through a lathe script, with its refusals.
+pub(super) fn run(world: &World, cps: &str, machine: &Machine, feed_mode: Option<&str>) -> engine::PostOutput {
     let records = posting::stream_records(world).expect("each operation has a path");
     let machine = posting::machine_value_for(&("lathe.mch".into(), Some(machine.clone())));
     let mut options = posting::program_options(world);
@@ -136,9 +143,7 @@ pub(super) fn section_with(world: &World, cps: &str, machine: &Machine, feed_mod
     ] {
         options[key] = json!(value);
     }
-    let out = engine::run_with(cps, &machine, &cnc::serialize(&records), &options).expect("posts");
-    let at = out.program.rfind("G96 ").or_else(|| out.program.rfind("G97 S")).unwrap_or_else(|| panic!("{:?} {}", out.warnings, out.program));
-    out.program[at..].to_owned()
+    engine::run_with(cps, &machine, &cnc::serialize(&records), &options).expect("posts")
 }
 
 /// The F words of `text`, in order, each value one time.
