@@ -15,7 +15,7 @@ use flecs_ecs::prelude::World;
 use serde_json::{json, Value};
 
 use camcraft_app::commands::{
-    AddTool, CommandError, CreateOperation, DeleteOperation, EditOperationLinks, EditOperationParams, GenerateOperation, History, PasteOperation, SetUnits,
+    AddTool, CommandError, CreateOperation, DeleteOperation, EditOperationLinks, EditOperationParams, GenerateOperation, History, PasteOperation, SetStockMaterial, SetUnits,
     SetWorkMaterial,
 };
 use camcraft_app::cutting_turn;
@@ -225,6 +225,15 @@ fn an_insert_with_a_feed_and_a_fixed_speed_gives_that_pair() {
         assert!(section(&world, FANUC, &machine(12000.0)).starts_with("G97 S1000"));
         assert_eq!(posted(&world, 12000.0), want);
     }
+    // The turning data speak before the general feed of the tool, and nothing unusable does.
+    let (world, _h, _) = facing(&json!({}), |t| {
+        stated(2000.0, 0.15)(t);
+        t.feed = 30.0;
+    });
+    assert_eq!(posted(&world, 12000.0), [0.075, 0.15]);
+    let mut t = model::find_by_name(&world, "INS").and_then(|e| model::tool_of(&world, &e)).expect("INS");
+    t.turning = Some(TurningData { vc: 150.0, feed_per_rev: 9.0, max_rpm: None });
+    assert_eq!(turn_feed::stated(&t, None), Some(0.015));
 }
 
 #[test]
@@ -278,6 +287,14 @@ fn another_insert_brings_its_own_feed_and_a_typed_number_stays() {
         assert!(h.undo(&world));
         assert_eq!(feeds(&world), (feed, plunge), "undo");
     }
+    // At its own speed, 2000, the feed per turn of the other insert is another number.
+    let (world, mut h, _) = facing(&json!({ "spindle_rpm": 2000.0 }), stated(1000.0, 0.15));
+    let mut slow = model::find_by_name(&world, "INS").and_then(|e| model::tool_of(&world, &e)).expect("INS");
+    stated(1000.0, 0.05)(&mut slow);
+    h.execute(&world, AddTool::new(&world, "SLOW", slow).expect("second insert"));
+    assert_eq!(feeds(&world), (300.0, 150.0));
+    h.execute(&world, EditOperationLinks::new(&world, "NEW", Some("SLOW"), None).expect("swap"));
+    assert_eq!(feeds(&world), (100.0, 50.0));
 }
 
 #[test]
@@ -286,13 +303,15 @@ fn another_material_keeps_the_feed_per_turn() {
         stated(2000.0, 0.15)(t);
         t.cutting = vec![CuttingRow::plain(None, 2000.0, 300.0), steel(1000.0, 200.0)];
     };
-    for (more, before, after) in [(json!({}), (300.0, 150.0), (150.0, 75.0)), (json!({ "feed": 40.0 }), (40.0, 150.0), (40.0, 75.0)), (json!({ "spindle_rpm": 1000.0 }), (150.0, 75.0), (150.0, 75.0))] {
+    for (more, before, after) in [(json!({}), (300.0, 150.0), (150.0, 75.0)), (json!({ "feed": 40.0 }), (40.0, 150.0), (40.0, 75.0)), (json!({ "spindle_rpm": 2000.0 }), (300.0, 150.0), (300.0, 150.0))] {
         let (world, mut h, _) = facing(&more, rows);
         assert_eq!(feeds(&world), before, "{more}");
         h.execute(&world, SetWorkMaterial::new(&world, Some(WorkMaterial::MildSteel)).expect("steel"));
         assert_eq!(feeds(&world), after, "{more}");
         assert!(h.undo(&world));
         assert_eq!(feeds(&world), before, "undo");
+        h.execute(&world, SetStockMaterial::new(&world, Some(WorkMaterial::MildSteel)).expect("a steel bar"));
+        assert_eq!(feeds(&world), after, "{more}, stated on the stock");
     }
 }
 
