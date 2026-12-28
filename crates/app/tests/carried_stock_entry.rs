@@ -21,6 +21,8 @@ mod held_links;
 mod main_links;
 #[path = "carried_stock_entry/pass_links.rs"]
 mod pass_links;
+#[path = "carried_stock_entry/side_cuts.rs"]
+mod side_cuts;
 
 use common::solid_part::{circle, plate, rect};
 use flecs_ecs::prelude::World;
