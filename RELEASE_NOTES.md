@@ -232,8 +232,10 @@ also belong here.
 
 ## Known issues
 Each `P1` and `P2` issue that is open at the cut line (2026-12-27 18:16 UTC),
-and thirteen issues that were found after it (#9499, #9505, #9536, #9539,
-#9556, #9569, #9574, #9580, #9581, #9585, #9589, #9590, #9592).
+and sixteen `P1` issues that were found after it (#9499, #9505, #9536, #9539,
+#9556, #9569, #9574, #9580, #9581, #9585, #9590, #9592, #9631, #9632,
+#9636, #9642),
+and the `P3` issue #9589.
 Their fixes ship in a later minor.
 
 **Use only closed, clean meshes as stock, and look at the holder at each copy
@@ -250,6 +252,34 @@ others, examine the program before you cut.
   - Way round: Keep each low rapid, across and down, 3 mm or more clear of a
     leaning block, also beside a cut that is made already, or lift it above the
     block.
+- #9631 A new lathe Facing starts with a fixed feed and does not take the feed
+  per turn of its insert. The program posts with no finding: F0.6 mm per turn
+  where the insert states 0.15 (measured on `main`; the start values are the
+  same in 0.34.0, by reading). The other new turning operations take the same
+  start values (by reading, not run).
+  - Way round: Set the feed of each new turning operation by hand from the
+    data of the insert, and read the F values in the program before you cut.
+- #9632 When the stock of the first setup is deleted and made again, the
+  setups that take over that stock keep the old material. The program can then
+  cut steel with the speed and feed of brass, and the check of the chip load
+  reads the old material too (measured on `main`; the code is the same in
+  0.34.0).
+  - Way round: After a change of the first stock, look at the material of the
+    stock in each setup and set it again where it is old. Read S and F in the
+    program before you cut.
+- #9636 "Face to size" does not take the feed of its tool. It starts with a
+  fixed feed of 1200 mm/min and a plunge feed of 300 mm/min. A 10 mm mill that
+  states F400 at S4000 cuts at F1200, and the program posts (measured on
+  `main`; the start values are the same in 0.34.0, by reading).
+  - Way round: Type the feed and the plunge feed in "Face to size" from the
+    data of the tool, and read the F values in the program before you cut.
+- #9642 2D Contour and Plasma Profile with side Auto on a hole of a DXF: when
+  a whole piece of the outline round the hole is missing in the drawing, the
+  hole is cut on its outside. It is too large, and the program posts with no
+  finding (seen on `main`; not run in 0.34.0, where #9580 gives the same
+  result).
+  - Way round: Set the side of each hole by itself (Inside), or repair the
+    outline in the drawing. Measure a hole in the simulation before you cut.
 - #9589 Web app in a browser that has only WebGL2: the simulation plays to the
   end, but the stock stays an uncut transparent box, and the window gives no
   message. A collision that shows only on the cut stock can be missed by eye.
