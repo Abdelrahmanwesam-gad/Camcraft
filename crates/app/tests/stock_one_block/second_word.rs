@@ -262,7 +262,11 @@ fn after_a_pick_no_step_brings_another_word() {
                     }
                 }
                 6 => {
-                    let Ok(order) = ReorderSetup::new(&d.w, &at, dice.roll(all.len())) else { continue };
+                    // Many orders are refused, so the first one that is not.
+                    let ways = all.len() * all.len();
+                    let from = dice.roll(ways);
+                    let order = (0..ways).map(|i| (from + i) % ways).find_map(|i| ReorderSetup::new(&d.w, &all[i / all.len()], i % all.len()).ok());
+                    let Some(order) = order else { continue };
                     d.h.execute(&d.w, order);
                 }
                 7 => {

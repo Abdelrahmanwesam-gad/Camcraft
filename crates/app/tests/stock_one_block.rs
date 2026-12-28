@@ -1,6 +1,6 @@
 //! #9632: one block has one material. A setup that takes over the stock of an earlier setup
 //! reads the material there, in the program and in the check of the chip load, whichever
-//! command changed it; its own stock keeps its word.
+//! command changed it. A pick is the word of the piece, for each stock of the setups on it.
 //!
 //! Gate map: covers app::stock_material, app::commands (SetStockMaterial, SetSetupStockSource,
 //! block_material), app::project (block_material_version), app::chip_pair.

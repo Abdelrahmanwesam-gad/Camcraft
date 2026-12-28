@@ -10,9 +10,21 @@ setup read its own stock, a second word for one block, and nothing kept the two 
   stock" reads its own word, as before. For one that takes over a stock, `source_setup` follows
   the way of the program simulation (`stock_sim::route`), from cut to cut. A copy of the datum
   that no operation uses is passed there, so its old word is not read.
-- **Nothing is copied.** A stock of its own keeps its word for the day that the setup goes back
-  to it. A setup without a stock of its own has the material too.
-- **The document's material** speaks where the stock of the block states none, as before.
+- **A pick is the word of the piece.** It is one piece of metal, so the pick writes the stock of
+  the block and the own stock of each setup that takes it over, in one command. Undo gives each
+  its word back. Before the second review only the block got the word, and the old one of a setup
+  came back at the next step: brass speeds in steel after the first setup was deleted. Without a
+  pick nothing is written: a setup that takes a stock over and goes back has the word that
+  somebody picked for its own stock. A setup without a stock of its own has the material too.
+- **A copy of the datum** gets the word of the piece that the setup cuts, not that of its own
+  stock.
+- **A stock that is made again** gets the word of the deleted one back, while another setup takes
+  it over, and a new own stock of a setup that takes one over gets the word of the block
+  (`commands/block_word.rs`, around each command). Another material for the document after the
+  delete is a later pick, and counts. The word of a deleted stock is of the session: a project
+  that is saved without the stock does not have it.
+- **Where the block has no word**, the document speaks, and where that has none too, or the stock
+  of the block is deleted, the own stock of the setup.
 - **A pick** on the stock page, or by `set_stock_material`, is for the block. The page of a setup
   that takes over a stock says whose stock it is.
 - **The feeds only go down with the speed** (`commands/block_material.rs`, `lower`). The speed is
@@ -20,7 +32,8 @@ setup read its own stock, a second word for one block, and nothing kept the two 
   the operation goes to the lowest of the one that stands, the one of the tool's row
   (`reseeded_params`; for a turning kind the feed of its insert, #9631) and the one that keeps the feed per tooth at the new speed and with the
   edges of now, as a whole number; each step to the lower of the first two. It is in the same
-  undo step, and the status line says how many operations have lower feeds. A number that was no start value and lands on one of the new material goes one step
+  undo step. The status line says how many operations have lower feeds, and so does the answer to
+  an agent (`lowered_feeds`). A number that was no start value and lands on one of the new material goes one step
   under it (F99 for F100), so that no later pick takes it for one.
 - **A pick keeps its law** for the operations that it reached before this change (the material
   is for their own stock, or for the document): a seed goes to the row, also up, and a typed feed
@@ -59,8 +72,10 @@ material is refused on another one, as before.
 **Why:** #9632: a block of steel was cut with the speed of brass in the second and third setup.
 
 **Dropped:**
-- To copy the material to each stock of the block. It destroys the setup's own word, a setup
-  without a stock has no place for it, and a stock that is made again has lost it.
+- To write the word of the block at each takeover, without a pick. It destroys a word that
+  somebody picked for another block.
+- To give a setup that stood on the block, and leaves it when another setup is deleted or turned,
+  the word of the block. Its own word can be a later pick than that.
 - To give each seed the feed of the new row at every door. A typed feed that equals a row is read
   as a seed, so it can go up.
 - To read the stock of a setup between with no cut, in the same hold and of the same size. For the
