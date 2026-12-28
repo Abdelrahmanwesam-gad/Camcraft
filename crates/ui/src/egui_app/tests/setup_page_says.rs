@@ -1,6 +1,6 @@
 //! What the pages of before said between their fields is never behind a fold of the
-//! setup page: it stands under the header of its group, folded or not, one time, and
-//! the header has no tick beside it.
+//! setup page: it stands one time in its group, and the header has no tick beside it. A
+//! folded group says it by its mark, and the row in Issues.
 //! Provenance: our own tests; no vendor material.
 
 use camcraft_app::commands::{AddTool, CreateOperation, DeleteEntity, InsertPlate, PlatePlacement};
@@ -31,7 +31,7 @@ fn folded(h: &mut H) {
     assert!(HomeGroup::ALL.iter().all(|g| !h.state().state.setup_groups.is_open(*g)), "the input state: all folded");
 }
 
-/// `words` stand on the folded page, and one time on the open one; the header of
+/// `words` stand one time in the open group, and not under the folded header; the header of
 /// `group` has no tick.
 fn said(h: &mut H, group: HomeGroup, title: &str, words: &str) {
     said_in(h, group, title, None, words);
@@ -45,7 +45,7 @@ fn said_in(h: &mut H, group: HomeGroup, title: &str, inner: Option<&str>, words:
         let page = h.state().dock.rect_of(&Tab::Properties).expect("the pane");
         h.query_all_by_label_contains(words).filter(|n| page.x_range().contains(n.rect().center().x)).count()
     };
-    assert_eq!(count(h), 1, "{title}, folded: {words}");
+    assert_eq!(count(h), 0, "{title}, folded: the header has the mark and Issues the row: {words}");
     assert!(!value(h, title).starts_with("set "), "{title}: a tick beside {words:?}: {}", value(h, title));
     st(h).setup_groups.set_open(group, true);
     h.run_steps(3);

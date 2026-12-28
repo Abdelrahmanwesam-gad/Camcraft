@@ -236,6 +236,8 @@ fn a_swing_that_is_refused_has_no_tick() {
     crate::actions::target(st(&mut h), UiTarget::SetupNode("Setup1".into(), SetupPage::Settings));
     h.run_steps(4);
     assert_eq!(crate::egui_app::setup_home::checklist::machine(&h.state().state, Some("Setup1")).0, Check::Issue);
+    st(&mut h).setup_groups.set_open(crate::setup_groups::HomeGroup::Machine, true);
+    h.run_steps(3);
     assert!(h.query_all_by_label_contains("The index swing check refuses the stated figure").next().is_some());
 }
 

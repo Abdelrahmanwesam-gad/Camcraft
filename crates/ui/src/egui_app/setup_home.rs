@@ -159,7 +159,6 @@ pub(super) fn page(ui: &mut Ui, state: &mut State, target: &UiTarget, pal: &Toke
                 state.setup_groups.set_open(group.id, !open);
             }
             let open = state.setup_groups.is_open(group.id);
-            says::draw(ui, state, &lines, |place| place == Place::Header || !open);
             if open {
                 ui.push_id(group.title, |ui| body(ui, state, ctx, group, lines));
                 ui.add_space(6.0);
@@ -169,8 +168,8 @@ pub(super) fn page(ui: &mut Ui, state: &mut State, target: &UiTarget, pal: &Toke
         super::setup_home_fit::fold_to_fit(ui, state, &spans);
     });
     // A number in a window over the page is the window's: it ends it itself.
-    let on_page = ui.memory(egui::Memory::focused).is_some_and(|id| super::fields::typed_first::on_page(ui, pane, id));
-    state.op_page.typing = on_page && super::op_page::keys::typing(ui, pane);
+    let typing = super::op_page::keys::typing(ui, pane);
+    state.op_page.typing = super::op_page::keys::register(ui, state, pane, typing);
 }
 
 /// Tests that draw the body of one group: its lines, as the page has them.
@@ -194,6 +193,9 @@ fn body(ui: &mut Ui, state: &mut State, ctx: Option<&str>, group: &Group, lines:
 }
 
 fn rows(ui: &mut Ui, state: &mut State, ctx: Option<&str>, group: &Group, lines: Vec<says::Line>) {
+    // The reason of the mark stays in the group; under a closed header the mark and the
+    // row in Issues say it.
+    says::draw(ui, state, &lines, |place| place == Place::Header);
     (group.body)(ui, state, ctx);
     let Some(more) = group.more else { return };
     let open = state.setup_groups.more_open(group.id);

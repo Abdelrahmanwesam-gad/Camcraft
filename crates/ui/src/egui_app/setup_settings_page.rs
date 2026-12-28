@@ -90,7 +90,7 @@ pub(super) fn summary_rows(ui: &mut Ui, state: &mut State, name: &str) {
             // The link takes its place first: a long name is cut, never the
             // way to change it.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let change = super::layout::button(ui, "Change...").on_hover_text(format!("Open the {which} window for {name}"));
+                let change = ui.link("Change...").on_hover_text(format!("Open the {which} window for {name}"));
                 let clicked = super::fields::named(change, &format!("Change {which}")).clicked();
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     let shown = cut_in_the_middle(ui, &if words == super::panes::status_chips::NO_POST { words.clone() } else { short_name(&words, maker) });
