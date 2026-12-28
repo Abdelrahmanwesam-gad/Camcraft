@@ -55,6 +55,10 @@ pub fn of_entity(world: &World, entity: &flecs_ecs::prelude::Entity) -> Option<F
     let tool = crate::model::find_by_name(world, &op.tool).and_then(|t| crate::model::tool_of(world, &t))?;
     let rpm = crate::posting::posted_rpm_in(world, &op, &tool);
     let name = crate::model::name_of(world, entity).unwrap_or_default();
+    // #9631: a turning operation is judged by the feed per turn of its insert. A note, never a refusal.
+    if let Some(note) = crate::turn_feed::finding(world, &name, &op, &tool, rpm) {
+        return Some(note);
+    }
     let feeds = crate::model::with_toolpath(world, entity, |t| feeds::posted_on(&op.params, Some(&t.path)))
         .unwrap_or_else(|| feeds::posted(&op.params));
     judge(world, &name, &op, &tool, rpm, &feeds).map(|(factor, message)| {

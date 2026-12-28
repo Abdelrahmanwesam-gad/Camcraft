@@ -28,7 +28,7 @@ use camcraft_app::tool_cutting_rows::CuttingRow;
 use camcraft_app::tools::{Tool, TurningData, WorkMaterial};
 use camcraft_app::units::Unit;
 use camcraft_app::world::new_world;
-use camcraft_app::{posting, project, setup};
+use camcraft_app::{chip_pair, posting, project, setup, turn_feed};
 
 const FANUC: &str = include_str!("../../../../assets/posts/fanuc-lathe.cps");
 const TORMACH: &str = include_str!("../../../../assets/posts/tormach-lathe.cps");
@@ -163,4 +163,174 @@ fn each_new_turning_kind_posts_the_feed_per_turn_of_its_insert() {
         }
     }
     assert!(wrong.is_empty(), "the insert states F0.15:\n{}", wrong.join("\n"));
+}
+
+/// A new Facing with INS as `change` states it: the document and the tool.
+fn facing(more: &Value, change: impl FnOnce(&mut Tool)) -> (World, History, Operation) {
+    let (world, mut h, op) = example("cone-thread", "facing");
+    let tool = with_insert(&world, &mut h, &op, change);
+    new_like(&world, &mut h, &op, &tool, more);
+    (world, h, op)
+}
+
+/// The F words of NEW, which the two posts write alike.
+fn posted(world: &World, spindle_max: f64) -> Vec<f64> {
+    let [t, f] = [TORMACH, FANUC].map(|cps| f_words(&section(world, cps, &machine(spindle_max))));
+    assert_eq!(t, f, "Tormach and Fanuc");
+    t
+}
+
+fn feeds(world: &World) -> (f64, f64) {
+    cutting_turn::turn_feeds_mut(&mut op_named(world, "NEW").params).map(|(f, p)| (*f, *p)).expect("turning feeds")
+}
+
+/// The notes of the gate on NEW; a note never is a refusal.
+fn notes(world: &World) -> Vec<String> {
+    assert_eq!(chip_pair::problems(world), Vec::<String>::new(), "a note never holds the post");
+    chip_pair::warnings(world).into_iter().filter(|w| w.op == "NEW").map(|w| w.message).collect()
+}
+
+#[test]
+fn the_speed_and_its_limits_do_not_change_the_feed_per_turn() {
+    for (rpm, spindle_max) in [(500.0, 12000.0), (1000.0, 12000.0), (3000.0, 12000.0), (3000.0, 800.0)] {
+        let (world, _h, _) = facing(&json!({}), stated(rpm, 0.15));
+        assert_eq!(posted(&world, spindle_max), [0.075, 0.15], "S{rpm} on a spindle of {spindle_max}");
+        assert_eq!(notes(&world), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn an_inch_program_has_the_same_feed_per_turn() {
+    let (world, mut h, op) = example("cone-thread", "facing");
+    h.execute(&world, SetUnits::new(&world, Unit::Inches).expect("inch"));
+    let tool = with_insert(&world, &mut h, &op, stated(2000.0, 0.15));
+    new_like(&world, &mut h, &op, &tool, &json!({}));
+    let mut inch = machine(12000.0);
+    inch.units = Some("inch".into());
+    // 0.15 mm = 0.0059055 in, 0.075 mm = 0.0029528 in.
+    assert_eq!(f_words(&section(&world, FANUC, &inch)), [0.003, 0.0059]);
+    assert_eq!(f_words(&section(&world, TORMACH, &inch)), [0.00295, 0.00591]);
+    set_feeds(&world, &mut h, 330.0, 150.0);
+    assert!(notes(&world)[0].contains("0.00650 in per turn at 2000 rpm, above the 0.00591 in"), "{:?}", notes(&world));
+}
+
+#[test]
+fn an_insert_with_a_feed_and_a_fixed_speed_gives_that_pair() {
+    for (feed, want) in [(300.0, [0.15, 0.3]), (30.0, [0.015, 0.03])] {
+        let (world, _h, _) = facing(&json!({}), |t| (t.rpm, t.feed, t.turning) = (1000.0, feed, None));
+        assert!(section(&world, FANUC, &machine(12000.0)).starts_with("G97 S1000"));
+        assert_eq!(posted(&world, 12000.0), want);
+    }
+}
+
+#[test]
+fn an_operation_with_its_own_speed_feeds_per_turn_too_and_a_typed_feed_stays() {
+    let (world, _h, _) = facing(&json!({ "spindle_rpm": 500.0 }), stated(2000.0, 0.15));
+    assert!(section(&world, FANUC, &machine(12000.0)).starts_with("G97 S500"));
+    assert_eq!(posted(&world, 12000.0), [0.075, 0.15]);
+    let (world, _h, _) = facing(&json!({ "spindle_rpm": 500.0, "feed": 20.0 }), stated(2000.0, 0.15));
+    assert_eq!(posted(&world, 12000.0), [0.075, 0.04]);
+}
+
+fn steel(rpm: f64, feed: f64) -> CuttingRow {
+    CuttingRow::plain(Some(WorkMaterial::MildSteel), rpm, feed)
+}
+
+#[test]
+fn a_row_of_the_material_can_lower_the_feed_and_never_raise_it() {
+    for (row, want) in [(steel(1000.0, 100.0), [0.05, 0.1]), (steel(1000.0, 400.0), [0.075, 0.15])] {
+        let (world, mut h, op) = example("cone-thread", "facing");
+        h.execute(&world, SetWorkMaterial::new(&world, Some(WorkMaterial::MildSteel)).expect("steel"));
+        let tool = with_insert(&world, &mut h, &op, |t| {
+            stated(2000.0, 0.15)(t);
+            t.cutting = vec![CuttingRow::plain(None, 2000.0, 300.0), row.clone()];
+        });
+        new_like(&world, &mut h, &op, &tool, &json!({}));
+        assert_eq!(posted(&world, 12000.0), want, "{row:?}");
+    }
+}
+
+fn set_feeds(world: &World, h: &mut History, feed: f64, plunge: f64) {
+    let mut p = op_named(world, "NEW").params;
+    if let Some((f, d)) = cutting_turn::turn_feeds_mut(&mut p) {
+        (*f, *d) = (feed, plunge);
+    }
+    h.execute(world, EditOperationParams::new(world, "NEW", p).expect("feeds"));
+}
+
+#[test]
+fn another_insert_brings_its_own_feed_and_a_typed_number_stays() {
+    let (world, mut h, _) = facing(&json!({}), stated(2000.0, 0.15));
+    let mut slow = model::find_by_name(&world, "INS").and_then(|e| model::tool_of(&world, &e)).expect("INS");
+    stated(1000.0, 0.05)(&mut slow);
+    h.execute(&world, AddTool::new(&world, "SLOW", slow).expect("second insert"));
+    let swap = |h: &mut History, to: &str| h.execute(&world, EditOperationLinks::new(&world, "NEW", Some(to), None).expect("swap"));
+    // The feeds of the first insert, the fixed start values of an old file, and one typed number.
+    for ((feed, plunge), want) in [((300.0, 150.0), (50.0, 25.0)), ((1200.0, 300.0), (50.0, 25.0)), ((40.0, 150.0), (40.0, 25.0)), ((90.0, 10.0), (90.0, 10.0))] {
+        set_feeds(&world, &mut h, feed, plunge);
+        swap(&mut h, "SLOW");
+        assert_eq!(feeds(&world), want, "from {feed} and {plunge}");
+        assert_eq!(notes(&world).len(), usize::from(want.0 > 50.0), "0.09 is above 0.05: {:?}", notes(&world));
+        assert!(h.undo(&world));
+        assert_eq!(feeds(&world), (feed, plunge), "undo");
+    }
+}
+
+#[test]
+fn another_material_keeps_the_feed_per_turn() {
+    let rows = |t: &mut Tool| {
+        stated(2000.0, 0.15)(t);
+        t.cutting = vec![CuttingRow::plain(None, 2000.0, 300.0), steel(1000.0, 200.0)];
+    };
+    for (more, before, after) in [(json!({}), (300.0, 150.0), (150.0, 75.0)), (json!({ "feed": 40.0 }), (40.0, 150.0), (40.0, 75.0)), (json!({ "spindle_rpm": 1000.0 }), (150.0, 75.0), (150.0, 75.0))] {
+        let (world, mut h, _) = facing(&more, rows);
+        assert_eq!(feeds(&world), before, "{more}");
+        h.execute(&world, SetWorkMaterial::new(&world, Some(WorkMaterial::MildSteel)).expect("steel"));
+        assert_eq!(feeds(&world), after, "{more}");
+        assert!(h.undo(&world));
+        assert_eq!(feeds(&world), before, "undo");
+    }
+}
+
+#[test]
+fn a_saved_operation_keeps_its_feeds_and_says_what_its_insert_states() {
+    let (world, mut h, _) = facing(&json!({}), stated(2000.0, 0.15));
+    // One step under the last digit of the program, and one over it.
+    for (feed, plunge, said) in [(300.0, 150.0, None), (300.08, 150.0, None), (300.2, 150.0, Some("NEW: the feed is ")), (100.0, 400.0, Some("NEW: the plunge feed is 0.2000 mm"))] {
+        set_feeds(&world, &mut h, feed, plunge);
+        assert_eq!(notes(&world).first().map(|n| said.is_some_and(|s| n.starts_with(s))), said.map(|_| true), "{feed}, {plunge}: {:?}", notes(&world));
+    }
+    set_feeds(&world, &mut h, 1200.0, 300.0);
+    h.execute(&world, GenerateOperation::new(&world, "NEW").expect("generate"));
+    let path = std::env::temp_dir().join(format!("camcraft-9631-{}.camproj", std::process::id()));
+    project::save(&world, &path).expect("save");
+    let back = new_world();
+    project::open(&back, &std::fs::read_to_string(&path).expect("read")).expect("open");
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(feeds(&back), (1200.0, 300.0), "a saved file keeps its numbers");
+    assert_eq!(posted(&back, 12000.0), [0.15, 0.6], "and its program");
+    assert_eq!(
+        notes(&back),
+        ["NEW: the feed is 0.6000 mm per turn at 2000 rpm, above the 0.1500 mm that tool INS states - lower the feed, or state the higher feed on the tool"]
+    );
+    // A copy has the numbers and the note of its operation.
+    let mut h = History::default();
+    h.execute(&back, PasteOperation::new(&back, "COPY", op_named(&back, "NEW"), Vec::new()).expect("copy"));
+    assert_eq!(chip_pair::warnings(&back).iter().filter(|w| w.op == "COPY").count(), 1);
+}
+
+#[test]
+fn an_insert_without_a_feed_keeps_the_start_values_and_the_operation_says_so() {
+    let (world, mut h, _) = facing(&json!({}), stated(2000.0, 0.15));
+    let e = model::find_by_name(&world, "INS").expect("INS");
+    let none = Tool { feed: 0.0, turning: None, ..model::tool_of(&world, &e).expect("tool") };
+    assert_eq!(turn_feed::stated(&none, None), None);
+    let mut p = seed_params(op_named(&world, "NEW").params.kind().ordinal());
+    seed_for_tool(&world, &mut p, &none);
+    assert_eq!(cutting_turn::turn_feeds_mut(&mut p).map(|(f, d)| (*f, *d)), Some((1200.0, 300.0)), "no feed is made up");
+    e.entity_view(&world).set(none);
+    set_feeds(&world, &mut h, 1200.0, 300.0);
+    assert!(notes(&world)[0].contains("states no feed per turn, so the feed of this operation is a start value"), "{:?}", notes(&world));
+    set_feeds(&world, &mut h, 100.0, 50.0);
+    assert_eq!(notes(&world), Vec::<String>::new(), "typed feeds are no start values");
 }
