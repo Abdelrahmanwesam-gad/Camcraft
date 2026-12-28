@@ -209,14 +209,14 @@ pub(crate) fn checked(world: &World, folder: &Entity) -> bool {
 /// or a plate that CamCraft made and that no operation cuts turns under no
 /// pattern folder, so it is no part of one. Each other body can be the part,
 /// with a tag or without one. A load has no stock in flight, so the cut reads
-/// the stocks the body can be the part of (`bodies::stocks_of`), as the live
+/// the stocks the body can be the part of (`castings::stocks_of`), as the live
 /// turn's own check of a fixture does. A new version (#8636) asks here too: its
 /// stock copies are among those stocks, and a later setup can cut one of them.
 pub(crate) fn turned_exempt(world: &World, name: &str, e: &Entity) -> bool {
     if !(model::is_fixture(world, e) && bodies::is_workholding(world, name)) {
         return false;
     }
-    let stocks = bodies::stocks_of(world, name);
+    let stocks = super::castings::stocks_of(world, name, None);
     !setup::operation_order(world)
         .iter()
         .filter_map(|(_, op)| model::operation_of(world, op))

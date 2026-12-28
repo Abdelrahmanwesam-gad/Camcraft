@@ -9,7 +9,8 @@ use std::collections::HashSet;
 use flecs_ecs::prelude::{Entity, World};
 
 use super::bodies::{self, Part, can_cut, naming_sources, part_in, source_of, stock_at, tagged_now};
-use super::in_block::{self, is_at_one_of, meets};
+use super::castings;
+use super::in_block::{self, Moved, is_at_one_of, meets};
 use super::{Changes, CommandError, Folders, Frame, pattern};
 use crate::schema::{Location, Operation};
 use crate::setup_align::{alignment, compose, inverse};
@@ -28,7 +29,7 @@ impl Changes {
         // or not, and nothing says it: so each block that it has a share of. A tag
         // can take the body into a block that it was away from (#9131).
         let loose = if tags {
-            let mut stocks = bodies::unnamed_stocks(world, name);
+            let mut stocks = castings::unnamed_stocks(world, name, None);
             stocks.extend(blocks(world, |block| has_share_as_fixture(world, name, block)));
             stocks
         } else {
@@ -80,7 +81,7 @@ pub(super) fn turn_of(world: &World, op: &Operation, part: &Part) -> Location {
 /// Whether the places went along with a turn that a fixture under the operation
 /// does not make: nothing shows the part, and only some of the bodies turn.
 pub(super) fn some_stay(world: &World, op: &Operation, part: &Part) -> bool {
-    let unnamed = || matches!(part, Part::Unknown(_)) || !bodies::in_castings(world, op).is_empty();
+    let unnamed = || matches!(part, Part::Unknown(_)) || !castings::in_castings(world, op, |_| Moved::Nothing).is_empty();
     unnamed() && Frame::of(world, op) == Frame::Setup && turn_with_setup(world, op) == (true, true)
 }
 
@@ -91,7 +92,7 @@ pub(super) fn some_stay(world: &World, op: &Operation, part: &Part) -> bool {
 pub(super) fn turn_with_setup(world: &World, op: &Operation) -> (bool, bool) {
     let mut names = can_cut(world, op);
     names.extend(bodies::in_carried_box(world, op));
-    names.extend(bodies::in_castings(world, op));
+    names.extend(castings::in_castings(world, op, |_| Moved::Nothing));
     let fixtures = names.iter().filter(|n| tagged_now(world, n)).count();
     (fixtures == 0 || fixtures < names.len(), fixtures > 0)
 }
@@ -111,7 +112,7 @@ fn body_and_block(world: &World, body: &str, block: &str) -> Option<(Entity, Ent
 /// Whether the fixture `body` has a share of the block, in the setup of the
 /// block or in one that takes it from there.
 pub(super) fn has_share(world: &World, body: &str, block: &str) -> bool {
-    body_and_block(world, body, block).is_some_and(|(e, stock)| in_block::has_share(world, &e, block, &stock)) || has_share_as_fixture(world, body, block)
+    body_and_block(world, body, block).is_some_and(|(e, stock)| in_block::has_share(world, &e, block, &stock, Moved::Nothing)) || has_share_as_fixture(world, body, block)
 }
 
 /// Whether `body` has a share of the block where a tag puts it: no setup turns a
