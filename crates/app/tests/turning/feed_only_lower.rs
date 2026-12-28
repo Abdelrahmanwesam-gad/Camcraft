@@ -98,7 +98,8 @@ fn another_material_does_not_raise_a_typed_plunge_feed() {
 
 #[test]
 fn a_stated_feed_that_a_program_writes_as_zero_is_not_stated() {
-    for (rpm, feed) in [(12000.0, 1.0), (2000.0, 0.0004)] {
+    // The last one is a number for the cut, 0.002, and a zero for the plunge, 0.001.
+    for (rpm, feed) in [(12000.0, 1.0), (2000.0, 0.0004), (2000.0, 4.0)] {
         for unit in [Unit::Millimeters, Unit::Inches] {
             let (world, mut h, op) = example("cone-thread", "facing");
             if unit == Unit::Inches {
