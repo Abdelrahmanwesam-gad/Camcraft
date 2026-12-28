@@ -156,3 +156,45 @@ fn two_bodies_that_share_a_face_are_judged() {
     let found = judge(&job(halves(12.0)));
     assert!(quiet(&found), "on the stock: {found:?}");
 }
+
+/// Each face of the box split on the other diagonal, still outward.
+fn other_diagonal(lo: Point3, hi: Point3) -> Vec<Triangle> {
+    let p = [
+        Point3::new(lo.x, lo.y, lo.z),
+        Point3::new(hi.x, lo.y, lo.z),
+        Point3::new(hi.x, hi.y, lo.z),
+        Point3::new(lo.x, hi.y, lo.z),
+        Point3::new(lo.x, lo.y, hi.z),
+        Point3::new(hi.x, lo.y, hi.z),
+        Point3::new(hi.x, hi.y, hi.z),
+        Point3::new(lo.x, hi.y, hi.z),
+    ];
+    let quads = [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (2, 3, 7, 6), (1, 2, 6, 5), (3, 0, 4, 7)];
+    let mut facets = Vec::with_capacity(12);
+    for (a, b, c, d) in quads {
+        facets.push(Triangle::new(p[a], p[b], p[d]));
+        facets.push(Triangle::new(p[b], p[c], p[d]));
+    }
+    facets
+}
+
+/// #9146 rows 2 and 3: the second copy is not the same triangles.
+#[test]
+fn a_second_copy_with_other_facets_is_named_not_judged() {
+    let lo = p(-7.0, -50.0, 5.0);
+    let hi = p(9.0, 50.0, 15.0);
+    let strap = body(lo, hi, true);
+    let named = |steel: Vec<Triangle>, what: &str| {
+        let said = posting::verification_report(&job(steel)).not_judged.unwrap_or_default();
+        assert!(
+            said.contains(NOT_JUDGED) && said.contains("fixture 'bar' against the part 'part'"),
+            "{what}: {said}"
+        );
+        assert!(said.contains("fixture 'bar' against the stock '"), "{what}: {said}");
+    };
+    let other: Vec<_> = other_diagonal(lo, hi).iter().map(|t| Triangle::new(t.a, t.c, t.b)).collect();
+    named([strap.clone(), other].concat(), "the other diagonal");
+    let d = 0.001;
+    let smaller = body(p(lo.x + d, lo.y + d, lo.z + d), p(hi.x - d, hi.y - d, hi.z - d), false);
+    named([strap, smaller].concat(), "0.001 mm smaller on each side");
+}
