@@ -298,9 +298,11 @@ pub(crate) use contour_chain_rows::{reconcile_chain_rows, side_edit_sane, side_p
 mod chamfer_edge_z;
 mod chamfer_sketch;
 pub(crate) use chamfer_sketch::is_sketch_chamfer;
+mod plasma_outline;
 mod plasma_sketch;
 pub(crate) mod area_sketch;
 mod finish_clip;
+pub(crate) mod copy_parts;
 pub(crate) mod finish_scope;
 mod finish_picks;
 mod finish_entry;
@@ -323,7 +325,7 @@ mod pass_start_stock;
 mod corner_relief_sim;
 mod contour_stock;
 mod job;
-pub use job::*;
+pub use job::*; mod member; pub use member::{collect_job, run_job};
 mod generate;
 pub mod body_judged;
 /// #339 slice 5: links routed over the setup's fixtures.
@@ -344,7 +346,10 @@ pub use bore_reach::DetectedHoles;
 pub use break_through::BELOW_STOCK_NOTE;
 mod drill_prior; mod deep_start_note; // #4095: the note of a deepened start with no pilot hole
 mod carried_stock;
-pub use carried_stock::{CARRIED_OUTSIDE_DECLARED, CARRIED_OUTSIDE_NOTED, carried_problems};
+pub(crate) mod standing_path; // #9175: a path in the stock beside the own block
+mod standing_way; pub mod empty_block; // #9357: the note about a block that no law reads
+pub(crate) use carried_stock::READ_AS_OUTER_BOX;
+pub use carried_stock::{CARRIED_OUTSIDE_DECLARED, CARRIED_OUTSIDE_NOTED, DECLARED_GAPS_NOTED, DECLARED_OVER_NOTED, carried_problems};
 pub(crate) use drill_prior::reads_prior;
 mod plunge_solid;
 mod predrilled_typed;
@@ -392,9 +397,12 @@ mod clearance_stock; mod exact_loop; pub mod exact_ride; mod exact_words; // #65
 mod prior_reread;
 mod first_traverse;
 mod first_traverse_entry;
-mod first_traverse_live;
+mod first_traverse_live; mod carried_top; mod on_standing_top; mod standing_top; pub(crate) use standing_top::{StandingCorners, corners_of, first_entered, upright_box}; // #9164
 mod first_traverse_script_cache;
+// #7469: the words a post refusal gives.
+mod plunge_text;
 mod post_hold;
+pub use plunge_text::plunge_named;
 pub use post_hold::{hold_inputs, post_hold, status_word, HoldInputs, PostHold};
 pub use first_traverse_live::{cache_revision as display_revision, effective_warnings as first_traverse_effective_warnings, entity_warnings as first_traverse_entity_warnings, entity_warnings_cached as first_traverse_entity_warnings_cached, post_warnings as first_traverse_post_warnings, post_warning, finding_of};
 pub use first_traverse_script_cache::script_digest_computes;
@@ -403,10 +411,12 @@ pub(crate) use first_traverse_posed::turns_work;
 mod first_traverse_table;
 // #5798: the stock and part top in a tilted frame.
 mod tilted_top;
-mod top_stock; mod contour_exit; mod contour_travel;
+mod top_stock; mod contour_exit; mod contour_first_plan; mod contour_travel;
 // #5611: a contour tab's height counts from the stock's bottom under a through cut.
-mod tab_stock;
-mod stock_top_law;
+mod tab_stock; mod tab_lift_last;
+mod stock_top_law; mod round_top;
+// #9001: the shank and the holder on a lateral rapid.
+mod plunge_copies; mod prism_stock; mod rapid_clip; mod rapid_copies; mod rapid_stack; mod round_cover;
 // #266: a tap judged at its thread's core.
 mod tap_core;
 pub mod tap_pair;

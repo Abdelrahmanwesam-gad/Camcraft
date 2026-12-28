@@ -9,9 +9,11 @@
 //! these. Enabling/disabling stays with the surface (it knows what the
 //! user can act on), but the effect lives here exactly once.
 
-use crate::operations::quick_params;
 use crate::state::{CommandKind, LayoutRequest, Panel, State, UiTarget};
 use crate::viewport::ProjectionMode;
+
+mod new_operation;
+pub(crate) use new_operation::add_operation_with;
 
 /// File menu: ask for a mesh to import (the dialog itself runs in
 /// `State::run`, never mid-frame).
@@ -301,8 +303,6 @@ pub(crate) fn target(state: &mut State, t: UiTarget) {
     // belongs to its press-time target, so it never follows the new row.
     crate::move_drag::cancel(state);
     crate::turn_drag::cancel(state);
-    // A retarget ends the blank new-tool form (#2397).
-    state.new_tool_form = false;
     // #6571: the Post node opens the Post process window.
     if state.post_node_opens_window(&t) {
         return;
@@ -327,15 +327,11 @@ pub(crate) fn target(state: &mut State, t: UiTarget) {
     state.ui_target = t;
 }
 
-/// #2397: start a blank numbered tool in Properties. The empty Tool target
-/// is the destination; `new_tool_form` says which face of it shows.
+/// #2397, flow v2 slice 36b: start a numbered draft of a new tool in the tool
+/// library's editor.
 pub(crate) fn begin_new_tool(state: &mut State) {
-    let draft = state.new_tool_draft();
-    state.tool_ui = draft;
     state.close_tool_shape_editor();
-    state.new_tool_form = true;
-    state.layout_request = Some(LayoutRequest::Show(Panel::Properties));
-    state.ui_target = UiTarget::Tool(String::new());
+    state.new_tool_in_library();
 }
 
 /// #2397: open the tool shape editor window on `name` - the body, the
@@ -346,7 +342,6 @@ pub(crate) fn open_tool_shape_editor(state: &mut State, name: &str) {
     state.tool_ui.name = name.to_owned();
     state.sync_tool_ui();
     state.tool_shape_editor = Some(name.to_owned());
-    state.new_tool_form = false;
     // #371: a fresh body draft per opening; it mirrors the tool's body.
     state.tool_body_ui = crate::state::ToolBodyUi::default();
     state.tool_profile_ui = crate::state::ToolProfileUi::default();
@@ -381,38 +376,7 @@ pub(crate) fn add_operation(state: &mut State, kind: usize) {
         *state.status = String::from("cannot add an operation: no tool in the document");
         return;
     };
-    let label = camcraft_app::operation::KindInfo::ALL
-        .get(kind)
-        .map_or("Operation", |k| k.label);
-    let Some(name) = state.next_operation_name(label) else {
-        *state.status = format!("cannot add an operation: no free name for {label}");
-        return;
-    };
-    let mut params = quick_params(kind);
-    // #6882: the one seed chain and the one wire condition seed, through
-    // the app's doors - MCP `add_operation` applies the same two, so both
-    // doors give the same operation for the same request. (#535 / #2011:
-    // a quick-add wire contour picks the first condition compatible with
-    // its mounted wire tool, falling back to the first stated condition so
-    // the command refuses with a helpful message if none match; M11.3,
-    // #3475, #1531 and #890: each seed acts only on the kinds it speaks
-    // to.)
-    if let Some(t) = camcraft_app::model::find_by_name(&state.world, &tool)
-        .and_then(|e| camcraft_app::model::tool_of(&state.world, &e))
-    {
-        camcraft_app::operation::seed_for_tool(&state.world, &mut params, &t);
-    }
-    camcraft_app::operation::seed_condition(&state.world, &tool, &mut params);
-    // #8332: a turning kind takes the one part as its source, as MCP's does.
-    let src = camcraft_app::operation::seed_source(&state.world, kind);
-    state.pending.push_back(CommandKind::CreateOperation {
-        name: name.clone(),
-        tool,
-        src,
-        params,
-    });
-    state.pending.push_back(CommandKind::Select(Some(name.clone())));
-    state.ui_target = UiTarget::Operation(name);
+    add_operation_with(state, kind, &tool);
 }
 
 /// Generate the selected operation, if any - surfaces gate the menu item

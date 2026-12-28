@@ -288,14 +288,14 @@ fn box_anchor(ui: &mut Ui, state: &mut State) {
         crate::wcs_circle_pick::arm_anchor(state);
     }
     if state.wcs_ui.pick_anchor {
-        ui.label("Click a yellow marker, a corner or a circle centre of the part in the viewport to set the origin.");
+        super::pick_button::collect_line(ui, crate::pick_collectors::Collector::WcsAnchor, "Click a yellow marker, a corner or a circle centre of the part in the viewport to set the origin.");
     }
     compass(ui, state);
 }
 
 /// The nine box points as a centred 3x3 compass of equal cells.
 fn compass(ui: &mut Ui, state: &mut State) {
-    let pts = interact::anchor_points(state);
+    let (pts, bracket) = (interact::anchor_points(state), crate::wcs_anchor_z::bracket_cell(state)); // #8281
     let avail = ui.available_width();
     let w = cell_w(ui, avail, 3).min(CELL_MAX.x);
     let size = Vec2::new(w, CELL_MAX.y);
@@ -309,7 +309,7 @@ fn compass(ui: &mut Ui, state: &mut State) {
         for col in 0..3usize {
             let k = row * 3 + col;
             let code = pts.get(k).map_or("?", |(_, name)| *name);
-            let label = if state.wcs_ui.anchor_xy == k { format!("[{code}]") } else { code.to_owned() };
+            let label = if bracket == Some(k) { format!("[{code}]") } else { code.to_owned() };
             let at = strip.min + Vec2::new(pad + col as f32 * (w + gap), 0.0);
             if ui.put(egui::Rect::from_min_size(at, size), Button::new(label)).clicked() {
                 hit = Some(col);
@@ -345,7 +345,7 @@ pub(super) fn circle_line(state: &State) -> String {
 fn circle_anchor(ui: &mut Ui, state: &mut State) {
     let avail = ui.available_width();
     let armed = state.wcs_ui.pick_circle;
-    if ui.add_sized(Vec2::new(avail, BUTTON_H), super::pick_button::pick_widget(ui, armed, "Pick a circular edge")).clicked() {
+    if ui.add_sized(Vec2::new(avail, BUTTON_H), super::pick_button::collect_widget(ui, crate::pick_collectors::Collector::WcsCircle, armed, "Pick a circular edge")).clicked() {
         if armed {
             state.wcs_ui.pick_circle = false;
         } else {

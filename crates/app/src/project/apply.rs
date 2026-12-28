@@ -717,18 +717,7 @@ pub(super) fn check_and_apply(world: &World, mut file: ProjectFile) -> Result<Ve
     super::part_in_spindle_wire::check(&file)?;
     // #1862: every DXF profile is read and chained before any world write.
     let mut sketches = super::sketch_dto::read_all(&file.entities)?;
-    let keys: std::collections::HashSet<&str> = file.entities.iter()
-        .filter(|e| e.kind == Some(EntityKind::Operation))
-        .map(|e| e.name.as_str()).collect();
-    let mut labels = std::collections::HashSet::new();
-    for dto in &file.entities {
-        if let Some(op) = &dto.operation {
-            let label = op.label.as_deref().unwrap_or(&dto.name);
-            if !labels.insert(label) || (label != dto.name && keys.contains(label)) {
-                return Err(corrupt(format!("operation label '{label}' conflicts with another operation")));
-            }
-        }
-    }
+    notes.extend(super::row_labels::settle(&mut file.entities)); // #8984
     // #4779: after the kind-specific name checks, so theirs speak first.
     super::row_checks::check(&file.entities)?;
     // #813: a machine embedded before #804 may hold a table A the
@@ -851,6 +840,7 @@ pub(super) fn check_and_apply(world: &World, mut file: ProjectFile) -> Result<Ve
                 if let Some(f) = dto.flip {
                     crate::setup_wcs_flip::set(world, &entity, [f.x, f.y, f.z]);
                 }
+                super::wcs_stock_anchor_dto::apply(world, &entity, dto.stock_anchor.as_ref());
             }
             EntityKind::Entry => super::program_entry_dto::apply(world, &entity, dto.entry)?,
             EntityKind::Pattern => super::pattern_dto::apply(world, &entity, dto.pattern)?,
