@@ -13,7 +13,7 @@ This branch has the inputs and the outputs of the replay table only. It is never
 Case names: `t<N>` is train N, `m<N>` is the merge that red run #N tested, `b<N>` and `p<N>` are the change of that number.
 
 - Planner "old": `xtask` of `main` at `acf823114c21068c65a3e2fccdef5350f2d2bf30`.
-- Planner "new" and "wide": `xtask` of the head of PR #9667, `6b2f07e86ed7c08bea153472f8b838da7888d7f3`.
+- Planner "new" and "wide": `xtask` of the head of PR #9667, `2aa5ff23bc12ac3527c3d87701a5182a021989ec`.
 
 The local folder names in the outputs are replaced with `<tree>`. Nothing else in them changed.
 
