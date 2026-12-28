@@ -142,7 +142,12 @@ fn clamped_operation_spindle_speed_keeps_note_and_skips_noop_undo() {
         let s = &mut h.state_mut().state;
         let cmd = camcraft_app::commands::LoadMachine::new(&s.world, "clamp.mch".into(), Some(machine)).expect("machine");
         s.history.execute(&s.world, cmd);
+        // The tool has S9500: the feed that nobody typed goes down to the S6000 of the machine.
+        assert_eq!(s.history.followed().len(), 1, "{:?}", s.history.followed());
+        s.doc_version += 1;
     }
+    // The path is out of date now, so the page draws anew before the click.
+    h.run_steps(3);
     h.get_by_label("Tool group").click();
     h.run_steps(3);
 
