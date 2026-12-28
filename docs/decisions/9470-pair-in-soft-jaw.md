@@ -36,8 +36,10 @@
   #9461 changes the seat of a pair at this time.
 - **Considered and dropped:** To change `shims::between`. #9461 changes it, and
   it also makes a pair count when only one bar is between the jaws.
-- **Limits:** A block under the part is not read against the soft jaws. Until
-  #9461 is merged, a pair counts only while its middle is between the faces of
-  the vise's own jaws.
+- **With #9461 on `main`:** A pair counts while a part of its span is between the
+  jaws of the vise. `out_of_place` reads the jaws of the vise too, so it takes
+  the place of the loop over `Shim::jaw` that #9461 put in the soft-jaw check:
+  one pair is named one time.
+- **Limits:** A block under the part is not read against the soft jaws.
 - **Cost to change later:** Low. It is `out_of_place` and `shims_between` in one
   file, and one test file, `parallels_in_soft_jaw.rs`.

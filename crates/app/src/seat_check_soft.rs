@@ -92,6 +92,8 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
         what.push(t.off_the_floor());
         f.refusal = Some(format!("set the {} on its floor", t.word()));
     }
+    // It reads the jaws of the vise too, so it covers `Shim::jaw` (#9461): a pair
+    // whose bar stands in the jaw steel is held and named, one time.
     for (why, advice) in shims.iter().chain(&spare).filter_map(|t| out_of_place(t, p, plan, soft)) {
         what.push(why);
         f.refusal = Some(advice);
