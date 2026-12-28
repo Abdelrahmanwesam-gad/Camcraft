@@ -139,25 +139,69 @@ fn a_given_feed_stays_in_the_same_chain() {
     assert_eq!(posted(&mut c, "half"), ["S1500", "F20.", "F210."]);
 }
 
-/// #9696: the same chain for a new operation of `add_operation`.
+/// The chain of the issue for a new operation OP on `source`.
+fn chain(kind: &str, source: &str, params: &Value, block: impl Fn(&mut Client)) -> Vec<String> {
+    let mut c = in_mild_steel();
+    block(&mut c);
+    c.ok("add_operation", json!({ "kind": kind, "tool": CUTTER, "source": source, "name": "OP", "params": params }));
+    to(&mut c, "brass");
+    to(&mut c, "stainless_304");
+    posted(&mut c, "kind")
+}
+
+/// #9696: the same chain for a new operation of `add_operation`, posted.
 #[test]
 fn each_new_operation_follows_over_a_material_without_a_row() {
     let depth = json!({ "bottom_z": { "reference": "top_of_stock", "offset": -3.0 }, "top_z": { "reference": "top_of_stock", "offset": 0.0 } });
+    let slot = json!({ "a": [-20.0, 0.0], "b": [20.0, 0.0], "width": 12.0, "bottom_z": depth["bottom_z"], "top_z": depth["top_z"] });
+    let mut wrong = Vec::new();
     for (kind, params) in [
         ("Face", json!({ "cut_z": { "reference": "top_of_stock", "offset": -1.0 } })),
-        ("2D Pocket", depth.clone()),
-        ("2D Contour", depth),
+        ("2D Contour", depth.clone()),
+        ("2D Adaptive", depth.clone()),
+        ("Slot", slot),
+        ("Trochoidal Slot", depth.clone()),
+        ("2D Pocket", depth),
     ] {
-        let mut c = in_mild_steel();
-        c.ok("add_operation", json!({ "kind": kind, "tool": CUTTER, "source": "stock", "name": "OP", "params": params }));
-        to(&mut c, "brass");
-        to(&mut c, "stainless_304");
-        let words = posted(&mut c, "kind");
+        let words = chain(kind, "stock", &params, |_| {});
         println!("{kind}: {words:?}");
         let feeds: Vec<f64> = words.iter().filter_map(|w| w.strip_prefix('F')?.trim_end_matches('.').parse().ok()).collect();
-        assert_eq!(words[0], "S1500", "{kind}");
-        assert!(feeds.contains(&80.0) && feeds.iter().all(|f| *f == 80.0 || *f == 20.0), "{kind}: {words:?}");
+        // The return of a trochoidal slot cuts nothing, and keeps its own feed.
+        let back = |f: f64| kind == "Trochoidal Slot" && f > 200.0;
+        if words[0] != "S1500" || !feeds.contains(&80.0) || !feeds.iter().all(|f| [20.0, 80.0].contains(f) || back(*f)) {
+            wrong.push(format!("{kind}: {words:?}"));
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Each milling kind with a feed and a plunge feed takes the rule: the stored numbers of a new
+/// operation after the same chain.
+#[test]
+fn each_milling_kind_follows_the_chain() {
+    use camcraft_app::cutting;
+    use camcraft_app::cutting_rows::reseeded_params;
+    use camcraft_app::operation::{KindInfo, seed_params};
+    let row = |m, feed| CuttingRow::plain(m, 2000.0, feed);
+    let base = catalog().into_iter().find(|(n, _)| *n == CUTTER).map(|(_, t)| t).expect("catalog");
+    let t = Tool { feed: 400.0, cutting: vec![row(None, 400.0), row(Some(WorkMaterial::MildSteel), 150.0), row(Some(WorkMaterial::Stainless304), 80.0)], ..base };
+    let mut kinds = 0;
+    for (i, kind) in KindInfo::ALL.iter().enumerate() {
+        let mut p = seed_params(i);
+        if cutting::feed_of(&p).is_none() || matches!(p, OpParams::Thread { .. }) {
+            continue;
+        }
+        kinds += 1;
+        let chain = [WorkMaterial::MildSteel, WorkMaterial::Brass, WorkMaterial::Stainless304];
+        for at in 0..3 {
+            let prev = at.checked_sub(1).map(|i: usize| chain[i]);
+            p = reseeded_params(&p, &t, prev, Some(chain[at]), None).unwrap_or(p);
+        }
+        let stored = camcraft_app::project::params_to_json(&p);
+        let of = |key: &str| stored.as_object().and_then(|m| m.values().next()).and_then(|v| v[key].as_f64());
+        assert_eq!((of("feed"), of("plunge_feed")), (Some(80.0), Some(20.0)), "{}: {stored}", kind.label);
+    }
+    assert!(kinds > 20, "{kinds} kinds");
 }
 
 /// A small generator of numbers, the same in each run.
