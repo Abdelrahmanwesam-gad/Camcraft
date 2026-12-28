@@ -37,7 +37,7 @@ fn held_as(bar: RoundBar, cuts: &[(Point3, Point3)], rapid: (Point3, Point3), le
     let outline = Region::new(vec![Loop::new(pts.to_vec()).expect("loop")]).expect("region");
     let tool = ToolGeom { radius: R, nose_radius: 0.0, flute_len: 400.0, shank_radius: R, shank_len: 30.0, holder_radius: R, holder_len: 30.0 };
     let cx = VerifyContext {
-        model: lean.map(|_| part.facets.as_slice()),
+        model: lean.map(|_| &part.facets[..]),
         region: &outline,
         stock: Some(&outline),
         analytic_stock: true,
