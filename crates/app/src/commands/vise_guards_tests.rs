@@ -295,3 +295,22 @@ fn a_seat_keeps_the_mount_of_bars_that_stand_right() {
     j.place(&plate, shifted(to, [10.0, 0.0, 0.0]));
     assert!(near(j.pos(&bars), [10.0, 0.0, -15.0]), "{:?}", j.pos(&bars));
 }
+
+/// The vise is mounted on a plate where it stood. The height of now, typed again, moves it
+/// by nothing and takes it off the plate: the step names it.
+#[test]
+fn a_step_names_what_it_takes_off_a_plate() {
+    let (mut j, v, _) = raised();
+    let home = stands(&j, &v);
+    let plate = crate::plate::PlateParams { length: 800.0, width: 800.0, ..crate::plate::preset("400 x 300 mm").expect("listed").params() };
+    // The hole H8 is 375 from both sides, and the vise stands on its bed.
+    let to = at(home.pos.x - 375.0, home.pos.y - 375.0, home.pos.z - listed("125 mm").base_height);
+    let cmd = InsertPlate::new(&j.w, &plate, j.setup, PlatePlacement::At(to)).expect("a plate");
+    let plate = cmd.name().to_owned();
+    j.h.execute(&j.w, cmd);
+    j.h.execute(&j.w, PlaceOnPlate::new(&j.w, &v, &plate, MountAt::Hole("H8".into()), 0.0).expect("a mount"));
+    assert!(def(&j, &v).plate.mount.is_some() && near(j.pos(&v), [home.pos.x, home.pos.y, home.pos.z]), "the input state: {:?}", j.pos(&v));
+    let moved = j.raise(&v, 25.0);
+    assert_eq!(moved.contains(&v), def(&j, &v).plate.mount.is_none(), "{moved:?}");
+    assert!(moved.contains(&v), "{moved:?}");
+}
