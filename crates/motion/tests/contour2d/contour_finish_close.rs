@@ -232,3 +232,64 @@ fn a_feed_across_the_close_rings_is_still_held() {
     let pairs = holds(&boss(), &p, &t).iter().filter(|w| matches!(w, Warning::Crossing { moves } if moves[1] == added)).count();
     assert_eq!(pairs, 3, "the feed crosses the ring of each of the three bands");
 }
+
+/// Steps from 0.005 mm through 0.012 mm with short or shrunk leads (including
+/// the hole jobs that uncovered slack crossing the near ring) must neither be
+/// held by verify nor leave unheld self-crossings at 0.001 mm.
+#[test]
+fn close_finish_bands_5_to_12_um_do_not_cross_with_short_leads() {
+    use camcraft_motion::verify::crossed_pairs;
+
+    let jobs = [
+        ("boss", boss(), Side::Outside, 10.0, 2.0, 1u32),
+        ("hole-1p", hole(), Side::Inside, 4.7625, 6.0, 1),
+        ("hole-2p", hole(), Side::Inside, 4.7625, 6.0, 2),
+    ];
+    let leads = [
+        Lead::Linear { length: 0.20 },
+        Lead::Arc { radius: 0.15 },
+        Lead::Arc { radius: 0.136 },
+        Lead::Arc { radius: 0.12 },
+        Lead::Arc { radius: 0.0085 },
+        Lead::Perpendicular { length: 0.14 },
+        Lead::None,
+    ];
+    let mut bad = Vec::new();
+    for &(name, ref region, side, d, depth, passes) in &jobs {
+        for step in [0.005, 0.006, 0.007, 0.008, 0.009, 0.010, 0.011, 0.012] {
+            let f = ContourFinish {
+                allowance: step * f64::from(passes),
+                passes,
+                spring_passes: 0,
+            };
+            for &lead in &leads {
+                for climb in [true, false] {
+                    let mut p = params(side, d, depth, lead);
+                    p.climb = climb;
+                    let t = match contour_finish_bands(region, None, &p, &f, None) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            bad.push(format!("{name} step={step} {lead:?} climb={climb}: refused: {e}"));
+                            continue;
+                        }
+                    };
+                    let pairs = crossed_pairs(&t, 0.001);
+                    let held_warnings = holds(region, &p, &t);
+                    // Below ~7 um (within the 10 um gouge tolerance), verify may cleanly hold
+                    // close ring/lead pairs, but zero unheld self-crossings may ever slip through.
+                    let unexpected_hold = step >= 0.007 && !held_warnings.is_empty();
+                    if !pairs.is_empty() || unexpected_hold {
+                        let sample = pairs.first().map(|&[a, b]| (t.moves[a], t.moves[b]));
+                        bad.push(format!(
+                            "{name} step={step} {lead:?} climb={climb}: {} holds ({held_warnings:?}), {} crossed_pairs ({pairs:?} sample={sample:?}), notes={:?}",
+                            held_warnings.len(),
+                            pairs.len(),
+                            t.notes,
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} rows crossed or held:\n{}", bad.len(), bad.join("\n"));
+}
