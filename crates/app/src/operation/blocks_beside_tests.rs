@@ -2,7 +2,7 @@
 //! it is higher than it is. Provenance: our own synthetic fixtures, specced from the reviews of the PR of the issue.
 
 use super::*;
-use crate::commands::{AddTool, CreateOperation, CreatePatternFolder, GenerateOperation, History, ImportModel, SetStock};
+use crate::commands::{ActivateSetup, AddTool, CreateOperation, CreatePatternFolder, CreateSetup, GenerateOperation, History, ImportModel, SetStock};
 use crate::operation::{Height, OpParams, OpType, seed_params};
 use crate::schema::{Location, PatternKind};
 use crate::stock::StockShape;
@@ -88,4 +88,28 @@ fn a_stock_of_unknown_fidelity_is_its_box_and_proves_no_plate() {
         assert!(!crate::model_fidelity::stock_fidelity_known(&w, None));
         assert_eq!(read(), unknown, "{apart}: unknown");
     }
+}
+
+/// An earlier setup cut the first block down to a small box. The block beside it is the uncut stock: its mesh, or the box round it where
+/// the error of the mesh is not known.
+#[test]
+fn a_block_beside_a_cut_one_is_the_uncut_stock() {
+    let w = world(90.0);
+    let mut h = History::default();
+    h.execute(&w, CreateSetup::new(&w, Some("Second"), None).expect("setup"));
+    h.execute(&w, ActivateSetup::new(&w, Some("Second")).expect("activate"));
+    let mut face = seed_params(OpType::Face.ordinal());
+    if let OpParams::Face { cut_z, clearance_z, .. } = &mut face {
+        (*cut_z, *clearance_z) = (Height::fixed(28.0), Height::fixed(50.0));
+    }
+    h.execute(&w, CreateOperation::new(&w, "Behind", "EM8", SrcRef::Stock, face).expect("operation"));
+    let left = (Point3::new(-5.0, -5.0, 0.0), Point3::new(5.0, 5.0, 30.0));
+    let cut = (crate::geometry::cube(left.0, left.1).facets.to_vec(), left);
+    let read = || reach(&points(&w, "Behind", Some("Second"), Some(&cut)).expect("the blocks"), 90.0);
+    assert!(crate::rest::carried_solids(&w, "Behind", Some("Second")).expect("the chain").is_some(), "the stock is carried");
+    assert_eq!(read(), Some(R), "the mesh");
+    let blank = crate::model::find_by_name(&w, "blank").expect("the model");
+    crate::model::set_facets(&w, &blank, prism(40).into());
+    let boxed = (R * 5.0_f64.to_radians().cos() * std::f64::consts::SQRT_2 * 1e6).round() / 1e6;
+    assert_eq!(read(), Some(boxed), "the box");
 }

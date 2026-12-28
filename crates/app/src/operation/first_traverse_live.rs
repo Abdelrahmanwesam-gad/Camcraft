@@ -179,10 +179,7 @@ fn live_over(
         rotaries: rots,
     };
     super::first_traverse_posed::judge(judged_path, &op.params, frame.as_ref(), &posed, &mut warns);
-    // #9377: a start at the exact top of a block that the setup does not show is held too. On the level of the setup's own stock the
-    // height is a choice of the user (#9330). Where the work turns, the level says nothing, so each block is read.
-    let hidden = beside_top > own_top + crate::verify::POSTED_ROUNDING || over.turned.is_some() || posed.turn.is_some();
-    let standing: Vec<_> = standing.iter().chain(beside.iter().filter(|_| hidden)).copied().collect();
+    let standing = super::blocks_beside::with_hidden(&standing, &beside, (beside_top, own_top), over.turned.is_some() || posed.turn.is_some()); // #9377
     super::on_standing_top::judge(judged_path, &op.params, mill, frame.as_ref(), (&over, &posed), (&standing, &super::carried_top::Carried { world, op_name, setup, tool_r: tool.diameter * 0.5 }), &mut warns); // #9272, #9330
     Some(Live { warns, table_unjudged })
 }

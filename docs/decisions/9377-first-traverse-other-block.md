@@ -4,6 +4,7 @@
 
 - The places come from the list of #9280, #9299 and #9356 (`rest/others.rs`), so the two laws know the same blocks.
 - A place that is proved to be on the first block has no block of its own: one plate that holds each slot asks for no higher clearance. For a place that is not proved, the block counts.
+- An operation in no folder cuts the first block only. After a cut in an earlier setup, a block of another folder thus has at least the height of the uncut stock that the chain of setups starts with. Where the shape of that stock is not known, the box round it counts.
 - A setup in the same hold can declare a stock of another size than the block that stands (#9445). The height of the block of another folder is then the higher of the two: the declared stock and the block that stands. Two places are one block only if the two agree. When the block that stands cannot be read, Generate refuses the operation with the reason.
 - A declared round bar of another folder is read at its true round, not at its mesh (#9400), also in a setup that takes the bar from the setup before. The bar of an earlier setup that still stands beside an own stock is read at its mesh plus the error of that mesh, so it is never read too low.
 - This is so for an operation in a folder and for one in no folder, for a tilted tool, for a table that can stand at each angle, and for a rotary kind.

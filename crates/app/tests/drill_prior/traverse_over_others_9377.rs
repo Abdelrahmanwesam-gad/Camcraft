@@ -17,6 +17,8 @@ use super::*;
 mod traverse_over_later_setup;
 #[path = "traverse_over_standing_9377.rs"]
 mod traverse_over_standing;
+#[path = "traverse_over_cut_9377.rs"]
+mod traverse_over_cut;
 #[path = "traverse_over_limits_9377.rs"]
 mod traverse_over_limits;
 
