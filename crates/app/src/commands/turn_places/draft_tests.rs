@@ -82,7 +82,7 @@ fn a_lost_wire_pair_or_tab_leaves_the_numbers_beside_it() {
     (tabs.width, tabs.cutoff_condition, tabs.at) = (Some(4.5), "cut-off 7".into(), vec![[3.0, 4.0]]);
     (four.tolerance, four.sync) = (0.02, vec![WireSyncPair { upper: Some([1.0, 2.0]), lower: Some([1.0, 2.0]) }]);
     h.execute(&world, MoveModel::new(&world, "a", shift(10.0)).expect("move"));
-    assert!(places.follow(&world, &op, &mut base, &mut mine));
+    assert!(places.follow(&world, &op, &mut base, &mut mine).any());
     let OpParams::WireContour(w) = &mine else { panic!("a wire cut") };
     let (tabs, four) = (w.tabs.as_ref().unwrap(), w.four_axis.as_ref().unwrap());
     assert_eq!((tabs.width, tabs.cutoff_condition.as_str(), tabs.at.len()), (Some(4.5), "cut-off 7", 0));
@@ -169,7 +169,7 @@ fn slot(from: f64, to: f64) -> OpParams {
 /// stored operation is `now`, and whether that end was lost.
 fn page(world: &World, places: &PagePlaces, read: &Operation, now: &Operation) -> (bool, OpParams) {
     let (mut base, mut params) = (read.params.clone(), slot(0.0, 15.0));
-    let lost = places.follow(world, now, &mut base, &mut params);
+    let lost = places.follow(world, now, &mut base, &mut params).any();
     assert_eq!((base.tilt(), &base), (now.params.tilt(), &now.params), "the read side is the stored operation");
     (lost, params)
 }
@@ -210,7 +210,7 @@ fn a_hair_between_two_carries_is_no_edit() {
     for (hair, want) in [(1e-9, slot(30.0, 40.0)), (1e-3, slot(30.001, 40.0))] {
         let now = Operation { params: slot(30.0 + hair, 40.0), ..read.clone() };
         let (mut base, mut mine) = (read.params.clone(), slot(0.0, 15.0));
-        assert!(!places.follow(&world, &now, &mut base, &mut mine));
+        assert!(!places.follow(&world, &now, &mut base, &mut mine).any());
         assert_eq!((base, mine), (want, slot(30.0, 45.0)), "{hair}");
     }
 }
@@ -243,7 +243,7 @@ fn a_page_in_a_tilted_plane_goes_with_the_part_alone() {
     let now = Operation { params: at(30.0, 10.0), ..read.clone() };
     assert!(places.moved(&world, &now, &now.params));
     let (mut base, mut mine) = (read.params.clone(), at(0.0, 15.0));
-    let lost = places.follow(&world, &now, &mut base, &mut mine);
+    let lost = places.follow(&world, &now, &mut base, &mut mine).any();
     assert_eq!((lost, base, mine), (false, now.params, at(30.0, 15.0)));
 }
 
@@ -279,7 +279,7 @@ fn a_pending_radial_hole_follows_its_part() {
     let (mut base, mut mine) = (op.params.clone(), op.params.clone());
     let OpParams::Drill { cross, .. } = &mut mine else { panic!("a drill") };
     cross[0].floor_d += 3.0;
-    assert!(!places.follow(&world, &op, &mut base, &mut mine), "it follows");
+    assert!(!places.follow(&world, &op, &mut base, &mut mine).any(), "it follows");
     let OpParams::Drill { cross, .. } = mine else { panic!("a drill") };
     let a = crate::setup_align::stored(&world, "Setup1").expect("turned");
     let want = crate::geometry::transform_point(found[0].origin, a.pos, a.rot);
@@ -303,4 +303,27 @@ fn a_new_shape_of_the_part_takes_no_pending_place_along() {
     assert!(!places.moved(&world, &read, &read.params), "another body");
     set("a", 24.0);
     assert_eq!(page(&world, &places, &read, &read), (true, read.params.clone()));
+}
+
+/// The outline of a drawing ends where it starts. A start on its last side lies on
+/// it, and another outline 10 mm beside that side is not the nearest one.
+#[test]
+fn the_last_side_of_an_outline_counts() {
+    use crate::commands::ImportDxf;
+    let (world, mut h, op) = job();
+    let square = |a: i32, b: i32, y: i32| format!("0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n10\n{a}\n20\n-{y}\n10\n{b}\n20\n-{y}\n10\n{b}\n20\n{y}\n10\n{a}\n20\n{y}\n");
+    let draw = |beside: i32| format!("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}{}0\nENDSEC\n0\nEOF\n", square(-20, 20, 18), square(beside, -30, 4));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 120.0, dy: 40.0, dz: 20.0 }, Location::default()).expect("stock"));
+    for (name, beside) in [("P", -40), ("N", -44)] {
+        h.execute(&world, ImportDxf::from_bytes(&world, Some("Setup1"), &format!("{name}.dxf"), draw(beside).as_bytes(), &Default::default()).expect("a drawing"));
+    }
+    let op = Operation { src: SrcRef::Entity("P".into()), params: slot(-20.0, -20.0), ..op };
+    let places = PagePlaces::of(&world, &op);
+    let (_, other) = crate::sketch::find(&world, "N").expect("N");
+    let (e, sketch) = crate::sketch::find(&world, "P").expect("P");
+    e.entity_view(&world).set(crate::schema::Sketch { data: other.data, ..sketch });
+    let (mut base, mut mine) = (op.params.clone(), slot(-20.0, -19.0));
+    assert!(places.moved(&world, &op, &base));
+    assert!(!places.follow(&world, &op, &mut base, &mut mine).any());
+    assert_eq!(mine, slot(-20.0, -19.0));
 }

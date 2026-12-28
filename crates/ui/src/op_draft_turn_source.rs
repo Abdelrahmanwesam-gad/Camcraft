@@ -4,7 +4,7 @@
 //! Provenance: our own page law; the places are worked out by hand beside the
 //! program, in whole millimetres.
 
-use camcraft_app::commands::turn_places::DROPPED;
+use camcraft_app::commands::turn_places::Lost;
 use camcraft_app::commands::{AlignPartToSetup, Command, ImportDxf, ImportModel, MoveChainsToLayer, MoveModel, MoveSketch, UpdateModel};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, cube};
@@ -201,7 +201,7 @@ fn an_outline_counts_by_its_lines_and_only_where_the_place_is() {
     st.generate_operation("Cut");
     st.settle();
     let notes = |st: &State| camcraft_app::model::operation_meta_of(&st.world, &camcraft_app::model::find_by_name(&st.world, "Cut").unwrap()).needs_review;
-    assert_eq!(notes(&st), [DROPPED]);
+    assert_eq!(notes(&st), [Lost::NOTES[3]]);
     assert!(camcraft_app::posting::post_setup_unwritten(&st.world).is_err());
     // New ends are the answer.
     put(&mut st.op_ui.params, [5.0, 0.0, 22.0, 0.0]);

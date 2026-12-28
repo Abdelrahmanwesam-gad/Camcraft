@@ -72,7 +72,9 @@ impl Ground {
             Shape::Body(_, f) => feature::chains(f).iter()
                 .map(|c| (hashed(&c.id), feature::chain_points(f, c).iter().map(|p| at(p[0], p[1], p[2])).collect())).collect::<Vec<_>>(),
             Shape::Drawing(d) => loops(d).map(|(segments, closed)| {
-                (outline_id(segments), sample_segments(segments, closed, 0.01).iter().map(|p| at(p.x, p.y, 0.0)).collect())
+                let line = sample_segments(segments, closed, 0.01);
+                let back = line.first().filter(|_| closed);
+                (outline_id(segments), line.iter().chain(back).map(|p| at(p.x, p.y, 0.0)).collect())
             }).collect(),
         }).collect()
     }

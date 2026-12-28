@@ -12,7 +12,7 @@
 //!
 //! Provenance: our own page law; the three-way merge is the textbook one.
 
-use camcraft_app::commands::{CommandError, EditOperationPage, PageEdit, turn_places::PagePlaces};
+use camcraft_app::commands::{CommandError, EditOperationPage, PageEdit, turn_places::Lost};
 use camcraft_app::operation::{AreaControls, CoolantMode, OpParams, SrcRef};
 use camcraft_app::schema::Operation;
 use camcraft_app::model;
@@ -51,7 +51,7 @@ pub struct Fields {
     pub coolant: CoolantMode,
     pub spindle_rpm: Option<f64>,
     /// A pending place was dropped: an edit too, so no way out goes past it.
-    pub lost: bool,
+    pub lost: Lost,
 }
 
 impl Fields {
@@ -63,7 +63,7 @@ impl Fields {
             params: op.params.clone(),
             area: op.area.clone(),
             coolant: op.coolant,
-            spindle_rpm: op.spindle_rpm, lost: false,
+            spindle_rpm: op.spindle_rpm, lost: Lost::default(),
         }
     }
 
@@ -89,8 +89,8 @@ impl Fields {
             area: (self.area != from.area).then(|| self.area.clone()),
             coolant: (self.coolant != from.coolant).then_some(self.coolant),
             spindle_rpm: (self.spindle_rpm != from.spindle_rpm).then_some(self.spindle_rpm),
-            // New places are the answer to the lost ones.
-            lost: self.lost && !PagePlaces::pending(&from.params, &self.params),
+            // The same thing given again is the answer to a lost one.
+            lost: self.lost.without(Lost::between(&from.params, &self.params)),
             tool,
         }
     }

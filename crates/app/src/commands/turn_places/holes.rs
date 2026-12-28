@@ -4,7 +4,7 @@
 use flecs_ecs::prelude::World;
 
 use super::bodies;
-use super::draft::PagePlaces;
+use super::draft::Lost;
 use super::{Location, OpParams, Operation, Point2, Point3, transform_point, vertical};
 use crate::drilling::{CrossHole, Hole};
 use crate::{model, operation, setup, setup_align};
@@ -16,9 +16,6 @@ pub const CHECK: &str = "an older version saved this file, and it did not turn t
 
 /// An operation got another source, and its list is of the one before.
 pub const ELSEWHERE: &str = "the holes of this operation are not on its new Source: use \"Detect holes\" or pick them there, or check them and confirm the review";
-
-/// Places that were on the page and not applied, and that are not there any more.
-pub const DROPPED: &str = "places on the page did not lie on the part any more and were dropped: pick them again, or check the stored ones and confirm the review";
 
 pub(crate) fn held(notes: &[String]) -> bool {
     notes.iter().any(|s| s == REPICK)
@@ -219,17 +216,35 @@ fn on_its_holes(world: &World, op: &Operation) -> bool {
     })
 }
 
-/// Whether each hole of the operation is on a body that its source names. A list
-/// on a DXF profile, or on a stock without a body, is not judged.
+/// How exact the recognition of a hole is, mm (the fit of `drilling`): a mesh and
+/// a STEP model of one part differ by less.
+const FIT: f64 = 0.02;
+
+/// Whether each hole of the operation is on a body that its source names: there
+/// is a hole with its axis there, as near as the recognition is exact, and one
+/// step of it has the radius of the list. A thread states its own radius beside
+/// the bore. A list on a DXF profile, or on a stock without a body, is not judged.
 pub(super) fn on_its_source(world: &World, op: &Operation) -> bool {
     let parts = bodies::can_cut(world, op);
     if !stated(&op.params) || parts.is_empty() || !super::source_profiles(world, &op.src).is_empty() {
         return true;
     }
-    let of_part = |part| Recognised::of(world, &Operation { src: crate::operation::SrcRef::Entity(part), ..op.clone() });
-    let found: Vec<_> = parts.into_iter().map(of_part).collect();
-    list(&op.params).iter().all(|h| found.iter().any(|f| f.at(h).is_some_and(|m| same_hole(m, h))))
-        && directed(&op.params).iter().all(|h| found.iter().any(|f| f.1.iter().any(|m| on_axis(m, h))))
+    let play = if let OpParams::Thread { pitch, .. } = &op.params { pitch.unwrap_or(1.0) } else { FIT };
+    let (mut steps, mut radial) = (Vec::new(), Vec::new());
+    for part in parts {
+        let of = Operation { src: crate::operation::SrcRef::Entity(part), ..op.clone() };
+        let found = Recognised::of(world, &of);
+        let rings = operation::counterbores_of(world, op.setup.as_deref(), &of.src).unwrap_or_default();
+        steps.extend(found.0.iter().map(|h| (h.xy, h.radius)).chain(rings.iter().map(|c| (c.xy, c.radius))));
+        radial.extend(found.1);
+    }
+    let near = |a: f64, b: f64| (a - b).abs() <= FIT;
+    list(&op.params).iter().all(|h| steps.iter().any(|(xy, r)| (xy.x - h.xy.x).hypot(xy.y - h.xy.y) <= FIT && (r - h.radius).abs() <= play))
+        && directed(&op.params).iter().all(|h| radial.iter().any(|m| {
+            let (u, v) = (m.origin, h.origin);
+            near(u.x, v.x) && near(u.y, v.y) && near(u.z, v.z) && near(m.radius, h.radius) && near(m.floor_d, h.floor_d)
+                && (m.dir.x * h.dir.x + m.dir.y * h.dir.y + m.dir.z * h.dir.z) > 1.0 - 1e-6
+        }))
 }
 
 /// No previous alignment survives in an older file, and a list can name a
@@ -262,7 +277,7 @@ pub(crate) fn check_loaded(world: &World, followed: &std::collections::HashSet<S
 pub(crate) struct Review(Option<(Vec<String>, Vec<String>)>);
 
 impl Review {
-    pub(crate) fn edit(world: &World, name: &str, prev: &Operation, next: &Operation, lost: bool) -> Self {
+    pub(crate) fn edit(world: &World, name: &str, prev: &Operation, next: &Operation, lost: Lost) -> Self {
         let Some(e) = model::find_by_name(world, name) else { return Self::default() };
         let before = model::operation_meta_of(world, &e).needs_review;
         let mut after = before.clone();
@@ -280,11 +295,11 @@ impl Review {
                 after.insert(0, ELSEWHERE.to_owned());
             }
         }
-        if PagePlaces::pending(&prev.params, &next.params) && on_its_source(world, next) {
-            after.retain(|s| s != DROPPED);
-        }
-        if lost && !after.iter().any(|s| s == DROPPED) {
-            after.insert(0, DROPPED.to_owned());
+        // Only the same thing answers a lost one.
+        let again: Vec<_> = Lost::between(&prev.params, &next.params).notes().collect();
+        after.retain(|s| !again.contains(&s.as_str()));
+        for note in lost.notes().filter(|n| !before.iter().any(|s| s == n)) {
+            after.insert(0, note.to_owned());
         }
         Self((after != before).then_some((before, after)))
     }

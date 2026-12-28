@@ -155,7 +155,7 @@ impl SetOperationGeometry {
             return Err(CommandError::Invalid(why));
         }
         let next = Operation { src, params, ..prev.clone() };
-        let review = crate::commands::turn_places::Review::edit(world, name, &prev, &next, false);
+        let review = crate::commands::turn_places::Review::edit(world, name, &prev, &next, Default::default());
         Ok(SetOperationGeometry { name: name.to_string(), prev, next, review })
     }
 }

@@ -8,7 +8,7 @@ use flecs_ecs::prelude::World;
 use super::bodies::{self, Part};
 use super::frame::{plane_pose, upright_pose};
 use super::ground::Ground;
-use super::holes::{Recognised, on_its_source, onto_stored, stated};
+use super::holes::{Recognised, on_its_source, onto_stored};
 use super::carry_points;
 use crate::geo2d::Point2;
 use crate::model;
@@ -51,12 +51,11 @@ impl PagePlaces {
         &self.src
     }
 
-    /// Whether the places, made on this source, are on the source of `op` too:
-    /// it is the same part, or it has each hole of the list.
+    /// Whether the source of `op` is the same part by another name: a stock round
+    /// it, or its edges. Another part that has a hole at the same place is not.
     #[must_use]
     pub fn owns(&self, world: &World, op: &Operation) -> bool {
-        let one = matches!(self.part, Part::One(_)) && bodies::part_of(world, op, op.setup.as_deref()) == self.part;
-        one || (stated(&op.params) && on_its_source(world, op))
+        matches!(self.part, Part::One(_)) && bodies::part_of(world, op, op.setup.as_deref()) == self.part
     }
 
     /// Whether the page has a place that `base` does not have, or has not.
@@ -92,16 +91,16 @@ impl PagePlaces {
     /// Move the page (`mine`) to where its source lies now. The places of a page
     /// are one: when one of them is pending, all of them are the page's, and
     /// `base`, the operation that the page was read from, says so to the merge.
-    /// True when a pending place does not lie on its source any more: the page
-    /// has the stored ones, and its edit makes the post wait ([`super::DROPPED`]).
+    /// The answer names the pending places that do not lie on their source any
+    /// more: the page has the stored ones, and its edit makes the post wait.
     #[must_use]
-    pub fn follow(&self, world: &World, op: &Operation, base: &mut OpParams, mine: &mut OpParams) -> bool {
+    pub fn follow(&self, world: &World, op: &Operation, base: &mut OpParams, mine: &mut OpParams) -> Lost {
         let stored = &op.params;
         // Another kind of operation: the merge drops the edits by itself.
         if mine.kind() != stored.kind() || base.kind() != stored.kind() {
-            return false;
+            return Lost::default();
         }
-        let mut lost = false;
+        let mut lost = Lost::default();
         if Self::pending(base, mine) {
             let now = self.now(world, op);
             // A stock has no hole: they are read on the part in it.
@@ -130,13 +129,62 @@ impl PagePlaces {
                     Some(read) => *base = read,
                     None => take_places(base, stored),
                 }
-                return false;
+                return lost;
             }
-            lost = true;
+            lost = Lost::between(base, mine);
         }
         take_places(mine, stored);
         take_places(base, stored);
         lost
+    }
+}
+
+/// Which pending places a page lost. Each one has a review note of its own, and
+/// only the same thing answers it: an exit is no answer to a lost start.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lost([bool; 4]);
+
+impl Lost {
+    /// The notes, in the order of the four kinds of places.
+    pub const NOTES: [&'static str; 4] = [
+        "the holes that you chose on the page do not lie on the part any more and were dropped: pick them again, or check the stored ones and confirm the review",
+        "the start point that you picked on the page does not lie on the part any more and was dropped: pick it again, or check the start and confirm the review",
+        "the exit point that you picked on the page does not lie on the part any more and was dropped: pick it again, or check the exit and confirm the review",
+        "the points or tabs that you gave on the page do not lie on the part any more and were dropped: give them again, or check them and confirm the review",
+    ];
+
+    /// The kinds of places that `mine` has in another way than `base`.
+    #[must_use]
+    pub fn between(base: &OpParams, mine: &OpParams) -> Self {
+        let (x, y) = (base.path_picks(), mine.path_picks());
+        let mut rest = mine.clone();
+        take_holes(&mut rest, base);
+        let holes = rest != *mine;
+        if let Some(picks) = rest.path_picks_mut() {
+            (picks.start, picks.exit) = (x.start.clone(), x.exit.clone());
+        }
+        Self([holes, x.start != y.start, x.exit != y.exit, PagePlaces::pending(base, &rest)])
+    }
+
+    #[must_use]
+    pub fn any(self) -> bool {
+        self.0.contains(&true)
+    }
+
+    /// These, and the ones of `more`.
+    #[must_use]
+    pub fn and(self, more: Self) -> Self {
+        Self(std::array::from_fn(|i| self.0[i] || more.0[i]))
+    }
+
+    /// Without the ones that were given again.
+    #[must_use]
+    pub fn without(self, again: Self) -> Self {
+        Self(std::array::from_fn(|i| self.0[i] && !again.0[i]))
+    }
+
+    pub(super) fn notes(self) -> impl Iterator<Item = &'static str> {
+        Self::NOTES.into_iter().zip(self.0).filter_map(|(note, lost)| lost.then_some(note))
     }
 }
 

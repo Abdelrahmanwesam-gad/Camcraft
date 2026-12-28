@@ -5,7 +5,7 @@
 
 use camcraft_app::commands::turn_places::ELSEWHERE;
 use camcraft_app::commands::{CreateOperation, DuplicateModel, EditOperationLinks, EditOperationParams, MoveModel, SetOperationGeometry};
-use camcraft_app::geometry::{Point3, feature};
+use camcraft_app::geometry::{Mesh, Point3, Triangle, feature};
 use camcraft_app::operation::{self, FeatureSel, GeoSel, OpParams, OpType, SrcRef};
 use camcraft_app::schema::Location;
 use camcraft_app::{model, project};
@@ -64,6 +64,131 @@ fn no_hold_where_the_holes_are_on_the_source() {
             assert!(!waits(&st) && !st.status.contains(ELSEWHERE), "{to}, pending {pending}: {}", *st.status);
             let want = if pending { "POST [(15.0, 3.0)]" } else { "POST [(-15.0, -3.0), (15.0, 3.0)]" };
             assert_eq!(post(&mut st), want, "{to}, pending {pending}");
+        }
+    }
+}
+
+/// Both plates have a hole at X15 Y3. Plate B moves away while it is the Source,
+/// and plate A is the Source again: the list is still the one of plate A. If it
+/// had gone along with plate B, it would name the hole that was taken off.
+#[test]
+fn a_hole_that_both_plates_have_does_not_take_the_list_over() {
+    let mut st = job(OpType::Drill, plate([(-10.0, 0.0), (15.0, 3.0)], (0.0, 0.0)));
+    edit(OpType::Drill, &mut st.op_ui.params);
+    for to in ["B", "A"] {
+        st.op_ui.set_src(&entity(to));
+        frames(&mut st, 1);
+        if to == "B" {
+            let go = MoveModel::new(&st.world, "B", Location { pos: Point3::new(-30.0, -6.0, 0.0), ..Default::default() }).unwrap();
+            st.execute_edit(go);
+            frames(&mut st, 1);
+        }
+    }
+    st.apply_operation_params("Cut");
+    frames(&mut st, 1);
+    assert_eq!((places(&live(&st, "Cut").params), note(&st)), (vec![(15.0, 3.0)], Vec::new()));
+}
+
+/// Random moves of two plates that have one hole at the same place, Sources that
+/// are chosen and not applied, and a hole that is taken off on plate A. Then
+/// Apply. The list goes with plate A alone. It waits only when it is not on
+/// plate B, and a page without an edit posts the stored list.
+#[test]
+fn chains_of_two_plates_with_a_common_hole() {
+    const B: [(f64, f64); 2] = [(-10.0, 0.0), (15.0, 3.0)];
+    let (mut held, mut posted, mut plain) = (0, 0, 0);
+    for seed in 1..60_u32 {
+        let mut x = seed.wrapping_mul(0x9e37_79b9);
+        let mut roll = |n: u32| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x % n
+        };
+        let mut st = job(OpType::Drill, plate(B, (0.0, 0.0)));
+        let (mut at, mut on_b, mut less, mut said) = ([0.0; 2], false, false, Vec::new());
+        for _ in 0..6 {
+            match roll(5) {
+                0 | 1 => {
+                    let (n, to) = (roll(2) as usize, f64::from(roll(2)) * -70.0);
+                    let name = ["A", "B"][n];
+                    st.execute_edit(MoveModel::new(&st.world, name, Location { pos: Point3::new(to, 0.0, 0.0), ..Default::default() }).unwrap());
+                    at[n] = to;
+                    said.push(format!("{name} to {to}"));
+                }
+                2 | 3 => {
+                    on_b = roll(2) == 1;
+                    st.op_ui.set_src(&entity(if on_b { "B" } else { "A" }));
+                    said.push(format!("B is the Source: {on_b}"));
+                }
+                _ if !on_b && !less => {
+                    edit(OpType::Drill, &mut st.op_ui.params);
+                    less = true;
+                    said.push("one hole less".into());
+                }
+                _ => {}
+            }
+            let n = roll(2) as usize;
+            frames(&mut st, n);
+        }
+        let list: Vec<_> = A.iter().skip(usize::from(less)).map(|h| (h.0 + at[0], h.1)).collect();
+        let misses = on_b && !list.iter().all(|h| B.iter().any(|b| (b.0 + at[1], b.1) == *h));
+        st.apply_operation_params("Cut");
+        frames(&mut st, 1);
+        let what = format!("seed {seed}: {said:?}: {}", *st.status);
+        assert_eq!((places(&live(&st, "Cut").params), waits(&st), note(&st).len()), (list.clone(), misses, usize::from(misses)), "{what}");
+        let program = post(&mut st);
+        if misses {
+            assert!(program.starts_with("STOP"), "{what}: {program}");
+            held += 1;
+        } else if list.iter().all(|h| [(A, at[0]), (B, at[1])].iter().all(|(own, x)| (h.0 - x).abs() > 30.0 || own.iter().any(|c| (c.0 + x, c.1) == *h))) {
+            // No solid of the other plate under a hole: the gouge check has nothing to say.
+            assert_eq!(program, format!("POST {list:?}"), "{what}");
+            posted += 1;
+            plain += u32::from(!on_b && !less);
+        }
+    }
+    assert!(held > 5 && posted > 5 && plain > 2, "{held} {posted} {plain}");
+}
+
+/// A disc of 30 mm with a 9 mm counterbore, 5 mm deep, over a 5 mm hole, `off`
+/// away from the origin in X.
+fn counterbored(off: f64) -> Mesh {
+    let line = [(2.5, -5.0), (15.0, -5.0), (15.0, 5.0), (4.5, 5.0), (4.5, 0.0), (2.5, 0.0)];
+    let at = |i: usize, (r, z): (f64, f64)| {
+        let a = std::f64::consts::TAU * (i % 48) as f64 / 48.0;
+        Point3::new(off + r * a.cos(), r * a.sin(), z)
+    };
+    let mut faces = Vec::new();
+    for i in 0..48 {
+        for k in 0..line.len() {
+            let (p, q) = (line[k], line[(k + 1) % line.len()]);
+            faces.push(Triangle::new(at(i, p), at(i + 1, p), at(i + 1, q)));
+            faces.push(Triangle::new(at(i, p), at(i + 1, q), at(i, q)));
+        }
+    }
+    Mesh::from_facets(faces)
+}
+
+/// A Bore of the wide step, and a Drill of the narrow one: each radius is a step
+/// of the stack. The own edges of the body, and a copy of it that is 0.003 mm
+/// beside it (a mesh and a STEP model of one part), are no other holes.
+#[test]
+fn a_counterbore_and_a_model_of_another_format_ask_nothing() {
+    for (kind, tool, radius) in [(OpType::Bore, "EM-0600-4FL", 4.5), (OpType::Drill, "DR-0600", 2.5)] {
+        let st = away();
+        let mut h = camcraft_app::commands::History::default();
+        for (name, off) in [("disc", 0.0), ("step", 0.003)] {
+            h.execute(&st.world, camcraft_app::commands::ImportModel::from_mesh(name, counterbored(off)));
+        }
+        let mut params = operation::seed_params(kind.ordinal());
+        let (OpParams::Bore { holes, .. } | OpParams::Drill { holes, .. }) = &mut params else { panic!("holes") };
+        *holes = vec![camcraft_app::drilling::Hole { xy: camcraft_app::geo2d::Point2::new(0.0, 0.0), radius, entry_z: 5.0, floor_z: if radius > 3.0 { 0.0 } else { -5.0 }, through: radius < 3.0, stepped: false }];
+        h.execute(&st.world, CreateOperation::new(&st.world, "Other", tool, entity("disc"), params).unwrap());
+        for to in [SrcRef::Selection(picks(&st, "disc")), entity("step"), entity("disc")] {
+            h.execute(&st.world, EditOperationLinks::new(&st.world, "Other", None, Some(to.clone())).unwrap());
+            let notes = model::operation_meta_of(&st.world, &model::find_by_name(&st.world, "Other").unwrap()).needs_review;
+            assert!(notes.is_empty(), "{kind:?} {to:?}: {notes:?}");
         }
     }
 }

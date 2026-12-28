@@ -15,21 +15,28 @@ as it is now?
 - The source did not change: yes. Outlines count by their lines, not by their
   layer.
 - A new version of the body, or another drawing: each hole has to be a hole of
-  it with the same size and depth, and the outline nearest to each point has to
+  it (below), and the outline nearest to each point has to
   be the one that was there. So a change elsewhere takes no place away.
 - Another tilted plane, another body, or a carry that is refused: no.
 
 Yes: the place stays, and all places of the page stay together. No: the stored
 places are back, and that is an edit of the page. So each way to a program lands
 it, and the operation gets a review note: the post waits until the user picks
-again or confirms. No status line is the only word about it.
+again or confirms. No status line is the only word about it. The note names what
+was lost (holes, start, exit, or points and tabs), and only the same thing
+answers it. "Discard edits", and an Undo of the Apply that landed the loss, are
+the user's own way back to the stored operation, so they leave no note.
 
-**Another Source.** Places go over to a new Source only when they lie there too:
-it is the same part, or it has each hole of the list. A place that the user
-makes after the change is of the new Source. An operation whose hole list is not
+**Another Source.** A list belongs to the source on which it was made, until it
+is applied or made again. The same part by another name (its edges, the stock
+round it) is the same source. Another plate that has a hole at the same place is
+not. An operation whose hole list is not
 on its Source gets a review note, by each command that gives a Source: "Detect
 holes", a list that is on the Source, or the user's confirmation answers it. A
-drawing is not judged, because its holes are not recognised. The ends of a slot
+hole of the Source counts when its axis is there within 0.02 mm, the tolerance
+of the recognition, and one step of it has the radius of the list; a thread may
+differ by its pitch. A cross hole counts by its depth too. A drawing is not
+judged, because its holes are not recognised. The ends of a slot
 are typed numbers and are posted as the page shows them; Generate judges a start
 point that is far from the path.
 

@@ -27,9 +27,9 @@ pub struct PageEdit {
     pub coolant: Option<CoolantMode>,
     /// `Some(None)` takes the operation's own speed away.
     pub spindle_rpm: Option<Option<f64>>,
-    /// A place of the page did not lie on the part any more, and the stored ones
-    /// are back: the operation waits for a look at them.
-    pub lost: bool,
+    /// Places of the page that did not lie on the part any more. The stored ones
+    /// are back, and the operation waits for a look at them.
+    pub lost: crate::commands::turn_places::Lost,
 }
 
 impl PageEdit {

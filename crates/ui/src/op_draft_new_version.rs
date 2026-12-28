@@ -5,7 +5,7 @@
 //! Provenance: our own page law. The plate is 60 x 30 mm and the tool 6 mm, so a
 //! start at X30 Y0 goes down at X33 Y0.
 
-use camcraft_app::commands::turn_places::{DROPPED, VERSION};
+use camcraft_app::commands::turn_places::{Lost, VERSION};
 use camcraft_app::commands::{ImportDxf, MoveChainsToLayer, UpdateModel};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, cube};
@@ -64,7 +64,7 @@ fn a_new_version_keeps_a_start_where_nothing_changed() {
                 assert!(notes(&st).is_empty(), "{:?}", notes(&st));
                 assert!(at(posted.as_ref().unwrap(), 33.0, 0.0), "{posted:?}");
             } else {
-                assert_eq!(notes(&st), [DROPPED]);
+                assert_eq!(notes(&st), [Lost::NOTES[1]]);
                 assert!(posted.is_err(), "{posted:?}");
             }
         }
@@ -120,7 +120,7 @@ fn a_layer_of_another_outline_keeps_the_start() {
 /// ends have the note of a new version (#8811), as before.
 #[test]
 fn a_lost_place_makes_the_post_wait_until_the_user_says_so() {
-    let dropped = |st: &State| notes(st).iter().any(|n| n == DROPPED);
+    let dropped = |st: &State| notes(st).iter().any(|n| n == Lost::NOTES[3]);
     for way in ["generate", "apply", "leave", "discard"] {
         let mut st = bench("Plate");
         put(&mut st.op_ui.params, [5.0, 0.0, 25.0, 0.0]);
@@ -169,5 +169,33 @@ fn a_lost_place_makes_the_post_wait_until_the_user_says_so() {
         st.apply_operation_params("Cut");
         st.drain_actions();
         assert_eq!(notes(&st), [VERSION], "{way}");
+    }
+}
+
+/// Only a start answers a lost start: an exit does not, on the page before Apply
+/// or after it.
+#[test]
+fn an_exit_is_no_answer_to_a_lost_start() {
+    for applied in [false, true] {
+        let mut st = milled(OpType::Contour);
+        picked(&mut st);
+        let version = UpdateModel::new(&st.world, "Plate", Mesh::from_facets(block([-30.0, -15.0, -5.0], [28.0, 15.0, 2.0]))).unwrap();
+        st.execute_edit(version);
+        st.drain_actions();
+        st.sync_ops_ui();
+        let apply = |st: &mut State| {
+            st.apply_operation_params("Cut");
+            st.drain_actions();
+            st.sync_ops_ui();
+        };
+        if applied {
+            apply(&mut st);
+        }
+        st.op_ui.params.path_picks_mut().unwrap().exit = vec![PathPick::xy(Point2::new(-30.0, 0.0))];
+        apply(&mut st);
+        assert_eq!(notes(&st), [Lost::NOTES[1]], "applied {applied}");
+        st.op_ui.params.path_picks_mut().unwrap().start = vec![PathPick::xy(Point2::new(28.0, 0.0))];
+        apply(&mut st);
+        assert!(notes(&st).is_empty(), "applied {applied}: {:?}", notes(&st));
     }
 }

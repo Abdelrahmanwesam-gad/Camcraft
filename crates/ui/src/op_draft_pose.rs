@@ -3,7 +3,7 @@
 //! was read from move together, before they are compared, applied or shown.
 //! Provenance: our own page law and turn law (#8412); no vendor material.
 
-use camcraft_app::commands::turn_places::PagePlaces;
+use camcraft_app::commands::turn_places::{Lost, PagePlaces};
 use camcraft_app::commands::{EditOperationPage, PageEdit};
 use camcraft_app::model;
 use camcraft_app::operation::OpParams;
@@ -39,16 +39,16 @@ impl OpUi {
             return false;
         }
         let of = Operation { src: places.src().clone(), ..op.clone() };
-        let lost = (moved || of.src != base.src) && places.follow(world, &of, &mut base.params, &mut self.params);
-        self.lost |= lost;
-        // A place belongs to the source on which it was made. It goes over to
-        // the Source of the page when it lies there too.
+        let lost = if moved || of.src != base.src { places.follow(world, &of, &mut base.params, &mut self.params) } else { Lost::default() };
+        self.lost = self.lost.and(lost);
+        // A place belongs to the source on which it was made, until it is applied
+        // or made again.
         let page = Operation { src: src.clone(), params: self.params.clone(), ..op.clone() };
         let own = src == of.src || again || !PagePlaces::pending(&base.params, &self.params)
-            || ((moved || made || !looked) && places.owns(world, &page));
+            || places.owns(world, &page);
         self.places = Some(PagePlaces::of(world, if own { &page } else { &of }));
         self.stood = Some((src, self.params.clone()));
-        lost
+        lost.any()
     }
 }
 
@@ -115,7 +115,14 @@ impl State {
         if !self.picked_elsewhere(&page) {
             return Ok(None);
         }
-        self.edit_of_draft(&mut page).and_then(|(edit, _)| edit.params).map(Some).ok_or(())
+        let Some((edit, n)) = self.edit_of_draft(&mut page) else { return Err(()) };
+        if edit.lost.any() {
+            if let Ok(command) = EditOperationPage::new(&self.world, &page.name, &edit) {
+                self.land_page_edit(&page.name, command, &edit, n);
+            }
+            return Err(());
+        }
+        edit.params.map(Some).ok_or(())
     }
 
     /// The open page's draft as an operation, for the rows that read one;

@@ -233,8 +233,8 @@ pub struct OpUi {
     pub places: Option<camcraft_app::commands::turn_places::PagePlaces>,
     /// The Source and the parameters at the last look at the document.
     pub stood: Option<(SrcRef, OpParams)>,
-    /// A pending place did not lie on its source any more, and went.
-    pub lost: bool,
+    /// Pending places that did not lie on their source any more, and went.
+    pub lost: camcraft_app::commands::turn_places::Lost,
     /// The entity that the draft was read from.
     pub entity: Option<camcraft_app::world::Entity>,
     /// #1448 / #1473 item 2: armed Contour start/exit viewport pick role.
@@ -257,7 +257,7 @@ impl Default for OpUi {
             base: None,
             places: None,
             stood: None,
-            lost: false,
+            lost: Default::default(),
             entity: None,
             start_exit_pick: None,
             picks: Default::default(),
@@ -300,7 +300,7 @@ impl OpUi {
             base: Some(Box::new(crate::op_draft::Fields::of(op))),
             places: None,
             stood: None,
-            lost: false,
+            lost: Default::default(),
             entity: None,
             start_exit_pick: None,
             picks: Default::default(),

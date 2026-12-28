@@ -288,10 +288,10 @@ fn a_list_that_is_on_the_new_source_too_stays_and_goes_with_it() {
     let end = each_frame(OpType::Drill, &same, true, "none");
     assert_eq!((end.at.clone(), end.waits, end.said), (vec![(15.0, 3.0)], false, false), "{end:?}");
     assert_eq!(end.program, "POST [(15.0, 3.0)]");
-    // Plate B takes it along; the gouge check reads plate A, which stays.
-    for turn in ["B between", "B after"] {
+    // The list is of plate A until Apply, so plate B takes it along only after it.
+    for (turn, x, waits) in [("B between", 15.0, true), ("B after", 25.0, false)] {
         let end = each_frame(OpType::Drill, &same, true, turn);
-        assert_eq!((end.at, end.waits), (vec![(25.0, 3.0)], false), "{turn}");
+        assert_eq!((end.at, end.waits), (vec![(x, 3.0)], waits), "{turn}");
     }
     // Plate A took the list from the place where plate B has its hole.
     let end = each_frame(OpType::Drill, &same, true, "A before");
