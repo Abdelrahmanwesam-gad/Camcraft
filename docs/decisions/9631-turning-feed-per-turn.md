@@ -28,8 +28,7 @@ at its lead; only its infeed has the plunge feed.
 - **Another insert, another material** can lower a feed that is still a start value
   (that of the kind, or that of the insert before). It raises none, because the
   document does not say who typed a number. #9497 stores that, so a faster insert
-  can raise a feed there. One exception: a start value that the program would now
-  write as F0 becomes the start value of the new insert.
+  can raise a feed there.
 - **An operation that feeds above its insert gets a warning** and never a
   refusal. It uses the chip load warning (`chip_pair`), so the gate, each post,
   the operation row and MCP show it. Its factor is held to the limit of that
@@ -37,7 +36,9 @@ at its lead; only its infeed has the plunge feed.
   stands first, and the two texts stand together. Two feeds that read the same in
   the unit of the document are no difference. A thread that posts as a cycle (G76)
   has no plunge feed in its program and gets no warning about it.
-- **A feed so low that a program can have F0** gets a warning too.
+- **A feed so low that a lathe post can only write F0 is refused by the post**, by
+  name. Centroid and Tormach wrote F0; they now refuse as the other lathe posts do.
+  The limit depends on the post, its unit and its feed mode, so only the post knows it.
 
 **Why.** The fixed 1200 mm/min gave F0.6 for an insert that states S2000 and
 F0.15, and no check named it.
