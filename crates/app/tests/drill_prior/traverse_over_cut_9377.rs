@@ -71,12 +71,17 @@ fn a_cut_from_above_makes_the_second_block_no_lower() {
         }
         trim(&mut d, 0.0, 50.0, 20.0);
         d.activate("Setup2");
-        let mut params = drill(20.0, 18.0, 22.0);
-        if let OpParams::Drill { clearance_z, holes, .. } = &mut params {
-            *clearance_z = Height::fixed(clearance);
-            holes[0].xy.x = 70.0;
+        let w = &d.world;
+        let tool = Tool { diameter: 6.0, flute_len: 8.0, shank_d: 6.0, shank_len: 4.0, holder_d: 14.0, holder_len: 25.0, ..catalog_tool("DR-0600") };
+        d.history.execute(w, AddTool::new(w, "Drill", tool).expect("tool"));
+        let mut params = drill(0.0, 23.0, 3.0);
+        if let OpParams::Drill { clearance_z, top_z, holes, .. } = &mut params {
+            (*clearance_z, *top_z) = (Height::fixed(clearance), Height::fixed(20.0));
+            for (hole, x) in holes.iter_mut().zip([70.0, 85.0]) {
+                (hole.xy.x, hole.entry_z, hole.floor_z) = (x, 20.0, 18.0);
+            }
         }
-        d.add("Drill1", "Short", SrcRef::Stock, params);
+        d.add("Drill1", "Drill", SrcRef::Stock, params);
         both_read(&format!("copy 2: {copy_2}, clearance {clearance}"), &d, "Drill1", want);
     }
 }
