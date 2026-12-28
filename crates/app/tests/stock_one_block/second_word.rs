@@ -184,10 +184,12 @@ fn an_answer_names_the_feeds_that_went_down() {
     assert!(undone["lowered_feeds"].is_null(), "{undone}");
 }
 
-/// Can an operation be made in `setup`? It needs its own stock and the one that it takes over.
-fn cuts(d: &Doc, setup: &str) -> bool {
-    let source = stock_material::source_setup(&d.w, Some(setup));
-    [Some(setup), source.as_deref()].into_iter().all(|s| setup::stock_entity(&d.w, s).is_some())
+/// A Face in the active setup, where there is stock for one.
+fn try_face(d: &mut Doc, setup: usize) -> bool {
+    let face = seed_params(KindInfo::ALL.iter().position(|k| k.label == "Face").expect("kind"));
+    let Ok(new) = CreateOperation::new(&d.w, &format!("Op{setup}"), "T", SrcRef::Stock, face) else { return false };
+    d.h.execute(&d.w, new);
+    true
 }
 
 /// The law, on random chains: a pick, and then one to four steps. Each setup that was on the piece
@@ -212,8 +214,8 @@ fn after_a_pick_no_step_brings_another_word() {
             if i > 1 && dice.roll(3) > 0 && let Ok(source) = SetSetupStockSource::new(&d.w, &name(i), StockSource::FromPrevious) {
                 d.h.execute(&d.w, source);
             }
-            if dice.roll(2) == 0 && cuts(&d, &name(i)) {
-                d.face(i);
+            if dice.roll(2) == 0 {
+                try_face(&mut d, i);
             }
         }
         d.on(1 + dice.roll(4));
@@ -267,12 +269,12 @@ fn after_a_pick_no_step_brings_another_word() {
                     let op = format!("Op{number}");
                     if model::find_by_name(&d.w, &op).is_some() {
                         d.h.execute(&d.w, DeleteOperation::new(&d.w, &op).expect("delete"));
-                    } else if cuts(&d, &at) {
-                        d.on(number);
-                        d.face(number);
-                        steps += 1;
                     } else {
-                        continue;
+                        d.on(number);
+                        steps += 1;
+                        if !try_face(&mut d, number) {
+                            continue;
+                        }
                     }
                 }
                 8 if piece.iter().all(|s| setup::stock_entity(&d.w, Some(&of(&d, s))).is_some()) => {
