@@ -75,11 +75,15 @@ impl Swept {
             return false;
         }
         let mid = 0.5 * (lo + hi);
-        // A height that is no number splits no more, and it stands.
+        if !mid.is_finite() {
+            return true;
+        }
         if hi - lo > FINE {
             return self.stands(cuts, p, (lo, mid)) || self.stands(cuts, p, (mid, hi));
         }
-        !cuts.took(&[at(mid)])
+        // The rapid and the cuts are read at the same point. A rapid starts where its cut
+        // ended: a piece with one end past the allowance is not deep at a point of the other.
+        self.meets(p, (mid, mid), 0.0) && !cuts.took(&[at(mid)])
     }
 }
 

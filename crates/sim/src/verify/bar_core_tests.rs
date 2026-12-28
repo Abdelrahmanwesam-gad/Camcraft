@@ -204,8 +204,6 @@ fn a_posed_rapid_is_held_only_where_the_tool_meets_the_bar() {
     assert!(held_as(bar(), &air, under, lean(30.0, 90.0), Turn::Along), "the turn along the rapid");
 }
 
-/// The second read holds no rapid over cut ground, and it ends within its limit of
-/// squares: along the bar, past its ends, on a bar that leans, and at the seams.
 /// The flank of a leaning tool cuts along X on the side of the bar, 0.3 mm deep, and
 /// the rapid leaves square to the bar. `deeper` moves the start of the rapid into the
 /// bar, and `past` moves it along the bar from the end of the cut.
@@ -236,6 +234,8 @@ fn a_rapid_that_leaves_the_cut_of_a_leaning_tool_is_clean() {
     assert!(leaves_a_flank_cut(true, 0.0, 20.0), "past the end of the cut");
 }
 
+/// The second read holds no rapid over cut ground, and it ends within its limit of
+/// squares: along the bar, past its ends, on a bar that leans, and at the seams.
 #[test]
 fn a_clean_rapid_stays_clean() {
     let floor: Vec<_> = (-4..=4).map(|k| (Point3::new(-10.0, f64::from(k) * 5.0, 47.0), Point3::new(130.0, f64::from(k) * 5.0, 47.0))).collect();
