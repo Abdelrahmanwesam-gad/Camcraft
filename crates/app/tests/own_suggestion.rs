@@ -121,10 +121,10 @@ fn a_typed_plunge_feed_above_the_suggestion_comes_down_to_it() {
         d.own("A");
         assert_eq!(d.runs("A"), (5889.0, 1413.0, want), "typed {typed}");
     }
-    let mut d = Doc::new(Tool { feed: 8000.0, ..mine() }, "2D Pocket", &["A"], STEEL);
-    assert_eq!(d.runs("A").2, 2000.0);
+    let mut d = Doc::new(Tool { feed: 8000.0, ..mine() }, "2D Pocket", &["A"], Some(WorkMaterial::Stainless304));
+    assert_eq!(d.runs("A").2, 1250.0);
     d.own("A");
-    assert_eq!(d.runs("A"), (5889.0, 1413.0, 353.0), "nobody typed it");
+    assert_eq!(d.runs("A"), (2865.0, 516.0, 129.0), "nobody typed it");
 }
 
 #[test]
