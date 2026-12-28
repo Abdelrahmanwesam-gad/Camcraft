@@ -68,9 +68,11 @@ impl PagePlaces {
     /// Move the page (`mine`) to where its source lies now. The places of a page
     /// are one: when one of them is pending, all of them are the page's, and
     /// `base`, the operation that the page was read from, says so to the merge.
-    /// True when a pending place cannot follow: the page has the stored ones.
+    /// True when a pending place cannot follow: the page has the stored ones. Under
+    /// `another` source than the stored one a hole list is empty then: the stored
+    /// list is not of that source, and can have a hole that the user took off.
     #[must_use]
-    pub fn follow(&self, world: &World, op: &Operation, base: &mut OpParams, mine: &mut OpParams) -> bool {
+    pub fn follow(&self, world: &World, op: &Operation, another: bool, base: &mut OpParams, mine: &mut OpParams) -> bool {
         let stored = &op.params;
         // Another kind of operation: the merge drops the edits by itself.
         if mine.kind() != stored.kind() || base.kind() != stored.kind() {
@@ -79,12 +81,15 @@ impl PagePlaces {
         let mut lost = false;
         if Self::pending(base, mine) {
             let now = self.now(world, op);
+            // A stock has no hole: they are read on the part in it.
+            let src = if let Part::One(part) = &now.part { SrcRef::Entity(part.clone()) } else { op.src.clone() };
+            let on_part = Operation { src, ..op.clone() };
             let carried = |p: &OpParams| {
                 let (from, to) = if p.tilt().is_some() { (self.plane, now.plane) } else { self.upright.zip(now.upright)? };
                 let mut p = p.clone();
                 if from != to {
                     let delta = compose(to, inverse(from));
-                    let whole = Recognised::before(world, op, &p, delta).carry(&mut p, delta) && carry_points(&mut p, delta).is_ok();
+                    let whole = Recognised::before(world, &on_part, &p, delta).carry(&mut p, delta) && carry_points(&mut p, delta).is_ok();
                     onto_stored(&mut p, stored);
                     return whole.then_some(p);
                 }
@@ -109,7 +114,19 @@ impl PagePlaces {
         }
         take_places(mine, stored);
         take_places(base, stored);
+        if lost && another {
+            clear_holes(mine);
+        }
         lost
+    }
+}
+
+fn clear_holes(p: &mut OpParams) {
+    if let OpParams::Drill { holes, .. } | OpParams::Bore { holes, .. } | OpParams::Thread { holes, .. } = p {
+        holes.clear();
+    }
+    if let OpParams::Drill { cross, .. } = p {
+        cross.clear();
     }
 }
 

@@ -34,10 +34,11 @@ impl OpUi {
         let op = self.on_its_source(op);
         let (Some(base), Some(places)) = (self.base.as_deref_mut(), &self.places) else { return false };
         // A source that was chosen since the last step: its places start here.
+        let another = base.src != op.src;
         let lost = if places.of_another(&op) {
             false
-        } else if places.moved(world, &op, &base.params) || base.src != op.src {
-            places.follow(world, &op, &mut base.params, &mut self.params)
+        } else if another || places.moved(world, &op, &base.params) {
+            places.follow(world, &op, another, &mut base.params, &mut self.params)
         } else {
             return false;
         };

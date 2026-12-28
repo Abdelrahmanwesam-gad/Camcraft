@@ -294,6 +294,9 @@ impl State {
     /// Land a checked page edit as one undo step.
     fn land_page_edit(&mut self, name: &str, command: EditOperationPage, edit: &PageEdit, n: usize) {
         let before = op_of(self, name).map(|op| Fields::of(&op));
+        if command.asks_for_holes() {
+            self.op_page.dropped_places = Some(format!("{}: {}", self.op_label(name), camcraft_app::commands::turn_places::ELSEWHERE));
+        }
         self.execute_edit(command);
         // What the draft holds is in the document now: nothing to apply twice,
         // also when an undo takes it back later. The page shows what the

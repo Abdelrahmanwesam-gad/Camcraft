@@ -93,6 +93,12 @@ impl EditOperationPage {
         Ok(Self { name: name.to_owned(), prev, next, review })
     }
 
+    /// The new source does not have the holes of the list: the post waits.
+    #[must_use]
+    pub fn asks_for_holes(&self) -> bool {
+        self.review.asks()
+    }
+
     fn run(world: &World, name: &str, edit: &PageEdit, order: &[Part]) -> Result<Operation, CommandError> {
         for part in order {
             Self::part(world, name, edit, *part)?;

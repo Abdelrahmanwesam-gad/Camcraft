@@ -226,10 +226,10 @@ fn a_place_that_cannot_follow_is_taken_back_and_said() {
     }
 }
 
-/// The page shows the stock as its Source, which has no hole: the places go
-/// back to the stored ones. The Source is no place, so it stays chosen.
+/// The page shows the stock as its Source. The list is on the part in the stock,
+/// so it goes along; and the Source stays chosen.
 #[test]
-fn a_pending_source_stays_when_its_places_go_back() {
+fn a_list_under_the_stock_as_source_goes_with_the_part() {
     let mut st = drill([(-15.0, -3.0), (15.0, 3.0)]);
     st.run(CommandKind::TurnPart { setup: SETUPS[0].into(), angles: [0.0, 0.0, 180.0], pivot: TurnPivot::WcsOrigin });
     open(&mut st, "Cut");
@@ -239,10 +239,9 @@ fn a_pending_source_stays_when_its_places_go_back() {
     *plunge_feed = 137.0;
     st.run(CommandKind::Undo);
     st.sync_ops_ui();
-    assert!(st.status.contains("could not follow"), "{}", *st.status);
+    assert!(!st.status.contains("could not follow"), "{}", *st.status);
     assert_eq!(st.op_ui.src(), SrcRef::Stock);
-    let OpParams::Drill { holes, plunge_feed, .. } = &st.op_ui.params else { panic!("a drill") };
-    assert_eq!((holes.len(), *plunge_feed), (2, 137.0));
+    check(&st.op_ui.params, [(-15.0, -3.0), (15.0, 3.0)], [false, true], 137.0, "page");
 }
 
 /// The part is laid on its side, so its stored holes cannot follow and wait for

@@ -13,6 +13,9 @@ use crate::{model, operation, setup, setup_align};
 pub const REPICK: &str = "the places were given before the part was turned: pick them again";
 pub const CHECK: &str = "an older version saved this file, and it did not turn the saved places with the part: check the places or pick them again";
 
+/// An operation got another source, and its list is of the one before.
+pub const ELSEWHERE: &str = "the holes of this operation are not on its new Source: use \"Detect holes\" or pick them there, or check them and confirm the review";
+
 pub(crate) fn held(notes: &[String]) -> bool {
     notes.iter().any(|s| s == REPICK)
 }
@@ -212,6 +215,19 @@ fn on_its_holes(world: &World, op: &Operation) -> bool {
     })
 }
 
+/// Whether each hole of the operation is on a body that its source names. A list
+/// on a DXF profile, or on a stock without a body, is not judged.
+fn on_its_source(world: &World, op: &Operation) -> bool {
+    let parts = bodies::can_cut(world, op);
+    if !stated(&op.params) || parts.is_empty() || !super::source_profiles(world, &op.src).is_empty() {
+        return true;
+    }
+    let of_part = |part| Recognised::of(world, &Operation { src: crate::operation::SrcRef::Entity(part), ..op.clone() });
+    let found: Vec<_> = parts.into_iter().map(of_part).collect();
+    list(&op.params).iter().all(|h| found.iter().any(|f| f.at(h).is_some_and(|m| same_hole(m, h))))
+        && directed(&op.params).iter().all(|h| found.iter().any(|f| f.1.iter().any(|m| on_axis(m, h))))
+}
+
 /// No previous alignment survives in an older file, and a list can name a
 /// different hole of the same size after a turn. So each operation of a
 /// turned setup that stores places, and does not state that they follow,
@@ -236,44 +252,59 @@ pub(crate) fn check_loaded(world: &World, followed: &std::collections::HashSet<S
     super::pattern::check_loaded(world, followed, &left_behind);
 }
 
-/// Only a replacement list, including clearing the list, can repair a
-/// hard refusal. A feed edit or confirmation must never repair it.
+/// The review notes of an operation before and after an edit of its list or of
+/// its source; none when the edit changes no note.
 #[derive(Default)]
-pub(crate) struct Review(Option<Vec<String>>);
+pub(crate) struct Review(Option<(Vec<String>, Vec<String>)>);
 
 impl Review {
     pub(crate) fn edit(world: &World, name: &str, prev: &Operation, next: &Operation) -> Self {
+        let Some(e) = model::find_by_name(world, name) else { return Self::default() };
+        let before = model::operation_meta_of(world, &e).needs_review;
+        let mut after = before.clone();
+        if before.iter().any(|s| s == REPICK || s == CHECK) && Self::picked_again(world, &before, prev, next) {
+            after.retain(|s| s != CHECK && s != REPICK);
+        }
+        // Another source, also one that an agent gives: the list stays as it
+        // is on the page, and the post waits until it is on that source.
+        let waits = before.iter().any(|s| s == ELSEWHERE);
+        if prev.src != next.src || waits {
+            let on = on_its_source(world, next);
+            if on {
+                after.retain(|s| s != ELSEWHERE);
+            } else if !waits {
+                after.insert(0, ELSEWHERE.to_owned());
+            }
+        }
+        Self((after != before).then_some((before, after)))
+    }
+
+    /// Only a replacement list, including clearing the list, can repair a
+    /// hard refusal. A feed edit or confirmation must never repair it.
+    fn picked_again(world: &World, notes: &[String], prev: &Operation, next: &Operation) -> bool {
         let (old, new) = (list(&prev.params), list(&next.params));
         if old == new && directed(&prev.params) == directed(&next.params) {
-            return Self::default();
-        }
-        let Some(e) = model::find_by_name(world, name) else { return Self::default() };
-        let notes = model::operation_meta_of(world, &e).needs_review;
-        if !notes.iter().any(|s| s == REPICK || s == CHECK) {
-            return Self::default();
+            return false;
         }
         // Reordering a list or editing a depth does not pick places again.
         // This matters if a turn brought other holes under the old XY.
         let found = Recognised::of(world, next);
-        if !found.matches(&next.params) {
-            return Self::default();
-        }
-        if held(&notes) && found.matches(&prev.params)
-            && (new.iter().any(|n| old.iter().any(|o| o.xy == n.xy))
-                || directed(&next.params).iter().any(|n| directed(&prev.params).iter().any(|o| on_axis(n, o))))
-        {
-            return Self::default();
-        }
-        Self(Some(notes))
+        found.matches(&next.params)
+            && !(held(notes) && found.matches(&prev.params)
+                && (new.iter().any(|n| old.iter().any(|o| o.xy == n.xy))
+                    || directed(&next.params).iter().any(|n| directed(&prev.params).iter().any(|o| on_axis(n, o)))))
+    }
+
+    /// Whether the edit asks for a look at the holes.
+    pub(crate) fn asks(&self) -> bool {
+        let has = |notes: &[String]| notes.iter().any(|s| s == ELSEWHERE);
+        self.0.as_ref().is_some_and(|(before, after)| has(after) && !has(before))
     }
 
     pub(crate) fn write(&self, world: &World, e: &flecs_ecs::prelude::Entity, forward: bool) {
-        if let Some(notes) = &self.0 {
+        if let Some((before, after)) = &self.0 {
             let mut meta = model::operation_meta_of(world, e);
-            meta.needs_review.clone_from(notes);
-            if forward {
-                meta.needs_review.retain(|s| s != CHECK && s != REPICK);
-            }
+            meta.needs_review.clone_from(if forward { after } else { before });
             e.entity_view(world).set(meta);
         }
     }

@@ -31,7 +31,7 @@ pub(super) use block::{Link, Next};
 mod frame;
 use frame::{Frame, pose};
 mod holes;
-pub use holes::{CHECK, REPICK};
+pub use holes::{CHECK, ELSEWHERE, REPICK};
 mod pattern;
 mod tag;
 pub use pattern::review_notes;

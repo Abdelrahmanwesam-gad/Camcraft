@@ -327,6 +327,10 @@ fn a_command_waits_for_the_field_that_is_typed_in() {
 mod doors;
 #[path = "op_draft_reads_tests.rs"]
 mod reads;
+#[path = "op_draft_new_source.rs"]
+pub(super) mod new_source;
+#[path = "op_draft_new_source_doors.rs"]
+mod new_source_doors;
 #[path = "op_draft_turn_doors.rs"]
 pub(crate) mod turn_doors;
 #[path = "op_draft_turn_chains.rs"]

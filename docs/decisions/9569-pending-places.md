@@ -17,6 +17,17 @@ they land; a list of "Detect holes" is read again.
   places back and the status line says so. The same holds for a place that
   cannot follow. Everything that is not a place stays: feeds, depths, widths,
   the chosen Source.
+- **A hole list that is not on the new Source makes the post wait.** The stored
+  list is no answer: it is of the Source before, and can have a hole that the
+  user took off. So the list stays as the page shows it, with a review note and
+  the same words in the status line. "Detect holes", a list that is on the new
+  Source, or the user's own confirmation answer the note. Each command that gives
+  an operation a Source asks. The holes count by their own geometry: a copy at the
+  same place, the same body by its edges, or the stock round it does not ask. The
+  note is one of the review notes that a project file has already, so the file
+  needs no new version, and an older file opens and posts as before. If the new Source moves before Apply, nothing says
+  where a hole goes, and the list is empty. The ends of a slot are typed numbers
+  and stay; a start point that is far from the new path is refused by Generate.
 - **Only geometry counts as another shape**: the faces of a body, or the
   outlines of a profile that the source reads. An empty layer changes nothing.
 - **Each tool of an agent that is not on the list of read-only tools waits**
