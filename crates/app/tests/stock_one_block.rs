@@ -37,10 +37,7 @@ impl Doc {
 
     /// The same; the `document` and each block state a material before the Face is made.
     fn with(setups: usize, document: Option<WorkMaterial>, block: Option<WorkMaterial>) -> Self {
-        let mut d = Self { w: new_world(), h: History::default() };
-        let t = catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").map(|(_, t)| t).expect("tool");
-        let t = Tool { rpm: 4000.0, feed: 800.0, tool_material: Some(ToolMaterial::Carbide), cutting: vec![CuttingRow::plain(STEEL, 1500.0, 120.0)], ..t };
-        d.h.execute(&d.w, AddTool::new(&d.w, "T", t).expect("tool"));
+        let mut d = Self::empty((4000.0, 800.0), &[(STEEL, 1500.0, 120.0)]);
         if document.is_some() {
             d.h.execute(&d.w, SetWorkMaterial::new(&d.w, document).expect("the document"));
         }
@@ -54,6 +51,20 @@ impl Doc {
             d.face(i);
         }
         d
+    }
+
+    /// The tool T with a speed and a feed for each material, and rows.
+    fn empty((rpm, feed): (f64, f64), rows: &[(Option<WorkMaterial>, f64, f64)]) -> Self {
+        let mut d = Self { w: new_world(), h: History::default() };
+        d.tool("T", (rpm, feed), rows);
+        d
+    }
+
+    fn tool(&mut self, name: &str, (rpm, feed): (f64, f64), rows: &[(Option<WorkMaterial>, f64, f64)]) {
+        let t = catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").map(|(_, t)| t).expect("tool");
+        let cutting = rows.iter().map(|(m, s, f)| CuttingRow::plain(*m, *s, *f)).collect();
+        let t = Tool { rpm, feed, tool_material: Some(ToolMaterial::Carbide), cutting, ..t };
+        self.h.execute(&self.w, AddTool::new(&self.w, name, t).expect("tool"));
     }
 
     fn setup(&mut self, from: Option<&str>) {
@@ -229,7 +240,7 @@ fn a_path_of_the_other_material_is_out_of_date() {
 }
 
 /// A project of before in which the setup that takes over runs another material opens with it,
-/// posts the same program and keeps its version. The next pick gives both one material.
+/// posts the same program. The next pick gives both one material.
 #[test]
 fn a_project_of_before_posts_the_same_program() {
     for own in [STEEL, None] {
@@ -247,8 +258,11 @@ fn a_project_of_before_posts_the_same_program() {
         let mut d = Doc::open(&file.to_string());
         assert_eq!((d.reads(1), d.reads(2), d.words(2)), (first, own, before.clone()), "it posts what it posted");
         assert!(stock_material::keeps_its_own(&d.w, Some("Setup2")));
+        // The next save says it, so an older build does not take the word away.
         let text = project::save_text(&d.w).expect("save");
-        assert!(!text.contains("block_material") && json!(version(&text)) == file["version"]);
+        assert!(text.contains("\"block_material\": false") && version(&text) == u64::from(project::BLOCK_MATERIAL_PROJECT_VERSION));
+        let again = Doc::open(&text);
+        assert_eq!((again.reads(1), again.reads(2), again.words(2)), (first, own, before.clone()));
         d.material(1, first);
         assert_eq!((d.reads(1), d.reads(2)), (first, first), "a pick of the same material counts");
         d.h.undo(&d.w);
@@ -281,3 +295,8 @@ fn only_a_file_that_reads_otherwise_before_has_the_new_version() {
     assert!(version(&text) == newest && text.contains("block_material"));
     assert_eq!(Doc::open(&text).reads(2), STEEL);
 }
+
+#[path = "stock_one_block/doors.rs"]
+mod doors;
+#[path = "stock_one_block/random_commands.rs"]
+mod random_commands;
