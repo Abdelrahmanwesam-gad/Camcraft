@@ -15,7 +15,9 @@
 //!   half of it, the share of "Suggested" (`cutting_turn::compute`). Each of the
 //!   two is at most the start value of the kind.
 //! - Another insert, or another material, can lower a feed that is still a start
-//!   value. It raises none: the document does not say who typed a number.
+//!   value: that of the kind, or that of the insert before for ANY of its materials,
+//!   so also after a material without a row. It raises none: the document does not
+//!   say who typed a number.
 //! - A stated feed that a program would write as zero counts as not stated
 //!   ([`LEAST_PER_TURN`]).
 //! - An operation that feeds above what its insert states gets a note
@@ -86,6 +88,12 @@ impl Run<'_> {
         let its = stated(self.tool, self.material).map(|f| f * self.rpm()).filter(|f| f.is_finite() && *f > 0.0);
         its.map_or(kind, |f| (kind.0.min(f), kind.1.min(PLUNGE_SHARE * f)))
     }
+
+    /// [`Self::start`] in each material that the insert has a row for, and in none.
+    fn starts(self, kind: Feeds) -> impl Iterator<Item = Feeds> {
+        let rows = self.tool.cutting.iter().filter(|r| !r.is_recipe()).map(|r| r.material);
+        rows.chain([None, self.material]).map(move |material| Run { material, ..self }.start(kind))
+    }
 }
 
 /// The cutting and the plunge feed of a turning kind, Threading too.
@@ -119,16 +127,17 @@ fn same(a: f64, b: f64) -> bool {
 }
 
 /// `params` after the change from `was` to `now`. A feed that is still a start value,
-/// of the kind or of `was`, goes down to that of `now`. Nothing goes up, and a typed
+/// of the kind or of `was` in any material, goes down to that of `now`. Nothing goes up, and a typed
 /// number stays. `None` when nothing moves.
 fn follow(params: &OpParams, was: Option<Run<'_>>, now: Run<'_>) -> Option<OpParams> {
     let kind = kind_start(params)?;
-    let (was, to) = (was.map_or(kind, |w| w.start(kind)), now.start(kind));
+    let starts: Vec<Feeds> = std::iter::once(kind).chain(was.into_iter().flat_map(|w| w.starts(kind))).collect();
+    let to = now.start(kind);
     let mut next = params.clone();
     let (feed, plunge) = feeds_mut(&mut next)?;
     let mut moved = false;
-    for (field, starts, to) in [(feed, [kind.0, was.0], to.0), (plunge, [kind.1, was.1], to.1)] {
-        let is_start = starts.iter().any(|s| same(*s, *field));
+    for (field, start_of, to) in [(feed, (|s| s.0) as fn(&Feeds) -> f64, to.0), (plunge, |s| s.1, to.1)] {
+        let is_start = starts.iter().any(|s| same(start_of(s), *field));
         if is_start && to < *field && !same(*field, to) {
             *field = to;
             moved = true;
