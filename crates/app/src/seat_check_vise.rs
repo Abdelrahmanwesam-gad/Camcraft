@@ -367,7 +367,7 @@ fn steps(f: &mut Finding, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[Shim]
                 let bar = |side: f64| (around(x, rails.length), around(y + side * 0.5 * (gap + rails.thickness), rails.thickness));
                 vec![bar(-1.0), bar(1.0)]
             }
-            Kind::Block { plan: q, foot } => {
+            Kind::Block { plan: Some(q), foot } => {
                 let corners = [(foot.0.0, foot.1.0), (foot.0.0, foot.1.1), (foot.0.1, foot.1.0), (foot.0.1, foot.1.1)]
                     .map(|(u, w)| q.world(u, w))
                     .map(|(wx, wy)| plan.local(wx, wy));
@@ -377,6 +377,10 @@ fn steps(f: &mut Finding, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[Shim]
                 }
                 vec![((a0, a1), (b0, b1))]
             }
+            // A tilted block has no plan of its own and keeps no feet in the
+            // vise plan; the seat filter keeps it out of the seat, so it
+            // reaches no step here (#9669 review, BLOCKER 2).
+            Kind::Block { plan: None, .. } => Vec::new(),
         };
         after.push((moves, feet, t));
         f.steps.push(Step::Move(t.steel.name.clone(), pose));

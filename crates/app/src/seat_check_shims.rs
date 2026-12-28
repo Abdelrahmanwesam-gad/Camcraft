@@ -25,7 +25,9 @@ pub(super) struct Shim<'a> {
 pub(super) enum Kind {
     /// `along`: do they run along the jaws?
     Bars { rails: Rails, spacing: f64, along: bool },
-    Block { plan: Plan, foot: Foot },
+    /// `plan`: none when the block stands tilted, with no upright plan of its
+    /// own; its eight corners still read its place (#9669 review).
+    Block { plan: Option<Plan>, foot: Foot },
 }
 
 impl Shim<'_> {
@@ -33,7 +35,9 @@ impl Shim<'_> {
     fn feet(&self, plan: &Plan, on: Range) -> Vec<(Plan, Foot)> {
         match &self.kind {
             Kind::Bars { rails, .. } => rails.feet(on).iter().map(|f| (*plan, *f)).collect(),
-            Kind::Block { plan, foot } => vec![(*plan, *foot)],
+            // A tilted block keeps no feet in the vise plan: it carries nothing
+            // (#9669 review, BLOCKER 2).
+            Kind::Block { plan, foot } => plan.iter().map(|q| (*q, *foot)).collect(),
         }
     }
 
@@ -80,7 +84,7 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan) 
         .filter_map(|o| {
             let own = Plan::of(&o.at);
             let (along, across) = plan.local(o.at.pos.x, o.at.pos.y);
-            let (height, length, kind, jaw, stands) = match *o.def.accessory.as_ref()? {
+            let (height, kind, jaw, inside) = match *o.def.accessory.as_ref()? {
                 Accessory::Parallels { height, thickness, length, spacing } => {
                     let rails = Rails { thickness, length, along };
                     // The outer faces of its bars, and how far they reach past
@@ -89,16 +93,24 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan) 
                     let (lo, hi) = (across - half, across + half);
                     let deep = (jaws.0 - lo).max(hi - jaws.1);
                     let jaw = if deep > TOL && lo < jaws.1 && hi > jaws.0 { deep } else { 0.0 };
-                    (height, length, Kind::Bars { rails, spacing, along: own.is_some_and(|q| q.parallel_to(plan)) }, jaw, lo < jaws.1 && hi > jaws.0)
+                    let stands = lo < jaws.1 && hi > jaws.0;
+                    let inside = along.abs() < 0.5 * (p.width + length);
+                    (height, Kind::Bars { rails, spacing, along: own.is_some_and(|q| q.parallel_to(plan)) }, jaw, stands && inside)
                 }
                 Accessory::Block { length, width, height } => {
-                    let (own_plan, foot) = (own?, (around(0.0, length), around(0.0, width)));
-                    let spans = block_spans(o, foot, plan);
-                    (height, length, Kind::Block { plan: own_plan, foot }, 0.0, spans[1].1 > jaws.0 && spans[1].0 < jaws.1)
+                    let foot = (around(0.0, length), around(0.0, width));
+                    let spans = block_spans(o, foot, height, plan);
+                    let stands = spans[1].1 > jaws.0 && spans[1].0 < jaws.1;
+                    // #9669 review, BLOCKER 1: the along-jaw selection reads the
+                    // real footprint - spans[0], not the centre and the nominal
+                    // length - so the same steel is read whichever way its sizes
+                    // are typed. BLOCKER 2: a tilted block stays in the reading
+                    // with no plan of its own; nothing is dropped for a tilt.
+                    let inside = stands && spans[0].0 < 0.5 * p.width && spans[0].1 > -0.5 * p.width;
+                    (height, Kind::Block { plan: own, foot }, 0.0, inside)
                 }
                 _ => return None,
             };
-            let inside = stands && along.abs() < 0.5 * (p.width + length);
             let over = o.at.pos.z - v.at.pos.z;
             // Under the vise, or over the part, they are not in it.
             let level = over > -p.base_height && over < p.jaw_height + (s.all.max.z - s.all.min.z);
@@ -107,20 +119,22 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan) 
         .collect()
 }
 
-/// The (along, across) spans of a block's four footprint corners through its
-/// own rotation, in the plan `plan` (#9669). The selection of what stands
-/// between the jaws and the reading of its place share this one rule, so a
-/// rotated block that reaches the jaws is kept whichever of the two reads it.
+/// The (along, across, Z) spans of a block's eight corners through its own
+/// rotation, in the plan `plan` (#9669). The selection of what stands between
+/// the jaws, the reading of its place and its height range share this one
+/// rule, so a rotated block that reaches the jaws is kept whichever of the
+/// three reads it, and a block that lies on its side is read by its real box.
 /// The pattern is `Soft::steel_box`'s.
-pub(super) fn block_spans(steel: &Steel, foot: Foot, plan: &Plan) -> [Range; 2] {
+pub(super) fn block_spans(steel: &Steel, foot: Foot, height: f64, plan: &Plan) -> [Range; 3] {
     let at = &steel.at;
-    let mut spans = [(f64::INFINITY, f64::NEG_INFINITY); 2];
-    for sx in [foot.0.0, foot.0.1] {
-        for sy in [foot.1.0, foot.1.1] {
-            let d = quat_rotate_point(at.rot, Point3::new(sx, sy, 0.0));
-            let (a, c) = plan.local(at.pos.x + d.x, at.pos.y + d.y);
-            spans[0] = (spans[0].0.min(a), spans[0].1.max(a));
-            spans[1] = (spans[1].0.min(c), spans[1].1.max(c));
+    let mut spans = [(f64::INFINITY, f64::NEG_INFINITY); 3];
+    for k in 0..8 {
+        let pick = |bit: i32, a: f64, b: f64| if k & bit == 0 { a } else { b };
+        let corner = Point3::new(pick(1, foot.0.0, foot.0.1), pick(2, foot.1.0, foot.1.1), pick(4, 0.0, height));
+        let d = quat_rotate_point(at.rot, corner);
+        let (along, across) = plan.local(at.pos.x + d.x, at.pos.y + d.y);
+        for (r, v) in spans.iter_mut().zip([along, across, at.pos.z + d.z]) {
+            *r = (r.0.min(v), r.1.max(v));
         }
     }
     spans

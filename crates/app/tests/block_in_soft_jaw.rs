@@ -204,3 +204,49 @@ fn a_block_wholly_in_the_soft_jaw_holds_the_post() {
         assert!(j.hole(-15.5).is_err(), "at {y}: the post went through");
     }
 }
+
+/// Review 6531925664, BLOCKER 1: the selection reads a block by its real
+/// corners, not by its centre and nominal length, so the same steel is read
+/// whichever way its sizes are typed.
+#[test]
+fn a_block_that_reaches_a_soft_jaw_from_its_end_holds_the_post() {
+    for (length, width, soft, x, deg) in [(80.0, 8.0, 100.0, 85.0, 0.0), (8.0, 80.0, 100.0, 85.0, 90.0), (50.0, 50.0, 125.0, 90.0, 45.0)] {
+        let mut j = job(CENTRED, soft, false);
+        j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+        let block = j.block(length, width, j.spot(x, 32.0, 0.0, deg));
+        let found = j.found();
+        assert!(found.iter().any(|(l, what)| *l == Level::Hold && what.contains(&block)), "{length} x {width} at {deg}: {found:?}");
+        assert!(j.hole(-15.5).is_err(), "{length} x {width} at {deg}: the post went through");
+    }
+}
+
+/// Review 6531925664, BLOCKER 2: a block that lies on its side is read by the
+/// box of its eight corners, and the post is held.
+#[test]
+fn a_block_on_its_side_in_the_soft_jaw_steel_holds_the_post() {
+    let mut j = job(CENTRED, 100.0, false);
+    j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+    let q = std::f64::consts::FRAC_PI_4;
+    let at = Location { pos: Point3::new(0.0, 38.0, -11.0), rot: [q.sin(), 0.0, 0.0, q.cos()] };
+    let block = j.block(30.0, 8.0, at);
+    let found = j.found();
+    assert!(
+        found.iter().any(|(l, what)| *l == Level::Hold && what.contains(&block) && what.contains("16.000 mm in the soft jaw")),
+        "{found:?}"
+    );
+    assert!(j.hole(-15.5).is_err(), "the post went through");
+}
+
+/// Review 6531925664, SHOULD-FIX: a block that stands on top of a soft jaw
+/// stands over the vise's jaw too; it names no depth in steel it does not
+/// touch, and the post goes through.
+#[test]
+fn a_block_on_top_of_a_soft_jaw_is_no_finding() {
+    for y in [40.0, 32.0] {
+        let mut j = job(CENTRED, 100.0, false);
+        j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+        j.block(30.0, 8.0, j.spot(0.0, y, 25.0, 0.0));
+        assert!(j.found().is_empty(), "at {y}: {:?}", j.found());
+        assert!(j.hole(15.5).expect("the post was held").contains("M30"), "at {y}");
+    }
+}

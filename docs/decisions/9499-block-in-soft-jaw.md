@@ -4,10 +4,11 @@
 
 **What was decided.** The soft-jaw seat check judges a block the way it judges
 a pair of parallels: `out_of_place` (crates/app/src/seat_check_soft.rs) now
-reads the footprint of either kind as `(along, across)` spans in the vise plan
-and runs the same soft-jaw face loop for both. A block's footprint is its four
-corners through its own rotation (`quat_rotate_point` over `t.steel.at.rot`,
-then `plan.local`), the pattern `Soft::steel_box` already uses for a jaw. The
+reads the footprint of either kind as `(along, across, Z)` spans in the vise
+plan and runs the same soft-jaw face loop for both. A block's box is its
+eight corners through its own rotation (`quat_rotate_point` over
+`t.steel.at.rot`, then `plan.local`), the pattern `Soft::steel_box` already
+uses for a jaw. The
 finding text names the kind and the steel: "the block 'B' stands 6.000 mm in
 the soft jaw 'J'", and the refusal advises "stand the block between the jaws".
 
@@ -33,6 +34,33 @@ the selection and `out_of_place`. A block with no stock over it stays in
 the reading and lands in the `spare` of the soft-jaw judge, so `highest`
 and `lowest` never let it say the seat (the fault of #9536); the plain-vise
 path filters it out of the seat the same way, and reads it for no place.
+
+**The rework of the second review (#9669), one rule again.** The review
+measured three faults of the one class the first fix left open: steel that
+meets the jaws was not always read by its real corners. One rule closes all
+three: steel that meets the jaws is read by its real corners, or refused as
+"cannot be judged"; nothing is dropped for a tilt, and nothing is named in
+steel it does not touch.
+
+- A block that lies on its side, with no upright plan of its own, is read by
+  the box of its eight corners, as `Soft::steel_box` reads a jaw:
+  `block_spans` returns the (along, across, Z) spans of all eight corners,
+  and `out_of_place` reads the block's Z range from that box instead of
+  `at.z` to `at.z + height`. A tilted block that meets jaw steel gets its
+  real depth ("stands 16.000 mm in the soft jaw"); one that meets no jaw
+  gives no finding. It keeps no feet in the vise plan, so `highest` and
+  `lowest` never let it say the seat, and the plain-vise path keeps it out
+  as before (#9674 gives that path its reading).
+- The along-jaw selection reads the footprint span (`spans[0]` against
+  (-0.5 * width, 0.5 * width)), not the centre and the nominal length, in
+  `shims::between` and in the `retain` of `soft::shims_between` - the same
+  steel is read whichever way its sizes are typed: 80x8 at 0 degrees and
+  8x80 at 90 degrees give the same span 45..125 and the same finding.
+- The faces of the vise itself count only when the piece meets the vise's
+  own jaw in height (`v.at.pos.z` to `v.at.pos.z + jaw_height`): a block
+  that stands on top of a soft jaw stands over the vise's jaw too, and names
+  no depth in steel it does not touch. Two rows pin it (y = 40 and y = 32):
+  no finding, and the post goes through.
 
 **What was considered and dropped.**
 
@@ -62,6 +90,16 @@ path filters it out of the seat the same way, and reads it for no place.
   #7004 (`autotests = false`); a dedicated target was allowed by the root
   header but adds a second binary to build for one file and splits the a..b
   family. Moving the file later is mechanical either way.
+- Refusing a tilted block as "cannot be judged because it is tilted" (the
+  second option of the review): dropped. Where the eight corners can be
+  read, reading them is stronger than refusing - a real depth names the
+  steel and the jaw, a refusal names neither - and the scope test needs the
+  corner reading anyway. A tilted block that meets no jaw gives no finding
+  under the reading, so the refusal would add nothing but a weaker hold.
+- One PR for #9669 and #9674: dropped. The work order says two PRs, not
+  one; #9674 keeps its own PR. The cost is named: #9674's branch re-fits
+  the rewritten Block arm after this merge (resolve-conflicts, a DELTA
+  delta review).
 
 **What it would cost to change later.** The footprint span is one match arm
 and the face loop is shared; switching to edge sampling or a convex hull is
