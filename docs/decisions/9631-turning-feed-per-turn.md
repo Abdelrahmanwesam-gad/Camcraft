@@ -5,8 +5,8 @@ the insert) x (the speed that the operation commands), and half of it for the
 plunge, the share that "Suggested" has. The lathe posts divide by that same
 speed, so F is the number that the insert states, with G96 and with G97. The
 kinds: Facing, Profile Rough, Profile Finish, Groove Rough, Groove Finish, Part,
-Chamfer, Taper, Multi-Pass, Form and Bore. Threading keeps its start values: it
-posts the lead of its thread.
+Threading, Chamfer, Taper, Multi-Pass, Form and Bore. The passes of a thread run
+at its lead; only its infeed has the plunge feed.
 
 - **What an insert states.** Its turning data (feed per revolution). A tool
   without them states a feed in mm/min and a speed: the pair of the row in force
@@ -16,6 +16,9 @@ posts the lead of its thread.
   machine, the chuck or the tool leaves. With a lower one the F would go up.
 - **An insert that states no usable feed** leaves the fixed start values, and the
   operation says that its feed is a start value.
+- **A blade and a form gauge** have only the plunge feed in their program, so a new
+  one cuts at half of the feed that it states. "Suggested" gives the same. It is
+  the safe side; a full feed there is a change of "Suggested" too.
 - **Another insert, another material** moves a feed that is still a start value
   (that of the kind, or that of the insert before). This is the rule of #8143 for
   the milling feeds. A typed number stays.

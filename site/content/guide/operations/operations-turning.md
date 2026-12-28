@@ -43,9 +43,9 @@ operation commands, so the program has the feed that the insert states. A
 cutting-data row for the material can lower it. When you choose another
 insert or another material, a feed that you did not type follows it. An
 operation that feeds more for one turn than its insert states gets a
-warning. The warning does not stop the post. Threading is different: it
-starts at feed 1200 and plunge feed 300, and its program has the lead of
-the thread.
+warning. The warning does not stop the post. A groove, a part-off, a form
+and the infeed of a thread run at the plunge feed. The passes of a thread
+run at its pitch.
 
 Blue shows the operation travel; dashed orange shows approach and retract; gray shows the workpiece. These schematics are not generated NC paths and have no scale.
 
@@ -349,7 +349,7 @@ runs toward the chuck.
 | Passes | Depth | 1.08 |
 | Passes | Infeed | 0.4 |
 | Passes | Hand | Right hand |
-| Feeds | Feed / Plunge feed | 1200 / 300 |
+| Feeds | Feed / Plunge feed | from the insert / half of the feed |
 
 The V's angle comes from the tool (its form angle), not the operation.
 Right hand posts under M03; left hand under M04, with the insert mounted

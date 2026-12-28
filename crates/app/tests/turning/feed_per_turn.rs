@@ -147,22 +147,26 @@ fn stated(rpm: f64, per_turn: f64) -> impl FnOnce(&mut Tool) {
 fn each_new_turning_kind_posts_the_feed_per_turn_of_its_insert() {
     let mut wrong = Vec::new();
     for (case, kind) in KINDS {
-        for (what, cps) in [("Tormach Lathe", TORMACH), ("Fanuc Lathe", FANUC)] {
+        for rpm in [1000.0, 2000.0] {
             let (world, mut h, op) = example(case, kind);
-            let tool = with_insert(&world, &mut h, &op, stated(2000.0, 0.15));
+            let tool = with_insert(&world, &mut h, &op, stated(rpm, 0.15));
             new_like(&world, &mut h, &op, &tool, &json!({}));
-            let text = section(&world, cps, &machine(12000.0));
-            let f = f_words(&text);
-            println!("{kind} | {what} | {f:?}");
-            let most = f.iter().copied().fold(0.0, f64::max);
-            // The lead of a thread is its feed.
-            let ok = if kind == "threading" { true } else { f.contains(&0.15) && most <= 0.15 && f.iter().all(|v| [0.15, 0.075].contains(v)) };
-            if !ok {
-                wrong.push(format!("{kind}, {what}: F {f:?}"));
+            // A blade and a gauge go into the work at the plunge feed; a thread has its lead, 1.5.
+            let (tormach, fanuc): (&[f64], &[f64]) = match kind {
+                "groove_rough" | "groove_finish" | "part" | "form_turning" => (&[0.075], &[0.075]),
+                "threading" => (&[0.075], &[0.075, 1.5]),
+                _ => (&[0.075, 0.15], &[0.075, 0.15]),
+            };
+            for (what, cps, want) in [("Tormach Lathe", TORMACH, tormach), ("Fanuc Lathe", FANUC, fanuc)] {
+                let f = f_words(&section(&world, cps, &machine(12000.0)));
+                println!("{kind} | S{rpm} | {what} | {f:?}");
+                if f != want {
+                    wrong.push(format!("{kind}, S{rpm}, {what}: F {f:?}"));
+                }
             }
         }
     }
-    assert!(wrong.is_empty(), "the insert states F0.15:\n{}", wrong.join("\n"));
+    assert!(wrong.is_empty(), "each insert states 0.15:\n{}", wrong.join("\n"));
 }
 
 /// A new Facing with INS as `change` states it: the document and the tool.
@@ -333,4 +337,30 @@ fn an_insert_without_a_feed_keeps_the_start_values_and_the_operation_says_so() {
     assert!(notes(&world)[0].contains("states no feed per turn, so the feed of this operation is a start value"), "{:?}", notes(&world));
     set_feeds(&world, &mut h, 100.0, 50.0);
     assert_eq!(notes(&world), Vec::<String>::new(), "typed feeds are no start values");
+}
+
+#[test]
+fn a_blade_a_gauge_and_a_thread_are_judged_by_the_feed_that_they_post() {
+    for (case, kind) in KINDS {
+        let (world, mut h, op) = example(case, kind);
+        let tool = with_insert(&world, &mut h, &op, stated(1000.0, 0.15));
+        new_like(&world, &mut h, &op, &tool, &json!({ "feed": 900.0 }));
+        let plunges = ["groove_rough", "groove_finish", "part", "form_turning", "threading"].contains(&kind);
+        assert_eq!(notes(&world).len(), usize::from(!plunges), "{kind}: {:?}", notes(&world));
+        let mut p = op_named(&world, "NEW").params;
+        set_plunge(&mut p, 300.0);
+        h.execute(&world, EditOperationParams::new(&world, "NEW", p).expect("plunge"));
+        assert_eq!(notes(&world).len(), 1, "{kind}: {:?}", notes(&world));
+    }
+}
+
+fn set_plunge(p: &mut OpParams, to: f64) {
+    match p {
+        OpParams::Threading { plunge_feed, .. } => *plunge_feed = to,
+        other => {
+            if let Some((_, d)) = cutting_turn::turn_feeds_mut(other) {
+                *d = to;
+            }
+        }
+    }
 }

@@ -15,7 +15,8 @@
 //! - An operation that feeds above what its insert states gets a note
 //!   ([`finding`]). The note never holds the post.
 //!
-//! Threading is not one of these kinds: it posts the lead of its thread.
+//! A blade, a form gauge and a threading insert go into the work at the plunge
+//! feed. The program has no other feed of theirs: a thread runs at its lead.
 //!
 //! Provenance: feed per minute = feed per turn x turns per minute, the turning
 //! relation of any machining handbook; the rest is our own rule.
@@ -24,7 +25,6 @@ use flecs_ecs::prelude::World;
 
 use crate::chip_pair::{BLOCK_FACTOR, Finding};
 use crate::cutting_rows::row_in;
-use crate::cutting_turn::turn_feeds_mut;
 use crate::operation::{OpParams, seed_params};
 use crate::schema::Operation;
 use crate::tools::{Tool, WorkMaterial};
@@ -64,9 +64,25 @@ fn start(tool: &Tool, material: Option<WorkMaterial>, own: Option<f64>) -> Optio
     (feed.is_finite() && feed > 0.0).then_some((feed, PLUNGE_SHARE * feed))
 }
 
+/// The cutting and the plunge feed of a turning kind, Threading too.
+fn feeds_mut(params: &mut OpParams) -> Option<(&mut f64, &mut f64)> {
+    match params {
+        OpParams::Threading { feed, plunge_feed, .. } => Some((feed, plunge_feed)),
+        other => crate::cutting_turn::turn_feeds_mut(other),
+    }
+}
+
+/// Does the program of `params` have the plunge feed alone?
+fn plunges_only(params: &OpParams) -> bool {
+    matches!(
+        params,
+        OpParams::GrooveRough { .. } | OpParams::GrooveFinish { .. } | OpParams::Part { .. } | OpParams::FormTurning { .. } | OpParams::Threading { .. }
+    )
+}
+
 /// The feeds of `params`, for a kind that feeds per turn.
 fn feeds_of(params: &OpParams) -> Option<Feeds> {
-    turn_feeds_mut(&mut params.clone()).map(|(f, p)| (*f, *p))
+    feeds_mut(&mut params.clone()).map(|(f, p)| (*f, *p))
 }
 
 /// The fixed start values of the kind of `params`.
@@ -84,7 +100,7 @@ fn follow(params: &OpParams, was: Option<Feeds>, now: Option<Feeds>) -> Option<O
     let (kind, now) = (kind_start(params)?, now?);
     let was = was.unwrap_or(kind);
     let mut next = params.clone();
-    let (feed, plunge) = turn_feeds_mut(&mut next)?;
+    let (feed, plunge) = feeds_mut(&mut next)?;
     let mut moved = false;
     for (field, starts, to) in [(feed, [kind.0, was.0], now.0), (plunge, [kind.1, was.1], now.1)] {
         if starts.iter().any(|s| same(*s, *field)) && !same(*field, to) {
@@ -98,7 +114,7 @@ fn follow(params: &OpParams, was: Option<Feeds>, now: Option<Feeds>) -> Option<O
 /// The feeds of a NEW operation, from its insert `tool` for `material`. Every
 /// other kind, and an insert that states no feed, keeps the numbers.
 pub(crate) fn seed_into(params: &mut OpParams, tool: &Tool, material: Option<WorkMaterial>) {
-    if let (Some(now), Some((feed, plunge))) = (start(tool, material, None), turn_feeds_mut(params)) {
+    if let (Some(now), Some((feed, plunge))) = (start(tool, material, None), feeds_mut(params)) {
         (*feed, *plunge) = now;
     }
 }
@@ -157,7 +173,7 @@ pub(crate) fn finding(world: &World, name: &str, op: &Operation, tool: &Tool, rp
             phrase: format!("the feed is a start value: {} states no feed per turn", op.tool),
         });
     };
-    let (what, feed) = if plunge > feed { ("plunge feed", plunge) } else { ("feed", feed) };
+    let (what, feed) = if plunge > feed || plunges_only(&op.params) { ("plunge feed", plunge) } else { ("feed", feed) };
     let runs = feed / rpm;
     (runs > most + SLACK).then(|| {
         let (runs_at, states) = (per_turn(runs, unit), per_turn(most, unit));
