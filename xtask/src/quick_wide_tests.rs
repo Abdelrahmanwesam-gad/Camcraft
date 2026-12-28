@@ -171,13 +171,13 @@ fn a_plan_with_all_suites_or_without_a_shared_file_has_no_count() {
     let t = tree("noafter", 3);
     let none = std::collections::BTreeSet::new();
     let mut p = crate::plan::batch(&t.0);
-    super::count_after_merge(&t.0, &mut p, &none);
+    super::count_after_merge(&t.0, &mut p, Some(&none));
     assert_eq!(after(&p), None, "each suite runs");
     // The control: one suite less, and then the same suite named as left.
     p.steps.retain(|s| s.name != "app suites: framed");
-    super::count_after_merge(&t.0, &mut p, &["app suites: framed".to_string()].into());
+    super::count_after_merge(&t.0, &mut p, Some(&["app suites: framed".to_string()].into()));
     assert_eq!(after(&p), None, "the wide plan runs it");
-    super::count_after_merge(&t.0, &mut p, &none);
+    super::count_after_merge(&t.0, &mut p, Some(&none));
     assert_eq!(after(&p), count_line(1, 4));
     for wide in [false, true] {
         assert_eq!(after(&planned(&t.0, &["crates/app/src/posting_x.rs"], wide)), None, "no file of a shared crate");

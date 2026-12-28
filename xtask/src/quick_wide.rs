@@ -166,7 +166,9 @@ pub(crate) const AFTER: &str = "ONLY AFTER THE MERGE";
 /// A changed source file of a crate of [`SHARED`] selects by Gate map, where it gave the batch plan before. One
 /// line has the count of the suites of the batch plan that this plan does not run and does not name as left. The
 /// PR plan and the wide plan give the same count. A suite with a step for some of its tests only is in the count.
-pub(super) fn count_after_merge(root: &Path, plan: &mut Plan, named: &BTreeSet<String>) {
+/// `named` is `None` where no such file changed.
+pub(super) fn count_after_merge(root: &Path, plan: &mut Plan, named: Option<&BTreeSet<String>>) {
+    let Some(named) = named else { return };
     let all: BTreeSet<String> = batch(root).steps.into_iter().map(|s| s.name).filter(|n| n.contains(" suites: ")).collect();
     let run: BTreeSet<&String> = plan.steps.iter().map(|s| &s.name).collect();
     let rest = all.iter().filter(|n| !run.contains(n) && !named.contains(*n)).count();
