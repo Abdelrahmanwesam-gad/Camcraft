@@ -7,9 +7,9 @@
 //! Provenance: our own synthetic bars and cuts; no vendor material.
 
 use super::*;
-use crate::cl::{Move, MoveKind};
+use crate::cl::{Move, MoveKind, Toolpath};
 use crate::geo2d::{Loop, Region};
-use crate::verify::{ToolGeom, VerifyContext, verify};
+use crate::verify::{ToolGeom, VerifyContext, Warning, verify};
 
 /// The tool's radius.
 const R: f64 = 3.0;
