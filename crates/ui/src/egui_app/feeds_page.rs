@@ -43,6 +43,7 @@ fn body(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::O
     let shown = state.drafted_operation(name, op.clone());
     let op = &shown;
     let u = state.units();
+    recipe_rows(ui, state, name, op);
     for words in state.feed_notes(name, op) {
         list_row_wrapped(ui, words);
     }
@@ -82,7 +83,6 @@ fn body(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::O
             // #8143: the speed that posts, not the tool's own, is what the op row names.
             let posted = camcraft_app::cutting_rows::rpm_in(&state.world, op.setup.as_deref(), &tool);
             super::spindle_row::op_row(ui, state, name, op, &camcraft_app::tools::Tool { rpm: posted, ..tool.clone() });
-            recipe_rows(ui, state, name, op);
             for note in cutting::spindle_override_notes(&state.world, op, &tool) {
                 hint(ui, &note);
             }
