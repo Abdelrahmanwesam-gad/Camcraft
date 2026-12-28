@@ -23,6 +23,9 @@ pub(super) fn whole_profile(world: &World, src: &SrcRef) -> Option<Result<Select
     if !matches!(src, SrcRef::Entity(_)) || crate::sketch_model::source_profiles(world, src).is_empty() {
         return None;
     }
+    if let Err(e) = super::dxf_outline::refuse_broken_outline(world, src, super::dxf_outline::Cut::Laser) {
+        return Some(Err(e));
+    }
     let mut loops: Vec<Loop> = Vec::new();
     let mut runs: Vec<Vec<Point2>> = Vec::new();
     let read = visit_src_chains(world, src, |name, pose, chain, label| {

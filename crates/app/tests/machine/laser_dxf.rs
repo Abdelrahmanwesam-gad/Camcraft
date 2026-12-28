@@ -127,6 +127,65 @@ fn a_placed_dxf_plate_passes_the_gate_and_posts_as_a_laser_program() {
     assert!(nc.ends_with("M5\nM30\n"), "{nc}");
 }
 
+/// Lines on layer `edge`, one after the other through `pts`.
+fn path_of(pts: &[(f64, f64)]) -> String {
+    pts.windows(2)
+        .map(|w| format!("0\nLINE\n8\nedge\n10\n{}\n20\n{}\n11\n{}\n21\n{}\n", w[0].0, w[0].1, w[1].0, w[1].1))
+        .collect()
+}
+
+/// #9574: a window (10..30) in the good plate, broken in three ways, with the
+/// words of the refusal.
+fn broken_windows() -> [(&'static str, String, &'static [&'static str]); 3] {
+    let gap = path_of(&[(10.0, 10.0), (30.0, 10.0), (30.0, 30.0), (10.0, 30.0), (10.0, 10.05)]);
+    let short = path_of(&[(10.0, 10.0), (29.99, 10.0), (29.9975, 10.0025), (30.0, 10.01), (30.0, 30.0), (10.0, 30.0), (10.0, 10.0)]);
+    let branch = path_of(&[(10.0, 10.0), (30.0, 10.0), (30.0, 30.0), (10.0, 30.0), (10.0, 10.0)]) + &path_of(&[(30.0, 30.0), (35.0, 35.0)]);
+    [
+        ("gap", gap, &["X10.000 Y10.000", "X10.000 Y10.050", "0.050 mm"]),
+        ("short", short, &["X29.990 Y10.000", "X30.000 Y10.010", "2 pieces"]),
+        ("branch", branch, &["X30.000 Y30.000", "3 curve ends"]),
+    ]
+}
+
+/// #9574: the whole drawing is cut, so a broken outline in it refuses, with its
+/// layer and its place.
+#[test]
+fn a_broken_outline_is_refused_with_the_place_and_the_gap() {
+    for (tag, window, says) in broken_windows() {
+        let (world, mut h) = dxf_doc(&window);
+        match GenerateOperation::new(&world, "Laser1") {
+            Ok(made) => {
+                h.execute(&world, made);
+                panic!("{tag}: generates {} cuts: {:?}", cuts(&path(&world)).len(), path(&world).notes);
+            }
+            Err(why) => {
+                let why = why.to_string();
+                for text in ["laser profile", "'plate'", "layer 'edge'"].iter().chain(says) {
+                    assert!(why.contains(text), "{tag}: '{text}' is not in: {why}");
+                }
+                assert!(!why.contains("pick it by itself"), "a laser profile takes no picked chains: {why}");
+            }
+        }
+    }
+}
+
+/// The branch drawing of `broken_windows`, made and saved on the code of
+/// 687645633d, before the refusal. Never record it again.
+fn fixture() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/broken_outline_6876456_laser_whole.camproj")
+}
+
+#[test]
+fn a_laser_program_cached_before_the_refusal_reads_stale_and_cannot_post() {
+    let world = camcraft_app::world::new_world();
+    camcraft_app::project::open(&world, &std::fs::read_to_string(fixture()).expect("the recorded project")).expect("opens");
+    let op = camcraft_app::model::find_by_name(&world, "Laser1").expect("op");
+    assert_eq!(cuts(&path(&world)).len(), 1, "the old cache left the window out");
+    assert_eq!(camcraft_app::operation::status_of(&world, &op), camcraft_app::operation::OpStatus::Stale);
+    let why = posting::post_setup(&world, &std::env::temp_dir().join("camcraft-9574-laser.nc")).expect_err("never posts");
+    assert!(why.contains("regenerate before posting"), "{why}");
+}
+
 #[test]
 fn a_hole_too_tight_for_the_kerf_is_refused_by_name() {
     // A 0.1 mm square hole under a 0.2 mm kerf: no cut path fits inside.
