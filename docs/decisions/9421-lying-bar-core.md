@@ -39,6 +39,19 @@ second time at all.
   stays P2. The law tests show that the read itself was blind, so a path without
   such a second rapid would have no finding.
 
+**A tool that leans** (review of the PR). A held rapid of a leaning tool is read
+again with the part and with samples on the axis of the tool. That reading knows
+the mesh of the bar only, so it cleared a rapid through a thin web. Now
+`rapids_posed_bar` asks about the bar before the finding is dropped:
+
+- The rapid stays held when the posed tool goes through metal of the true bar, over
+  the height of an upright tip, that no earlier cut took. It is asked only about a
+  rapid that the first reading held, so it adds no new kind of finding.
+- It reads the exact top and the exact underside of the bar. The air under the side
+  of a bar is air, so a tool that leans away from the bar stays clean.
+- It has the limit of squares of the second read. Past it, the rapid stays held.
+- The stamp needs no change: `stamp_9335` covers the operations with a tilted tool.
+
 **Considered and dropped.**
 
 - The true top in place of the mesh's top, with the outline: the outline has one
@@ -49,5 +62,10 @@ second time at all.
 **Limits.** A rapid down has no second read, on a bar as on each other stock. The
 sliver of an *upright* round is still read by the march only (#9318, #9289).
 
-**Cost to change later.** Small: one enum in `rapids_capsule`, two functions on
-`RoundBar` and one word.
+A leaning tool on a stock that is not a lying bar still has the second reading with
+samples on its axis only, as before this change. The first reading looks under the
+tip, so metal that only the leaning side of the tool meets, outside the footprint
+of the tip, is not in it. Both limits are older than this change.
+
+**Cost to change later.** Small: one enum in `rapids_capsule`, one module for the
+leaning tool, three functions on `RoundBar` and one word.
