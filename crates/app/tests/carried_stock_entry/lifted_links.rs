@@ -214,15 +214,25 @@ fn assert_not_lifted(world: &World, h: &mut History, what: &str) {
     assert!(!m.lifted && !m.named.is_empty() && m.post.is_err(), "{what}: lifted {}, named {:?}", m.lifted, m.named);
 }
 
-/// A clearance plane under the top of the stock block is no plane to cross on. A program for a mill-turn keeps the plan too.
+/// A clearance plane under the top of the stock block is no plane to cross on, also where a face ahead cut the block to Z 9. A
+/// program for a mill-turn keeps the plan too.
 #[test]
 fn a_clearance_plane_in_the_stock_and_a_mill_turn_keep_the_plan() {
-    let mut p = loops();
-    let OpParams::Adaptive2D { clearance_z, .. } = &mut p else { unreachable!("an Adaptive") };
-    *clearance_z = Height::fixed(9.5);
-    let (low, mut h) = world(17.29, 9.16, STOCK);
-    create(&low, &mut h, p);
-    assert_not_lifted(&low, &mut h, "clearance");
+    for faced in [false, true] {
+        let mut p = loops();
+        let OpParams::Adaptive2D { clearance_z, .. } = &mut p else { unreachable!("an Adaptive") };
+        *clearance_z = Height::fixed(9.5);
+        let (low, mut h) = world(17.29, 9.16, STOCK);
+        if faced {
+            let mut face = seed_params(OpType::Face.ordinal());
+            let OpParams::Face { cut_z, clearance_z, .. } = &mut face else { unreachable!("a Face") };
+            (*cut_z, *clearance_z) = (Height::fixed(9.0), Height::fixed(CLEARANCE));
+            h.execute(&low, CreateOperation::new(&low, "F", TOOL, SrcRef::Stock, face).expect("face"));
+            h.execute(&low, GenerateOperation::new(&low, "F").expect("generate"));
+        }
+        create(&low, &mut h, p);
+        assert_not_lifted(&low, &mut h, "clearance");
+    }
 
     let (turn, mut h) = world(17.29, 9.16, STOCK);
     let machine = Machine { model: "mill-turn".into(), kind: Some("mill-turn".into()), ..Default::default() };

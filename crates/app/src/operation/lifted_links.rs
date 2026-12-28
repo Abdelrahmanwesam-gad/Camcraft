@@ -20,6 +20,7 @@ use super::way_down::all_open;
 use crate::cl::{Move, Toolpath, lattice};
 use crate::machining2d::GenError;
 use crate::pattern_folder::folder_of_member;
+use crate::tools::{Tool, ToolKind};
 use crate::verify::{Warning, moves_named};
 
 /// The note of a lifted path. [`at_a_copy`] reads it.
@@ -35,6 +36,13 @@ pub(super) struct Lifts {
     pub corner: f64,
 }
 
+impl Lifts {
+    pub fn of(tool: &Tool, clearance: f64, stock_top: f64) -> Self {
+        let corner = if tool.kind == ToolKind::BullNose { tool.corner_r } else { 0.0 };
+        Self { clearance, stock_top, radius: tool.diameter / 2.0, corner }
+    }
+}
+
 /// Whether the links of this operation can be lifted.
 pub(super) fn may_lift(world: &World, op_name: &str, params: &OpParams) -> bool {
     use OpParams as P;
@@ -48,14 +56,15 @@ pub(super) fn at_a_copy(world: &World, entity: &Entity, op_name: &str) -> bool {
     crate::model::with_toolpath(world, entity, lifted).unwrap_or(false) && folder_of_member(world, op_name).is_some()
 }
 
-/// `path` as `judge` reads it, or with its links lifted where only that lets it post.
+/// `path` as `judge` reads it, or with its links lifted where only that lets it post. A clearance plane under the top of the stock
+/// lifts nothing: the stock can stand in a link at that height, where the rapid law can read past a sliver of it.
 pub(super) fn judged(
     path: Toolpath,
     lifts: Option<&Lifts>,
     prior: &mut PriorCell,
     mut judge: impl FnMut(Toolpath, &mut PriorCell) -> Judged,
 ) -> Judged {
-    let Some(lifts) = lifts else { return judge(path, prior) };
+    let Some(lifts) = lifts.filter(|l| l.clearance >= l.stock_top) else { return judge(path, prior) };
     let plan = judge(path.clone(), prior)?;
     let Some((lifted, index)) = lift(path, lifts.clearance, &plan.1) else { return Ok(plan) };
     camcraft_motion::cancel::check_inner()?;

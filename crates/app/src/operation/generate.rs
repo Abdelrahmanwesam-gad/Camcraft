@@ -4767,8 +4767,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         }
         _ => None,
     };
-    let lifts = lifts && frame.is_none() && is_mill && hl.clearance >= stock_top_z;
-    let lifts = lifts.then(|| super::lifted_links::Lifts { clearance: hl.clearance, stock_top: stock_top_z, radius: d * 0.5, corner: if tool.kind == crate::tools::ToolKind::BullNose { tool.corner_r } else { 0.0 } });
+    let lifts = (lifts && frame.is_none() && is_mill).then(|| super::lifted_links::Lifts::of(&tool, hl.clearance, stock_top_z));
     super::lifted_links::judged(path, lifts.as_ref(), &mut verify_prior, |mut path, mut verify_prior| match &frame { // #8946: all the laws of a finished path
         None => {
             // #9000: the stock beside a region that is less than it (a Slot off the stock).

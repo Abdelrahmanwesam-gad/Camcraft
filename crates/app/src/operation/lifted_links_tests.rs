@@ -186,13 +186,40 @@ fn the_plan_goes_out_where_the_lifted_path_does_not_post() {
     assert_plan(judge(Some(&closed), law(|_| Vec::new())), 1);
 }
 
+#[test]
+fn the_way_down_is_read_with_the_shape_of_the_tool() {
+    let mut tool = crate::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0600-4FL").expect("catalog").1;
+    tool.corner_r = 1.0;
+    let read = |t: &crate::tools::Tool| {
+        let l = Lifts::of(t, 20.0, 10.0);
+        (l.clearance, l.stock_top, l.radius, l.corner)
+    };
+    assert_eq!(read(&tool), (20.0, 10.0, 3.0, 0.0), "a flat end has no corner");
+    tool.kind = crate::tools::ToolKind::BullNose;
+    assert_eq!(read(&tool), (20.0, 10.0, 3.0, 1.0));
+}
+
+#[test]
+fn a_clearance_plane_under_the_top_of_the_stock_lifts_nothing() {
+    let lifts = |over: f64| Lifts { clearance: CLEARANCE, stock_top: CLEARANCE + over, radius: 3.0, corner: 0.0 };
+    let mut open = PriorCell::of_grids(None, Some(low_stock()));
+    let mut out = |over| judged(two_cuts(), Some(&lifts(over)), &mut open, |p, _| law(|_| Vec::new())(p));
+    assert_plan(out(0.001), 1);
+    assert_eq!(out(0.0).expect("judged").0.notes, [LIFTED_NOTE]);
+}
+
+/// What the program ahead left: Z 5.
+fn low_stock() -> crate::stock_sim::Dexel {
+    let mut left = crate::stock_sim::Dexel::block(-10.0, -10.0, 40.0, 10.0, 10.0, 0.5).expect("grid");
+    left.fill(5.0);
+    left
+}
+
 /// The way down of the link ends under the top of the stock, in a place that the program ahead cut to Z 5.
 #[test]
 fn the_stock_ahead_can_open_the_way_down() {
     let lifts = Lifts { stock_top: 10.0, ..LIFTS };
-    let mut left = crate::stock_sim::Dexel::block(-10.0, -10.0, 40.0, 10.0, 10.0, 0.5).expect("grid");
-    left.fill(5.0);
-    let mut ahead = PriorCell::of_grids(None, Some(left));
+    let mut ahead = PriorCell::of_grids(None, Some(low_stock()));
     let (out, _) = judged(two_cuts(), Some(&lifts), &mut ahead, |p, _| law(|_| Vec::new())(p)).expect("judged");
     assert_eq!(out.notes, [LIFTED_NOTE]);
 }
