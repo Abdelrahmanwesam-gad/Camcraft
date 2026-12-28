@@ -95,16 +95,24 @@ pub(in crate::egui_app) fn typing(ui: &Ui, pane: egui::Rect) -> bool {
     text || numeric::editing(ui)
 }
 
-/// The end of the page's own frame: whether one of its text fields has the
-/// keys, and what stands over the page.
-pub(super) fn note(ui: &Ui, state: &mut State, pane: egui::Rect) {
-    let ctx = ui.ctx();
+/// The one registration of a page with the typed-first rule: the field of
+/// `pane` that has the caret, if a number or text is typed in it. Each page that
+/// has fields calls it once at the end of its frame (the operation page and the
+/// setup page).
+pub(in crate::egui_app) fn register(ui: &Ui, state: &mut State, pane: egui::Rect) {
     let focused = ui.memory(egui::Memory::focused);
     state.op_page.typing = typing(ui, pane);
     // A number in a window over the page is the window's.
     let own = focused.filter(|id| state.op_page.typing && typed_first::on_page(ui, pane, *id));
     state.op_page.typing_here = own.is_some();
-    typed_first::note(ctx, own);
+    typed_first::note(ui.ctx(), own);
+}
+
+/// The end of the page's own frame: whether one of its text fields has the
+/// keys, and what stands over the page.
+pub(super) fn note(ui: &Ui, state: &mut State, pane: egui::Rect) {
+    let ctx = ui.ctx();
+    register(ui, state, pane);
     state.op_page.drawn = true;
     // A window of the key-owner list (#8476) owns Esc as it owns the scene keys.
     state.op_page.esc_above = if kit_window::any_open(ctx) || super::super::panes::window_on_top(state).is_some() {
