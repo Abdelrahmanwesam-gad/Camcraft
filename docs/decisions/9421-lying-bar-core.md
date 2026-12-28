@@ -49,7 +49,13 @@ the mesh of the bar only, so it cleared a rapid through a thin web. Now
   rapid that the first reading held, so it adds no new kind of finding.
 - It reads the exact top and the exact underside of the bar. The air under the side
   of a bar is air, so a tool that leans away from the bar stays clean.
-- It has the limit of squares of the second read. Past it, the rapid stays held.
+- What an earlier cut of a leaning tool took is gone (`posed_cuts`). The rest model
+  reads each cut as an upright one, so the metal that the flank took was still there
+  in it. A rapid that left such a cut was then held for no reason. A piece of metal
+  is gone only where one earlier cut, at the pose that the tool had, went through all
+  of it, deeper than the tolerance. Only the cutting part of the tool gives that
+  credit, and an undercut tool gives none.
+- The read has the limit of squares of the second read. Past it, the rapid stays held.
 - The stamp needs no change: `stamp_9335` covers the operations with a tilted tool.
 
 **Considered and dropped.**
@@ -61,6 +67,10 @@ the mesh of the bar only, so it cleared a rapid through a thin web. Now
 
 **Limits.** A rapid down has no second read, on a bar as on each other stock. The
 sliver of an *upright* round is still read by the march only (#9318, #9289).
+
+Metal that two or more cuts of a leaning tool took together, and no one of them alone,
+is read in pieces of 0.01 mm of height. Past the limit of reads it stands. So a rapid can
+be held there for no reason, but none is cleared.
 
 A leaning tool on a stock that is not a lying bar still has the second reading with
 samples on its axis only, as before this change. The first reading looks under the
