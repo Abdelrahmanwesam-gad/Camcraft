@@ -234,6 +234,15 @@ fn a_picked_hole_in_a_broken_outline_refuses_and_names_the_way_out() {
     assert!(both.is_err(), "the run and the hole: {both:?}");
 }
 
+/// Review 1 of #9616: two centre lines that cross in a disc and end past it are no outline.
+#[test]
+fn a_round_part_with_centre_marks_is_cut_outside() {
+    // The disc of radius 0.5 at (2, 1.5); the lines end 0.3 past it.
+    let marks = lines(&[[1.2, 1.5, 2.8, 1.5], [2.0, 0.7, 2.0, 2.3]]).replace("8\n0\n", "8\nmarks\n");
+    let roles = cut("disc-marks", &hole_layer(&inches(&(marks + HOLE))), |_| holes());
+    assert_eq!(roles, Ok(vec![ContourRole::Outer]));
+}
+
 /// The same picks with the side Inside, and with a good outline, cut the hole inside.
 #[test]
 fn a_picked_hole_with_a_side_or_a_good_outline_is_cut_inside() {

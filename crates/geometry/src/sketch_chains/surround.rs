@@ -4,8 +4,10 @@
 //!
 //! A chain is inside when, from most of its points, the broken pieces cover more than half of all
 //! directions. That holds for each outline round the point that one straight line would close: the
-//! line itself covers less than a half turn. A centre line through the chain, or a dimension line
-//! beside it, covers less.
+//! line itself covers less than a half turn. A dimension line beside the chain covers less.
+//!
+//! Two crossed centre lines can cover more. So a chain that reads as inside is read again without
+//! the marks on it (`marks`), and it is unsure only when it still reads as inside.
 //!
 //! - A chain with no closed loop round it counts all the broken pieces of the drawing together, so
 //!   an outline that is open in many places is found.
@@ -18,7 +20,8 @@
 use super::connect::{Sets, clusters};
 use super::curve::{Piece, Shape, cross, dist, dot, sub};
 use super::faults::place;
-use super::{Budget, ChainError, ChainId, ClosedChain, SketchChainRef, SketchChains, WORK_LIMIT};
+use super::marks::{Pieces, Ring};
+use super::{Budget, ChainError, ChainId, SketchChains, WORK_LIMIT};
 use crate::drawing::LayeredEntity as LayeredPrimitive;
 use crate::geo2d::Point2;
 use std::collections::BTreeMap;
@@ -114,23 +117,64 @@ fn read(
         return Ok(out);
     };
     let mut all = Outline::new(widest.name.clone());
-    for outline in &outlines {
-        all.steps.extend_from_slice(&outline.steps);
-        all.widen(outline.lo, outline.hi);
+    for piece in outlines.iter().flat_map(|outline| &outline.pieces.all) {
+        all.add(piece);
     }
     let mut budget = Budget(STEP_LIMIT);
+    let mut work = Budget(WORK_LIMIT);
+    // The marks of all parts, read when the first chain asks for them.
+    let mut of_parts: Option<Vec<bool>> = None;
     for chain in &chains.closed {
+        let ring = Ring::of(chain);
         let has_loop = chain.nesting.as_ref().is_ok_and(|n| n.depth > 0);
         let round = if has_loop {
             &outlines[..]
         } else {
             std::slice::from_ref(&all)
         };
+        work.spend(round.len())?;
         for outline in round {
-            if outline.is_round(chain, &mut budget)? {
+            if !outline.is_round(&ring, &[], &mut budget)? {
+                continue;
+            }
+            let mut marks = outline.pieces.marks_on(&ring, &mut work)?;
+            if has_loop {
+                // Alone, the lines of one centre mark go round nothing.
+                if outline.pieces.is_star(tol) {
+                    continue;
+                }
+            } else {
+                // The parts beside this one have their own marks.
+                let parts = match of_parts.take() {
+                    Some(parts) => parts,
+                    None => marks_of_parts(&all, chains, &mut work)?,
+                };
+                for (mark, part) in marks.iter_mut().zip(&parts) {
+                    *mark |= part;
+                }
+                of_parts = Some(parts);
+            }
+            if outline.is_round(&ring, &marks, &mut budget)? {
                 out.insert(chain.id, outline.name.clone());
                 break;
             }
+        }
+    }
+    Ok(out)
+}
+
+/// For each piece of `all`: whether it is a mark of a part, that is a closed chain with no loop
+/// round it. No such chain stands inside another one, so these pieces are round none of them.
+fn marks_of_parts(
+    all: &Outline,
+    chains: &SketchChains,
+    work: &mut Budget,
+) -> Result<Vec<bool>, ChainError> {
+    let mut out = vec![false; all.pieces.all.len()];
+    for chain in &chains.closed {
+        if chain.nesting.as_ref().is_ok_and(|n| n.depth == 0) {
+            all.pieces
+                .add_marks_of(&Ring::of(chain), &mut out, work)?;
         }
     }
     Ok(out)
@@ -224,7 +268,7 @@ fn outlines(
 /// One broken outline as straight steps, with its box.
 struct Outline {
     name: Broken,
-    steps: Vec<(Point2, Point2)>,
+    pieces: Pieces,
     lo: Point2,
     hi: Point2,
 }
@@ -234,23 +278,22 @@ impl Outline {
         let (lo, hi) = (name.at, name.at);
         Outline {
             name,
-            steps: Vec::new(),
+            pieces: Pieces::default(),
             lo,
             hi,
         }
     }
 
-    fn widen(&mut self, lo: Point2, hi: Point2) {
-        self.lo = Point2::new(self.lo.x.min(lo.x), self.lo.y.min(lo.y));
-        self.hi = Point2::new(self.hi.x.max(hi.x), self.hi.y.max(hi.y));
-    }
-
     fn add(&mut self, piece: &Piece) {
         let (lo, hi) = piece.bounds();
-        self.widen(lo, hi);
+        self.lo = Point2::new(self.lo.x.min(lo.x), self.lo.y.min(lo.y));
+        self.hi = Point2::new(self.hi.x.max(hi.x), self.hi.y.max(hi.y));
+        let number = self.pieces.all.len();
+        self.pieces.all.push(*piece);
+        let steps = &mut self.pieces.steps;
         let (center, radius, start, sweep) = match piece.shape {
             Shape::Line => {
-                self.steps.push((piece.a, piece.b));
+                steps.push((number, piece.a, piece.b));
                 return;
             }
             Shape::Arc {
@@ -270,31 +313,47 @@ impl Outline {
                 center.y + radius * angle.sin(),
             )
         };
-        self.steps.extend((0..n).map(|k| (on(k), on(k + 1))));
+        steps.extend((0..n).map(|k| (number, on(k), on(k + 1))));
     }
 
-    /// Whether `chain` stands inside this outline: most of its points do. A point between an arc
-    /// and its straight step can read wrong, so one point does not decide.
-    fn is_round(&self, chain: &ClosedChain, budget: &mut Budget) -> Result<bool, ChainError> {
-        let points = SketchChainRef::Closed(chain).sample(0.1);
-        let every = points.len().div_ceil(POINTS).max(1);
+    /// Whether `ring` stands inside this outline: most of its points do. A point between an arc
+    /// and its straight step can read wrong, so one point does not decide. The pieces with
+    /// `marks` do not count; an empty list counts all.
+    fn is_round(
+        &self,
+        ring: &Ring,
+        marks: &[bool],
+        budget: &mut Budget,
+    ) -> Result<bool, ChainError> {
+        // A point outside the box sees it within a half turn.
+        let beside = self.lo.x >= ring.hi.x
+            || self.hi.x <= ring.lo.x
+            || self.lo.y >= ring.hi.y
+            || self.hi.y <= ring.lo.y;
+        if beside {
+            return Ok(false);
+        }
+        let every = ring.pts.len().div_ceil(POINTS).max(1);
         let (mut inside, mut read) = (0usize, 0usize);
-        for &p in points.iter().step_by(every) {
+        for &p in ring.pts.iter().step_by(every) {
             read += 1;
-            // A point outside the box sees it within a half turn.
             let boxed = self.lo.x < p.x && p.x < self.hi.x && self.lo.y < p.y && p.y < self.hi.y;
             if boxed {
-                budget.spend(self.steps.len())?;
-                inside += usize::from(self.covers_half(p));
+                budget.spend(self.pieces.steps.len())?;
+                inside += usize::from(self.covers_half(p, marks));
             }
         }
         Ok(2 * inside > read)
     }
 
     /// Whether the outline covers more than half of the directions from `p`.
-    fn covers_half(&self, p: Point2) -> bool {
-        let mut covered: Vec<(f64, f64)> = Vec::with_capacity(self.steps.len() + 1);
-        for &(a, b) in &self.steps {
+    fn covers_half(&self, p: Point2, marks: &[bool]) -> bool {
+        let steps = &self.pieces.steps;
+        let mut covered: Vec<(f64, f64)> = Vec::with_capacity(steps.len() + 1);
+        for &(piece, a, b) in steps {
+            if marks.get(piece).copied().unwrap_or(false) {
+                continue;
+            }
             let (u, v) = (sub(a, p), sub(b, p));
             // A step through the point itself has no side: it covers nothing.
             if cross(u, v).abs() <= 1e-6 * dist(a, b) {

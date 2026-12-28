@@ -250,6 +250,25 @@ fn a_hole_of_a_good_outline_is_still_inside() {
     }
 }
 
+/// Review 1 of #9616: a disc of radius `r` at (50, 30), and two centre lines that end `over` past it.
+fn marked_disc(r: f64, over: f64) -> String {
+    let half = r + over;
+    let marks = lines(&[[50.0 - half, 30.0, 50.0 + half, 30.0], [50.0, 30.0 - half, 50.0, 30.0 + half]]);
+    drawing(&marks.replace("outer", "marks")).replace("8\nholes", "8\nouter").replace("40\n10\n", &format!("40\n{r}\n"))
+}
+
+#[test]
+fn a_round_part_with_centre_marks_is_cut_outside() {
+    for (r, over) in [(5.0, 3.0), (8.0, 4.0), (12.0, 5.0), (12.0, 20.0)] {
+        for (kind, params, off) in [("contour", stock_contour_params(), 2.0), ("chamfer", chamfer(), 0.0)] {
+            let tag = format!("disc-{kind}-{r}-{over}");
+            let at = radius(&cut(&tag, &marked_disc(r, over), |_| (layer("outer"), params)).unwrap_or_else(|e| panic!("{tag}: {e}")));
+            // The contour stands the radius of its tool outside; the cone rides outside of the edge.
+            assert!(if off > 0.0 { (at - r - off).abs() < 0.02 } else { at > r }, "{tag}: {at}");
+        }
+    }
+}
+
 /// The page shows no Auto side where the operation has none.
 #[test]
 fn the_chain_rows_show_no_auto_side_in_a_broken_outline() {

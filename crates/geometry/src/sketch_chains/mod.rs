@@ -22,6 +22,7 @@ mod curve;
 mod faults;
 mod identity;
 mod intersect;
+mod marks;
 mod nesting;
 mod sample;
 mod surround;

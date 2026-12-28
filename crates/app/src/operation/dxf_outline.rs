@@ -34,7 +34,7 @@ pub(super) enum Cut<'a> {
     Plasma,
     /// With its rows: a run with the side Left or Right is stated as a run.
     Contour(&'a [ChainOverride]),
-    /// Takes the whole drawing only, so no run can be picked.
+    /// Has no side for each chain: a run is stated by its pick only.
     Laser,
     /// Refuses each open chain itself (`chamfer_sketch`), with [`open_ends`].
     Chamfer,
@@ -164,18 +164,20 @@ impl AutoSides {
             self.0 = Some((name.to_owned(), sketch.data.clone()));
         }
         let (_, data) = self.0.as_ref()?;
-        Some(match data.unsure_roles().of(id)? {
-            Unsure::Inside { layer, at } => {
-                let place = Place::of(data);
-                format!(
-                    "it stands in a broken outline on layer '{layer}', at {} (drawing coordinates, {})",
-                    place.at(at),
-                    place.unit
-                )
-            }
-            Unsure::Unread(e) => format!("the drawing cannot be checked for broken outlines: {e}"),
-        })
+        unsure_role(data, id)
     }
+}
+
+/// Why the nesting of the closed chain `id` of the drawing `data` is not sure;
+/// `None` when it is.
+pub(crate) fn unsure_role(data: &SketchData, id: ChainId) -> Option<String> {
+    Some(match data.unsure_roles().of(id)? {
+        Unsure::Inside { layer, at } => {
+            let place = Place::of(data);
+            format!("it stands in a broken outline on layer '{layer}', at {} (drawing coordinates, {})", place.at(at), place.unit)
+        }
+        Unsure::Unread(e) => format!("the drawing cannot be checked for broken outlines: {e}"),
+    })
 }
 
 /// Whether an operation reads the Auto side of a chain that has no sure one.
@@ -272,11 +274,14 @@ impl Place {
                 let way_out = match (how, cut) {
                     (How::Picked, _) => "",
                     (How::Drawing, _) if left_out.is_some() => "",
-                    (How::Drawing, Cut::Laser) => " A laser profile cuts the whole drawing, so take a line that is no outline out of it.",
+                    // The rings give the laser its sides, so they are picked too.
+                    (How::Drawing, Cut::Laser) => {
+                        " If it is a slit or a line to cut or mark, pick each such run by itself, and pick the closed outlines of the part."
+                    }
                     (How::Drawing, _) => " To cut this run on its line, pick it by itself.",
                 };
                 format!(
-                    "DXF profile '{name}' has an outline on layer '{layer}' that is not closed: {} \
+                    "DXF profile '{name}' has a line or an outline on layer '{layer}' that is not closed: {} \
                      The cut would go along the line, into the part. Close the gap in the drawing.{way_out}",
                     self.gap(data, *chain, *left_out),
                 )
@@ -293,5 +298,48 @@ fn why(error: &ChainError) -> String {
         ChainError::ZeroArea => "the outline encloses no area".to_owned(),
         ChainError::DegenerateSegment { .. } => "all the pieces are shorter than the join tolerance".to_owned(),
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The stamp entry of an unsure side. A cache that was made before the entry has none, so an
+    //! operation that reads no unsure side must get none, or its good program reads Stale.
+    use super::*;
+    use crate::commands::{Command, DxfOptions, ImportDxf, SetStock};
+    use crate::operation::{seed_params, GeoSel, OpType};
+    use crate::schema::Location;
+    use crate::stock::StockShape;
+
+    #[test]
+    fn a_stated_side_has_no_entry_for_an_unsure_side() {
+        let world = crate::world::new_world();
+        SetStock::new(&world, StockShape::Box { dx: 200.0, dy: 200.0, dz: 10.0 }, Location::default()).expect("stock").apply(&world);
+        // A ring that is open at the top, and a hole in it.
+        let dxf = b"0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nARC\n8\nouter\n10\n50\n20\n50\n40\n40\n50\n100\n51\n80\n\
+                    0\nCIRCLE\n8\nholes\n10\n50\n20\n50\n40\n10\n0\nENDSEC\n0\nEOF\n";
+        ImportDxf::from_bytes(&world, None, "ring.dxf", dxf, &DxfOptions::default()).expect("dxf").apply(&world);
+        let (_, sketch) = crate::sketch::find(&world, "ring").expect("the profile");
+        let id = sketch.data.chains().closed[0].id;
+        let src = SrcRef::Selection(vec![GeoSel { entity: "ring".into(), feature: FeatureSel::SketchLayer("holes".into()) }]);
+        let row = |side| vec![ChainOverride { entity: "ring".into(), chain: id, side, reverse: false }];
+        let contour = |rows: Vec<ChainOverride>| {
+            let mut params = seed_params(OpType::Contour.ordinal());
+            if let OpParams::Contour { chain_overrides, .. } = &mut params {
+                *chain_overrides = rows;
+            }
+            params
+        };
+        for rows in [Vec::new(), row(None)] {
+            assert!(has_unsure_side(&world, &src, &contour(rows)), "the hole reads its Auto side");
+        }
+        let stated = contour(row(Some(ChainSide::Inside)));
+        assert!(!has_unsure_side(&world, &src, &stated));
+        let digest = |params: &OpParams| {
+            let mut h = DefaultHasher::new();
+            stamp_salt(&world, &src, params, &mut h);
+            h.finish()
+        };
+        assert_eq!(digest(&stated), DefaultHasher::new().finish(), "no entry at all");
     }
 }

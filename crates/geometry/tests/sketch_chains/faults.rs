@@ -134,6 +134,21 @@ fn a_run_at_one_end_is_a_lost_part_only_when_it_goes_far() {
     assert_eq!(left_out(&read(&input).1), [Some(tail)]);
 }
 
+/// One open run has a lost tail at one end, and short pieces to the next run at its other end.
+/// The fault names the pieces that hold the outline open, whatever is drawn first.
+#[test]
+fn a_run_between_two_ends_says_more_than_a_lost_tail() {
+    let tail = path(&[(0.0, 0.0), (-0.009, 0.0), (-0.018, 0.0), (-0.027, 0.0)]);
+    let bridge = path(&[(50.0, 0.0), (50.0075, 0.0025), (50.01, 0.01)]);
+    let long = vec![line("cut", 0.0, 0.0, 50.0, 0.0), line("cut", 50.01, 0.01, 50.01, 40.0)];
+    for shorts in [[tail.clone(), bridge.clone()].concat(), [bridge, tail].concat()] {
+        let (chains, faults) = read(&[shorts, long.clone()].concat());
+        let first = chains.open.iter().position(|c| c.start.x.min(c.end.x) == 0.0).unwrap();
+        let of_first = left_out(&faults)[first];
+        assert_eq!(of_first, Some(between((50.0, 0.0), (50.01, 0.01), 2)));
+    }
+}
+
 #[test]
 fn a_small_run_at_a_joint_of_a_kept_loop_is_no_fault() {
     // A bump of three pieces at the corner (100, 0): the loop closes over it.
