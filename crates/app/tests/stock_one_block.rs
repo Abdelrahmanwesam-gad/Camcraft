@@ -311,5 +311,7 @@ fn only_a_file_that_reads_otherwise_before_has_the_new_version() {
 mod doors;
 #[path = "stock_one_block/seeds_and_holds.rs"]
 mod seeds_and_holds;
+#[path = "stock_one_block/kept.rs"]
+mod kept;
 #[path = "stock_one_block/random_commands.rs"]
 mod random_commands;

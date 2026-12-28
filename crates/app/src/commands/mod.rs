@@ -359,6 +359,7 @@ pub struct History {
     identity: u64,
     saved: Option<usize>,
     revision: Revision,
+    lowered: Option<String>, // what the last command did to feeds beside it (`block_material`)
 }
 
 impl Default for History {
@@ -370,6 +371,7 @@ impl Default for History {
             saved: Some(0),
             identity: next_history_id(),
             revision: Revision::next(),
+            lowered: None,
         }
     }
 }
@@ -381,12 +383,9 @@ impl History {
         if self.saved.is_some_and(|depth| depth > self.done.len()) {
             self.saved = None;
         }
-        let command = block_material::apply(world, command);
-        self.done.push(HistoryEntry {
-            id: next_history_id(),
-            label: None,
-            command,
-        });
+        let (command, lowered) = block_material::apply(world, command);
+        self.lowered = lowered;
+        self.done.push(HistoryEntry { id: next_history_id(), label: None, command });
         self.redo.clear();
         self.bump_revision();
     }

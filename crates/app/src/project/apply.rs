@@ -1049,7 +1049,7 @@ pub(super) fn check_and_apply(world: &World, mut file: ProjectFile) -> Result<Ve
             entity.entity_view(world).set(super::fixture_keys::fixture_def(f, &dto.name, &mut notes));
         }
     }
-    crate::stock_material::settle(world, &said); crate::model_fidelity::adopt_copies(world); // #1056: a legacy model copy takes its source's flag
+    crate::stock_material::settle(world, &said); notes.extend(crate::stock_material_kept::notes(world)); crate::model_fidelity::adopt_copies(world); // #1056: a legacy model copy takes its source's flag
     crate::commands::turn_places::check_loaded(world, &followed);
     // #819: a place on a plate the file does not hold is dropped, never
     // left for the next plate of that name to pick up.

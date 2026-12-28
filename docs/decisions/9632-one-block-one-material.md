@@ -20,7 +20,7 @@ setup read its own stock, a second word for one block, and nothing kept the two 
   the operation goes to the lowest of the one that stands, the one of the tool's row
   (`reseeded_params`) and the one that keeps the feed per tooth at the new speed and with the
   edges of now, as a whole number; each step to the lower of the first two. It is in the same
-  undo step. A number that was no start value and lands on one of the new material goes one step
+  undo step, and the status line says how many operations have lower feeds. A number that was no start value and lands on one of the new material goes one step
   under it (F99 for F100), so that no later pick takes it for one.
 - **A pick keeps its law** for the operations that it reached before this change (the material
   is for their own stock, or for the document): a seed goes to the row, also up, and a typed feed
@@ -28,7 +28,9 @@ setup read its own stock, a second word for one block, and nothing kept the two 
   down.
 - **A project of before** in which such a setup ran another material opens with that material and
   posts the same program (`SetupDef::own_material`). The stock page says it, and the next pick,
-  also of the material that the page shows already, gives both one.
+  also of the material that the page shows already, gives both one. The open, each post and the
+  Issues card name such a setup that cuts, both materials and the way out
+  (`stock_material_kept`). It is a warning and no refusal: the program is the one of before.
 - **Project version 116, in two cases:** a setup has the key `block_material`. `true`: the
   material of the stock that it takes over is not the one that an older build reads for the
   setup, so that build would post another speed and must refuse the file. `false`: the setup
@@ -42,6 +44,7 @@ setup read its own stock, a second word for one block, and nothing kept the two 
 |---|---|
 | another stock source | the history, around each command |
 | a stock that is deleted, or made again | the history |
+| a setup that is deleted | the history |
 | a setup that turns, also when that moves the places of the operation | the history |
 | another order of the setups (refused where it changes the setup before one that takes over) | the history |
 | a cut in a setup between that is made, deleted, or switched off | the history |

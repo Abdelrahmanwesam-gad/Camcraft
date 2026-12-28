@@ -237,11 +237,12 @@ struct WithNumbers {
     ops: Vec<(String, Operation, Operation)>,
 }
 
-/// Apply `command`; what is returned undoes and redoes it with the numbers of the operations.
-pub(super) fn apply(world: &World, command: impl Command + 'static) -> Box<dyn Command> {
+/// Apply `command`; what is returned undoes and redoes it with the numbers of the operations. And
+/// the line on them, when some went down.
+pub(super) fn apply(world: &World, command: impl Command + 'static) -> (Box<dyn Command>, Option<String>) {
     if command.settles_feeds() {
         command.apply(world);
-        return Box::new(command);
+        return (Box::new(command), None);
     }
     let before = materials(world);
     command.apply(world);
@@ -253,7 +254,7 @@ pub(super) fn apply(world: &World, command: impl Command + 'static) -> Box<dyn C
     changed.sort();
     let command: Box<dyn Command> = Box::new(command);
     if changed.is_empty() {
-        return command;
+        return (command, None);
     }
     // Few commands get here, so only they pay for the numbers of before: back and again, as undo
     // and redo do.
@@ -275,11 +276,30 @@ pub(super) fn apply(world: &World, command: impl Command + 'static) -> Box<dyn C
         }
     }
     if ops.is_empty() {
-        return command;
+        return (command, None);
     }
+    let said = said(world, &ops);
     let command = WithNumbers { command, ops };
     command.land(world, true);
-    Box::new(command)
+    (Box::new(command), Some(said))
+}
+
+/// "3 operations: lower feeds for Mild steel"; no material where they have more than one.
+fn said(world: &World, ops: &[(String, Operation, Operation)]) -> String {
+    let mut materials: Vec<_> = ops.iter().map(|(_, _, op)| stock_material::in_force(world, op.setup.as_deref())).collect();
+    materials.dedup();
+    let of = match materials[..] {
+        [Some(m)] => format!(" for {}", m.label()),
+        _ => String::new(),
+    };
+    format!("{} operation{}: lower feeds{of}", ops.len(), if ops.len() == 1 { "" } else { "s" })
+}
+
+impl super::History {
+    /// The line on the feeds that the last command lowered beside what it is for; one time.
+    pub fn take_lowered(&mut self) -> Option<String> {
+        self.lowered.take()
+    }
 }
 
 impl WithNumbers {

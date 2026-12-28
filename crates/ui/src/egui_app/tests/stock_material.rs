@@ -110,5 +110,56 @@ fn a_pick_of_the_shown_material_joins_the_setup_and_its_block() {
     assert_eq!(reads(&harness), [Some(WorkMaterial::Brass); 2]);
 }
 
+/// Setup1 is mild steel, and Setup2 with a Face has its own brass. The tool has a row for steel.
+fn steel_and_brass(source: Option<camcraft_app::setup_stock::StockSource>) -> crate::state::State {
+    use camcraft_app::commands::{ActivateSetup, AddTool, CreateOperation, CreateSetup, SetSetupStockSource, SetStock, SetStockMaterial};
+    let mut st = crate::state::State::new();
+    let tool = camcraft_app::tools::catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").map(|(_, t)| t).expect("tool");
+    let row = camcraft_app::tool_cutting_rows::CuttingRow::plain(Some(WorkMaterial::MildSteel), 1500.0, 120.0);
+    let tool = camcraft_app::tools::Tool { rpm: 4000.0, feed: 800.0, cutting: vec![row], ..tool };
+    st.history.execute(&st.world, AddTool::new(&st.world, "T", tool).expect("tool"));
+    for (name, m) in [("Setup1", WorkMaterial::MildSteel), ("Setup2", WorkMaterial::Brass)] {
+        st.history.execute(&st.world, CreateSetup::new(&st.world, Some(name), None).expect("setup"));
+        st.history.execute(&st.world, ActivateSetup::new(&st.world, Some(name)).expect("active"));
+        st.history.execute(&st.world, SetStock::new(&st.world, StockShape::Box { dx: 80.0, dy: 80.0, dz: 40.0 }, Default::default()).expect("stock"));
+        st.history.execute(&st.world, SetStockMaterial::new(&st.world, Some(m)).expect("material"));
+    }
+    let face = (0..camcraft_app::operation::KindInfo::ALL.len()).map(camcraft_app::operation::seed_params).find(|p| matches!(p, camcraft_app::operation::OpParams::Face { .. })).expect("a Face");
+    st.history.execute(&st.world, CreateOperation::new(&st.world, "Op2", "T", camcraft_app::operation::SrcRef::Stock, face).expect("operation"));
+    if let Some(source) = source {
+        st.history.execute(&st.world, SetSetupStockSource::new(&st.world, "Setup2", source).expect("source"));
+    }
+    st.doc_version += 1;
+    st
+}
+
+/// The status line says that a command lowered feeds beside what it is for.
+#[test]
+fn the_status_line_says_that_feeds_went_down() {
+    let mut st = steel_and_brass(Some(camcraft_app::setup_stock::StockSource::FromPrevious));
+    *st.status = "Setup2: the stock".to_owned();
+    st.say_applied_edits();
+    assert_eq!(st.status.as_str(), "Setup2: the stock - 1 operation: lower feeds for Mild steel");
+    st.say_applied_edits();
+    assert_eq!(st.status.matches("lower feeds").count(), 1, "one time");
+}
+
+/// A setup that keeps the material of a project of before has a note in Issues, which stops nothing.
+#[test]
+fn a_kept_material_is_a_note_in_issues() {
+    use crate::egui_app::issues_card::rows::{self, Level};
+    let about = |st: &crate::state::State| rows::collect(st).into_iter().filter(|r| r.cause.contains("runs the speeds and feeds for Brass")).collect::<Vec<_>>();
+    let mut st = steel_and_brass(None);
+    assert!(about(&st).is_empty());
+    let mut file: serde_json::Value = serde_json::from_str(&camcraft_app::project::save_text(&st.world).expect("save")).expect("json");
+    let setup = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == "Setup2").expect("Setup2");
+    setup["setup"]["stock_source"] = serde_json::json!("from_previous");
+    camcraft_app::project::open(&st.world, &file.to_string()).expect("open");
+    st.doc_version += 1;
+    let found = about(&st);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].level == Level::Note && !found[0].say.stops && found[0].cause.contains("the stock of 'Setup1'") && found[0].cause.contains("Mild steel"), "{found:?}");
+}
+
 #[path = "chip_load_rows.rs"]
 mod chip_load_rows; // #8143: the chip pair on the operation and in the Issues card

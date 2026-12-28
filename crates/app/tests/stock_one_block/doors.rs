@@ -4,7 +4,7 @@
 
 use camcraft_app::commands::turn_places::Places;
 use camcraft_app::commands::operation::ReorderSetup;
-use camcraft_app::commands::{AlignPartToSetup, ApplyCutRecipe, ImportModel, PasteOperation, SetOperationSetup};
+use camcraft_app::commands::{AlignPartToSetup, ApplyCutRecipe, DeleteSetup, ImportModel, PasteOperation, SetOperationSetup};
 use camcraft_app::cut_recipe::CutRecipe;
 use camcraft_app::geometry::{Point3, cube};
 use camcraft_app::operation::OpParams;
@@ -259,6 +259,18 @@ fn each_door_lowers_the_feed_and_undo_gives_it_back() {
         d.h.redo(&d.w);
         assert_eq!(op(&d, name), after, "{what}: redo");
     }
+}
+
+/// Setup2, whose brass is taken over, is deleted. The block is the steel of Setup1 then.
+#[test]
+fn a_setup_that_is_deleted_lowers_the_feed_of_the_next_one() {
+    let mut d = third_takes([STEEL, BRASS], &[]);
+    let before = op(&d, "Op3");
+    assert_eq!((d.reads(3), runs(&d, "Op3")), (BRASS, (4000.0, 240.0)));
+    d.h.execute(&d.w, DeleteSetup::new(&d.w, "Setup2").expect("delete"));
+    assert_eq!((d.reads(3), runs(&d, "Op3")), (STEEL, (1500.0, 90.0)));
+    d.h.undo(&d.w);
+    assert_eq!(op(&d, "Op3"), before);
 }
 
 /// Another order of the setups. One that changes the setup before the one that takes over is
