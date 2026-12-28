@@ -18,9 +18,10 @@ use super::{OpParams, SrcRef};
 use crate::model;
 use crate::verify::{Cutter, Mode};
 
-/// The height over the tip where the lowest band wider than the cutter of
-/// `tool_name` starts. `None`: no such band, or no such tool.
-fn lowest_wide_band(world: &World, tool_name: &str) -> Option<f64> {
+/// The height over the tip where the lowest band of `tool_name` starts whose
+/// radius `which` takes against that of the cutter. `None`: no such band, or
+/// no such tool.
+fn lowest_band(world: &World, tool_name: &str, which: fn(f64, f64) -> bool) -> Option<f64> {
     let entity = model::find_by_name(world, tool_name)?;
     let tool = model::tool_of(world, &entity)?;
     if crate::tool_body::body_of(world, &entity).is_some() {
@@ -28,7 +29,7 @@ fn lowest_wide_band(world: &World, tool_name: &str) -> Option<f64> {
     }
     let cutter = Cutter::of(&tool);
     let bands = cutter.shank_bands().into_iter().chain(cutter.holder_bands());
-    bands.filter(|b| b.2 > 0.0 && b.1 > cutter.radius).map(|b| b.0).reduce(f64::min)
+    bands.filter(|b| b.2 > 0.0 && b.1 > 0.0 && which(b.1, cutter.radius)).map(|b| b.0).reduce(f64::min)
 }
 
 /// How far under the stated bottom the tip goes: the run past a through
@@ -44,8 +45,9 @@ fn run_past_bottom(params: &OpParams) -> Option<f64> {
     }
 }
 
-/// Whether this op can hold a feed that #9000 judges again.
-fn applies(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> bool {
+/// Whether a feed of this op can take a band that `which` picks ([`lowest_band`])
+/// under the top of its stock.
+pub(in crate::operation) fn enters(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams, which: fn(f64, f64) -> bool) -> bool {
     let judged = !matches!(
         params.kind().info().mode,
         Mode::Undercut | Mode::Engrave | Mode::Carve | Mode::Radial | Mode::Rotary | Mode::Revolve
@@ -53,7 +55,7 @@ fn applies(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, pa
     if !judged || matches!(params, OpParams::Drill { .. }) {
         return false;
     }
-    let Some(above) = lowest_wide_band(world, tool_name) else { return false };
+    let Some(above) = lowest_band(world, tool_name, which) else { return false };
     // A tilted op's heights are in a different frame, and a multi-axis op
     // leans: the rim of its band dips under the height it has upright.
     if params.tilt().is_some() || params.kind().info().section == super::Section::MultiAxis {
@@ -66,9 +68,9 @@ fn applies(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, pa
     }
 }
 
-/// Write the salt into `h` where [`applies`] holds.
+/// Write the salt into `h` where a band wider than the cutter [`enters`] the stock.
 pub(in crate::operation) fn write(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams, h: &mut std::hash::DefaultHasher) {
-    if !skip_salt() && applies(world, tool_name, setup, src, params) {
+    if !skip_salt() && enters(world, tool_name, setup, src, params, |band, cutter| band > cutter) {
         h.write(b"wide-band-open-stock-9000");
     }
 }
