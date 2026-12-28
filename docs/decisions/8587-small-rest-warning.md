@@ -7,12 +7,18 @@
   It does not hold the post. The three probes of the issue (0.5 mm in the jaws
   of a chuck, 0.05 mm between the jaws of a vise, 0.8 mm of a block under the
   stock) each get their word, and each was proven silent before the fix.
-- Every length is measured from the stock's own geometry in the fixture's own
-  frame and its contact Z band, never from world AABB corners or whole-stock
-  bounds (#9489 review, Class A). The law is in `crates/app/src/seat_check_grip.rs`:
-  a vise reads the stock faces within the jaws' band; a chuck reads the stock
-  heights per jaw in a strip at the wall of the bore, and takes the smallest
-  per-jaw grip; a top reads the largest single-foot overlap.
+- Every length is read from the material inside the footprint of the foot or
+  the jaw, in the fixture's own frame and its contact Z band, never from the
+  outermost faces or the bounds of the section (#9489 review, Class A; review
+  2, the class rule: a gap or a groove inside the section is no hold). The law
+  is in `crates/app/src/seat_check_grip.rs`: a vise sums the runs of the
+  material that stands inside the jaws' band; a chuck sums, per jaw, the
+  pieces of the material that stand in the window of the jaws at the wall of
+  the bore, and takes the smallest per-jaw grip; a top reads the extents of
+  the material inside each foot and reports the largest single-foot overlap.
+  Each scan reads exact point rays on a lattice of 0.25 mm, with one sample
+  within one film at each end of the footprint, and each transition is
+  bisected to its exact end.
 - The limit is an absolute 1.0 mm, the same for all fixtures. The lower bound
   is any positive length that reaches the warning, and no positive grip
   length falls into a silent dead band (#9489 review, Class B). At a chuck a
@@ -29,6 +35,17 @@
   the small-grip warning. The warning covers uncut stock, where the section is
   exact, for every length from one film to 1.0 mm. A cut world cannot state a
   finer limit without a finer grid.
+- **Named limit (review 2).** A scan reads the material on its lattice: a run
+  of material narrower than one 0.25 mm step that does not touch an end of the
+  footprint is not read, and material that stands in a slice thinner than one
+  eighth of the foot, away from its ends, is not read. Where an exact point
+  ray cannot be read, a chuck falls back to the older heights read, and the
+  scans of a vise and a top read no material. Each of these states nothing
+  rather than a wrong length.
+- A plate that stands on its edge, fully under the stock, can report its own
+  thickness as the length that is still on its top (the NIT of #9489 review
+  2): the number is then a dimension of the plate, not a rest of the stock.
+  Kept: the warning is useful where it stands, and the setup shows the plate.
 - A stop that keeps 1.5 mm of the block under it stays silent: the existing
   tests of that case name their own state, and 1.0 mm keeps them true. The
   warning is for a grip the document does not otherwise speak about.
@@ -39,7 +56,10 @@
   lies wholly within the stock across reports the overlap along; a stock that
   lies wholly within a foot along reports the overlap across; else the
   smaller of the two (#9489 review, SHOULD-FIX 1). A tilted or lower top keeps
-  its own line: one word, one cause.
+  its own line: one word, one cause. Two blocks at one height: the small one
+  says nothing when the other carries more than the small limit (#9489 review
+  2, SHOULD-FIX 2): where another block carries the part well, the small
+  overlap of one block is a fact of the setup.
 - A small grip is said even where the user's word holds the post back
   (#9489 review, SHOULD-FIX 3): the jaws still touch the stock, so the chuck
   says its length at the tail of its own findings, after the word.

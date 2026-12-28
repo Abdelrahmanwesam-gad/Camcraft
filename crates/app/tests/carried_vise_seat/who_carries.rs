@@ -9,6 +9,8 @@ use super::*;
 mod alone;
 #[path = "dovetail.rs"]
 mod dovetail;
+#[path = "grip_material.rs"]
+mod grip_material;
 #[path = "law.rs"]
 mod law;
 #[path = "once.rs"]

@@ -1,7 +1,9 @@
 //! The small grip of #8587: how much stock a fixture still holds, read from the
-//! stock's own geometry in the fixture's own frame and its contact Z band (#9489
-//! review, Class A). Provenance: our own design over the faces and heights of
-//! `held_stock`, with the fixture figures of `accessory::chuck` and `vise_grip`.
+//! material inside the footprint of the foot or the jaw, in the fixture's own frame
+//! and its contact Z band (#9489 review, Class A; review 2, the class rule: never
+//! from the outermost faces of the section). Provenance: our own design over the
+//! faces and heights of `held_stock` and the exact point reads of its history,
+//! with the fixture figures of `accessory::chuck` and `vise_grip`.
 
 use super::{Finding, Level, Scene, finding};
 use crate::accessory::{Accessory, chuck};
@@ -14,6 +16,9 @@ use crate::vise_grip::around;
 pub(super) const SMALL_GRIP: f64 = 1.0;
 /// The kind of a grip too small to hold the part.
 pub(super) const GRIP_SMALL: &str = "fixture_grip_small";
+/// The step of the scan, mm: a run of covered material at least this wide holds a
+/// sample of the lattice, so no run is missed (#9489 review 2).
+const STEP: f64 = 0.25;
 
 /// #8587: the warning for a small grip. `left` mm of the stock is still `in_the`
 /// it; it is said when `left` is positive and at most [`SMALL_GRIP`], so that no
@@ -24,18 +29,139 @@ pub(super) fn small(s: &Scene, fixture: &str, left: f64, in_the: &str) -> Option
     })
 }
 
+/// #8587 review 2, SHOULD-FIX 2: the small grips of several tops at once. A top
+/// says its length only when no other top at the same height carries more than the
+/// small limit: where another top carries the part well, the small overlap of one
+/// top is a fact of the setup, not a grip that is about to fail.
+pub(super) fn small_among(s: &Scene, reads: &[(f64, &str, f64)], in_the: &str) -> Vec<Finding> {
+    let carried_elsewhere = |z: f64, name: &str| {
+        reads.iter().any(|&(z2, n2, l2)| (z - z2).abs() <= s.held.tol && n2 != name && l2 > SMALL_GRIP)
+    };
+    reads
+        .iter()
+        .filter(|&&(z, name, _)| !carried_elsewhere(z, name))
+        .filter_map(|&(_, name, left)| small(s, name, left, in_the))
+        .collect()
+}
+
 /// The frame turned a quarter from `plan`: its along is `plan`'s across, and its
 /// across is `plan`'s along run the other way.
 fn turned_of(plan: &Plan) -> Option<Plan> {
     Plan::through(plan.world(0.0, 0.0), plan.world(0.0, 1.0))
 }
 
-/// The length of the stock between the jaws of the frame `plan` at the heights
-/// `z`: the stock's extent along `plan` where it stands within the jaws' across
-/// band, read from the stock's own faces (#9489 review, Class A).
-pub(super) fn jaw_span(s: &Scene, plan: &Plan, z: Range, across: Range) -> Option<Range> {
-    let on = s.held.faces(&turned_of(plan)?, z, across).ok()??;
-    Some((-on.1, -on.0))
+/// Does the stock stand in the Z band `band` at the local point (u, v) of `plan`?
+/// One exact point ray into the stock's own history (#9489 review 2, the class
+/// rule): a read that cannot be made says no material.
+fn stands_at(s: &Scene, plan: &Plan, u: f64, v: f64, band: Range) -> bool {
+    let (x, y) = plan.world(u, v);
+    let Ok(spans) = s.held.body().continuous_spans_at(x, y) else {
+        return false;
+    };
+    spans
+        .iter()
+        .any(|&(lo, hi)| hi.min(band.1) - lo.max(band.0) > TOL)
+}
+
+/// The across positions a scan reads: the ends within one film, and the eighths.
+/// The ends catch a thin slice at the edge of the footprint (#9489 review 2:
+/// a rail, a tube wall, the sliver of a moved block).
+fn across_samples(across: Range) -> Vec<f64> {
+    let (lo, hi) = across;
+    let w = hi - lo;
+    let mut vs: Vec<f64> = (0..=8).map(|k| lo + w * f64::from(k) / 8.0).collect();
+    vs[0] = lo + TOL / 2.0;
+    vs[8] = hi - TOL / 2.0;
+    vs.sort_by(f64::total_cmp);
+    vs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    vs
+}
+
+/// The along positions a scan reads: the lattice of [`STEP`] from the low end,
+/// and the two ends within one film of the range.
+fn along_samples(range: Range) -> Vec<f64> {
+    let mut us = vec![range.0 + TOL / 2.0];
+    let mut u = range.0;
+    while u < range.1 - TOL / 2.0 {
+        us.push(u);
+        u += STEP;
+    }
+    us.push(range.1 - TOL / 2.0);
+    us.sort_by(f64::total_cmp);
+    us.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    us
+}
+
+/// The exact end of the covered material between two samples that disagree:
+/// 40 halvings of the gap, as `held_stock_faces::Ray` does (#9489 review 2).
+fn edge(s: &Scene, plan: &Plan, band: Range, vs: &[f64], from: f64, to: f64) -> f64 {
+    let covered = |u: f64| vs.iter().any(|&v| stands_at(s, plan, u, v, band));
+    let (mut a, mut b) = (from, to);
+    let first = covered(a);
+    for _ in 0..40 {
+        let m = 0.5 * (a + b);
+        if covered(m) == first {
+            a = m;
+        } else {
+            b = m;
+        }
+    }
+    a
+}
+
+/// The runs of the stock that stands in the band `band`, along the range `range`
+/// of `plan`, over the across band `across`. A run that touches an end of the
+/// range reaches that end. Each transition is read exactly by bisection
+/// (#9489 review 2, the class rule).
+fn runs(s: &Scene, plan: &Plan, band: Range, range: Range, across: Range) -> Vec<(f64, f64)> {
+    let vs = across_samples(across);
+    let us = along_samples(range);
+    let flags: Vec<bool> = us
+        .iter()
+        .map(|&u| vs.iter().any(|&v| stands_at(s, plan, u, v, band)))
+        .collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < flags.len() {
+        if !flags[i] {
+            i += 1;
+            continue;
+        }
+        let i0 = i;
+        while i < flags.len() && flags[i] {
+            i += 1;
+        }
+        let lo = if i0 == 0 {
+            range.0
+        } else {
+            edge(s, plan, band, &vs, us[i0 - 1], us[i0])
+        };
+        let hi = if i == flags.len() {
+            range.1
+        } else {
+            edge(s, plan, band, &vs, us[i - 1], us[i])
+        };
+        out.push((lo, hi));
+    }
+    out
+}
+
+/// The extent of the runs: from the first start to the last end, 0 when none.
+fn extent(runs: &[(f64, f64)]) -> f64 {
+    match (runs.first(), runs.last()) {
+        (Some(first), Some(last)) => last.1 - first.0,
+        _ => 0.0,
+    }
+}
+
+/// The length of the stock between the jaws of the frame `plan`: the sum of the
+/// runs of the stock that stands within the jaws' across band `across`, along the
+/// range `along` of the frame, in the Z band `z` (#9489 review 2, BLOCKER 2): a
+/// gap between the runs is no hold, so the runs are summed, not taken from the
+/// outermost faces of the section.
+pub(super) fn jaw_span(s: &Scene, plan: &Plan, z: Range, along: Range, across: Range) -> Option<f64> {
+    let runs = runs(s, plan, z, along, across);
+    (!runs.is_empty()).then(|| runs.iter().map(|r| r.1 - r.0).sum())
 }
 
 /// The stock's extent along and across `plan` at the contact band around `z`,
@@ -48,16 +174,32 @@ pub(super) fn spans_at(s: &Scene, plan: &Plan, z: f64) -> Option<(Range, Range)>
 }
 
 /// How much of the piece still lies on the feet of a top at the height `top_z`,
-/// mm: the largest overlap of one foot, read from the stock's own faces in the
-/// band of the contact. A foot that lies wholly within the stock across reports
-/// the overlap along; a stock that lies wholly within a foot along reports the
+/// mm: the largest overlap of one foot, read from the material inside each foot
+/// in the band of the contact (#9489 review 2, BLOCKER 1): the extents of the
+/// covered material along and across the foot, then the branch of the older read
+/// on those extents. A foot that lies wholly within the stock across reports the
+/// overlap along; a stock that lies wholly within a foot along reports the
 /// overlap across; else the smaller of the two (#9489 review, SHOULD-FIX 1).
 pub(super) fn on_feet(s: &Scene, plan: &Plan, top_z: f64, feet: &[Foot]) -> f64 {
-    let Some((su, sv)) = spans_at(s, plan, top_z) else { return 0.0 };
-    let touch = |stock: Range, foot: Range| (stock.1.min(foot.1) - stock.0.max(foot.0)).max(0.0);
+    let Some((su, _)) = spans_at(s, plan, top_z) else {
+        return 0.0;
+    };
+    let Some(turned) = turned_of(plan) else {
+        return 0.0;
+    };
+    let band = (top_z - s.held.tol, top_z + s.held.tol + 4.0 * TOL);
     feet.iter()
         .map(|f| {
-            let (ou, ov) = (touch(su, f.0), touch(sv, f.1));
+            // The across scan runs in the frame turned a quarter: its along is
+            // this plan's across, and its across is this plan's along the other
+            // way. The foot then reads (f.1, -f.0) in that frame, and the runs
+            // it finds lie along the foot's own across (#9489 review 2: both
+            // extents read the material inside the foot in their own
+            // direction).
+            let (ou, ov) = (
+                extent(&runs(s, plan, band, f.0, f.1)),
+                extent(&runs(s, &turned, band, f.1, (-f.0.1, -f.0.0))),
+            );
             if ov >= f.1.1 - f.1.0 - s.held.tol {
                 ou
             } else if ou >= su.1 - su.0 - s.held.tol {
@@ -70,8 +212,11 @@ pub(super) fn on_feet(s: &Scene, plan: &Plan, top_z: f64, feet: &[Foot]) -> f64 
 }
 
 /// The length of the stock still in the jaws of chuck `a` at `at`, over the
-/// heights from `low` up: the smallest of the per-jaw grips, each read from the
-/// stock's own heights in a strip at the wall of the bore (#9489 review, Class A).
+/// heights from `low` up: the smallest of the per-jaw grips. Each grip is the
+/// sum of the pieces of the stock that stand in the window of the jaws at the
+/// wall of the bore, read by one exact point ray (#9489 review 2, SHOULD-FIX 1):
+/// a groove between the pieces is no hold. Where the ray cannot be read, the
+/// older heights read stands.
 pub(super) fn chuck_span(s: &Scene, a: &Accessory, at: &Location, low: f64) -> Option<f64> {
     let deep = chuck::hold_length(a)?;
     let own = Plan::of(at)?;
@@ -88,12 +233,22 @@ pub(super) fn chuck_span(s: &Scene, a: &Accessory, at: &Location, low: f64) -> O
     // wall of the bore: a narrow jaw still reads the stock where its band
     // meets the wall.
     let strip = (r - super::other::flats_of(a) - s.held.tol, r + s.held.tol);
+    let ray = 0.5 * (strip.0 + strip.1);
     let grips = (0..jaws).filter_map(|k| {
         let (sin, cos) = (std::f64::consts::TAU * f64::from(k) / f64::from(jaws)).sin_cos();
-        // The frame that has this jaw on its far side.
-        let plan = Plan::through(own.world(0.0, 0.0), own.world(sin, -cos))?;
-        let span = s.held.heights(&plan, (strip, around(0.0, wide)))?;
-        let grip = span.1.min(low + deep) - span.0.max(low);
+        let (x, y) = own.world(ray * sin, -ray * cos);
+        let grip = if let Ok(spans) = s.held.body().continuous_spans_at(x, y) {
+            spans
+                .iter()
+                .map(|&(lo, hi)| (hi.min(low + deep) - lo.max(low)).max(0.0))
+                .sum::<f64>()
+        } else {
+            // No exact read: the frame that has this jaw on its far side, and
+            // the oldest read of the strip.
+            let plan = Plan::through(own.world(0.0, 0.0), own.world(sin, -cos))?;
+            let span = s.held.heights(&plan, (strip, around(0.0, wide)))?;
+            span.1.min(low + deep) - span.0.max(low)
+        };
         (grip > 0.0).then_some(grip)
     });
     grips.reduce(f64::min)

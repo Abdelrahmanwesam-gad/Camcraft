@@ -244,8 +244,14 @@ pub(super) fn judge(s: &Scene, holders: &[&Steel], said: &[String]) -> Vec<Findi
         });
         // #8587: a top that carries the part on a small overlap says its length; a
         // holder carries the part first, so the overlap says nothing then (#9489).
-        let small = holders.is_empty().then(|| c.tops.iter().filter(|(_, gap)| (*gap).abs() <= s.held.tol)
-            .filter_map(|(t, _)| top_of(t).and_then(|top| super::grip::small(s, &t.name, on_its_top(s, &top), "on it")))).into_iter().flatten();
+        // Review 2, SHOULD-FIX 2: a top is hushed when another top at the same
+        // height carries more than the small limit.
+        let small = holders.is_empty().then(|| {
+            let reads: Vec<(f64, &str, f64)> = c.tops.iter().filter(|(_, gap)| (*gap).abs() <= s.held.tol)
+                .filter_map(|(t, _)| top_of(t).map(|top| (top.z, t.name.as_str(), on_its_top(s, &top))))
+                .collect();
+            super::grip::small_among(s, &reads, "on it")
+        }).into_iter().flatten();
         let line = small.chain(sunk).chain(on_a_line(s, &c, holders)).collect::<Vec<_>>();
         if low.is_empty() {
             return line;
