@@ -33,7 +33,7 @@ fn options(units: &str, mode: &str) -> Value {
 
 /// A cut (a line, an arc or a drill cycle) at `feed` mm/min and `rpm`.
 fn post(name: &str, opts: &Value, what: &str, rpm: f64, feed: f64) -> engine::PostOutput {
-    let mv = |kind, x, z, feed, center| Record::Move(MoveRec { kind, x, y: 0.0, z, feed, center, ccw: false, plane: ArcPlane::Xz, abc: None });
+    let mv = |kind, x, z, feed, center| Record::Move(MoveRec { kind, x, y: 0.0, z, feed, center, ccw: center.is_some(), plane: ArcPlane::Xz, abc: None });
     let mut stream = vec![
         Record::Param { name: "OperationName".into(), value: json!("CUT") },
         Record::Param { name: "SpindleSpeed".into(), value: json!(rpm) },
