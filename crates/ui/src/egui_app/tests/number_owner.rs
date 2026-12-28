@@ -84,12 +84,17 @@ fn type_in(h: &mut H, label: &str, window: bool) {
 /// user goes on: the number is on no field and `owner` is named.
 fn never_lands(h: &mut H, label: &str, window: bool, owner: &str, way: &str, go: Go) {
     type_in(h, label, window);
+    // A page that has registered its field (`typed_first`) takes the number
+    // before the door runs: it lands where it was typed, in a step of its own.
+    let waits = h.state().state.op_page.typing_here;
+    let steps = h.state().state.history.done_len();
     go(h);
     h.run_steps(4);
     // An operation page takes the number before it is left (`op_draft`): it
     // lands where it was typed. Each other page says that it was dropped.
     let said = [format!("{owner}: {LEFT}"), format!("{owner}: 1 edit applied")];
-    assert!(said.iter().any(|w| status(h).contains(w)), "{way}, {label}: {}", status(h));
+    let landed = waits && h.state().state.history.done_len() > steps;
+    assert!(landed || said.iter().any(|w| status(h).contains(w)), "{way}, {label}: {}", status(h));
     press(h, egui::pos2(3.0, 1397.0));
     let on: Vec<_> = fields(h, window).into_iter().filter(|(.., v)| v.contains(TYPED)).collect();
     assert!(on.is_empty(), "{way}, {label}: the number is on {on:?}");
@@ -163,6 +168,8 @@ fn setups() -> H {
 
 fn setup_two(h: &mut H) {
     command(h, CommandKind::ActivateSetup(Some("Setup2".into())));
+    // A number that is typed on the page ends first: the command runs after it.
+    h.run_steps(6);
     assert_eq!(setup::active(&h.state().state.world).as_deref(), Some("Setup2"));
 }
 
