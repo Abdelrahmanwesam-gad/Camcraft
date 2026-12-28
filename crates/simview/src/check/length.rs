@@ -78,6 +78,9 @@ fn comp_of(s: &Section) -> Option<(u32, Comp)> {
 
 /// The NC lines of `s` that send the tool to a Z of the program: the line has a Z word or the Z
 /// slide moves, and the end is not a place of the gauge line, which needs no compensation.
+/// The two ends of a move are sufficient for an arc in a vertical plane (`G18`, `G19`) also.
+/// The reader splits such an arc at the top and at the bottom of its circle
+/// (`PathBuilder::push_arc_in`), and each piece has the line of the block.
 fn z_lines(s: &Section) -> impl Iterator<Item = usize> + '_ {
     s.moves.iter().zip(&s.gauge).zip(&s.z_word).zip(&s.lines).filter_map(|(((mv, gauge), word), line)| {
         // At an A index the moves are in the part frame, where Z is not the Z of the slide.

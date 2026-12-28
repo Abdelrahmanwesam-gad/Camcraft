@@ -111,6 +111,36 @@ fn a_move_along_x_and_y_before_the_g43_block_is_not_named() {
 }
 
 #[test]
+fn an_arc_in_a_vertical_plane_moves_the_z_slide_with_no_z_word() {
+    // The tool is at X0 Y0 Z10. The two ends of each arc have one Z and its block has no Z
+    // word, and the Z slide moves between them. `comp` is `G49` on a line of its own, or nothing.
+    let arc = |comp: &str, block: &str| named(&format!("T1 M6\nG43 H1\nG0 X0. Y0. Z10.\n{comp}{block}\nG17\n"));
+    for block in [
+        // A half circle in each plane and in each direction.
+        "G18 G2 X10. I5. K0. F100.",
+        "G18 G3 X10. I5. K0. F100.",
+        "G19 G2 Y10. J5. K0. F100.",
+        "G19 G3 Y10. J5. K0. F100.",
+        // A full circle from its side, from its top and from its bottom.
+        "G18 G2 I5. K0. F100.",
+        "G19 G2 J5. K0. F100.",
+        "G18 G2 I0. K-5. F100.",
+        "G19 G3 J0. K5. F100.",
+        // An arc with an R word, and a chord the short way and the long way.
+        "G18 G2 X10. R5. F100.",
+        "G19 G3 Y10. R5. F100.",
+        "G18 G2 X6. I3. K-4. F100.",
+        "G18 G3 X6. I3. K-4. F100.",
+    ] {
+        assert_eq!(arc("G49\n", block), [off("line 7", 1)], "{block}");
+        // With the H of the tool active the arc is not named.
+        assert_eq!(arc("", block), [] as [&str; 0], "{block}");
+    }
+    // An arc in the XY plane with no Z word does not move the Z slide.
+    assert_eq!(arc("G49\n", "G17 G2 X10. I5. J0. F100."), [] as [&str; 0]);
+}
+
+#[test]
 fn g49_and_h0_turn_the_compensation_off() {
     // Lines 5 and 6 have H1. `G49` on line 7 ends it for lines 8 and 9.
     assert_eq!(named("T1 M6\nG43 H1\nG0 X0. Y0. Z10.\nG1 Z-2. F300.\nG49\nG0 Z10.\nG0 Z30.\n"), [off("lines 8-9", 1)]);
