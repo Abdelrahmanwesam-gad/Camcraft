@@ -5,6 +5,9 @@
 //! rapid, up to 0.2 mm in the cusps, had no finding, and the job posted. The drill, its
 //! shank and its holder have one diameter, so the cutter alone is in question.
 //!
+//! Two more jobs were safe but did not end in a useful time (#9408, review): a side that
+//! a 2D Adaptive with a corner radius cut, and cusps in a stock from a model.
+//!
 //! Provenance: the job of the issue, our own synthetic fixture; no vendor material.
 //!
 //! Gate map (#9392): covers app::rest (cut_side, round_rim), camcraft_sim::stock_sim
@@ -12,11 +15,12 @@
 //! Lane shape: all tests here run in seconds.
 
 use camcraft_app::commands::{
-    ActivateSetup, AddTool, AlignPartToSetup, CreateOperation, CreateSetup, GenerateOperation, History, ImportModel, SetStock,
+    ActivateSetup, AddTool, AlignPartToSetup, CreateOperation, CreateSetup, EditOperationParams, GenerateOperation, History, ImportModel, SetStock, SetStockSourceOnly,
 };
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Point3, cube};
-use camcraft_app::operation::{Height, OpParams, SrcRef};
+use camcraft_app::machining2d::AdaptiveMethod;
+use camcraft_app::operation::{self, AreaControls, Height, OpParams, OpType, SrcRef};
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::{Tool, ToolKind};
 use camcraft_app::verify::Warning;
@@ -27,6 +31,65 @@ use super::low_hop_beside_9001::{catalog_tool, drill, long_mill, slot};
 
 /// The width of the plate, across the slots.
 const WIDE: f64 = 24.0;
+
+/// A stock, and what Setup1 cuts from it with one tool. Setup2 stands it on its edge.
+fn on_edge(stock: StockShape, mill: Tool, cuts: Vec<OpParams>) -> (World, History) {
+    let w = camcraft_app::world::new_world();
+    let mut h = History::default();
+    h.execute(&w, CreateSetup::new(&w, Some("Setup1"), None).expect("Setup1"));
+    let from_model = matches!(stock, StockShape::FromModel { .. });
+    if from_model {
+        h.execute(&w, ImportModel::from_mesh("blank", cube(Point3::new(-0.5 * WIDE, -40.0, 0.0), Point3::new(0.5 * WIDE, 40.0, 30.0))));
+    }
+    h.execute(&w, SetStock::new(&w, stock, Default::default()).expect("stock"));
+    if from_model {
+        h.execute(&w, SetStockSourceOnly::new(&w, true).expect("a raw stock"));
+    }
+    let thin = Tool { diameter: 12.0, flute_len: 50.0, shank_d: 12.0, shank_len: 30.0, holder_d: 12.0, holder_len: 25.0, ..catalog_tool("DR-0600") };
+    for (name, tool) in [("Drill", thin), ("Mill", mill)] {
+        h.execute(&w, AddTool::new(&w, name, tool).expect("tool"));
+    }
+    h.execute(&w, ImportModel::from_mesh("part", cube(Point3::new(-10.0, -20.0, 0.0), Point3::new(10.0, 20.0, 6.0))));
+    for (i, p) in cuts.into_iter().enumerate() {
+        let name = format!("Cut{i}");
+        let past = matches!(p, OpParams::Adaptive2D { .. });
+        h.execute(&w, CreateOperation::new(&w, &name, "Mill", SrcRef::Stock, p.clone()).expect("cut"));
+        if past {
+            // Past the stock on each side: no corner of it stays.
+            let area = AreaControls { extension: 8.0, ..Default::default() };
+            h.execute(&w, EditOperationParams::with_area(&w, &name, p, area).expect("area"));
+        }
+        h.execute(&w, GenerateOperation::new(&w, &name).expect("cut path"));
+    }
+    h.execute(&w, CreateSetup::new(&w, Some("Setup2"), Some("Setup1")).expect("Setup2"));
+    h.execute(&w, AlignPartToSetup::angles(&w, "Setup2", [90.0, 0.0, 0.0]).expect("turn"));
+    h.execute(&w, ActivateSetup::new(&w, Some("Setup2")).expect("activate"));
+    (w, h)
+}
+
+/// Each hop of `in_it` mm in the side is held, and each one of `clear` posts. `top`: the
+/// height of that side in Setup1, and `middle` the height that the turn is about.
+fn hops((w, mut h): (World, History), (top, middle): (f64, f64), in_it: &[f64], clear: &[f64], job: &str) {
+    // The clear ones first: a finding of one operation holds the post of all.
+    for (n, deep) in clear.iter().map(|c| -c).chain(in_it.iter().copied()).enumerate() {
+        let out = top - middle + 6.0 - deep;
+        let mut params = drill(0.0, 12.0, 6.0);
+        let OpParams::Drill { holes, clearance_z, .. } = &mut params else { panic!("a drill") };
+        *clearance_z = Height::fixed(60.0);
+        for (hole, t) in holes.iter_mut().zip([-30.0, 30.0]) {
+            hole.xy = Point2::new(t, -out);
+        }
+        let name = format!("Drill{n}");
+        h.execute(&w, CreateOperation::new(&w, &name, "Drill", SrcRef::Entity("part".into()), params).expect("drill"));
+        h.execute(&w, GenerateOperation::new(&w, &name).expect("drill path"));
+        let tp = model::toolpath_of(&w, &model::find_by_name(&w, &name).expect("op")).expect("path");
+        let named = tp.warnings.iter().any(|w| matches!(w, Warning::RapidInStock { .. }));
+        let post = posting::post_setup_unwritten(&w).map(|_| ()).map_err(|e| format!("{e:?}"));
+        let what = format!("{job}, top Z{top}: {deep} mm in: {:?}, {post:?}", tp.warnings);
+        assert_eq!(named, deep > 0.0, "{what}");
+        assert_eq!(post.is_err(), deep > 0.0, "{what}");
+    }
+}
 
 /// Slots along Y with a ball of 12 mm, one beside the other over the whole plate.
 struct Cusps {
@@ -39,58 +102,26 @@ struct Cusps {
 }
 
 impl Cusps {
-    /// The plate on its edge in Setup2.
-    fn world(&self) -> (World, History) {
-        let w = camcraft_app::world::new_world();
-        let mut h = History::default();
-        let d = 12.0;
+    fn row_in(&self, stock: StockShape, in_it: &[f64], clear: &[f64]) {
         let sag = 6.0 - (36.0 - self.step * self.step / 4.0).sqrt();
-        h.execute(&w, CreateSetup::new(&w, Some("Setup1"), None).expect("Setup1"));
-        h.execute(&w, SetStock::new(&w, StockShape::Box { dx: WIDE, dy: 80.0, dz: 30.0 }, Default::default()).expect("stock"));
-        let thin = Tool { diameter: d, flute_len: 50.0, shank_d: d, shank_len: 30.0, holder_d: d, holder_len: 25.0, ..catalog_tool("DR-0600") };
-        let ball = Tool { kind: ToolKind::BallNose, diameter: d, corner_r: 6.0, shank_d: d, ..long_mill() };
-        for (name, tool) in [("Drill", thin), ("Ball", ball)] {
-            h.execute(&w, AddTool::new(&w, name, tool).expect("tool"));
-        }
-        h.execute(&w, ImportModel::from_mesh("part", cube(Point3::new(-10.0, -20.0, 0.0), Point3::new(10.0, 20.0, 6.0))));
-        for i in 0..=((36.0 / self.step) as i32) {
+        let ball = Tool { kind: ToolKind::BallNose, diameter: 12.0, corner_r: 6.0, shank_d: 12.0, ..long_mill() };
+        let cut = |i: i32| {
             let at = -18.0 + self.shift + self.step * f64::from(i);
-            let mut p = slot(at, d);
+            let mut p = slot(at, 12.0);
             let OpParams::Slot { a, b, top_z, bottom_z, floor_radius, .. } = &mut p else { panic!("a slot") };
             (*a, *b, *floor_radius) = (Point2::new(at, -55.0), Point2::new(at, 55.0), 6.0);
             (*top_z, *bottom_z) = (Height::fixed(30.0), Height::fixed(self.top - sag));
-            let name = format!("Cut{i}");
-            h.execute(&w, CreateOperation::new(&w, &name, "Ball", SrcRef::Stock, p).expect("cut"));
-            h.execute(&w, GenerateOperation::new(&w, &name).expect("cut path"));
-        }
-        h.execute(&w, CreateSetup::new(&w, Some("Setup2"), Some("Setup1")).expect("Setup2"));
-        h.execute(&w, AlignPartToSetup::angles(&w, "Setup2", [90.0, 0.0, 0.0]).expect("turn"));
-        h.execute(&w, ActivateSetup::new(&w, Some("Setup2")).expect("activate"));
-        (w, h)
+            p
+        };
+        let cuts = (0..=((36.0 / self.step) as i32)).map(cut).collect();
+        // The part alone has its middle at Z3; the model of the stock has it at Z15.
+        let middle = if matches!(stock, StockShape::FromModel { .. }) { 15.0 } else { 3.0 };
+        hops(on_edge(stock, ball, cuts), (self.top, middle), in_it, clear, &format!("step {}, shift {}", self.step, self.shift));
     }
 
     /// Each hop of `in_it` mm in the cusp tops is held, and each one of `clear` posts.
     fn row(&self, in_it: &[f64], clear: &[f64]) {
-        let (w, mut h) = self.world();
-        // The clear ones first: a finding of one operation holds the post of all.
-        for (n, deep) in clear.iter().map(|c| -c).chain(in_it.iter().copied()).enumerate() {
-            // The part turns about its centre at Z3.
-            let out = self.top - 3.0 + 6.0 - deep;
-            let mut params = drill(0.0, 12.0, 6.0);
-            let OpParams::Drill { holes, .. } = &mut params else { panic!("a drill") };
-            for (hole, t) in holes.iter_mut().zip([-30.0, 30.0]) {
-                hole.xy = Point2::new(t, -out);
-            }
-            let name = format!("Drill{n}");
-            h.execute(&w, CreateOperation::new(&w, &name, "Drill", SrcRef::Entity("part".into()), params).expect("drill"));
-            h.execute(&w, GenerateOperation::new(&w, &name).expect("drill path"));
-            let tp = model::toolpath_of(&w, &model::find_by_name(&w, &name).expect("op")).expect("path");
-            let named = tp.warnings.iter().any(|w| matches!(w, Warning::RapidInStock { .. }));
-            let post = posting::post_setup_unwritten(&w).map(|_| ()).map_err(|e| format!("{e:?}"));
-            let what = format!("step {}, shift {}, top Z{}: {deep} mm in: {:?}, {post:?}", self.step, self.shift, self.top, tp.warnings);
-            assert_eq!(named, deep > 0.0, "{what}");
-            assert_eq!(post.is_err(), deep > 0.0, "{what}");
-        }
+        self.row_in(StockShape::Box { dx: WIDE, dy: 80.0, dz: 30.0 }, in_it, clear);
     }
 }
 
@@ -117,4 +148,29 @@ fn the_cusps_are_held_at_each_height() {
 #[test]
 fn close_cusps_are_held() {
     Cusps { step: 1.5, shift: 0.625, top: 28.0 }.row(&[0.02], &[0.05]);
+}
+
+/// The job of the review of #9408: a 2D Adaptive with a corner radius of 1 mm cuts the top
+/// of the stock in hundreds of short and round moves, with ridges up to Z28.08 between them
+/// (read on a grid of 0.1 mm: 28.072). Each move can leave a flank,
+/// so the side was read to the last 0.0025 mm, and Generate of the drill did not end in 12
+/// minutes. The number of reads has its own pin in `camcraft_sim` (`side_reach_tests`).
+#[test]
+fn a_side_that_an_adaptive_with_a_corner_radius_cut_is_held() {
+    let bull = Tool { kind: ToolKind::BullNose, diameter: 12.0, corner_r: 1.0, shank_d: 12.0, ..long_mill() };
+    let mut p = operation::retype_params(&slot(0.0, 12.0), OpType::Adaptive2D.ordinal());
+    let OpParams::Adaptive2D { top_z, bottom_z, stepdown, method, .. } = &mut p else { panic!("an adaptive") };
+    (*top_z, *bottom_z, *stepdown, *method) = (Height::fixed(30.0), Height::fixed(28.0), 4.0, AdaptiveMethod::Trochoidal);
+    let (w, h) = on_edge(StockShape::Box { dx: 40.0, dy: 40.0, dz: 30.0 }, bull, vec![p]);
+    let path = model::toolpath_of(&w, &model::find_by_name(&w, "Cut0").expect("op")).expect("path");
+    assert!(path.path.moves.len() > 200, "the job must have many moves: {}", path.path.moves.len());
+    // The body keeps a column past the ridges here, as in `the_cusps_are_held_at_each_height`.
+    hops((w, h), (28.08, 3.0), &[0.05], &[0.25], "adaptive");
+}
+
+/// A stock from a model: each of its faces counts as one that can have a flank.
+#[test]
+fn cusps_in_a_stock_from_a_model_are_held() {
+    let stock = StockShape::FromModel { source: "blank".into() };
+    Cusps { step: 6.0, shift: 0.625, top: 28.0 }.row_in(stock, &[0.05], &[0.05]);
 }

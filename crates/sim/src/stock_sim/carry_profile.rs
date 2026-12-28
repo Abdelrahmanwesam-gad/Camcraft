@@ -13,7 +13,7 @@ pub(super) struct Profile {
     pub(super) radius: f64,
     pub(super) cone: Option<f64>,
     pub(super) ball: bool,
-    corner: Option<f64>,
+    pub(super) corner: Option<f64>,
     pub(super) chord_tol: f64,
 }
 

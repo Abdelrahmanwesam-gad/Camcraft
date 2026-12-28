@@ -27,10 +27,18 @@ a cusp, a ridge or a slope can stand between two lines, so the box still ended u
   near. Two valleys of a cone can have the same height at the three places, with a ridge
   between them up to 0.44 mm higher. A flat tool on one level leaves no flank, and a
   straight level move leaves one only at its two ends.
-- A tool with a corner radius can leave a flank, but it also cuts level faces. Where the
-  level parts of its passes cover the blank over the full length of the rays, nothing
-  stands past them. So such a face keeps its exact place. Without this rule it was read
-  very closely: 31 seconds in place of 0.3 for a body of 24 mm in a debug build.
+- The cuts alone also limit the metal (`side_cap`, review of #9408). A cut that comes in
+  against the side leaves nothing past its own floor. The lowest of these floors is a
+  limit for each strip of the side, from straight, slanted, sloped and round passes. No
+  ray is read where that limit is not past a read that is done. The first form had this
+  for straight level passes only. A side that a 2D Adaptive with a corner radius cut was
+  then read to the last 0.0025 mm: Generate of one drill did not end in 12 minutes. The
+  same job (8,851 moves) takes 2 seconds now, in a release build.
+- The work on one side has a limit: 4,000,000 pieces of rays, where a piece beside a
+  cone, a helix or a slope with a corner radius counts 16 or 48 times, because its
+  distance is searched. The read that comes to the limit is finished. After it, no ray is
+  read. All that is open counts as metal up to the limit that the cuts give there, and up
+  to the uncut stock where they give none. So the side can only be too far out then.
 - Metal can stand further out behind a pocket or a slot. A read that started inside found
   the air of the pocket and stopped, so a wall 1.15 mm thick was missed. Where a cut is
   not open to the side, a read looks from the blank inward, in steps of half a cell and
@@ -63,8 +71,7 @@ a cusp, a ridge or a slope can stand between two lines, so the box still ended u
   has the first one.
 - About four reads for each cell of a side, and more near the tops of cusps. In a debug
   build, a body of 24 mm took 0.02 to 0.2 seconds with ball grooves and up to 2 seconds
-  with cone grooves. A limit of 20,000 reads for each side applies. After it, the places that are
-  still open count as metal.
+  with cone grooves (measured before the limit of the cuts was added).
 
 **What it does not cover.**
 
@@ -75,15 +82,17 @@ a cusp, a ridge or a slope can stand between two lines, so the box still ended u
   where its walls are edges of cuts along an axis. A rib or a tooth thinner than a third
   of a cell is not held where a turn by another angle leans the walls, or where slanted
   or round cuts cross and leave it between them.
-- A side that a tool with a corner radius cuts level in slanted or round passes only. It
-  is held, but it is read closely: slow, and up to 0.02 mm too far out on a long side.
+- A read beside a level round pass ends up to 0.004 mm past the metal. A long side with
+  ridges all over it can come to the limit of the work: a rapid that is clear can be
+  refused there.
 - A piece of metal shorter than a film (0.02 mm) along the ray, as in each other read of
   a body. Where the rays cross a sharp ridge, the side is short by 0.01 mm times the
   slope at the most.
 - Cusps with a pitch under a quarter of a cell.
 - A body without a record of its cuts: a ridge between two lines can stand past the
   half cell there.
-- The top of a face that a turn leans (#9351).
+- The top of a face that a turn leans (#9351). A turn about the vertical that is no quarter
+  turn keeps no record of the cuts either: a hop 0.1 mm in a corner posts there.
 - `Body::holding_bounds` itself. It is short at cusps in the same way. What its other
   callers do with that size was not looked at here.
 

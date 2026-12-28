@@ -46,11 +46,6 @@ impl Frame {
             && self.t.z == 0.0
     }
 
-    /// Does the object's own +Z point along the reader's axis `i`, to the side `sign`?
-    pub(super) fn open_to(&self, i: usize, sign: f64) -> bool {
-        self.q[i][2] * sign > 0.0 && self.q[i][0] == 0.0 && self.q[i][1] == 0.0
-    }
-
     pub(super) fn lattice(turn: &LatticeTurn) -> Self {
         let (m, s) = turn.linear();
         Self {

@@ -35,6 +35,13 @@ impl std::fmt::Debug for Cut {
 /// Padding on a cut's reach, mm: a column on the box's edge is read.
 const REACH_PAD: f64 = 1e-6;
 
+impl Frame {
+    /// Does the object's own +Z point along the reader's axis `i`, to the side `sign`?
+    pub(super) fn open_to(&self, i: usize, sign: f64) -> bool {
+        self.q[i][2] * sign > 0.0 && self.q[i][0] == 0.0 && self.q[i][1] == 0.0
+    }
+}
+
 impl Cut {
     /// The reach of a cut whose bounds cannot be read: every column.
     pub(super) const OPEN: [f64; 4] = [f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY];
@@ -160,6 +167,20 @@ impl Cut {
             }
         }
         out
+    }
+
+    /// What one piece of a ray costs beside this cut, as a number of pieces beside a
+    /// level one (#9408): the distance to a cone, to a helix and to a slope with a corner
+    /// radius is searched, not computed.
+    pub(super) fn price(&self) -> usize {
+        let m = &self.profile.motion;
+        let slope = m.from.z != m.to.z;
+        match &self.shape {
+            Shape::Cone(_) if slope && m.arc.is_some() => 48,
+            Shape::Cone(_) => 16,
+            Shape::Sweep(_) if slope && (m.arc.is_some() || self.profile.corner.is_some()) => 16,
+            Shape::Sweep(_) => 1,
+        }
     }
 
     fn distance(&self, p: Point3) -> (f64, f64) {
