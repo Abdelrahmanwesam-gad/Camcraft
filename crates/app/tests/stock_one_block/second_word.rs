@@ -39,10 +39,16 @@ fn takes(d: &mut Doc, setup: usize) {
     }
 }
 
-/// The program of `setup` runs steel: S1500, and no feed over the F120 of its row but the plunge.
-fn posts_steel(d: &Doc, setup: usize, what: &str) {
+/// `None`: the program of `setup` runs steel, S1500 and no feed over the F120 of its row but the
+/// plunge feed. Else what it runs.
+fn no_steel(d: &Doc, setup: usize, what: &str) -> Option<String> {
     let words = d.words(setup);
-    assert!(d.reads(setup) == STEEL && words[0] == "S1500" && words.contains(&"F120.".to_owned()) && !words.contains(&"F1200.".to_owned()), "{what}: {:?} {words:?}", d.reads(setup));
+    let steel = d.reads(setup) == STEEL && words[0] == "S1500" && words.contains(&"F120.".to_owned()) && !words.contains(&"F1200.".to_owned());
+    (!steel).then(|| format!("{what}: {:?} {words:?}", d.reads(setup)))
+}
+
+fn posts_steel(d: &Doc, setup: usize, what: &str) {
+    assert_eq!(no_steel(d, setup, what), None);
 }
 
 fn new_setup_three(d: &mut Doc) {
@@ -51,31 +57,33 @@ fn new_setup_three(d: &mut Doc) {
     d.face(3);
 }
 
+/// The rows of the review, each one read, also after one that is wrong.
 #[test]
 fn the_old_word_does_not_come_back_at_the_next_step() {
+    let mut wrong = Vec::new();
     for active in [1, 2] {
+        let row = |what: &str| format!("steel picked in Setup{active}, {what}");
         let mut d = job(active);
-        posts_steel(&d, 2, "the pick");
+        wrong.extend(no_steel(&d, 2, &row("no next step")));
         let before = project::save_text(&d.w).expect("save");
         d.h.execute(&d.w, DeleteSetup::new(&d.w, "Setup1").expect("delete"));
-        posts_steel(&d, 2, "A: the first setup is deleted");
+        wrong.extend(no_steel(&d, 2, &row("A: Setup1 is deleted")));
         d.h.undo(&d.w);
         assert_eq!(project::save_text(&d.w).expect("save"), before);
         d.source(2, StockSource::Own);
-        posts_steel(&d, 2, "B: Setup2 goes to its own stock");
-        // The undo of the pick gives each stock its own word back.
-        d.h.undo(&d.w);
-        while d.reads(1) == STEEL {
-            d.h.undo(&d.w);
-        }
-        let own = |s: &str| setup::stock_entity(&d.w, Some(s)).and_then(|e| stock_material::of_entity(&d.w, &e));
-        assert_eq!((own("Setup1"), own("Setup2")), (BRASS, BRASS));
+        wrong.extend(no_steel(&d, 2, &row("B: Setup2 goes to its own stock")));
         let mut d = job(active);
         new_setup_three(&mut d);
-        posts_steel(&d, 3, "C and D: a new setup with the datum of Setup2");
+        wrong.extend(no_steel(&d, 3, &row("C or D: a new Setup3 with the datum of Setup2")));
         takes(&mut d, 3);
-        posts_steel(&d, 3, "it takes the stock over");
+        wrong.extend(no_steel(&d, 3, &row("the new Setup3 takes the stock over")));
+        // The undo of the pick gives each stock its own word back.
+        let mut d = job(active);
+        d.h.undo(&d.w);
+        let own = |s: &str| setup::stock_entity(&d.w, Some(s)).and_then(|e| stock_material::of_entity(&d.w, &e));
+        assert_eq!((own("Setup1"), own("Setup2")), (BRASS, BRASS));
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// A copy of the datum is the piece that the setup cuts, also where nobody picked after the
@@ -147,6 +155,69 @@ fn a_stock_that_is_made_again_keeps_the_word_of_the_piece() {
     d.on(1);
     d.stock();
     assert_eq!((d.reads(1), d.reads(2)), (BRASS, BRASS));
+}
+
+/// A delete that was undone does not count: the word is the last pick for the piece. Undo through
+/// all of it gives the first project, byte for byte.
+#[test]
+fn a_delete_that_was_undone_does_not_give_an_old_word() {
+    let mut d = job(1);
+    d.on(1);
+    let first = project::save_text(&d.w).expect("save");
+    let make = |d: &mut Doc| {
+        d.delete_stock(1);
+        d.stock();
+    };
+    d.delete_stock(1);
+    assert!(d.h.undo(&d.w));
+    let mut steps = 0;
+    for m in [BRASS, Some(WorkMaterial::Stainless304), STEEL] {
+        d.h.execute(&d.w, SetStockMaterial::new(&d.w, m).expect("another material"));
+        make(&mut d);
+        assert_eq!((d.reads(1), d.reads(2)), (m, m));
+        steps += 3;
+        // Again, and the pick between is taken back.
+        d.delete_stock(1);
+        assert!(d.h.undo(&d.w));
+    }
+    // The pick says "none": the new block has none either.
+    d.h.execute(&d.w, SetStockMaterial::new(&d.w, None).expect("no material"));
+    make(&mut d);
+    assert_eq!((d.reads(1), d.reads(2)), (None, None));
+    let last = project::save_text(&d.w).expect("save");
+    for _ in 0..steps + 3 {
+        assert!(d.h.undo(&d.w));
+    }
+    assert_eq!(project::save_text(&d.w).expect("save"), first);
+    for _ in 0..steps + 3 {
+        assert!(d.h.redo(&d.w));
+    }
+    assert_eq!(project::save_text(&d.w).expect("save"), last);
+}
+
+/// The document says one material and the block was picked another one. The block is deleted and
+/// made again while Setup2 takes it over: the pick counts, in both directions.
+#[test]
+fn a_block_that_is_made_again_has_the_pick_and_not_the_document() {
+    for (document, pick, words) in [(STEEL, BRASS, ["S4000", "F1200."]), (BRASS, STEEL, ["S1500", "F120."])] {
+        let mut d = tool();
+        d.h.execute(&d.w, SetWorkMaterial::new(&d.w, document).expect("the document"));
+        d.setup(None);
+        d.on(1);
+        d.stock();
+        d.material(1, pick);
+        d.setup(Some("Setup1"));
+        takes(&mut d, 2);
+        d.on(1);
+        d.delete_stock(1);
+        d.stock();
+        for setup in [1, 2] {
+            d.on(setup);
+            d.face(setup);
+            let posted = d.words(setup);
+            assert!(d.reads(setup) == pick && words.iter().all(|w| posted.iter().any(|p| p == w)), "Setup{setup}, {pick:?}: {posted:?}");
+        }
+    }
 }
 
 /// Brass is picked last: S4000 in each setup, also where `main` still has the steel of before.
