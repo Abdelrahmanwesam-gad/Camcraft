@@ -264,6 +264,7 @@ fn stamp_full(
     super::stamp_9133::write(params, &mut h); // #9133: the bore side of a Contour under stock that only `stock_top` states
     super::stamp_7498::write(params, &mut h); // #7498: the ladder's entry descent at the plunge feed
     super::stamp_9382::write(params, &mut h); // #9382: the rapid to a Ramp level transition of that ladder
+    super::stamp_9407::write(params, &mut h); // #9407: keep-down hop rapid stops at plunge height over floor
     super::stamp_6594::write(world, src, params, &mut h); // #6594: exact edge loops
     super::stamp_8105::write_picks(src, params, &mut h); // #8105: the finish clip keeps arcs
     super::failure::lost_salt(params, &mut h); // #7072: lost-coverage notes
@@ -274,7 +275,7 @@ fn stamp_full(
     super::stamp_8540::write(world, tool_name, params, &mut h); // #8540: a 2D Pocket stepover wider than the tip of the tool clears
     super::stamp_8136::write(world, tool_name, params, &mut h); // #8136: a Waterline stepover past one tool radius
     super::stamp_8127::write(world, tool_name, params, &mut h); // #8127: a Face whose tool's flat is narrower than its stepover or its diameter
-    super::stamp_8134::write(world, tool_name, params, &mut h); // #8134: a V-Carve floor stepover that leaves ribs
+    super::stamp_9123::write(world, tool_name, src, params, &mut h); // #8134, #9123: a V-Carve floor stepover that leaves ribs; its picked face with a lower shape
     super::stamp_9097::write(src, params, &mut h); // #9097: a V-Carve of a whole model - an engraved part is refused
     super::vcarve_op::stock::stamp(world, setup, src, params, &mut h); // #9170: a V-Carve of the stock reads the parts
     super::stamp_9200::write(world, setup, src, params, &mut h); // #9200: a V-Carve source must tell its outside
@@ -360,7 +361,7 @@ fn stamp_full(
     // path of the other planner reads Stale after DEBUGGING V2 PATHS flips;
     // the v1 stamp is the stamp of before, and other kinds do not change.
     if super::planner_choice::Planner::of(world).plans_v2(params) {
-        h.write(b"planner-v2-8181");
+        h.write(b"planner-v2-8181"); if matches!(params, OpParams::Bore { .. } | OpParams::Circular { .. }) { crate::rest::opened::write(world, op_name, setup, &mut h); }
     }
     setup_frame::write(world, setup, params, &mut h);
     source::write(world, setup, src, params, op_name, sketch_chamfer, &mut h)?;
