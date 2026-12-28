@@ -44,6 +44,7 @@ fn clicked(turn: bool) -> [f64; 2] {
     h.run_steps(3);
     let st = &h.state().state;
     assert_eq!(camcraft_app::setup_align::stored(&st.world, "Setup1").is_some(), turn);
+    assert_eq!(st.op_page.late, 0, "the part moves inside the commands only");
     let start = st.op_ui.params.path_picks().start;
     assert_eq!(start.len(), 1, "{}", *st.status);
     [start[0].xy.x, start[0].xy.y]

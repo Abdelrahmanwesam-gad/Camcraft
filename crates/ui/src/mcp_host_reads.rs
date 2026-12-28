@@ -16,14 +16,6 @@ pub(super) const READS_THE_PAGE: [&str; 17] = [
 /// tool library go in first too (`State::activate_document`, the close).
 pub(super) const LEAVES_THE_DOCUMENT: [&str; 2] = ["activate_document", "close_document"];
 
-/// The tools that can put the part, or the stock that a profile lies on, in
-/// another way under an operation. The edits of the page stay on the page.
-pub(super) const MOVES_THE_PART: [&str; 20] = [
-    "undo", "redo", "turn_part", "align_part_cylinder", "set_part_axes", "lay_part_on_points", "lay_part_on_face",
-    "move_model", "align_model_to_z_plane", "move_model_group", "rotate_model_group", "locate_part", "place_on_plate",
-    "set_operation_setup", "set_stock", "fit_stock", "move_fixture", "turn_fixture", "seat_fixture", "move_dxf_profile",
-];
-
 /// The tools that read or write something else than the operation's own
 /// numbers as a program (their arguments name what they change). `get_job`
 /// returns the document as it stands; the page's edits are not in it until
@@ -72,7 +64,7 @@ const LEAVES_THE_PAGE: [&str; 199] = [
 
 #[cfg(test)]
 mod tests {
-    use super::{LEAVES_THE_PAGE, MOVES_THE_PART, READS_THE_PAGE};
+    use super::{LEAVES_THE_PAGE, READS_THE_PAGE};
 
     #[test]
     fn every_tool_of_the_door_is_classed_once() {
@@ -86,6 +78,5 @@ mod tests {
         assert!(unclassed.is_empty(), "class these tools in mcp_host_reads.rs, as reading the page or not: {unclassed:?}");
         let gone: Vec<&&str> = classed.iter().filter(|t| !live.contains(t)).collect();
         assert!(gone.is_empty(), "these classed tools do not exist any more: {gone:?}");
-        assert!(MOVES_THE_PART.iter().all(|t| LEAVES_THE_PAGE.contains(t)), "each one leaves the edits on the page");
     }
 }

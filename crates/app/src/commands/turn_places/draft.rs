@@ -6,20 +6,21 @@
 use flecs_ecs::prelude::World;
 
 use super::bodies::{self, Part};
+use super::carry_points;
 use super::frame::{plane_pose, upright_pose};
 use super::holes::{Recognised, onto_stored};
 use super::shapes::Shapes;
-use super::{Frame, carry_points};
-use crate::operation::{JetTabsOp, OpParams, SinkerSideBurnOp, SrcRef};
+use crate::operation::{JetTabsOp, OpParams, SinkerSideBurnOp, SrcRef, Tilt};
+use crate::project::params_to_json;
 use crate::schema::{Location, Operation};
 use crate::setup_align::{compose, inverse};
 
-/// How the part lies under a page, in the two frames that a place can be in:
-/// the page can switch the tilted plane on or off before it is applied.
+/// How the source of a page lies, in the two frames that a place can be in: the
+/// page can switch the tilted plane on or off before it is applied. Each `op`
+/// here is the stored operation with the source that the page shows.
 #[derive(Clone, Debug)]
 pub struct PagePlaces {
-    /// The frame of the stored operation.
-    frame: Frame,
+    src: SrcRef,
     /// `None`: a DXF profile with no face to lie on.
     upright: Option<Location>,
     plane: Location,
@@ -29,12 +30,6 @@ pub struct PagePlaces {
     shapes: Shapes,
 }
 
-/// What a page can change of the places: the source and the parameters.
-pub struct PageSide<'a> {
-    pub src: &'a mut SrcRef,
-    pub params: &'a mut OpParams,
-}
-
 impl PagePlaces {
     #[must_use]
     pub fn of(world: &World, op: &Operation) -> Self {
@@ -42,7 +37,13 @@ impl PagePlaces {
     }
 
     fn with(world: &World, op: &Operation, part: Part) -> Self {
-        Self { frame: Frame::of(world, op), upright: upright_pose(world, op, &part), plane: plane_pose(world, &part), part, shapes: Shapes::of(world, op) }
+        Self { src: op.src.clone(), upright: upright_pose(world, op, &part), plane: plane_pose(world, &part), part, shapes: Shapes::read_by(world, op) }
+    }
+
+    /// The page shows another source than the one that was read here.
+    #[must_use]
+    pub fn of_another(&self, op: &Operation) -> bool {
+        self.src != op.src
     }
 
     fn now(&self, world: &World, op: &Operation) -> Self {
@@ -50,72 +51,86 @@ impl PagePlaces {
     }
 
     /// Whether the page has a place that `base` does not have, or has not.
-    #[must_use]
-    pub fn pending(base: &OpParams, mine: &OpParams) -> bool {
+    fn pending(base: &OpParams, mine: &OpParams) -> bool {
         let mut same = mine.clone();
         take_places(&mut same, base);
         same != *mine
     }
 
-    /// Whether the part lies in another way under `op` now, or has another shape.
+    /// Whether the source lies in another way now, or has another shape, or the
+    /// tilted plane of the stored operation is not the one of `base`.
     #[must_use]
-    pub fn moved(&self, world: &World, op: &Operation) -> bool {
+    pub fn moved(&self, world: &World, op: &Operation, base: &OpParams) -> bool {
         let now = self.now(world, op);
-        self.upright != now.upright || self.plane != now.plane || self.shapes.changed(world)
+        self.upright != now.upright || self.plane != now.plane || self.shapes.differ(&now.shapes) || base.tilt() != op.params.tilt()
     }
 
-    /// How the places of `p` moved, each in its own frame.
-    fn delta(&self, now: &Self, p: &OpParams) -> Option<Location> {
-        let (from, to) = if p.tilt().is_some() { (self.plane, now.plane) } else { self.upright.zip(now.upright)? };
-        Some(if from == to { Location::default() } else { compose(to, inverse(from)) })
-    }
-
-    /// Move both sides of the edit to where the part lies now: the operation
-    /// that the page was read from (`base`), and the page (`mine`). `op` is the
-    /// stored operation now, which its command carried. True when a pending
-    /// place cannot follow: the page then has the stored one.
+    /// Move the page (`mine`) to where its source lies now. The places of a page
+    /// are one: when one of them is pending, all of them are the page's, and
+    /// `base`, the operation that the page was read from, says so to the merge.
+    /// True when a pending place cannot follow: the page has the stored ones.
     #[must_use]
-    pub fn follow(&self, world: &World, op: &Operation, base: PageSide, mine: PageSide) -> bool {
+    pub fn follow(&self, world: &World, op: &Operation, base: &mut OpParams, mine: &mut OpParams) -> bool {
         let stored = &op.params;
         // Another kind of operation: the merge drops the edits by itself.
-        if !self.moved(world, op) || mine.params.kind() != stored.kind() || base.params.kind() != stored.kind() {
+        if mine.kind() != stored.kind() || base.kind() != stored.kind() {
             return false;
         }
-        // A page that changed no place shows the stored ones.
-        if !Self::pending(base.params, mine.params) {
-            take_places(mine.params, stored);
-            take_places(base.params, stored);
-            return false;
-        }
-        // With another body on one of the sides, another shape, or another frame
-        // of the stored operation, nothing says how the places get there.
-        let now = self.now(world, op);
-        if *mine.src == *base.src && now.part == self.part && now.frame == self.frame && !self.shapes.changed(world)
-            && let Some((to_mine, to_base)) = self.delta(&now, mine.params).zip(self.delta(&now, base.params))
-        {
-            // Both sides whole, or none: never half of the places that moved,
-            // also where the other half is on good holes there.
-            let carried = |p: &OpParams, delta: Location| {
+        let mut lost = false;
+        if Self::pending(base, mine) {
+            let now = self.now(world, op);
+            let carried = |p: &OpParams| {
+                let (from, to) = if p.tilt().is_some() { (self.plane, now.plane) } else { self.upright.zip(now.upright)? };
                 let mut p = p.clone();
-                if delta == Location::default() {
-                    return Some(p);
+                if from != to {
+                    let delta = compose(to, inverse(from));
+                    let whole = Recognised::before(world, op, &p, delta).carry(&mut p, delta) && carry_points(&mut p, delta).is_ok();
+                    onto_stored(&mut p, stored);
+                    return whole.then_some(p);
                 }
-                let whole = Recognised::before(world, op, &p, delta).carry(&mut p, delta) && carry_points(&mut p, delta).is_ok();
-                onto_stored(&mut p, stored);
-                whole.then_some(p)
+                Some(p)
             };
-            if let (Some(a), Some(b)) = (carried(mine.params, to_mine), carried(base.params, to_base)) {
-                (*mine.params, *base.params) = (a, b);
+            let read = carried(base);
+            // Another plane, another body or another shape: nothing says how
+            // the places get there. A plane that went along is the same one.
+            let same_plane = base.tilt() == stored.tilt() || read.as_ref().is_some_and(|r| near_tilt(r.tilt(), stored.tilt()));
+            let sure = same_plane && now.part == self.part && !self.shapes.differ(&now.shapes);
+            if let Some(there) = sure.then(|| carried(mine)).flatten() {
+                *mine = there;
+                // The stored places went the same way: each one that the user
+                // did not touch is no edit.
+                match read.filter(|read| same_places(read, stored)) {
+                    Some(read) => *base = read,
+                    None => take_places(base, stored),
+                }
                 return false;
             }
-        } else {
-            mine.src.clone_from(&op.src);
-            base.src.clone_from(&op.src);
+            lost = true;
         }
-        take_places(mine.params, stored);
-        take_places(base.params, stored);
-        true
+        take_places(mine, stored);
+        take_places(base, stored);
+        lost
     }
+}
+
+fn near_tilt(a: Option<Tilt>, b: Option<Tilt>) -> bool {
+    a.zip(b).is_some_and(|(a, b)| Tilt { origin: b.origin, ..a } == b && a.origin.iter().zip(b.origin).all(|(a, b)| (a - b).abs() <= 1e-6))
+}
+
+/// Whether the places are equal, but for the hair of two carries.
+fn same_places(a: &OpParams, stored: &OpParams) -> bool {
+    fn near(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+        use serde_json::Value::{Array, Number, Object};
+        match (a, b) {
+            (Number(a), Number(b)) => a.as_f64().zip(b.as_f64()).is_some_and(|(a, b)| (a - b).abs() <= 1e-6),
+            (Array(a), Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| near(a, b)),
+            (Object(a), Object(b)) => a.len() == b.len() && a.iter().all(|(k, a)| b.get(k).is_some_and(|b| near(a, b))),
+            _ => a == b,
+        }
+    }
+    let mut there = a.clone();
+    take_places(&mut there, stored);
+    near(&params_to_json(a), &params_to_json(&there))
 }
 
 /// Each place as the stored operation has it; the numbers of the page stay.

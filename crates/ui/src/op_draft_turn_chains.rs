@@ -226,10 +226,10 @@ fn a_place_that_cannot_follow_is_taken_back_and_said() {
     }
 }
 
-/// The page names another Source too, and the part turns: nothing says how
-/// that one lay, so the Source and the places are the stored ones again.
+/// The page shows the stock as its Source, which has no hole: the places go
+/// back to the stored ones. The Source is no place, so it stays chosen.
 #[test]
-fn a_pending_source_goes_back_with_its_places() {
+fn a_pending_source_stays_when_its_places_go_back() {
     let mut st = drill([(-15.0, -3.0), (15.0, 3.0)]);
     st.run(CommandKind::TurnPart { setup: SETUPS[0].into(), angles: [0.0, 0.0, 180.0], pivot: TurnPivot::WcsOrigin });
     open(&mut st, "Cut");
@@ -240,7 +240,7 @@ fn a_pending_source_goes_back_with_its_places() {
     st.run(CommandKind::Undo);
     st.sync_ops_ui();
     assert!(st.status.contains("could not follow"), "{}", *st.status);
-    assert_eq!(st.op_ui.src(), SrcRef::Entity("Plate".into()));
+    assert_eq!(st.op_ui.src(), SrcRef::Stock);
     let OpParams::Drill { holes, plunge_feed, .. } = &st.op_ui.params else { panic!("a drill") };
     assert_eq!((holes.len(), *plunge_feed), (2, 137.0));
 }

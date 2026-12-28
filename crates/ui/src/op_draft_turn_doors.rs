@@ -199,6 +199,7 @@ fn posted(mut st: State, door: Door, quarters: i32, edit: impl Fn(&mut OpParams,
     st.settle();
     st.generate_operation("Cut");
     st.settle();
+    assert_eq!(st.op_page.late, 0, "{door:?}: the part moves inside the commands only");
     let end = if start == 0 { quarters } else { 0 };
     (posting::post_setup_unwritten(&st.world).map(|p| p.program).map_err(|e| format!("{e} [{}] {:?}", *st.status, live(&st, "Cut").params.path_picks())), end)
 }

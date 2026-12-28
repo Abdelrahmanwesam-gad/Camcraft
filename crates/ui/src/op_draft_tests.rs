@@ -331,6 +331,8 @@ mod reads;
 pub(crate) mod turn_doors;
 #[path = "op_draft_turn_chains.rs"]
 mod turn_chains;
+#[path = "op_draft_turn_source.rs"]
+mod turn_source;
 #[path = "op_draft_turn_order.rs"]
 mod turn_order;
 

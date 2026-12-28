@@ -176,22 +176,8 @@ fn a_detection_behind_an_undo_reads_the_holes_again() {
     assert!(st.pending.is_empty() && !st.has_page_edits());
 }
 
-/// The rule of `page_before_commands` is checked in each test of the window.
-/// Here a door breaks it: it moves the part outside the commands.
-#[cfg(debug_assertions)]
-#[test]
-#[should_panic(expected = "the part moved outside the commands")]
-fn a_door_that_moves_the_part_outside_the_commands_is_found() {
-    use camcraft_app::commands::AlignPartToSetup;
-    let mut st = drill(HOLES);
-    open(&mut st, "Cut");
-    keep_the_right_hole(&mut st);
-    st.execute_edit(AlignPartToSetup::turn_by(&st.world, "Setup1", [0.0, 0.0, 180.0], TurnPivot::WcsOrigin).unwrap());
-    st.drain_actions();
-}
-
-/// A release build has no such check. There the look of the page at the document
-/// is the net: the page still follows before it is merged.
+/// The look of the page at the document is a net too: the page follows before it
+/// is merged.
 #[test]
 fn the_look_of_the_page_takes_a_missed_turn_along() {
     use camcraft_app::commands::AlignPartToSetup;
@@ -201,18 +187,4 @@ fn the_look_of_the_page_takes_a_missed_turn_along() {
     st.execute_edit(AlignPartToSetup::turn_by(&st.world, "Setup1", [0.0, 0.0, 180.0], TurnPivot::WcsOrigin).unwrap());
     st.sync_ops_ui();
     one_hole(&st.op_ui.params, -15.0, -3.0, 137.0, "page");
-}
-
-/// Here a command writes a place after the part moved and before the last step.
-#[cfg(debug_assertions)]
-#[test]
-#[should_panic(expected = "a command made a place on the page before")]
-fn a_command_that_makes_a_place_too_early_is_found() {
-    use camcraft_app::commands::AlignPartToSetup;
-    let mut st = drill(HOLES);
-    open(&mut st, "Cut");
-    st.page_before_commands();
-    st.execute_edit(AlignPartToSetup::turn_by(&st.world, "Setup1", [0.0, 0.0, 180.0], TurnPivot::WcsOrigin).unwrap());
-    keep_the_right_hole(&mut st);
-    st.page_to_the_part();
 }

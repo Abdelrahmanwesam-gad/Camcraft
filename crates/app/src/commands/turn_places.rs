@@ -24,7 +24,7 @@ pub use bodies::LOOSE;
 use bodies::Part;
 mod body_moves;
 mod draft;
-pub use draft::{PagePlaces, PageSide};
+pub use draft::PagePlaces;
 pub(crate) use body_moves::BodyMoves;
 mod block;
 pub(super) use block::{Link, Next};

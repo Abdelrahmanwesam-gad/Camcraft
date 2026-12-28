@@ -6,7 +6,7 @@
 use flecs_ecs::prelude::World;
 
 use super::super::carry_points;
-use super::{PagePlaces, PageSide, take_places};
+use super::{PagePlaces, take_places};
 use crate::commands::{AlignPartToSetup, CreateSetup, History, ImportModel, MoveModel, SetStock};
 use crate::drilling::{CrossHole, Hole};
 use crate::geo2d::Point2;
@@ -75,13 +75,13 @@ fn a_lost_wire_pair_or_tab_leaves_the_numbers_beside_it() {
     (w.tabs, w.four_axis) = (Some(WireTabs::default()), Some(WireFourAxis::default()));
     let op = Operation { params: stored.clone(), ..op };
     let places = PagePlaces::of(&world, &op);
-    let (mut mine, mut base, mut src, mut base_src) = (stored.clone(), stored.clone(), op.src.clone(), op.src.clone());
+    let (mut mine, mut base) = (stored.clone(), stored.clone());
     let OpParams::WireContour(w) = &mut mine else { panic!("a wire cut") };
     let (tabs, four) = (w.tabs.as_mut().unwrap(), w.four_axis.as_mut().unwrap());
     (tabs.width, tabs.cutoff_condition, tabs.at) = (Some(4.5), "cut-off 7".into(), vec![[3.0, 4.0]]);
     (four.tolerance, four.sync) = (0.02, vec![WireSyncPair { upper: Some([1.0, 2.0]), lower: Some([1.0, 2.0]) }]);
     h.execute(&world, MoveModel::new(&world, "a", shift(10.0)).expect("move"));
-    assert!(places.follow(&world, &op, PageSide { src: &mut base_src, params: &mut base }, PageSide { src: &mut src, params: &mut mine }));
+    assert!(places.follow(&world, &op, &mut base, &mut mine));
     let OpParams::WireContour(w) = &mine else { panic!("a wire cut") };
     let (tabs, four) = (w.tabs.as_ref().unwrap(), w.four_axis.as_ref().unwrap());
     assert_eq!((tabs.width, tabs.cutoff_condition.as_str(), tabs.at.len()), (Some(4.5), "cut-off 7", 0));
@@ -166,33 +166,25 @@ fn slot(from: f64, to: f64) -> OpParams {
 
 /// The page over `read` has the end of the slot at X15. What it has when the
 /// stored operation is `now`, and whether that end was lost.
-fn page(world: &World, places: &PagePlaces, read: &Operation, mine: &str, now: &Operation) -> (bool, SrcRef, OpParams) {
-    let (mut base, mut base_src) = (read.params.clone(), read.src.clone());
-    let mut params = slot(0.0, 15.0);
-    let mut src = if mine.is_empty() { read.src.clone() } else { SrcRef::Entity(mine.into()) };
-    let lost = places.follow(world, now, PageSide { src: &mut base_src, params: &mut base }, PageSide { src: &mut src, params: &mut params });
-    if now.params.tilt().is_none() {
-        assert_eq!(base, now.params, "the read side is the stored operation");
-    }
-    (lost, src, params)
+fn page(world: &World, places: &PagePlaces, read: &Operation, now: &Operation) -> (bool, OpParams) {
+    let (mut base, mut params) = (read.params.clone(), slot(0.0, 15.0));
+    let lost = places.follow(world, now, &mut base, &mut params);
+    assert_eq!((base.tilt(), &base), (now.params.tilt(), &now.params), "the read side is the stored operation");
+    (lost, params)
 }
 
 #[test]
 fn a_page_follows_its_own_body_and_no_other_one() {
     let (world, mut h, read) = job();
     let places = PagePlaces::of(&world, &read);
-    let stay = page(&world, &places, &read, "", &read);
-    assert_eq!(stay, (false, read.src.clone(), slot(0.0, 15.0)), "nothing moved");
+    assert_eq!(page(&world, &places, &read, &read), (false, slot(0.0, 15.0)), "nothing moved");
     h.execute(&world, MoveModel::new(&world, "b", shift(50.0)).expect("move"));
-    assert!(!places.moved(&world, &read), "the other body");
+    assert!(!places.moved(&world, &read, &read.params), "the other body");
     h.execute(&world, MoveModel::new(&world, "a", shift(30.0)).expect("move"));
     let now = Operation { params: slot(30.0, 40.0), ..read.clone() };
-    assert_eq!(page(&world, &places, &read, "", &now), (false, read.src.clone(), slot(30.0, 45.0)));
-    // The page names the other body: it lay elsewhere, and nothing says where.
-    assert_eq!(page(&world, &places, &read, "b", &now), (true, read.src.clone(), now.params.clone()));
-    // An agent gave the stored operation the other body.
-    let other = Operation { src: SrcRef::Entity("b".into()), params: slot(50.0, 60.0), ..read.clone() };
-    assert_eq!(page(&world, &places, &read, "", &other), (true, other.src.clone(), other.params.clone()));
+    assert_eq!(page(&world, &places, &read, &now), (false, slot(30.0, 45.0)));
+    // The command left the stored slot where it was: both ends are the page's.
+    assert_eq!(page(&world, &places, &read, &read), (false, slot(30.0, 45.0)));
 }
 
 #[test]
@@ -204,21 +196,39 @@ fn a_stock_that_is_made_from_another_body_takes_no_pending_place_along() {
     let places = PagePlaces::of(&world, &read);
     h.execute(&world, MoveModel::new(&world, "b", shift(50.0)).expect("move"));
     made(&mut h, "b");
-    assert_eq!(page(&world, &places, &read, "", &read), (true, SrcRef::Stock, read.params.clone()));
+    assert_eq!(page(&world, &places, &read, &read), (true, read.params.clone()));
 }
 
+/// Another plane of the stored operation, also when the part stands still.
 #[test]
-fn a_page_of_an_upright_slot_does_not_follow_into_a_tilted_plane() {
-    let (world, mut h, read) = job();
+fn a_page_takes_its_places_back_when_the_stored_plane_changes() {
+    let (world, _, read) = job();
     let places = PagePlaces::of(&world, &read);
     let mut now = read.clone();
     *now.params.tilt_slot().expect("a slot takes one") = Some(Tilt { a_deg: 45.0, b_deg: 0.0, origin: [0.0; 3], basis_version: 1 });
-    let (lost, _, params) = page(&world, &places, &read, "", &now);
-    assert_eq!((lost, params), (false, slot(0.0, 15.0)), "the part stands still: the page keeps its edit");
+    assert!(places.moved(&world, &now, &read.params));
+    assert_eq!(page(&world, &places, &read, &now), (true, now.params.clone()));
+}
+
+/// The part goes 30 mm on and its setup 30 mm back: upright places stay, and a
+/// tilted plane, which is a place of the document, goes with the part.
+#[test]
+fn a_page_in_a_tilted_plane_goes_with_the_part_alone() {
+    let (world, mut h, read) = job();
+    let at = |x: f64, to: f64| {
+        let mut p = slot(0.0, to);
+        *p.tilt_slot().expect("a slot takes one") = Some(Tilt { a_deg: 45.0, b_deg: 0.0, origin: [x, 0.0, 0.0], basis_version: 1 });
+        p
+    };
+    let read = Operation { params: at(0.0, 10.0), ..read };
+    let places = PagePlaces::of(&world, &read);
     h.execute(&world, MoveModel::new(&world, "a", shift(30.0)).expect("move"));
-    let (lost, _, params) = page(&world, &places, &read, "", &now);
-    assert!(lost);
-    assert_eq!(params, now.params);
+    h.execute(&world, AlignPartToSetup::new(&world, "Setup1", Some(shift(-30.0))).expect("align"));
+    let now = Operation { params: at(30.0, 10.0), ..read.clone() };
+    assert!(places.moved(&world, &now, &now.params));
+    let (mut base, mut mine) = (read.params.clone(), at(0.0, 15.0));
+    let lost = places.follow(&world, &now, &mut base, &mut mine);
+    assert_eq!((lost, base, mine), (false, now.params, at(30.0, 15.0)));
 }
 
 /// A pipe along X from X0 to X10, with a hole of 4 mm at Y8 Z-6.
@@ -250,10 +260,10 @@ fn a_pending_radial_hole_follows_its_part() {
     let op = Operation { src, params: stored, ..op };
     let places = PagePlaces::of(&world, &op);
     h.execute(&world, AlignPartToSetup::angles(&world, "Setup1", [0.0, 0.0, 90.0]).expect("turn"));
-    let (mut base, mut mine, mut base_src, mut src) = (op.params.clone(), op.params.clone(), op.src.clone(), op.src.clone());
+    let (mut base, mut mine) = (op.params.clone(), op.params.clone());
     let OpParams::Drill { cross, .. } = &mut mine else { panic!("a drill") };
     cross[0].floor_d += 3.0;
-    assert!(!places.follow(&world, &op, PageSide { src: &mut base_src, params: &mut base }, PageSide { src: &mut src, params: &mut mine }), "it follows");
+    assert!(!places.follow(&world, &op, &mut base, &mut mine), "it follows");
     let OpParams::Drill { cross, .. } = mine else { panic!("a drill") };
     let a = crate::setup_align::stored(&world, "Setup1").expect("turned");
     let want = crate::geometry::transform_point(found[0].origin, a.pos, a.rot);
@@ -274,7 +284,7 @@ fn a_new_shape_of_the_part_takes_no_pending_place_along() {
         crate::model::set_facets(&world, &e, cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(x, 20.0, 20.0)).facets);
     };
     set("b", 24.0);
-    assert!(!places.moved(&world, &read), "another body");
+    assert!(!places.moved(&world, &read, &read.params), "another body");
     set("a", 24.0);
-    assert_eq!(page(&world, &places, &read, "", &read), (true, read.src.clone(), read.params.clone()));
+    assert_eq!(page(&world, &places, &read, &read), (true, read.params.clone()));
 }

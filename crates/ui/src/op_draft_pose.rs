@@ -3,7 +3,7 @@
 //! was read from move together, before they are compared, applied or shown.
 //! Provenance: our own page law and turn law (#8412); no vendor material.
 
-use camcraft_app::commands::turn_places::{PagePlaces, PageSide};
+use camcraft_app::commands::turn_places::PagePlaces;
 use camcraft_app::commands::{EditOperationPage, PageEdit};
 use camcraft_app::model;
 use camcraft_app::operation::OpParams;
@@ -13,71 +13,60 @@ use super::{Fields, op_of};
 use crate::state::{ErrorScope, OpUi, State, World};
 
 impl OpUi {
-    /// `base` was read from `op` now.
+    /// The operation with the source that the page shows.
+    fn on_its_source(&self, op: &Operation) -> Operation {
+        Operation { src: self.src(), ..op.clone() }
+    }
+
+    /// The page stands on its source as it lies now.
     pub(super) fn read_places(&mut self, world: &World, op: &Operation) {
-        self.places = Some(PagePlaces::of(world, op));
+        self.places = Some(PagePlaces::of(world, &self.on_its_source(op)));
     }
 
     fn moved(&self, world: &World, op: &Operation) -> bool {
-        self.base.is_some() && self.places.as_ref().is_some_and(|p| p.moved(world, op))
+        let (Some(base), Some(places)) = (&self.base, &self.places) else { return false };
+        places.moved(world, &self.on_its_source(op), &base.params)
     }
 
-    /// Take the page to where the part lies now. True when a pending place
+    /// Take the page to where its source lies now. True when a pending place
     /// could not go along.
     fn follow(&mut self, world: &World, op: &Operation) -> bool {
-        if !self.moved(world, op) {
-            return false;
-        }
-        let mut src = self.src();
+        let op = self.on_its_source(op);
         let (Some(base), Some(places)) = (self.base.as_deref_mut(), &self.places) else { return false };
-        let dropped = places.follow(world, op, PageSide { src: &mut base.src, params: &mut base.params }, PageSide { src: &mut src, params: &mut self.params });
-        if src != self.src() {
-            self.set_src(&src);
-        }
-        self.read_places(world, op);
-        dropped
+        // A source that was chosen since the last step: its places start here.
+        let lost = if places.of_another(&op) {
+            false
+        } else if places.moved(world, &op, &base.params) || base.src != op.src {
+            places.follow(world, &op, &mut base.params, &mut self.params)
+        } else {
+            return false;
+        };
+        self.read_places(world, &op);
+        lost
     }
 }
 
 impl State {
-    /// THE RULE: the page stands on the part when the window takes a click or a
-    /// key. The document changes only while commands run (`run`, and the drain
-    /// of a frame), and `page_to_the_part` is their last step. So each place is
-    /// made where the part lies at that moment, and each move of the part takes
-    /// it along once, in any order of the two within a frame.
+    /// THE RULE: the page stands on its source when the window takes a click or
+    /// a key. The document changes while commands run (`run`, and the drain of
+    /// a frame), and this is their last step. So each place is made where the
+    /// source lies at that moment, and each move takes it along once, in any
+    /// order of the two within a frame.
     ///
-    /// The first step looks if that held since the last one: a door that moves
-    /// the part outside the commands, under a page with pending places, stops
-    /// each test that goes through it.
-    pub(crate) fn page_before_commands(&mut self) {
-        #[cfg(debug_assertions)]
-        {
-            let op = self.entity_of_draft(&self.op_ui).and_then(|e| model::operation_of(&self.world, &e));
-            let ui = &self.op_ui;
-            let pending = ui.base.as_deref().is_some_and(|b| PagePlaces::pending(&b.params, &ui.params));
-            assert!(!pending || op.is_none_or(|op| !ui.moved(&self.world, &op)), "the part moved outside the commands, under a page with places that are not applied");
-            self.page_stands();
-        }
-    }
-
-    /// The page is in step with the part here: for the check above.
-    pub(super) fn page_stands(&mut self) {
-        #[cfg(debug_assertions)]
-        {
-            self.op_page.stood = Some(self.op_ui.params.clone());
-        }
-    }
-
-    /// The last step of the commands, and the step before a landing.
+    /// It is also their first step: a source that was chosen since then is read
+    /// before it moves, and a door outside the commands (an import that lands
+    /// in a hidden window) is caught up.
     pub(crate) fn page_to_the_part(&mut self) {
         let Some(op) = self.entity_of_draft(&self.op_ui).and_then(|e| model::operation_of(&self.world, &e)) else { return };
-        #[cfg(debug_assertions)]
-        if self.op_ui.moved(&self.world, &op) && let (Some(stood), Some(base)) = (&self.op_page.stood, self.op_ui.base.as_deref()) {
-            let made = stood.kind() == self.op_ui.params.kind() && PagePlaces::pending(stood, &self.op_ui.params);
-            assert!(!made || !PagePlaces::pending(&base.params, &self.op_ui.params), "a command made a place on the page before the page followed the part");
-        }
         self.follow_open_page(&op);
-        self.page_stands();
+    }
+
+    pub(crate) fn page_before_commands(&mut self) {
+        #[cfg(test)]
+        if op_of(self, &self.op_ui.name).is_some_and(|op| self.op_ui.moved(&self.world, &op)) {
+            self.op_page.late += 1;
+        }
+        self.page_to_the_part();
     }
 
     pub(super) fn follow_open_page(&mut self, op: &Operation) {

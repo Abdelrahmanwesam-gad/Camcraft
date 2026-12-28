@@ -112,7 +112,7 @@ pub(crate) struct PageState {
     /// "Pocket big: 2 edits applied", until the frame's commands have run.
     pub note: Option<String>,
     pub dropped_places: Option<String>, // pending places that did not follow the part, until then too
-    #[cfg(debug_assertions)] pub stood: Option<OpParams>, // the page when it last stood on the part
+    #[cfg(test)] pub late: usize, // doors that moved the part outside the commands
     /// The operation and the field that the document refused, until its page
     /// marks it.
     pub mark: Option<(String, Mark)>,
@@ -201,15 +201,14 @@ impl State {
             *self.status = format!("the edits of {} are dropped: its kind changed", self.op_label(name));
         }
         self.op_ui = OpUi::from_op(name, op);
-        self.op_ui.read_places(&self.world, op);
         self.op_ui.picks = armed;
         if let Some(kept) = kept {
             self.op_ui.take_fields(kept);
         }
+        self.op_ui.read_places(&self.world, op);
         // A start or exit pick writes into the draft only, so it goes on while
         // the draft does.
         self.op_ui.start_exit_pick = role.filter(|_| edited);
-        self.page_stands();
     }
 
     /// What the page of the open draft changes: the paths of the changed
@@ -294,9 +293,6 @@ impl State {
 
     /// Land a checked page edit as one undo step.
     fn land_page_edit(&mut self, name: &str, command: EditOperationPage, edit: &PageEdit, n: usize) {
-        if self.op_ui.name == name {
-            self.page_to_the_part();
-        }
         let before = op_of(self, name).map(|op| Fields::of(&op));
         self.execute_edit(command);
         // What the draft holds is in the document now: nothing to apply twice,
@@ -311,8 +307,7 @@ impl State {
                 self.op_ui.take_fields(merge::landed(self.op_ui.base.as_deref(), &before, edit, &mine, &now));
             }
             self.op_ui.base = Some(Box::new(now));
-            self.page_stands();
-        }
+            }
         let line = self.applied_line(name, n, edit);
         self.op_page.note = Some(line.clone());
         *self.status = line;
@@ -325,8 +320,7 @@ impl State {
         self.op_page.mark = self.culprit(&draft, edit, why).map(|mark| (name.clone(), mark));
         if self.op_ui.name != name || self.pane_target() != UiTarget::Operation(name.clone()) {
             self.op_ui = draft;
-            self.page_stands();
-            self.ui_target = UiTarget::Operation(name.clone());
+                self.ui_target = UiTarget::Operation(name.clone());
             // Not in step with the document: the next look takes in what
             // changed beside the edits.
             self.op_synced = (String::new(), self.doc_version);
