@@ -195,6 +195,36 @@ impl RoundBar {
         (near < self.radius).then(|| self.start.z + (self.radius * self.radius - near * near).sqrt())
     }
 
+    /// The box around the bar, seen from +Z.
+    pub(super) fn shadow(&self) -> (Point2, Point2) {
+        let end = along(self.start, self.axis, self.length);
+        let wide = |axis: f64| self.radius * (1.0 - axis * axis).max(0.0).sqrt();
+        let (x, y) = (wide(self.axis.x), wide(self.axis.y));
+        (
+            Point2::new(self.start.x.min(end.x) - x, self.start.y.min(end.y) - y),
+            Point2::new(self.start.x.max(end.x) + x, self.start.y.max(end.y) + y),
+        )
+    }
+
+    /// An upper bound of [`Self::top_at`] for each point nearer to `q` than `r`,
+    /// on a bar in any place (#9421). `None` where the bar has no metal there.
+    pub(super) fn top_near(&self, q: Point2, r: f64) -> Option<f64> {
+        let (dx, dy) = (q.x - self.start.x, q.y - self.start.y);
+        let Some(((ux, uy), aside)) = self.aside(q) else {
+            return (dx.hypot(dy) - r < self.radius).then(|| self.top()); // it stands
+        };
+        let near = (aside.abs() - r).max(0.0);
+        let half = (near < self.radius).then(|| (self.radius * self.radius - near * near).sqrt())?;
+        // Along the bar, seen from +Z: an end face that leans reaches out by `out`.
+        let (t, flat) = (dx * ux + dy * uy, self.lying());
+        let out = half * self.axis.z.abs();
+        if t + r < -out || t - r > self.length * flat + out {
+            return None;
+        }
+        let slope = self.axis.z / flat;
+        Some((self.start.z + t * slope + r * slope.abs() + half / flat).min(self.top()))
+    }
+
     /// A closed solid of many sides that holds the bar, for the re-reads that
     /// clear a rapid. Its ends are the ends of the bar.
     #[must_use]
@@ -260,3 +290,7 @@ impl RoundBar {
 #[cfg(test)]
 #[path = "round_bar_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "bar_core_tests.rs"]
+mod core_tests;

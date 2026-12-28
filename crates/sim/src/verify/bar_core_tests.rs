@@ -1,0 +1,150 @@
+//! A thin core that earlier cuts leave in a bar that lies, and a rapid through it
+//! (#9421). The march of law (d) has a step of one eighth of the tool, so a core
+//! thinner than that can stand between its samples. The second read has to find it
+//! also where only the true round of the bar has metal: over the mesh, and beside
+//! the outline.
+//!
+//! Provenance: our own synthetic bars and cuts; no vendor material.
+
+use super::*;
+use crate::cl::{Move, MoveKind};
+use crate::geo2d::{Loop, Region};
+use crate::verify::{ToolGeom, VerifyContext, verify};
+
+/// The tool's radius.
+const R: f64 = 3.0;
+
+/// The bar has its axis along +X at Z0, from X0 to X120, with a radius of 50. Its
+/// mesh has a side on top and one at the widest line, so it stops at this height
+/// and at this Y.
+const MESH: f64 = 49.759;
+
+fn bar() -> RoundBar {
+    RoundBar { start: Point3::ZERO, axis: Point3::new(1.0, 0.0, 0.0), length: 120.0, radius: 50.0 }
+}
+
+/// Whether the rapid after `cuts` is held in `bar`, with the outline of its mesh
+/// and the top of its mesh beside it.
+fn held(bar: RoundBar, cuts: &[(Point3, Point3)], rapid: (Point3, Point3)) -> bool {
+    let pts = [(0.0, -MESH), (120.0, -MESH), (120.0, MESH), (0.0, MESH)].map(|(x, y)| Point2::new(x, y));
+    let outline = Region::new(vec![Loop::new(pts.to_vec()).expect("loop")]).expect("region");
+    let tool = ToolGeom { radius: R, nose_radius: 0.0, flute_len: 400.0, shank_radius: R, shank_len: 30.0, holder_radius: R, holder_len: 30.0 };
+    let cx = VerifyContext {
+        region: &outline,
+        stock: Some(&outline),
+        analytic_stock: true,
+        tool: &tool,
+        stock_top_z: MESH,
+        clearance_z: 80.0,
+        gouge_tol: 0.01,
+        z_tol: 1e-6,
+        round_bar: Some(bar),
+        ..VerifyContext::default()
+    };
+    let mut moves: Vec<Move> = cuts.iter().map(|&(a, b)| Move::new(MoveKind::Feed, a, b, Some(500.0))).collect();
+    let at = moves.len();
+    moves.push(Move::new(MoveKind::Rapid, rapid.0, rapid.1, None));
+    verify(&Toolpath { moves, ..Toolpath::default() }, &cx).contains(&Warning::RapidInStock { at })
+}
+
+/// Four slots at Z47 around a square core of side `w` on the top line at X60, and
+/// wider ones about them, so that only the core stands near the rapid.
+fn core_on_top(w: f64) -> Vec<(Point3, Point3)> {
+    let mut cuts = Vec::new();
+    for k in 0..3 {
+        let off = R + w / 2.0 + f64::from(k) * 5.0;
+        for s in [-1.0, 1.0] {
+            cuts.push((Point3::new(40.0, s * off, 47.0), Point3::new(80.0, s * off, 47.0)));
+            cuts.push((Point3::new(60.0 + s * off, -20.0, 47.0), Point3::new(60.0 + s * off, 20.0, 47.0)));
+        }
+    }
+    cuts
+}
+
+/// The core stands to Z50, the mesh to Z49.759. The rapids go over the mesh.
+#[test]
+fn a_thin_core_over_the_mesh_is_held_at_each_place_of_the_rapid() {
+    let mut missed = Vec::new();
+    for w in [0.08, 0.12, 0.2, 0.3] {
+        let cuts = core_on_top(w);
+        for k in 0..40 {
+            let off = -2.6 + f64::from(k) * 0.131;
+            for z in [49.77, 49.9, 49.98] {
+                if !held(bar(), &cuts, (Point3::new(52.3, off, z), Point3::new(67.9, off + 0.21, z))) {
+                    missed.push((w, off, z));
+                }
+            }
+            assert!(!held(bar(), &cuts, (Point3::new(52.3, off, 50.001), Point3::new(67.9, off + 0.21, 50.001))), "over the bar: {w} mm, {off}");
+        }
+    }
+    assert!(missed.is_empty(), "{} of 480 rapids through a core pass, first {:?}", missed.len(), missed.first());
+}
+
+/// The core stands in the metal beside the outline, at the widest line.
+#[test]
+fn a_thin_core_beside_the_outline_is_held() {
+    let mut missed = Vec::new();
+    for w in [0.08, 0.12, 0.2] {
+        // Slots along Y, from the outside to Y40, that leave a web at X60.
+        let cuts: Vec<_> = (0..4)
+            .flat_map(|k| [-1.0, 1.0].map(|s| 60.0 + s * (R + w / 2.0 + f64::from(k) * 5.0)))
+            .map(|x| (Point3::new(x, 60.0, -8.0), Point3::new(x, 40.0, -8.0)))
+            .collect();
+        for k in 0..40 {
+            // Along the bar, 0.1 mm in it, and never in the outline.
+            let from = 45.0 + f64::from(k) * 0.017;
+            let way = |y: f64| (Point3::new(from, y, -5.0), Point3::new(75.0, y, -5.0));
+            if !held(bar(), &cuts, way(50.0 + R - 0.1)) {
+                missed.push((w, from));
+            }
+            assert!(!held(bar(), &cuts, way(50.0 + R + 0.02)), "beside the bar: {w} mm, from {from}");
+        }
+    }
+    assert!(missed.is_empty(), "{} of 120 rapids through a web pass, first {:?}", missed.len(), missed.first());
+}
+
+/// The second read holds no rapid over cut ground, and it ends within its limit of
+/// squares: along the bar, past its ends, on a bar that leans, and at the seams.
+#[test]
+fn a_clean_rapid_stays_clean() {
+    let floor: Vec<_> = (-4..=4).map(|k| (Point3::new(-10.0, f64::from(k) * 5.0, 47.0), Point3::new(130.0, f64::from(k) * 5.0, 47.0))).collect();
+    for (y, z) in [(0.0, 49.9), (3.7, 49.0), (12.4, 47.5), (-12.4, 49.77)] {
+        assert!(!held(bar(), &floor, (Point3::new(-10.0, y, z), Point3::new(130.0, y, z))), "over the cut floor at Y{y} Z{z}");
+    }
+    let touch = [((-20.0, 53.0, -5.0), (140.0, 53.0, -5.0)), ((60.0, -80.0, 50.0), (60.0, 80.0, 50.0)), ((-3.0, -90.0, 0.0), (-3.0, 90.0, 0.0)), ((123.0, -90.0, 0.0), (123.0, 90.0, 0.0))];
+    let p = |(x, y, z)| Point3::new(x, y, z);
+    for (a, b) in touch {
+        assert!(!held(bar(), &[], (p(a), p(b))), "it touches the bar only: {a:?}");
+    }
+    // The bar goes up by 30 degrees. A rapid past its low end and over it is in air.
+    let up = RoundBar { start: Point3::new(300.0, 0.0, 0.0), axis: Point3::new(0.75_f64.sqrt(), 0.0, 0.5), ..bar() };
+    let low = 300.0 - 25.0 - R - 0.02;
+    assert!(!held(up, &[], (Point3::new(low, -90.0, -20.0), Point3::new(low, 90.0, -20.0))), "past the low end");
+    assert!(held(up, &[], (Point3::new(low + 1.0, -90.0, -20.0), Point3::new(low + 1.0, 90.0, -20.0))), "in the low end");
+}
+
+/// The bound that drops a square is never under the metal in it, on each bar.
+#[test]
+fn the_bound_of_a_square_holds_the_metal_in_it() {
+    let mut seen = 0;
+    for lean in [0.0_f64, 0.3, 20.0, 60.0, 89.0] {
+        for yaw in [0.0_f64, 33.0, 250.0] {
+            let (up, flat) = lean.to_radians().sin_cos();
+            let (s, c) = yaw.to_radians().sin_cos();
+            let bar = RoundBar { start: Point3::new(5.0, -3.0, 40.0), axis: Point3::new(flat * c, flat * s, up), length: 120.0, radius: 50.0 };
+            let (lo, hi) = bar.shadow();
+            for k in 0..1600 {
+                let q = Point2::new(5.0 + f64::from(k % 40) * 9.3 - 186.0, -3.0 + f64::from(k / 40) * 9.7 - 194.0);
+                let Some(top) = bar.top_at(q) else { continue };
+                assert!((lo.x..=hi.x).contains(&q.x) && (lo.y..=hi.y).contains(&q.y), "{bar:?}: {q:?} is out of the shadow");
+                for (r, turn) in [(0.02, 0.4_f64), (3.0, 2.1), (3.0, 5.0), (40.0, 3.3)] {
+                    let near = Point2::new(q.x + r * turn.cos(), q.y + r * turn.sin());
+                    let bound = bar.top_near(near, r + 1e-9);
+                    assert!(bound.is_some_and(|b| b >= top - 1e-9), "{bar:?}: {bound:?} about {near:?}, {top} at {q:?}");
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert!(seen > 5000, "{seen} squares");
+}

@@ -69,6 +69,7 @@
 use super::laws::xy;
 use super::midpose;
 use super::probe::Cutter;
+use super::rapids_capsule::{Ground, uncut_in_capsule};
 use super::rapids_posed::{self, PartIndex};
 use super::rapids_radial;
 use super::rest::Rest;
@@ -198,7 +199,9 @@ pub(super) fn rapids_in_stock(
                     })
                 });
             let bad = marched
-                || (!above && super::rapids_capsule::uncut_in_capsule(rest, cutter, a, b, low, d, i))
+                || (!above && uncut_in_capsule(rest, cutter, Ground::Outline, (a, b), low, d, i))
+                // #9421: the metal of a lying bar over its mesh and beside the outline.
+                || (!above && bar.is_some_and(|round| uncut_in_capsule(rest, cutter, Ground::Bar(round), (a, b), low + cx.z_tol, d, i)))
                 || (!crate::stop::cut_short() && rest.hidden_along(a, b, low, d, i));
             if rest.law_failed() || crate::stop::cut_short() {
                 return; // #9318: a read that the job's stop ended is no verdict
