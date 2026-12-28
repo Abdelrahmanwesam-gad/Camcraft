@@ -201,13 +201,13 @@ fn a_pair_that_is_the_stock_of_a_setup_stays() {
     refused(&j, &v, &bars, "a stock of Setup2");
 }
 
-/// An operation cuts the pair: it gets another height, and is not taken out. The delete is
-/// the one that the user has.
+/// No command lets an operation cut a fixture; a file that a hand changed can name one.
+/// The pair gets another height, and is not taken out: the delete is the one of the user.
 #[test]
 fn a_pair_that_an_operation_names_is_not_taken_out() {
     use crate::operation::{Height, OpParams, SrcRef};
     let (mut j, v, bars) = raised();
-    let (tool, mill) = crate::tools::catalog().into_iter().next().expect("a tool");
+    let (tool, mill) = crate::tools::catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").expect("a tool");
     j.h.execute(&j.w, crate::commands::AddTool::new(&j.w, tool, mill).expect("a tool"));
     let face = OpParams::Face {
         floor_stock: 0.0,
@@ -216,8 +216,8 @@ fn a_pair_that_an_operation_names_is_not_taken_out() {
         blend_turns: false,
         blend_radius: None,
         stepover: 2.0,
-        clearance_z: Height::fixed(50.0),
-        cut_z: Height::fixed(0.0),
+        clearance_z: Height::fixed(70.0),
+        cut_z: Height::fixed(49.0),
         top_z: None,
         stepdown: None,
         feed: 1200.0,
@@ -225,7 +225,11 @@ fn a_pair_that_an_operation_names_is_not_taken_out() {
         climb: true,
         picks: Default::default(),
     };
-    j.h.execute(&j.w, crate::commands::CreateOperation::new(&j.w, "Bars", tool, SrcRef::Entity(bars.clone()), face).expect("an operation"));
+    j.h.execute(&j.w, crate::commands::CreateOperation::new(&j.w, "Bars", tool, SrcRef::Stock, face).expect("an operation"));
+    let e = model::find_by_name(&j.w, "Bars").expect("there");
+    let mut op = model::operation_of(&j.w, &e).expect("an operation");
+    op.src = SrcRef::Entity(bars.clone());
+    e.entity_view(&j.w).set(op);
     let was = j.file();
     let why = RaiseInVise::new(&j.w, j.setup, &v, FLOOR).err().expect("refused").to_string();
     assert!(why.contains(&bars) && why.contains("operation 'Bars'"), "{why}");

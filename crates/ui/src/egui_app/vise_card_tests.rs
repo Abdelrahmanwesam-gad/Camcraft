@@ -308,6 +308,9 @@ fn the_last_step_names_no_floor_that_carried_nothing() {
         st.run(CommandKind::Holding(HoldingCmd::Raise { setup: Some("Setup1".into()), vise: v.clone(), above: 5.0 }));
         assert!(st.status.contains("the stock stands 5.000 mm over the jaws"), "{}", *st.status);
         assert_eq!(st.status.contains("the vise floor"), floor, "{low}: {}", *st.status);
+        // On what it lies now goes by the same check.
+        let now = if floor { "over the jaws, on parallels of 15.000 mm" } else { "over the jaws, with parallels of 15.000 mm in the vise" };
+        assert!(st.status.contains(now), "{low}: {}", *st.status);
     }
 }
 
@@ -369,4 +372,25 @@ fn seated_is_said_by_the_check() {
     assert_eq!(super::seated_words(&st, &v, Some("Setup1")), "moved to the stock");
     st.seat_fixture(&v);
     assert!(st.status.starts_with(&format!("{v} seated on the stock")), "{}", *st.status);
+}
+
+/// Of a stock that is a model the check has no good word: the dialog says where the vise
+/// goes, and not that it holds or on what the stock sits.
+#[test]
+fn the_dialog_says_no_hold_that_the_check_does_not_say() {
+    let words = |sides: (f64, f64), model: bool, word: &str, instead: &str| {
+        let mut st = job(true, sides);
+        if model {
+            st.history.execute(&st.world, SetStock::new(&st.world, StockShape::FromModel { source: "part".into() }, Location::default()).expect("a stock"));
+            st.doc_version += 1;
+        }
+        let h = dialog(st, "Setup1", "125 mm", 0.0);
+        assert_eq!(h.query_by_label_contains(word).is_some(), !model, "{sides:?} model {model}: {word}");
+        assert!(h.query_by_label_contains(instead).is_some(), "{sides:?} model {model}: {instead}");
+    };
+    for model in [false, true] {
+        words((100.0, 60.0), model, "the stock sits on the jaw floor", "the jaw floor (Z");
+        words((80.0, 180.0), model, "the vise then holds it", "Turn the part 90\u{b0} about Z: the vise then");
+        words((240.0, 250.0), model, "and holds it as it stands", "vise opens to 260.0 mm");
+    }
 }

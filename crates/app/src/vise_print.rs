@@ -36,24 +36,27 @@ use crate::{fixture, model, setup, vise_grip};
 /// Less than this is the rounding of a sum, in a place (mm) and in a turn.
 const DUST: f64 = 1e-9;
 
-/// The mark of CamCraft on a fixture. See the module.
+/// The mark of CamCraft on a fixture. See the module. In the file no key of it is `vise`:
+/// that is the key of the sizes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum Fit {
     /// A built-in vise: its number in the document, and how it stood when CamCraft put it
     /// on the stock. No `placed`: the user placed it, or changed something since.
+    #[serde(rename = "number")]
     Vise {
         id: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         placed: Option<Stood>,
     },
     /// Parallels that a step made for the vise with this number, and how they stood.
+    #[serde(rename = "made")]
     Steel { made_for: u64, stood: Vec<f64> },
 }
 
 /// A vise on the stock, in numbers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stood {
+    #[serde(rename = "own")]
     vise: Vec<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     steel: Vec<Vec<f64>>,
