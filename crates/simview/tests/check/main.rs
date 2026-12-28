@@ -109,6 +109,9 @@ mod comp_reading;
 // #7967: a straight plunge that the tool cannot make.
 mod entry;
 
+// #9516: the fixture law of a run that states no fixture.
+mod no_fixture;
+
 // #2587: the play seed of a posted program (no world, no UI).
 mod play_seed;
 
