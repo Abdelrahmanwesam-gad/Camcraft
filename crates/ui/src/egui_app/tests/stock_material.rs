@@ -149,13 +149,13 @@ fn the_status_line_says_that_feeds_went_down() {
 fn a_kept_material_is_a_note_in_issues() {
     use crate::egui_app::issues_card::rows::{self, Level};
     let about = |st: &crate::state::State| rows::collect(st).into_iter().filter(|r| r.cause.contains("runs the speeds and feeds for Brass")).collect::<Vec<_>>();
-    let mut st = steel_and_brass(None);
+    let st = steel_and_brass(None);
     assert!(about(&st).is_empty());
     let mut file: serde_json::Value = serde_json::from_str(&camcraft_app::project::save_text(&st.world).expect("save")).expect("json");
     let setup = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == "Setup2").expect("Setup2");
     setup["setup"]["stock_source"] = serde_json::json!("from_previous");
+    let st = crate::state::State::new();
     camcraft_app::project::open(&st.world, &file.to_string()).expect("open");
-    st.doc_version += 1;
     let found = about(&st);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].level == Level::Note && !found[0].say.stops && found[0].cause.contains("the stock of 'Setup1'") && found[0].cause.contains("Mild steel"), "{found:?}");
