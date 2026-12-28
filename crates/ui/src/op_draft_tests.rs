@@ -327,6 +327,12 @@ fn a_command_waits_for_the_field_that_is_typed_in() {
 mod doors;
 #[path = "op_draft_reads_tests.rs"]
 mod reads;
+#[path = "op_draft_turn_doors.rs"]
+pub(crate) mod turn_doors;
+#[path = "op_draft_turn_chains.rs"]
+mod turn_chains;
+#[path = "op_draft_turn_order.rs"]
+mod turn_order;
 
 #[test]
 fn review_s12_undo_delete_restores_pending_values() {

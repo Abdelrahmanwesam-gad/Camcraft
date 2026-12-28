@@ -29,7 +29,7 @@ pub(super) fn is_workholding(world: &World, body: &str) -> bool {
 
 /// The part that the places of an operation belong to. The move of a body,
 /// the paste and the load all ask here, so a tag hides the part from none.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Part {
     One(String),
     /// Nothing shows which body it is: each tagged body that can be it.

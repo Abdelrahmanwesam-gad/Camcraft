@@ -21,6 +21,8 @@ use crate::state::{CommandKind, ErrorScope, OpUi, State, UiTarget};
 
 #[path = "op_draft_merge.rs"]
 mod merge;
+#[path = "op_draft_pose.rs"]
+mod pose;
 #[path = "op_draft_esc.rs"]
 mod esc;
 #[path = "op_draft_delete.rs"]
@@ -109,6 +111,8 @@ pub(crate) struct PageState {
     pub then: Option<(Vec<String>, Mode)>,
     /// "Pocket big: 2 edits applied", until the frame's commands have run.
     pub note: Option<String>,
+    pub dropped_places: Option<String>, // pending places that did not follow the part, until then too
+    #[cfg(debug_assertions)] pub stood: Option<OpParams>, // the page when it last stood on the part
     /// The operation and the field that the document refused, until its page
     /// marks it.
     pub mark: Option<(String, Mark)>,
@@ -180,22 +184,15 @@ impl State {
         }
     }
 
-    /// The open page's draft as an operation, for the rows that read one;
-    /// `op` itself on another page.
-    pub(crate) fn drafted_operation(&self, name: &str, op: Operation) -> Operation {
-        if self.op_ui.name != name {
-            return op;
-        }
-        let Fields { tool, src, params, area, coolant, spindle_rpm } = Fields::of_draft(&self.op_ui);
-        Operation { tool, src, params, area, coolant, spindle_rpm, ..op }
-    }
-
     /// The document changed under the draft: the edits stay, and each field
     /// that the user did not touch takes the new value. A draft without edits
     /// is the operation as it stands.
     pub(crate) fn mirror_operation(&mut self, name: &str, op: &Operation) {
         let now = Fields::of(op);
         let same = self.op_ui.name == name;
+        if same {
+            self.follow_open_page(op);
+        }
         let armed = if same { self.op_ui.picks } else { Default::default() };
         let role = self.op_ui.start_exit_pick.filter(|_| same);
         let kept = self.op_ui.base.as_deref().filter(|_| same).and_then(|base| merge::onto(base, &Fields::of_draft(&self.op_ui), &now));
@@ -204,6 +201,7 @@ impl State {
             *self.status = format!("the edits of {} are dropped: its kind changed", self.op_label(name));
         }
         self.op_ui = OpUi::from_op(name, op);
+        self.op_ui.read_places(&self.world, op);
         self.op_ui.picks = armed;
         if let Some(kept) = kept {
             self.op_ui.take_fields(kept);
@@ -211,6 +209,7 @@ impl State {
         // A start or exit pick writes into the draft only, so it goes on while
         // the draft does.
         self.op_ui.start_exit_pick = role.filter(|_| edited);
+        self.page_stands();
     }
 
     /// What the page of the open draft changes: the paths of the changed
@@ -245,8 +244,9 @@ impl State {
 
     /// The edits of `draft` over the document as it is now, and how many
     /// controls they are. `None` when there is nothing to apply.
-    fn edit_of_draft(&self, draft: &OpUi) -> Option<(PageEdit, usize)> {
+    fn edit_of_draft(&mut self, draft: &mut OpUi) -> Option<(PageEdit, usize)> {
         let op = self.entity_of_draft(draft).and_then(|e| model::operation_of(&self.world, &e))?;
+        self.follow_draft(draft, &op);
         let (now, mine) = (Fields::of(&op), Fields::of_draft(draft));
         let base = draft.base.as_deref()?;
         let target = if *base == now { mine } else { merge::onto(base, &mine, &now)? };
@@ -258,11 +258,11 @@ impl State {
     /// page or a menu. False when the document refuses them: the run does not
     /// start, and the page says why.
     pub(crate) fn apply_open_page(&mut self, what: &str) -> bool {
-        let draft = self.op_ui.clone();
-        let Some((edit, n)) = self.edit_of_draft(&draft) else { return true };
+        let mut draft = self.op_ui.clone();
+        let Some((edit, n)) = self.edit_of_draft(&mut draft) else { return true };
         match EditOperationPage::new(&self.world, &draft.name, &edit) {
             Ok(_) => {
-                self.pending.push_back(CommandKind::EditOperationPage { name: draft.name, edit: Box::new(edit), count: n });
+                self.pending.push_back(CommandKind::EditOperationPage { name: draft.name.clone(), edit: Box::new(edit), count: n, draft: Box::new(draft) });
                 true
             }
             Err(why) => {
@@ -278,8 +278,8 @@ impl State {
         self.settle_left_pages() && self.land_draft(what, self.op_ui.clone())
     }
 
-    fn land_draft(&mut self, what: &str, draft: OpUi) -> bool {
-        let Some((edit, n)) = self.edit_of_draft(&draft) else { return true };
+    fn land_draft(&mut self, what: &str, mut draft: OpUi) -> bool {
+        let Some((edit, n)) = self.edit_of_draft(&mut draft) else { return true };
         match EditOperationPage::new(&self.world, &draft.name, &edit) {
             Ok(command) => {
                 self.land_page_edit(&draft.name, command, &edit, n);
@@ -294,6 +294,9 @@ impl State {
 
     /// Land a checked page edit as one undo step.
     fn land_page_edit(&mut self, name: &str, command: EditOperationPage, edit: &PageEdit, n: usize) {
+        if self.op_ui.name == name {
+            self.page_to_the_part();
+        }
         let before = op_of(self, name).map(|op| Fields::of(&op));
         self.execute_edit(command);
         // What the draft holds is in the document now: nothing to apply twice,
@@ -308,18 +311,11 @@ impl State {
                 self.op_ui.take_fields(merge::landed(self.op_ui.base.as_deref(), &before, edit, &mine, &now));
             }
             self.op_ui.base = Some(Box::new(now));
+            self.page_stands();
         }
         let line = self.applied_line(name, n, edit);
         self.op_page.note = Some(line.clone());
         *self.status = line;
-    }
-
-    /// The `EditOperationPage` command.
-    pub(crate) fn run_page_edit(&mut self, name: &str, edit: &PageEdit, n: usize) {
-        match EditOperationPage::new(&self.world, name, edit) {
-            Ok(command) => self.land_page_edit(name, command, edit, n),
-            Err(why) => self.refuse(ErrorScope::Operation, format!("parameters not updated: {why}")),
-        }
     }
 
     /// The document refuses the edits: the user is on their page, the field is
@@ -329,6 +325,7 @@ impl State {
         self.op_page.mark = self.culprit(&draft, edit, why).map(|mark| (name.clone(), mark));
         if self.op_ui.name != name || self.pane_target() != UiTarget::Operation(name.clone()) {
             self.op_ui = draft;
+            self.page_stands();
             self.ui_target = UiTarget::Operation(name.clone());
             // Not in step with the document: the next look takes in what
             // changed beside the edits.

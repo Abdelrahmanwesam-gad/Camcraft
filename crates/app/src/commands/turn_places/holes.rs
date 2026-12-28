@@ -43,6 +43,22 @@ fn on_axis(a: &CrossHole, b: &CrossHole) -> bool {
 pub(super) struct Recognised(pub(super) Vec<Hole>, pub(super) Vec<CrossHole>);
 
 impl Recognised {
+    /// The holes as they lay before the part moved by `delta`, for the places of
+    /// a page: they are read where the part lies now, and only when it moved.
+    pub(super) fn before(world: &World, op: &Operation, page: &OpParams, delta: Location) -> Self {
+        let Self(mut holes, mut cross) = Self::of(world, &Operation { params: page.clone(), ..op.clone() });
+        let back = setup_align::inverse(delta);
+        for h in &mut holes {
+            let p = transform_point(Point3::new(h.xy.x, h.xy.y, 0.0), back.pos, back.rot);
+            h.xy = Point2::new(p.x, p.y);
+        }
+        for h in &mut cross {
+            h.origin = transform_point(h.origin, back.pos, back.rot);
+            h.dir = crate::geometry::quat_rotate_point(back.rot, h.dir);
+        }
+        Self(holes, cross)
+    }
+
     pub(super) fn of(world: &World, op: &Operation) -> Self {
         let setup = op.setup.as_deref();
         let cross = if directed(&op.params).is_empty() { Vec::new() } else {
@@ -133,6 +149,17 @@ impl Recognised {
             }
         }
         ok
+    }
+}
+
+/// A hole of a page that the stored operation has too gets the same numbers: a
+/// hair between two carries is no new pick for [`Review::edit`].
+pub(super) fn onto_stored(page: &mut OpParams, stored: &OpParams) {
+    let (OpParams::Drill { holes, .. } | OpParams::Bore { holes, .. } | OpParams::Thread { holes, .. }) = page else { return };
+    for h in holes {
+        if let Some(s) = list(stored).iter().find(|s| (s.xy.x - h.xy.x).hypot(s.xy.y - h.xy.y) <= 1e-6) {
+            h.xy = s.xy;
+        }
     }
 }
 

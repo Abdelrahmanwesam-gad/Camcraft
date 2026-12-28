@@ -67,11 +67,14 @@ pub(super) fn landed(base: Option<&Fields>, before: &Fields, edit: &PageEdit, dr
         coolant: edit.coolant.unwrap_or(before.coolant),
         spindle_rpm: edit.spindle_rpm.unwrap_or(before.spindle_rpm),
     };
-    // The draft as the user means it, on the document before the edit. A
-    // draft equal to its base has nothing left to send (a parked page): it
-    // stands as it is.
+    // A draft equal to its base has nothing left to send (a parked page): it
+    // is a mirror of the document, whatever moved under it.
+    if base == Some(draft) {
+        return now.clone();
+    }
+    // The draft as the user means it, on the document before the edit.
     let meant = match base {
-        Some(base) if draft != base && base != before => onto(base, draft, before).unwrap_or_else(|| draft.clone()),
+        Some(base) if base != before => onto(base, draft, before).unwrap_or_else(|| draft.clone()),
         _ => draft.clone(),
     };
     onto(&sent, &meant, now).unwrap_or_else(|| now.clone())

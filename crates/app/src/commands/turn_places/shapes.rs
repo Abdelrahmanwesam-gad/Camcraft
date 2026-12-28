@@ -17,7 +17,7 @@ pub const SHAPE: &str = "the part has another shape than the one that this opera
 /// The bodies that an operation can cut, each with its shape. A stock stands
 /// for the bodies in it: a turn of the part can fit a new box around the same
 /// part, and that is not another shape.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct Shapes(Vec<(String, Option<u64>)>);
 
 impl Shapes {
@@ -27,6 +27,11 @@ impl Shapes {
             (body, shape)
         };
         Self(can_cut(world, op).into_iter().map(shaped).collect())
+    }
+
+    /// Whether a body that is still here has another shape.
+    pub(super) fn changed(&self, world: &World) -> bool {
+        self.0.iter().any(|(body, shape)| model::find_by_name(world, body).is_some_and(|e| self::shape(world, &e) != *shape))
     }
 
     /// Ask for a review when a body of the copy has another shape here, or is
