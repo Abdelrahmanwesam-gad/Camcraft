@@ -209,7 +209,7 @@ pub use ribbon_pins::SetRibbonPins;
 pub use select_entity::SelectEntity;
 pub use set_stock::SetStock;
 pub use stock_source_only::SetStockSourceOnly;
-pub use stock_material::SetStockMaterial;
+pub use stock_material::SetStockMaterial; mod block_material;
 pub use setup::{ActivateSetup, CreateSetup, DeleteSetup, SetOperationSetup};
 pub use setup_align::AlignPartToSetup;
 pub use setup_wcs::SetSetupWorkOffset;
@@ -381,11 +381,11 @@ impl History {
         if self.saved.is_some_and(|depth| depth > self.done.len()) {
             self.saved = None;
         }
-        command.apply(world);
+        let command = block_material::apply(world, command);
         self.done.push(HistoryEntry {
             id: next_history_id(),
             label: None,
-            command: Box::new(command),
+            command,
         });
         self.redo.clear();
         self.bump_revision();

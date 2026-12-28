@@ -19,7 +19,8 @@ pub(super) const DOCUMENT: &str = "As the document";
 /// Draw the row; a hint while the setup has no stock to state it on.
 pub(super) fn stock_material_row(ui: &mut Ui, state: &mut State) {
     let active = camcraft_app::setup::active(&state.world);
-    if camcraft_app::setup::stock_entity(&state.world, active.as_deref()).is_none() {
+    let source = camcraft_app::stock_material::source_setup(&state.world, active.as_deref());
+    if camcraft_app::setup::stock_entity(&state.world, source.as_deref()).is_none() {
         ui.label("Set a stock to state its workpiece material.");
         return;
     }
@@ -34,6 +35,16 @@ pub(super) fn stock_material_row(ui: &mut Ui, state: &mut State) {
     })
     .response
     .on_hover_text("Picks each tool's cutting-data row for this setup's operations: the stock's material, else the document's, else the tool's Unknown row");
+    // #9632: one block has one material, also for a setup that takes it over.
+    if let Some(source) = source.filter(|s| Some(s) != active.as_ref()) {
+        let words = if camcraft_app::stock_material::keeps_its_own(&state.world, active.as_deref()) {
+            let its = camcraft_app::stock_material::of_setup(&state.world, Some(&source)).map_or(DOCUMENT, |m| m.label());
+            format!("Saved with this setup. The stock of {source}, which it takes over: {its}. A pick here gives both one material.")
+        } else {
+            format!("The stock of {source}, which this setup takes over. A pick here is for both.")
+        };
+        super::layout::hint(ui, &words);
+    }
     let picked = idx.checked_sub(1).and_then(|i| WorkMaterial::ALL.get(i).copied());
     if picked != now {
         state.pending.push_back(CommandKind::SetStockMaterial(picked));
