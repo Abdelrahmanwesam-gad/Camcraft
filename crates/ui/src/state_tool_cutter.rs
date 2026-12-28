@@ -230,7 +230,7 @@ impl State {
                 } else {
                     self.history.execute(&self.world, command);
                     self.doc_version += 1;
-                    *self.status = note.unwrap_or_else(|| format!("tool {name} updated"));
+                    *self.status = note.unwrap_or_else(|| format!("tool {name} updated")) + &self.moved_tail();
                 }
             }
             Err(err) => self.refuse(crate::state::ErrorScope::Tool, format!("tool not updated: {err}")),

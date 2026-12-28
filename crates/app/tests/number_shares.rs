@@ -267,7 +267,7 @@ fn an_agent_that_states_a_feed_gets_its_plunge_feed() {
 }
 
 /// The words name the suggestion only where it raises a number that they list: with no
-/// material there is none, and after "Apply suggestion" the operation runs it.
+/// material there is none, and after "Use suggestion" the operation runs it.
 #[test]
 fn the_words_offer_the_suggestion_only_where_it_helps() {
     let mut d = Doc::with(mill(10.0, 4, 5800.0, 3000.0), "2D Pocket");

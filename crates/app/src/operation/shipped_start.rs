@@ -1,6 +1,6 @@
 //! A shipped tool that has no row for the material of the setup and that states its own
-//! material (owner, 23 Dec): a new operation starts with the suggestion of the chip table,
-//! the speed, the feed and the plunge feed together, inside the limits of the machine. It
+//! material (owner, 23 Dec): an operation starts with the suggestion of the chip table and
+//! follows it, the speed, the feed and the plunge feed together, inside the limits of the machine. It
 //! goes into the operation and never into the tool. The user's own tools keep their general
 //! values, with the warning and the button.
 //!
@@ -19,7 +19,7 @@ use super::OpParams;
 use super::numbers::{Cut, own, usable};
 use super::origins::{Number, Origin};
 use crate::schema::Operation;
-use crate::tools::{Tool, ToolKind, WorkMaterial};
+use crate::tools::{Tool, ToolKind};
 use crate::{cutting, cutting_hole, cutting_rows, posting};
 use camcraft_tools::cutting_rows::CuttingRow;
 
@@ -66,18 +66,27 @@ pub(super) fn row_for(p: &OpParams, cut: &Cut<'_>) -> Option<CuttingRow> {
     Some(CuttingRow::plain(Some(material), usable(s.rpm)?, usable(s.feed)?))
 }
 
+/// The speed of [`row_for`], inside the limits of the machine.
+pub(super) fn speed(p: &OpParams, cut: &Cut<'_>) -> Option<f64> {
+    let row = row_for(p, cut)?;
+    Some(cut.hold.spindle.map_or(row.rpm, |top| row.rpm.min(top)).max(cut.hold.least.unwrap_or(0.0)))
+}
+
+/// Did nobody type the feed that `op` runs? Its speed can come from the suggestion then: the
+/// two are one pair.
+pub(super) fn feed_is_its(op: &Operation) -> bool {
+    op.origins.of(if matches!(op.params, OpParams::Drill { .. }) { Number::Plunge } else { Number::Feed }) == Origin::Given
+}
+
 /// The new operation `op`, whose tool gave its feeds, with the suggestion in their place.
 pub(crate) fn made(world: &World, op: Operation) -> Operation {
-    let main = if matches!(op.params, OpParams::Drill { .. }) { Number::Plunge } else { Number::Feed };
-    if op.spindle_rpm.is_some() || op.origins.of(main) != Origin::Given {
+    if op.spindle_rpm.is_some() || !feed_is_its(&op) {
         return op;
     }
     let Some(tool) = crate::tool_change::tool_named(world, &op.tool) else { return op };
     let setup = op.setup.as_deref();
     let cut = Cut::of(world, setup, &op.tool, &tool);
-    let Some(row) = row_for(&op.params, &cut) else { return op };
-    let least = crate::cutting_limits::judged_machine(world, setup).0.and_then(|m| m.spindle_min).map_or(0.0, f64::ceil);
-    let rpm = cut.hold.spindle.map_or(row.rpm, |top| row.rpm.min(top)).max(least);
+    let Some(rpm) = speed(&op.params, &cut) else { return op };
     let its = own(&op.params, Some(rpm), &cut);
     let mut op = Operation { spindle_rpm: Some(rpm), ..op };
     for n in [Number::Feed, Number::Plunge, Number::Return] {
@@ -89,19 +98,12 @@ pub(crate) fn made(world: &World, op: Operation) -> Operation {
     op
 }
 
-/// "from the suggestion for Mild steel: the tool has no values for it", where the operation
-/// `op` runs it; where another feed was typed, of the speed alone.
-#[must_use]
-pub fn words(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
-    let cut = Cut::of(world, op.setup.as_deref(), &op.tool, tool);
-    let material: WorkMaterial = cut.material.filter(|_| op.origins.held_speed)?;
-    let (row, rpm) = (row_for(&op.params, &cut)?, op.spindle_rpm?);
-    // The speed of the suggestion, or that of the machine under it.
-    if rpm != row.rpm && cut.hold.spindle.is_none_or(|top| rpm != top || row.rpm < top) {
-        return None;
+/// Does `op` run the speed and the feed of the suggestion?
+pub(super) fn runs(op: &Operation, cut: &Cut<'_>) -> bool {
+    if !op.origins.held_speed || !feed_is_its(op) || op.spindle_rpm.is_none() || op.spindle_rpm != speed(&op.params, cut) {
+        return false;
     }
-    let (its, feeds) = (own(&op.params, Some(rpm), &cut), |p: &OpParams| super::cut_feeds::feeds(p));
     let main = super::cut_feeds::main_feed(&op.params);
-    let same = feeds(&its).iter().find(|(w, _)| *w == main) == feeds(&op.params).iter().find(|(w, _)| *w == main);
-    Some(format!("{}from the suggestion for {}: the tool has no values for it", if same { "" } else { "speed " }, material.label()))
+    let of = |p: &OpParams| super::cut_feeds::feeds(p).into_iter().find(|(what, _)| *what == main).map(|(_, f)| f);
+    of(&own(&op.params, op.spindle_rpm, cut)) == of(&op.params)
 }

@@ -174,6 +174,14 @@ impl State {
             .collect();
     }
 
+    /// What the last command moved of other operations, for the end of its status line:
+    /// " - Contour1 S1500 F120 to S5800 F3000".
+    pub(crate) fn moved_tail(&self) -> String {
+        let moved = self.history.followed();
+        let more = if moved.len() > 3 { format!("; {} more", moved.len() - 3) } else { String::new() };
+        if moved.is_empty() { more } else { format!(" - {}{more}", moved.iter().take(3).cloned().collect::<Vec<_>>().join("; ")) }
+    }
+
     fn material_of(&self, op: &Operation) -> Option<WorkMaterial> {
         camcraft_app::stock_material::in_force(&self.world, op.setup.as_deref())
     }

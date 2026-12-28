@@ -360,6 +360,7 @@ pub struct History {
     identity: u64,
     saved: Option<usize>,
     revision: Revision,
+    followed: Vec<String>,
 }
 
 impl Default for History {
@@ -371,6 +372,7 @@ impl Default for History {
             saved: Some(0),
             identity: next_history_id(),
             revision: Revision::next(),
+            followed: Vec::new(),
         }
     }
 }
@@ -382,9 +384,9 @@ impl History {
         if self.saved.is_some_and(|depth| depth > self.done.len()) {
             self.saved = None;
         }
-        let command = follow::apply(world, command);
+        let (command, followed) = follow::apply(world, command);
         self.done.push(HistoryEntry { id: next_history_id(), label: None, command });
-        self.redo.clear();
+        (self.followed, _) = (followed, self.redo.clear());
         self.bump_revision();
     }
 

@@ -333,7 +333,7 @@ pub(crate) fn collect(state: &State) -> Vec<IssueRow> {
     out.extend(import_row(state));
     for (name, e) in program_entry::sequence(w) {
         if model::is_operation(w, &e) && !program_entry::is_entry(w, &e) {
-            out.extend(operation_row(state, &name, &e));
+            out.extend(operation_row(state, &name, &e).into_iter().chain(super::op_rows::no_values_row(state, &name, &e)));
         }
     }
     out.extend(no_program_row(w));

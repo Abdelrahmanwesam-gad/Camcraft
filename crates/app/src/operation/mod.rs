@@ -75,7 +75,7 @@ pub use kinds::*;
 mod pick_adaptive; mod pick_tabs; // #7882
 mod pick_kinds;
 pub use pick_kinds::*;
-mod seed; pub mod tool_seed; pub mod origins; pub mod origins_file; pub mod feed_hold; pub(crate) mod numbers; pub(crate) mod cut_feeds; pub(crate) mod chip_limit; mod landing; pub mod shipped_start; // flow slice 12d
+mod seed; pub mod tool_seed; pub mod origins; pub mod origins_file; pub mod feed_hold; pub(crate) mod numbers; pub(crate) mod cut_feeds; pub(crate) mod chip_limit; mod landing; pub(crate) mod shipped_start; pub mod recipe; // flow slice 12d
 pub use seed::{free_name, free_name_avoiding, seed_condition, seed_face_plane, seed_for_tool, seed_params, seed_source};
 // #6888: the seed behind every Auto row, one home for the pages and MCP.
 mod auto_seed;

@@ -79,7 +79,7 @@ impl Typed {
 /// document of now.
 #[must_use]
 pub fn on_page(world: &World, stored: &Operation, typed: &Typed, page: &Operation) -> Changed {
-    let mut op = Operation { spindle_rpm: stored.spindle_rpm, origins: stored.origins.clone(), ..page.clone() };
+    let mut op = Operation { spindle_rpm: stored.spindle_rpm, origins: stored_marks(world, stored), ..page.clone() };
     origins::copy(&mut op.params, &stored.params, None);
     op.origins.held_speed &= page.tool == stored.tool;
     for (what, given) in &typed.0 {
@@ -109,6 +109,11 @@ pub fn on_page(world: &World, stored: &Operation, typed: &Typed, page: &Operatio
     let rpm = rpm.filter(|_| speed.is_some() || !other_tool || !stored.origins.held_speed);
     let moved = rpm.filter(|_| from != page.tool).and_then(|rpm| numbers::speed_on(rpm, on(from).diameter, &to));
     let spindle = moved.as_ref().map_or(rpm, |m| Some(m.now)).filter(|_| crate::posting::spins_spindle(new.kind));
+    // Nobody typed a speed: that of the suggestion, where the tool on the page has no values.
+    let nobodys = if speed.is_some() { spindle.is_none() } else { other_tool && spindle.is_none() };
+    let suggested = nobodys.then(|| numbers::suggested_speed(&op, &to)).flatten();
+    let spindle = suggested.or(spindle);
+    op.origins.held_speed |= suggested.is_some();
     let typed_on = |n: Number| Some(beside(n.name()).0).filter(|name| *name != page.tool).map(on);
     let its = numbers::own(&op.params, None, &to);
     let gave_way = fit_steps(&mut op, &typed_on, &to, &its, crate::units::of(world));
@@ -123,6 +128,12 @@ pub fn on_page(world: &World, stored: &Operation, typed: &Typed, page: &Operatio
     hold_to_share(&mut out.params, |n| op.origins.of(n) == Origin::Given);
     let kept = if other_tool { line(&said(world, stored, &out, &to, gave_way)) } else { None };
     Changed { params: out.params, spindle_rpm: out.spindle_rpm, origins: out.origins, kept }
+}
+
+/// The marks of the operation, without those that its numbers do not bear out.
+fn stored_marks(world: &World, stored: &Operation) -> NumberOrigins {
+    let Some(tool) = tool_named(world, &stored.tool) else { return stored.origins.clone() };
+    numbers::proven(stored, &Cut::of(world, stored.setup.as_deref(), &stored.tool, &tool))
 }
 
 impl Numbers<'_> {

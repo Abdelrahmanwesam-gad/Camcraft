@@ -1,5 +1,5 @@
-//! #5172: after Apply suggestion on a turning operation that states its
-//! own spindle speed, the Feeds group's Apply suggestion is off. The
+//! #5172: after Use suggestion on a turning operation that states its
+//! own spindle speed, the Feeds group's Use suggestion is off. The
 //! shared tool's Vc stays different, and that difference is not a reason
 //! to offer the button again.
 //! Provenance: our own page law; no vendor material consulted.
@@ -101,8 +101,8 @@ fn apply_suggestion_is_off_when_an_overridden_turning_op_already_matches() {
     mirror(&mut state);
     let mut harness = show(state);
     assert!(
-        !harness.get_by_label("Apply suggestion").accesskit_node().is_disabled(),
-        "a real difference keeps Apply suggestion enabled"
+        !harness.get_by_label("Use suggestion").accesskit_node().is_disabled(),
+        "a real difference keeps Use suggestion enabled"
     );
 
     let before = tool(harness.state());
@@ -122,10 +122,10 @@ fn apply_suggestion_is_off_when_an_overridden_turning_op_already_matches() {
     assert!((feed_of(&op) - s.feed).abs() < 1e-9, "the feed is the suggested feed");
     assert_eq!(op.params, st.op_ui.params, "the draft matches, so the button is not off for a dirty page");
     assert_eq!(op.area, st.op_ui.area, "the boundary draft matches too");
-    let button = harness.get_by_label("Apply suggestion");
+    let button = harness.get_by_label("Use suggestion");
     assert!(
         button.accesskit_node().is_disabled(),
-        "Apply suggestion stays offered while the operation already runs it: {:?}",
+        "Use suggestion stays offered while the operation already runs it: {:?}",
         button.accesskit_node().description()
     );
 }
@@ -164,7 +164,7 @@ fn a_drill_suggestion_is_compared_with_the_feed_that_posts() {
     let s = camcraft_app::cutting::suggest(&state.world, "Op").expect("a drill suggestion");
     mirror(&mut state);
     let mut harness = show(state);
-    assert!(harness.get_by_label("Apply suggestion").accesskit_node().is_disabled(), "the operation runs the suggestion");
+    assert!(harness.get_by_label("Use suggestion").accesskit_node().is_disabled(), "the operation runs the suggestion");
     let st = harness.state_mut();
     let mut p = operation(st).params;
     let OpParams::Drill { feed, plunge_feed, .. } = &mut p else { panic!("not a drill") };
@@ -173,6 +173,6 @@ fn a_drill_suggestion_is_compared_with_the_feed_that_posts() {
     st.history.execute(&st.world, camcraft_app::commands::EditOperationParams::new(&st.world, "Op", p).expect("typed plunge feed"));
     mirror(st);
     harness.run();
-    assert!(!harness.get_by_label("Apply suggestion").accesskit_node().is_disabled(), "F7 posts, not the suggestion");
+    assert!(!harness.get_by_label("Use suggestion").accesskit_node().is_disabled(), "F7 posts, not the suggestion");
     assert!(harness.query_by_label_contains(&format!("7 -> {:.0}", s.feed)).is_some(), "the row shows the feed that posts");
 }

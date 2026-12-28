@@ -67,7 +67,7 @@ On an operation's **Feeds** tab:
   already.
 - After you apply the page, CamCraft does not raise a speed or a feed by itself.
   When you edit the tool or change the material, the numbers of an operation can
-  only go down. To raise one, type it, click **Apply suggestion** or undo the
+  only go down. To raise one, type it, click **Use suggestion** or undo the
   change. The page says it when the tool gives more.
 - When a tool states a maximum chip load, a feed that CamCraft gives is never
   over it. A feed that you type can be: the post names it, and refuses it when

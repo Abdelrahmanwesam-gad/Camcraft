@@ -35,12 +35,12 @@ pub(in crate::commands) fn follow_material(world: &World, name: &str, op: &Opera
     Ok((moves, line))
 }
 
-/// `op`, a copy, with its numbers for the setup that it lands in: none above those that it
-/// had where it was copied ([`remember`]).
+/// `op`, a copy, with its numbers for the setup that it lands in; what was typed does not go
+/// up ([`remember`]).
 pub(super) fn for_its_setup(world: &World, op: Operation) -> Operation {
     let Some(tool) = tool_named(world, &op.tool) else { return op };
     let to = Cut::of(world, op.setup.as_deref(), &op.tool, &tool);
-    let changed = numbers::follow(&op, &op, &to, &to, true, &[]);
+    let changed = numbers::land_copy(&op, &to);
     Operation { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, ..op }
 }
 
@@ -49,8 +49,10 @@ pub(super) fn for_its_setup(world: &World, op: Operation) -> Operation {
 #[must_use]
 pub fn remember(world: &World, op: &Operation) -> Operation {
     let mut op = op.clone();
-    if op.spindle_rpm.is_none() {
-        op.origins.ran = tool_named(world, &op.tool).and_then(|tool| Cut::of(world, op.setup.as_deref(), &op.tool, &tool).tool_speed());
+    if let Some(tool) = tool_named(world, &op.tool) {
+        let here = Cut::of(world, op.setup.as_deref(), &op.tool, &tool);
+        op.origins = numbers::proven(&op, &here);
+        op.origins.ran = here.tool_speed().filter(|_| op.spindle_rpm.is_none());
     }
     op
 }

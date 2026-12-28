@@ -3,11 +3,9 @@
 //! sees each door: an edit of the tool, another material, a move to another setup, "Use
 //! suggestion" on another operation.
 //!
-//! No number of an operation goes up here, whoever gave it (`operation::landing::follow`).
-//! What the command itself states of the operation stands as stated.
-//!
-//! Another machine changes no number and stales no path (#1241): the post names what
-//! is over its limits, and Generate takes the numbers that stand.
+//! A number that nobody typed follows, up and down, and a typed one never goes up
+//! (`operation::landing::follow`). What the command itself states of the operation stands
+//! as stated. Another machine is such a change too.
 //!
 //! Where a number moves, the stamp drops: the operation reads out of date, as
 //! after an edit. It is one undo step with the command.
@@ -21,7 +19,8 @@ use flecs_ecs::prelude::World;
 
 use super::Command;
 use crate::machine::Kind;
-use crate::model;
+use crate::{model, stock_material};
+use crate::operation::cut_feeds;
 use crate::operation::feed_hold::FeedHold;
 use crate::operation::numbers::{self, Cut, Inputs};
 use crate::schema::Operation;
@@ -94,25 +93,30 @@ fn followed(was: &Stand, now: &Stand) -> Option<Operation> {
     }
     let changed = numbers::follow(&was.op, &now.op, &from, &to, true, &[]);
     let moves = changed.params != now.op.params || changed.spindle_rpm != now.op.spindle_rpm;
-    moves.then(|| Operation { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, stamp: None, ..now.op.clone() })
+    let next = Operation { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, ..now.op.clone() };
+    // A mark that its number does not bear out goes too, so a later change does not trust it.
+    (moves || next.origins != now.op.origins).then(|| if moves { Operation { stamp: None, ..next } } else { next })
 }
 
-/// A command with the operations that followed it.
+/// A command with what followed it.
 struct WithFollowers {
     command: Box<dyn Command>,
+    /// The stocks that took the material of the stock that their setup takes over now: the
+    /// name, before, after.
+    stocks: Vec<(String, Option<WorkMaterial>, Option<WorkMaterial>)>,
     /// The name, before, after.
     operations: Vec<(String, Operation, Operation)>,
 }
 
 /// Apply `command`; what is returned undoes and redoes it with the operations
 /// that followed.
-pub(super) fn apply(world: &World, command: impl Command + 'static) -> Box<dyn Command> {
-    let before = stands(world);
+///
+/// Also what moved, one line for each operation: "Op1 S1500 F120 to S5800 F3000".
+pub(super) fn apply(world: &World, command: impl Command + 'static) -> (Box<dyn Command>, Vec<String>) {
+    let (before, took) = (stands(world), stock_material::takers(world));
     command.apply(world);
     let command: Box<dyn Command> = Box::new(command);
-    if before.is_empty() {
-        return command;
-    }
+    let stocks = take_over(world, &took);
     let operations: Vec<_> = stands(world)
         .into_iter()
         .filter_map(|(name, now)| {
@@ -120,11 +124,46 @@ pub(super) fn apply(world: &World, command: impl Command + 'static) -> Box<dyn C
             Some((name, now.op, next))
         })
         .collect();
-    if operations.is_empty() {
-        return command;
+    if operations.is_empty() && stocks.is_empty() {
+        return (command, Vec::new());
     }
     set(world, &operations, true);
-    Box::new(WithFollowers { command, operations })
+    let u = crate::units::of(world);
+    let said = operations
+        .iter()
+        .filter_map(|(name, _, next)| {
+            let was = before.get(name)?;
+            let runs = |op: &Operation| Some(pair(&op.params, op.spindle_rpm.or_else(|| crate::cutting_rows::rpm_of(world, op))?, u));
+            let (from, to) = (pair(&was.op.params, was.op.spindle_rpm.or_else(|| was.cut().tool_speed())?, u), runs(next)?);
+            (from != to).then(|| format!("{} {from} to {to}", label(world, name)))
+        })
+        .collect();
+    (Box::new(WithFollowers { command, stocks, operations }), said)
+}
+
+fn label(world: &World, name: &str) -> String {
+    model::find_by_name(world, name).map_or_else(|| name.to_owned(), |e| model::operation_label(world, name, &e))
+}
+
+/// "S1500 F120", of the feed that the program runs.
+fn pair(p: &crate::operation::OpParams, rpm: f64, u: crate::units::Unit) -> String {
+    let main = cut_feeds::main_feed(p);
+    let feed = cut_feeds::feeds(p).into_iter().find(|(what, _)| *what == main).map(|(_, f)| format!(" F{}", crate::units::feed(f, u)));
+    format!("S{rpm:.0}{}", feed.unwrap_or_default())
+}
+
+/// A setup that takes over the stock of another one since this command has its material.
+fn take_over(world: &World, before: &[(String, String)]) -> Vec<(String, Option<WorkMaterial>, Option<WorkMaterial>)> {
+    let mut out = Vec::new();
+    for (name, source) in stock_material::takers(world).into_iter().filter(|t| !before.contains(t)) {
+        let (own, its) = (crate::setup::stock_entity_name(world, Some(&name)), crate::setup::stock_entity_name(world, Some(&source)));
+        let (was, next) = (stock_material::of_setup(world, Some(&name)), stock_material::of_setup(world, Some(&source)));
+        if own != its && was != next && crate::setup::stock_entity(world, Some(&name)).is_some() {
+            stock_material::land(world, &own, next);
+            out.push((own, was, next));
+        }
+    }
+    out
 }
 
 fn set(world: &World, operations: &[(String, Operation, Operation)], after: bool) {
@@ -138,11 +177,13 @@ fn set(world: &World, operations: &[(String, Operation, Operation)], after: bool
 impl Command for WithFollowers {
     fn apply(&self, world: &World) {
         self.command.apply(world);
+        self.stocks.iter().for_each(|(name, _, next)| stock_material::land(world, name, *next));
         set(world, &self.operations, true);
     }
 
     fn invert(&self, world: &World) {
         set(world, &self.operations, false);
+        self.stocks.iter().for_each(|(name, was, _)| stock_material::land(world, name, *was));
         self.command.invert(world);
     }
 

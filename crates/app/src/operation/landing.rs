@@ -3,12 +3,13 @@
 //!
 //! - A typed speed keeps its surface speed and a typed feed its feed per tooth, never
 //!   above the number that was typed. One that nobody typed is that of the tool
-//!   ([`super::numbers::own`]).
-//! - [`follow`], outside of the open page, is that, and never above the speed and
-//!   the feeds that stand there, whoever gave them. Only the numbers that the
-//!   change itself states stand as stated, and no other one rises with them.
-//! - The open page (`tool_change::page`) asks [`at`] alone: the user sees the result
-//!   before he applies it.
+//!   ([`super::numbers::own`]), up and down: S and F of one source.
+//! - [`follow`], outside of the open page, is that. The numbers that the change itself
+//!   states stand as stated.
+//! - Any doubt who gave a number counts as typed, so it never goes up: no mark, two marks,
+//!   or a mark that the number does not bear out ([`proven`]).
+//! - The open page (`tool_change::page`) asks [`at`] too: the user sees the result before he
+//!   applies it.
 //!
 //! Each limit is a ceiling: the machine, the feed that the tool of a Drill or a Thread
 //! states, and for a feed that was typed on another tool the chip table and the maximum
@@ -16,14 +17,14 @@
 //!
 //! Provenance: our own law; Vc = pi D n and F = fz z n of any machining handbook.
 
-use super::OpParams;
+use super::{OpParams, shipped_start};
 use super::cut_feeds::{each_feed, feeds, hold_to_share, main_feed};
-use super::numbers::{Cut, SPEED, own, usable};
+use super::numbers::{Cut, Inputs, SPEED, own, usable};
 use super::origins::{self, Number, NumberOrigins, Origin};
 use crate::commands::tool::clamp::whole_down;
 use crate::schema::Operation;
 use crate::tools::Tool;
-use crate::{chip_pair, cutting_rows, posting};
+use crate::{chip_pair, posting};
 
 /// Why a typed feed is not the one of its feed per tooth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,72 +164,95 @@ fn hold_to_the_tool(op: &Operation, params: &OpParams, its: &OpParams, spindle: 
     }
 }
 
+/// The marks of `op`, which stands on `at`, without the ones that its numbers do not bear out:
+/// a feed or a speed that the file says is the tool's, and that is not what its source gives
+/// there. Somebody changed it by hand, or another build wrote it. It counts as typed, so
+/// nothing raises it.
+#[must_use]
+pub(crate) fn proven(op: &Operation, at: &Cut<'_>) -> NumberOrigins {
+    let mut marks = op.origins.clone();
+    if !posting::spins_spindle(at.tool.kind) || crate::cutting_turn::css_op(&op.params) {
+        return marks;
+    }
+    if marks.held_speed && !op.spindle_rpm.zip(shipped_start::speed(&op.params, at)).is_some_and(|(now, its)| origins::close(now, its)) {
+        marks.held_speed = false;
+    }
+    let mut its = own(&op.params, op.spindle_rpm, at);
+    if marks.of(Number::Feed) != Origin::Given {
+        origins::put(&mut its, Number::Feed, &op.params);
+    }
+    let main = if matches!(op.params, OpParams::Drill { .. }) { Number::Plunge } else { Number::Feed };
+    let is = |its: &OpParams, n| origins::number(&op.params, n).zip(origins::number(its, n)).is_some_and(|(now, its)| origins::close(now, its));
+    if marks.of(main) == Origin::Given && !is(&its, main) {
+        marks.set(main, Origin::Unknown);
+        origins::put(&mut its, main, &op.params);
+    }
+    hold_to_share(&mut its, |_| true);
+    for n in [Number::Feed, Number::Plunge, Number::Return] {
+        if n != main && marks.of(n) == Origin::Given && origins::number(&op.params, n).is_some() && !is(&its, n) {
+            marks.set(n, Origin::Unknown);
+        }
+    }
+    marks
+}
+
+/// `op`, a copy whose marks were [`proven`] where it was copied, on `to`.
+#[must_use]
+pub(crate) fn land_copy(op: &Operation, to: &Cut<'_>) -> Changed {
+    moved(op, op, &op.origins, (to, to, false), true, &[])
+}
+
 /// The operation `now` after a change that made `to` of `from`, where `was` stood; outside
 /// of the open page. What differs between `was` and `now` and what `stated` names (names in
 /// the file) was given by the change itself. `steps`: the tool or the material is another one.
 #[must_use]
 pub(crate) fn follow(was: &Operation, now: &Operation, from: &Cut<'_>, to: &Cut<'_>, steps: bool, stated: &[String]) -> Changed {
+    let same = Inputs::of(from) == Inputs::of(to);
+    moved(was, now, &proven(was, from), (from, to, same), steps, stated)
+}
+
+/// [`follow`], with the marks `sure` that `was` really has. `same`: nothing beside the
+/// operation changed, so a typed number stands at the speed that it had, also over a limit.
+fn moved(was: &Operation, now: &Operation, sure: &NumberOrigins, (from, to, same): (&Cut<'_>, &Cut<'_>, bool), steps: bool, stated: &[String]) -> Changed {
     let same_kind = was.params.kind() == now.params.kind();
     let mut given: Vec<String> = stated.to_vec();
     if same_kind {
         given.extend(origins::differing(&was.params, &now.params));
     }
+    let mut op = now.clone();
+    for n in [Number::Feed, Number::Plunge, Number::Return] {
+        if sure.of(n) != was.origins.of(n) && now.origins.of(n) == Origin::Given {
+            op.origins.set(n, Origin::Unknown);
+        }
+    }
     let ran = was.spindle_rpm.or(was.origins.ran).or_else(|| from.tool_speed());
     let speed_given = was.spindle_rpm != now.spindle_rpm || given.iter().any(|w| w == SPEED);
-    let stood = |_: &str| Some(Stood { rpm: ran, tool: from.tool, away: from.name != to.name });
-    let free = !speed_given && turns_freely(&now.params, to.tool) && !crate::cutting_turn::css_op(&now.params);
+    let free = turns_freely(&op.params, to.tool) && !crate::cutting_turn::css_op(&op.params);
     let mut speed = None;
     let mut spindle = now.spindle_rpm.filter(|_| posting::spins_spindle(to.tool.kind));
-    let of_a_tool = spindle.is_none() || now.origins.held_speed;
-    if free && of_a_tool {
-        // The tool gives a higher speed that nobody stated: the operation keeps the one that
-        // it had.
-        let stated = spindle.is_none() && states_its_speed(from, to);
-        spindle = ran.filter(|ran| !stated && to.tool_speed().is_some_and(|its| its > ran + 1e-6));
-    } else if let Some(rpm) = spindle.filter(|_| free && !feeds(&now.params).is_empty()) {
+    let nobodys = spindle.is_none() || (!speed_given && now.origins.held_speed && sure.held_speed);
+    if free && nobodys {
+        spindle = shipped_start::speed(&op.params, to).filter(|_| was.origins.held_speed || shipped_start::feed_is_its(&op));
+    } else if let Some(rpm) = spindle.filter(|_| free && !same && !speed_given && !feeds(&op.params).is_empty()) {
         speed = speed_on(rpm, from.tool.diameter, to);
         spindle = speed.as_ref().map_or(Some(rpm), |m| Some(m.now));
     }
-    let mut out = at(now, spindle, to, (true, steps || !same_kind), &stood);
+    let still = same && same_kind && spindle == was.spindle_rpm;
+    let stood = |_: &str| (!still).then_some(Stood { rpm: ran, tool: from.tool, away: from.name != to.name });
+    let mut out = at(&op, spindle, to, (true, steps || !same_kind), &stood);
     out.speed = speed;
-    (out.origins.ran, out.origins.held_speed) = (None, spindle.is_some() && of_a_tool && !speed_given);
-    hold_down(&mut out, &now.params);
-    if !same_kind && let Some(top) = main_of(&was.params) {
-        // A feed that the kind of before did not have.
-        let had = feeds(&was.params);
-        each_feed(&mut out.params, |what, f| *f = f.min(had.iter().find(|(w, _)| *w == what).map_or(top, |(_, v)| *v)));
-    }
+    (out.origins.ran, out.origins.held_speed) = (None, free && nobodys && spindle.is_some());
     origins::copy(&mut out.params, &now.params, Some(&given));
-    // A lower cutting feed that the change states takes the feeds that are made from it down.
-    hold_to_share(&mut out.params, |n| now.origins.of(n) == Origin::Given);
-    out
-}
-
-fn main_of(p: &OpParams) -> Option<f64> {
-    let main = main_feed(p);
-    feeds(p).into_iter().find(|(what, _)| *what == main).map(|(_, v)| v)
-}
-
-/// Does the change from `from` to `to` state the speed that the tool gives now? It does
-/// where the row in force, of the same material, has another speed than it had, and not
-/// where another row is in force because the material changed or a row went.
-fn states_its_speed(from: &Cut<'_>, to: &Cut<'_>) -> bool {
-    let row = |tool: &Tool, m| cutting_rows::row_in(tool, m).filter(|r| r.material == m).map(|r| r.rpm);
-    let key = cutting_rows::row_in(to.tool, to.material).and_then(|r| r.material);
-    from.name == to.name && from.material == to.material && row(from.tool, key) != row(to.tool, key)
-}
-
-/// No feed of `out` is higher than in `top`. The feeds that a tool does not give count as
-/// typed, and [`at`] raises none of those. The steps are no matter of this rule.
-fn hold_down(out: &mut Changed, top: &OpParams) {
+    // What is made from the cutting feed goes with the one that the change states.
+    hold_to_share(&mut out.params, |n| op.origins.of(n) == Origin::Given);
+    // A feed under 1 mm/min that the program made is not the user's: the post names it.
     for n in [Number::Feed, Number::Plunge, Number::Return] {
-        let (Some(now), Some(stood)) = (origins::number(&out.params, n), origins::number(top, n)) else { continue };
-        if now > stood {
-            origins::set(&mut out.params, n, stood);
-        }
-        // A feed under 1 mm/min that the program made is not the user's: the post names it.
-        if stood >= 1.0 && now < 1.0 {
+        if let (Some(v), Some(before)) = (origins::number(&out.params, n), origins::number(&now.params, n))
+            && v < 1.0
+            && before >= 1.0
+        {
             out.origins.set(n, Origin::Given);
         }
     }
+    out
 }

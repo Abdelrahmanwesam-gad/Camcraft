@@ -7,10 +7,9 @@
 //!   material, a quarter of it down; under a typed speed the feed per tooth of
 //!   the tool at that speed. Never a stored number, and never compared with one.
 //! - [`follow`] (`landing`): an existing operation after a change outside of its open page.
-//!   A typed speed keeps its surface speed, a typed feed its feed per tooth, and no number
-//!   goes above the one that stands, whoever gave it.
-//! - Another machine alone changes nothing: the post names what is over (#1241), and
-//!   Generate takes the numbers that stand.
+//!   A typed speed keeps its surface speed, a typed feed its feed per tooth, and neither goes
+//!   above what was typed. What nobody typed is [`own`] again, up and down.
+//! - Another machine is such a change too. Generate takes the numbers that stand.
 //! - A feed that is made from another one is rounded down (`whole_down`). The ones that are
 //!   made from the cutting feed are at most their share of the one that runs, also where the
 //!   user typed that one (`cut_feeds::hold_to_share`).
@@ -26,7 +25,7 @@ use flecs_ecs::prelude::World;
 use super::{OpParams, chip_limit};
 use super::cut_feeds::hold_to_share;
 use super::feed_hold::FeedHold;
-pub(crate) use super::landing::{Changed, Limit, Moved, MovedSpeed, Stood, at, follow, speed_on};
+pub(crate) use super::landing::{Changed, Limit, Moved, MovedSpeed, Stood, at, follow, land_copy, proven, speed_on};
 use super::origins::{self, Number, Origin, Value};
 use crate::machining2d::Lead;
 use crate::schema::Operation;
@@ -169,6 +168,11 @@ pub(crate) fn own(params: &OpParams, speed: Option<f64>, cut: &Cut<'_>) -> OpPar
     q
 }
 
+/// The speed of the suggestion, where it is the source of the numbers of `op` on `cut`.
+pub(crate) fn suggested_speed(op: &Operation, cut: &Cut<'_>) -> Option<f64> {
+    super::shipped_start::speed(&op.params, cut).filter(|_| super::shipped_start::feed_is_its(op))
+}
+
 /// `f`, and for a Drill and a Thread at most what the tool states.
 fn rated(f: f64, p: &OpParams, cut: &Cut<'_>) -> f64 {
     cut.rating(p).map_or(f, |top| f.min(top))
@@ -176,19 +180,13 @@ fn rated(f: f64, p: &OpParams, cut: &Cut<'_>) -> f64 {
 
 /// After an edit from `before` to `next` that the user made. `stated`: the numbers that he
 /// gave, by their names in the file, also where the value is the one of before; what the
-/// edit changed was given too. Those stand as they are. Under a lower speed each other
-/// feed goes down with it, and under a higher one none goes up.
+/// edit changed was given too. Those stand as they are, and what nobody typed goes with them.
 #[must_use]
 pub(crate) fn after_edit(world: &World, before: &Operation, mut next: Operation, stated: &[String]) -> Operation {
     for what in stated {
         next.origins.state(what);
     }
-    if before.spindle_rpm == next.spindle_rpm && before.params.kind() == next.params.kind() {
-        let mut params = next.params.clone();
-        hold_to_share(&mut params, |n| next.origins.of(n) == Origin::Given);
-        if params != next.params {
-            (next.params, next.stamp) = (params, None);
-        }
+    if before.spindle_rpm == next.spindle_rpm && before.params == next.params {
         return next;
     }
     let Some(tool) = crate::model::find_by_name(world, &next.tool).and_then(|e| crate::model::tool_of(world, &e)) else { return next };
@@ -205,13 +203,13 @@ pub(crate) fn after_edit(world: &World, before: &Operation, mut next: Operation,
     Operation { params: out.params, spindle_rpm: out.spindle_rpm, origins: out.origins, ..next }
 }
 
-/// What the numbers of an operation are made for but the machine, for "did it
-/// change?".
+/// What the numbers of an operation are made for, for "did it change?".
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Inputs {
     material: (Option<WorkMaterial>, Option<WorkMaterial>),
     /// The tool with everything that gives no number left out.
     tool: Tool,
+    hold: FeedHold,
 }
 
 impl Inputs {
@@ -220,6 +218,7 @@ impl Inputs {
         Self {
             material: (cut.material, cut.document),
             tool: plain,
+            hold: cut.hold,
         }
     }
 }

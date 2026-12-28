@@ -32,6 +32,8 @@ use crate::units::{self, Unit};
 pub struct FeedHold {
     /// The largest speed of the spindle.
     pub(crate) spindle: Option<f64>,
+    /// The lowest speed of the spindle.
+    pub(crate) least: Option<f64>,
     plane: Option<f64>,
     driven: Option<f64>,
     down: Option<f64>,
@@ -43,6 +45,7 @@ impl FeedHold {
         let whole = |v: Option<f64>| v.filter(|v| v.is_finite() && *v >= 1.0).map(f64::floor);
         judged_machine(world, setup).0.map_or_else(Self::default, |m| Self {
             spindle: whole(m.spindle_max),
+            least: m.spindle_min.filter(|v| v.is_finite() && *v > 0.0).map(f64::ceil),
             plane: whole(m.feed_ceiling([1.0, 1.0, 0.0])),
             driven: whole(m.feed_ceiling([1.0, 1.0, 1.0])),
             down: whole(m.feed_ceiling([0.0, 0.0, 1.0])),
@@ -126,7 +129,7 @@ pub fn words(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
     };
     let f = |v: f64| units::feed(v, u);
     let differ = |a: f64, b: f64| (a - b).abs() > 1e-6;
-    let mut said: Vec<String> = super::shipped_start::words(world, op, tool).into_iter().collect();
+    let mut said = Vec::new();
     for (n, name) in [(Number::Feed, "feed"), (Number::Plunge, "plunge feed")] {
         if n == Number::Plunge && matches!(op.params, OpParams::Drill { .. } | OpParams::Thread { .. }) {
             continue;

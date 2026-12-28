@@ -67,6 +67,13 @@ impl History {
         self.done.last().map(|entry| entry.id)
     }
 
+    /// What moved beside the last command: "Op1 S1500 F120 to S5800 F3000" for each
+    /// operation whose numbers went with it.
+    #[must_use]
+    pub fn followed(&self) -> &[String] {
+        &self.followed
+    }
+
     /// True when the document differs from the last save or load: the
     /// history position is not the recorded saved position.
     pub fn is_dirty(&self) -> bool {

@@ -583,7 +583,7 @@ pub enum CommandKind {
     SetComponentMesh(Box<MeshJob>),
     /// The document's workpiece material (M13.2); `None` states none.
     SetWorkMaterial(Option<camcraft_app::tools::WorkMaterial>),
-    /// The op page's "Apply suggestion" (M13.2): feed + spindle speed
+    /// The op page's "Use suggestion" (M13.2): feed + spindle speed
     /// from the cutting-data table, one undo unit.
     ApplyCuttingData(String),
     /// New operation entity; deliberately never generated until
@@ -2056,7 +2056,7 @@ impl State {
                         self.history.execute(&self.world, command);
                         self.keep_words(kept);
                         self.doc_version += 1;
-                        *self.status = format!("stock material: {}{said}", m.map_or("as the document", |m| m.label()));
+                        *self.status = format!("stock material: {}{}{said}", m.map_or("not stated", |m| m.label()), self.moved_tail());
                     }
                     Err(err) => self.refuse(ErrorScope::Setup, format!("stock material not set: {err}")),
                 }
@@ -2225,7 +2225,7 @@ impl State {
                     self.keep_words(kept);
                     self.doc_version += 1;
                     // #890: say what the tools' material rows moved.
-                    *self.status = format!("workpiece material: {}{said}", m.map_or("not stated", |m| m.label()));
+                    *self.status = format!("workpiece material: {}{}{said}", m.map_or("not stated", |m| m.label()), self.moved_tail());
                 }
                 Err(err) => self.refuse(ErrorScope::Operation, format!("material not set: {err}")),
             },

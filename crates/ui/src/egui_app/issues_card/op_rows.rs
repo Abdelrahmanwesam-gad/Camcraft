@@ -76,6 +76,16 @@ pub(super) fn operation_row(state: &State, name: &str, e: &Entity) -> Option<Iss
     }
 }
 
+/// The row of an operation whose tool has no values for the material of the stock, with the
+/// suggestion. The post goes on.
+pub(super) fn no_values_row(state: &State, name: &str, e: &Entity) -> Option<IssueRow> {
+    let op = model::operation_of(&state.world, e).filter(|op| !op.suppressed)?;
+    let tool = model::find_by_name(&state.world, &op.tool).and_then(|t| model::tool_of(&state.world, &t))?;
+    let why = camcraft_app::operation::recipe::warning(&state.world, &op, &tool)?;
+    let text = format!("{name}: {why}.");
+    Some(op_row(Level::Review, name.to_owned(), text.clone(), Fix::Open(name.to_owned()), Say { title: Some(text), ..Say::default() }))
+}
+
 /// The row of one operation, `None` when it needs nothing. A never
 /// generated operation is no issue: generating it is the next step of the
 /// work, and the Browser row says "never".

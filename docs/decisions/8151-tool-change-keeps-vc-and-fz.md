@@ -8,7 +8,7 @@
    machine, Generate, a file that opens and an edit of something else give the lower of two
    numbers: the one of the rule and the one that stands.
 2. Up only by a number that is stated in that very call (that number, and nothing else rises
-   with it), by "Apply suggestion", or by Undo. Where the tool gives more, the page says it,
+   with it), by "Use suggestion", or by Undo. Where the tool gives more, the page says it,
    and an agent gets the same words (`kept`).
 3. So no mark of a number decides a rise there. The marks (typed, or the tool's,
    `8143-typed-numbers-are-remembered.md`) say how far a number goes down, what the page
@@ -21,7 +21,7 @@
    what was typed on the page, and the document of now (tools, rows, machine). Nothing of an
    earlier try is kept. When something else gives the operation other numbers, the tries are
    over and those numbers stand.
-6. "Apply suggestion" states the speed and the feed: in the row of the tool, or typed where
+6. "Use suggestion" states the speed and the feed: in the row of the tool, or typed where
    the operation has its own speed.
 7. Another machine changes no number and stales no path (#1241): the post names what is over
    its limits. Generate takes the numbers that stand.
@@ -73,7 +73,7 @@ number. The compiler refuses another way.
   steel, and then the material of the stock is cleared. The pocket runs S1500 as before, now as
   its own speed, and the page says that the tool gives 5800. The file marks it as a speed of the
   tool: a slower tool ends it (the tool edited to S1000: the pocket runs S1000 and has no speed
-  of its own), and "Apply suggestion" writes the row of the tool, which the pocket then runs.
+  of its own), and "Use suggestion" writes the row of the tool, which the pocket then runs.
 - The speed that an edit states for a tool or a row reaches the operations that run it. Their
   feeds do not go up with it.
 - "Clear" of the operation's own speed, and `spindle_rpm: null`, state the speed of the tool.
@@ -88,7 +88,7 @@ number. The compiler refuses another way.
 - A machine that does not run an operation (a lathe under a pocket) gives it no limit.
 - A tool that is held to the machine (#6878) keeps its feed per tooth, by the function that a
   tool from the catalog has (#6537, `held_feed`).
-- "Apply suggestion" states the cutting feed: a plunge feed goes down with it and does not
+- "Use suggestion" states the cutting feed: a plunge feed goes down with it and does not
   go up. The words name the suggestion only where it raises a number that they list; else
   they say "(type it)".
 - The other feeds that an operation states (ramp, entry plunge, finish, boundary) follow the

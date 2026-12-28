@@ -148,13 +148,7 @@ pub(super) fn add_operation(env: &mut Env, a: &Map<String, Value>) -> Result<Val
     if let Some(act) = after {
         out["after"] = json!(act);
     }
-    let world = env.session.world();
-    if let Some(op) = model::find_by_name(world, &name).and_then(|e| model::operation_of(world, &e))
-        && let Some(t) = model::find_by_name(world, &op.tool).and_then(|e| model::tool_of(world, &e))
-        && let Some(words) = operation::shipped_start::words(world, &op, &t)
-    {
-        (out["spindle_rpm"], out["values_from"]) = (json!(op.spindle_rpm), json!(words));
-    }
+    recipe_words(env, &name, &mut out);
     clearance_warning(env, &name, &mut out);
     Ok(out)
 }
@@ -190,6 +184,23 @@ pub(super) fn edit_operation(env: &mut Env, a: &Map<String, Value>) -> Result<Va
         out["kept"] = json!(kept);
     }
     Ok(out)
+}
+
+/// Which values the operation runs for the material of its stock, and the warning where its
+/// tool has none for it.
+fn recipe_words(env: &Env, key: &str, out: &mut Value) {
+    let world = env.session.world();
+    let Some(op) = model::find_by_name(world, key).and_then(|e| model::operation_of(world, &e)) else { return };
+    let Some(t) = model::find_by_name(world, &op.tool).and_then(|e| model::tool_of(world, &e)) else { return };
+    if let Some(line) = operation::recipe::line(world, &op, &t) {
+        out["values_from"] = json!(line);
+    }
+    if let Some(why) = operation::recipe::warning(world, &op, &t) {
+        out["no_values"] = json!(why);
+    }
+    if op.spindle_rpm.is_some() {
+        out["spindle_rpm"] = json!(op.spindle_rpm);
+    }
 }
 
 /// #2121: a clearance plane set inside raw stock is said when the
