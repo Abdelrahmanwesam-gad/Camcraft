@@ -209,7 +209,8 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let side = gaps(jaws, on);
     let loose: Vec<&Shim> = shims.iter().filter(|t| t.over.abs() > TOL || t.across()).collect();
     // #9447: a pair whose bar stands in a jaw steel cannot carry the part
-    // where it is. It is a hold, and the text names the pair.
+    // where it is. It is a hold, and the text names the pair. #9674: a block
+    // that stands in a jaw steel is named the same way.
     let in_jaw: Vec<(&Shim, f64)> = shims.iter().filter(|t| t.jaw > TOL).map(|t| (t, t.jaw)).collect();
     let tol = s.held.tol;
     if up.abs() <= tol && touches(side, tol) && loose.is_empty() && in_jaw.is_empty() {
@@ -236,7 +237,8 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
         });
     }
     for (t, deep) in &in_jaw {
-        what.push(format!("the parallels '{}' stand {deep:.3} mm in a jaw", t.steel.name));
+        let verb = if matches!(t.kind, Kind::Bars { .. }) { "stand" } else { "stands" };
+        what.push(format!("the {} '{}' {verb} {deep:.3} mm in a jaw", t.word(), t.steel.name));
     }
     let (off, into) = (side.0.max(side.1), -side.0.min(side.1));
     if off > tol {
@@ -251,8 +253,9 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     // The word that the part hangs: a gap under it, and jaws that touch it
     // where they stand now.
     let now = s.held.faces(&plan, (floor, floor + reach), wide).ok().flatten();
-    // A pair in a jaw is never covered by the word that the part hangs: the
-    // hold on the pair stands whatever the user says of the height (#9447).
+    // A pair or a block in a jaw is never covered by the word that the part
+    // hangs: the hold on it stands whatever the user says of the height
+    // (#9447, #9674).
     if up > tol && loose.is_empty() && in_jaw.is_empty() && let Some(now) = now.filter(|n| touches(gaps(jaws, *n), tol)) {
         let mut key = vec![now.0, now.1, reach, p.opening, p.jaw_width, under];
         key.extend(shims.iter().flat_map(Shim::sizes));
