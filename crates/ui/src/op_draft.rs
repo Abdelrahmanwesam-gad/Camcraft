@@ -167,15 +167,16 @@ impl State {
     /// have: the tool's own feeds, and no speed for a tool that does not spin
     /// (`EditOperationLinks` seeds the same).
     pub(crate) fn put_tool_in_draft(&mut self, tool: &str) {
-        self.op_ui.tool = tool.to_owned();
-        let Some(t) = model::find_by_name(&self.world, tool).and_then(|e| model::tool_of(&self.world, &e)) else { return };
+        let named = |w: &_, name: &str| model::find_by_name(w, name).and_then(|e| model::tool_of(w, &e));
+        let old = named(&self.world, &std::mem::replace(&mut self.op_ui.tool, tool.to_owned()));
+        let Some(t) = named(&self.world, tool) else { return };
         if !camcraft_app::posting::spins_spindle(t.kind) {
             self.op_ui.spindle_rpm = None;
         }
         let setup = op_of(self, &self.op_ui.name).and_then(|op| op.setup);
         let material = camcraft_app::stock_material::in_force(&self.world, setup.as_deref());
         let document = camcraft_app::cutting::material_of(&self.world);
-        if let Some(params) = camcraft_app::cutting_rows::retargeted_params(&self.op_ui.params, &t, material, document) {
+        if let Some(params) = camcraft_app::start_feeds::retargeted(&self.op_ui.params, old.as_ref(), &t, material, document) {
             self.op_ui.params = params;
         }
     }

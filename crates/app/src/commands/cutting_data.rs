@@ -177,7 +177,7 @@ impl ApplyCuttingData {
         // #7569: `judged`, not `new` - the suggestion reads the operation's
         // setup machine, and a hold here would read the active setup's
         // maximum. One machine judges the pair the suggestion states.
-        let change = if next == tool { None } else { Some(ChangeTool::judged(world, &op.tool, next, true)?) };
+        let change = if next == tool { None } else { Some(ChangeTool::judged(world, &op.tool, next, true)?.but(name)) };
         if edit.is_none() && change.is_none() {
             let u = crate::units::of(world);
             return Err(CommandError::Invalid(format!(
