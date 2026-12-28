@@ -3,8 +3,10 @@
 use crate::cl::{MoveKind, Toolpath};
 use crate::geo2d::Point2;
 use crate::geometry::Triangle;
+use crate::pick::winding::{healed, open_at};
+use crate::setup_stock_open::TOL as STOCK_GAP;
 use crate::stock_sim::Columns;
-use crate::tools::ToolGeom;
+use crate::tools::{Tool, ToolGeom};
 use crate::verify::{self, Cutter, Warning};
 
 use super::drill_prior::PriorCell;
@@ -32,8 +34,9 @@ use super::ENTRY_CLEARANCE;
 /// #9581: a cell shows no contact thinner than itself, at an uncut side or at a
 /// wall that a cut ahead left. So a rapid down is cleared by a proof on the moves
 /// themselves ([`verify::acquit_dives_by_proof`]), against the metal of the raw
-/// stock of `cx`. `round` is the solid of a round stock (#9289, #9335).
-pub(super) fn acquit_dives(path: &Toolpath, prior: &mut PriorCell, cx: &verify::VerifyContext<'_>, round: Option<&[Triangle]>, zone: Option<verify::MissedZone<'_>>, warns: &mut Vec<Warning>) {
+/// stock of `cx`. `round` is the solid of a round stock (#9289, #9335), and `tool`
+/// is the tool of `path`: its own cuts count too.
+pub(super) fn acquit_dives(path: &Toolpath, tool: &Tool, prior: &mut PriorCell, cx: &verify::VerifyContext<'_>, round: Option<&[Triangle]>, zone: Option<verify::MissedZone<'_>>, warns: &mut Vec<Warning>) {
     if !warns
         .iter()
         .any(|w| matches!(w, Warning::RapidInStock { .. } | Warning::PlungeTooDeep { .. } | Warning::CenterCutPlunge { .. }))
@@ -45,8 +48,13 @@ pub(super) fn acquit_dives(path: &Toolpath, prior: &mut PriorCell, cx: &verify::
         let prior = Columns::of_grid(dex);
         if warns.iter().any(|w| matches!(w, Warning::RapidInStock { .. })) {
             let raw = verify::RawMetal::of(cx, round);
+            let healed = if raw.is_bounded() { None } else { gaps_closed(cx.stock_facets) };
+            let raw = match &healed {
+                Some(facets) => raw.bounded_by(facets),
+                None => raw,
+            };
             // The path's own cuts before the rapid count too. An undercut head does not take the metal over it.
-            let own = verify::own_cut(&Cutter::judged(cx.tool, cx.cutter), &path.moves).filter(|_| cx.mode != verify::Mode::Undercut);
+            let own = verify::own_cut(tool, &path.moves).filter(|_| cx.mode != verify::Mode::Undercut);
             let radii = (tool_r, tool_r - cx.tightened(cx.gouge_tol));
             let mut read = |places: &[verify::Place<'_>]| verify::acquit_dives_by_proof(path, &verify::DiveProof { raw: &raw, prior: &prior, places, own, radii, z_tol: Z_TOL }, warns);
             match ahead {
@@ -64,6 +72,14 @@ pub(super) fn acquit_dives(path: &Toolpath, prior: &mut PriorCell, cx: &verify::
     if let Some(dex) = prior.setup_sure() {
         verify::acquit_plunge_by_prior(path, &Columns::of_grid(dex), tool_r, Z_TOL, warns);
     }
+}
+
+/// The surface of a stock with its gaps up to [`STOCK_GAP`] closed. `None` where the
+/// law of the post (`setup_stock_open`) calls the mesh open: nothing says then where
+/// its metal ends. So the two laws call the same mesh closed (#9581 review).
+fn gaps_closed(facets: Option<&[Triangle]>) -> Option<Vec<Triangle>> {
+    let facets = facets?;
+    open_at(facets, STOCK_GAP).is_none().then(|| healed(facets, STOCK_GAP).facets)
 }
 
 /// #7469: a feed plunge that goes straight down a hole a Drill ahead of

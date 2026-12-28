@@ -109,6 +109,18 @@ fn the_wall_of_an_arc_is_read_at_its_place() {
     }
 }
 
+/// A turn round a post cuts its four corners, and not its middle.
+#[test]
+fn a_post_in_the_middle_of_a_turn_is_held() {
+    let post = cube(p(-5.0, -5.0, 0.0), p(5.0, 5.0, 60.0)).facets.to_vec();
+    let raw = raw(&post);
+    let at = |a: f64| p(7.0 * a.cos(), 7.0 * a.sin(), 40.0);
+    let turn = Move { arc: Some(ArcMove { center: Point2::new(0.0, 0.0), ccw: true, plane: ArcPlane::Xy }), ..feed(at(0.3), at(0.2)) };
+    let grid = || Dexel::from_facets(&post, 0.375).expect("grid");
+    assert!(held(&raw, grid(), &[flat(&[turn], 3.0)], 12.0, Point2::new(0.0, 0.0), 44.0), "the middle of the post stands");
+    assert!(!held(&raw, grid(), &[flat(&[turn], 7.1)], 12.0, Point2::new(0.0, 0.0), 44.0), "a cutter that takes the middle too");
+}
+
 /// Only the part of a ramp that is under the tip counts, and the profile of a ball over its tip.
 #[test]
 fn a_cut_counts_only_where_it_is_deep_enough() {
@@ -158,6 +170,27 @@ fn a_rapid_back_into_its_own_cut_is_clear() {
         let proof = DiveProof { raw: &raw, prior: &Columns::of_grid(&grid), places: &[], own: Some(flat(&path.moves, 3.0)), radii: (3.0, 2.99), z_tol: 1e-6 };
         acquit_dives_by_proof(&path, &proof, &mut warns);
         assert_eq!(warns.is_empty(), at == 1);
+    }
+}
+
+/// Only a tool that takes all the metal over its profile has its own cuts counted. The verifier reads the others here as a plain
+/// cylinder.
+#[test]
+fn only_a_tool_that_cuts_its_whole_profile_has_an_own_cut() {
+    let (_, mill) = crate::tools::catalog().into_iter().find(|(_, t)| t.kind == ToolKind::EndMill).expect("an end mill");
+    let own = |kind: ToolKind, corner_r: f64, tip_angle: f64| {
+        own_cut(&Tool { kind, diameter: 6.0, corner_r, tip_angle, ..mill.clone() }, &[]).map(|op| (op.radius, op.ball, op.corner))
+    };
+    assert_eq!(own(ToolKind::EndMill, 0.0, 0.0), Some((3.0, false, None)));
+    assert_eq!(own(ToolKind::BullNose, 1.0, 0.0), Some((3.0, false, Some(1.0))));
+    assert_eq!(own(ToolKind::BallNose, 0.0, 0.0), Some((3.0, true, None)));
+    assert_eq!(own(ToolKind::Drill, 0.0, 180.0), Some((3.0, false, None)), "a flat drill");
+    assert_eq!(own(ToolKind::BullNose, f64::NAN, 0.0), None);
+    for (kind, tip) in [(ToolKind::Drill, 118.0), (ToolKind::Taper, 90.0), (ToolKind::Taper, 0.0), (ToolKind::SpotDrill, 90.0)] {
+        assert_eq!(own(kind, 0.0, tip), None, "{kind:?}, {tip}");
+    }
+    for kind in [ToolKind::CenterDrill, ToolKind::Reamer, ToolKind::Counterbore, ToolKind::Tap, ToolKind::ThreadMill, ToolKind::ThreadMillSingle, ToolKind::FormMill, ToolKind::TSlot, ToolKind::Dovetail, ToolKind::Lollipop, ToolKind::Bore] {
+        assert_eq!(own(kind, 0.0, 60.0), None, "{kind:?}");
     }
 }
 

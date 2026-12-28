@@ -64,6 +64,66 @@ fn a_rapid_down_into_an_uncut_side_is_held() {
     }
 }
 
+/// The upright block with a mesh that does not meet bit for bit, as an STL file can have it: an edge of the top that is divided on
+/// one side only, or one corner of one facet that is `off` mm out of its place.
+fn not_bit_closed(off: Option<f64>) -> Vec<Triangle> {
+    let mut mesh = upright(30.0, false);
+    let k = mesh.iter().position(|t| [t.a, t.b, t.c].iter().all(|p| p.z == 60.0)).expect("a facet of the top");
+    let Triangle { a, b, c } = mesh[k];
+    match off {
+        Some(off) => mesh[k].a.y += if a.y > 0.0 { -off } else { off },
+        None => {
+            let m = Point3::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, (a.z + b.z) * 0.5);
+            mesh.splice(k..=k, [Triangle { a, b: m, c }, Triangle { a: m, b, c }]);
+        }
+    }
+    mesh
+}
+
+/// The review of #9621: the law of the post calls such a mesh closed, so a clear rapid over it posts. Each contact stays held.
+/// The cut ahead takes a step along the side at Y30, 10 mm deep and to 1 mm past the side. Its wall is at Y`wall`.
+fn reads_as_closed(mesh: &[Triangle]) {
+    let run = |ahead: f64, dia: f64, y: f64, rapid: f64| {
+        let mut d = raw(mesh.to_vec());
+        pass(&mut d, "Ahead", ahead, (31.0 - ahead * 0.5, ahead), (65.0, 60.0, 50.0));
+        pass(&mut d, "Disc", dia, (y, dia), (rapid, rapid - 1.0, rapid - 2.0));
+        down(&d)
+    };
+    for (ahead, dia) in [(20.0, 6.0), (20.0, 16.0), (6.0, 10.0)] {
+        let wall = 31.0 - ahead;
+        let clear = f64::max(wall + dia * 0.5 + 0.05, 28.0);
+        for over in [0.5, 8.0] {
+            assert_eq!(run(ahead, dia, clear, 50.0 + over), POSTS, "mills {ahead} and {dia}, {over} mm over the step");
+        }
+        assert_eq!(run(ahead, dia, 30.0 + dia * 0.5 + 0.05, 44.0), POSTS, "mills {ahead} and {dia}, beside the block");
+        for deep in [0.02, 0.4] {
+            assert_eq!(run(ahead, dia, wall + dia * 0.5 - deep, 52.0), HELD, "mills {ahead} and {dia}, {deep} mm in the wall");
+            assert_eq!(run(ahead, dia, 30.0 + dia * 0.5 - deep, 44.0), HELD, "mills {ahead} and {dia}, {deep} mm in the uncut side");
+        }
+        assert_eq!(run(ahead, dia, clear, 49.9), HELD, "mills {ahead} and {dia}, under the floor of the step");
+    }
+}
+
+#[test]
+fn a_closed_mesh_posts_a_clear_rapid_and_holds_a_contact() {
+    reads_as_closed(&upright(30.0, false));
+}
+
+#[test]
+fn a_mesh_with_a_t_junction_reads_as_a_closed_one() {
+    reads_as_closed(&not_bit_closed(None));
+}
+
+#[test]
+fn a_mesh_with_a_corner_a_little_off_reads_as_a_closed_one() {
+    reads_as_closed(&not_bit_closed(Some(1e-5)));
+}
+
+#[test]
+fn a_mesh_with_the_largest_gap_that_the_post_accepts_reads_as_a_closed_one() {
+    reads_as_closed(&not_bit_closed(Some(9e-4)));
+}
+
 /// A rapid down in a channel that is `wider` than the tool, `deep` mm in its wall. The wall moves by 1/8 of a cell with `k`.
 fn at_wall(stock: usize, dia: f64, wider: f64, deep: f64, k: u32) -> (bool, bool) {
     let mut d = match stock {

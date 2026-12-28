@@ -20,7 +20,17 @@ micrometres or less. A square that is not proved there keeps the finding.
   of those after the grid in the store. If not, the answer changes with the
   store. Plans that live at the same time share one copy of a path.
 - The cuts of the operation itself before the rapid count too, for a flat, a bull
-  nose and a ball.
+  nose and a ball mill and a flat drill. The kind of the tool decides. The
+  verifier reads a thread mill, a reamer with a lead and a center drill as a
+  plain cylinder, so its cutter is not used for this.
+- **A mesh that does not meet bit for bit** (a T-junction, or a corner that is
+  0.00001 mm off, as an STL file can have). The proof needs a closed surface.
+  The law of the post calls a gap up to 0.001 mm no gap, so the proof asks the
+  same function (`open_at`) with the same number. Where that calls the mesh
+  closed, the proof reads the mesh with its gaps closed (`healed`), and the
+  facets of the stock beside it. The healed surface is closed, so a square with
+  no facet of it over the tip has no metal over the tip. The facets of the stock
+  stay in the read, so no contact with one of them is lost.
 - One stamp word (`stamp_9581.rs`): a stored path with a cut ahead, and with its
   lowest tip under the top of the stock, reads Stale one time.
 - **Saved examples.** 23 stamps in 13 example projects are renewed, and two pinned
@@ -46,7 +56,8 @@ stamp word.
 **Known limits.**
 
 - A raw stock whose mesh is open has no inside. Its metal is then everywhere, so
-  a rapid down is clear only where cuts prove it.
+  a rapid down is clear only where cuts prove it. "Open" is what the law of the
+  post calls open (`setup_stock_open`), and that law refuses the program by name.
 - A rapid that needs more than 2^19 squares keeps its finding.
 - A cut on an arc in a vertical plane, a rotary move and a move with a leaning
   tool prove nothing here. The grid still speaks for its cells.

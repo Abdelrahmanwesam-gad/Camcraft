@@ -64,6 +64,21 @@ fn a_move_that_this_read_does_not_know_cuts_nothing() {
     assert_eq!(count(feed((f64::NAN, 0.0, 0.0), (5.0, 0.0, 0.0))), 0);
 }
 
+/// The area that a line cuts has no hollow side, that of an arc has one: its corners can be cut and its middle not.
+#[test]
+fn only_a_straight_way_covers_the_hull_of_the_points_that_it_cuts() {
+    let cuts = |m: Move, points: &[Point2]| {
+        let way = Way { track: track(&m, 1.0).expect("deep"), rho: 3.0 };
+        (points.iter().all(|p| way.covers(*p, 0.0)), way.covers_hull(points))
+    };
+    let turn = arc(0.3, 0.2, true, (0.0, 0.0));
+    let across = [Point2::new(8.0, 2.0), Point2::new(-6.0, 2.0), Point2::new(1.0, 9.0)];
+    assert_eq!(cuts(turn, &across), (true, false), "the middle of the turn stands");
+    let line = feed((-9.0, 2.0, 0.0), (9.0, 2.0, 0.0));
+    assert_eq!(cuts(line, &across[..2]), (true, true));
+    assert_eq!(cuts(line, &across), (false, false), "one point is out of the cut");
+}
+
 /// The index gives each way that all the moves give, and counts the first moves only.
 #[test]
 fn the_index_reads_as_all_the_moves_do() {

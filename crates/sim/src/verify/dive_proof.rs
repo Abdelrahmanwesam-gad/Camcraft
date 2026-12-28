@@ -25,7 +25,6 @@
 use std::collections::HashMap;
 
 use super::prior::acquit_dives_under;
-use super::probe::Cutter;
 use super::round_stock::RoundStock;
 use super::sliced_stock::SlicedStock;
 use super::traverse_solids::clip;
@@ -34,6 +33,7 @@ use crate::cl::{Move, Toolpath};
 use crate::geo2d::Point2;
 use crate::geometry::{Point3, Triangle};
 use crate::stock_sim::{Columns, SimOp, SureCuts};
+use crate::tools::{Tool, ToolKind};
 
 /// The most squares for one rapid. Past it the finding stays.
 const MOST_SQUARES: usize = 1 << 19;
@@ -52,6 +52,8 @@ const ROUND_CENTRE: f64 = 1e-4;
 /// The metal of the raw stock, in the frame of the path.
 pub struct RawMetal<'a> {
     facets: &'a [Triangle],
+    /// The same surface with its small gaps closed ([`RawMetal::bounded_by`]).
+    healed: &'a [Triangle],
     /// The solid that holds the true circle of a round ([`RoundStock::around`]), or a bar's.
     round: &'a [Triangle],
     circle: Option<RoundStock<'a>>,
@@ -66,7 +68,24 @@ impl<'a> RawMetal<'a> {
     #[must_use]
     pub fn of(cx: &VerifyContext<'a>, round: Option<&'a [Triangle]>) -> Self {
         let facets = cx.stock_facets.unwrap_or_default();
-        Self { facets, round: round.unwrap_or_default(), circle: RoundStock::of(cx), sliced: SlicedStock::of(cx), closed: bounds_metal(facets) }
+        Self { facets, healed: &[], round: round.unwrap_or_default(), circle: RoundStock::of(cx), sliced: SlicedStock::of(cx), closed: bounds_metal(facets) }
+    }
+
+    /// Whether the facets bound the metal: if not, metal is everywhere.
+    #[must_use]
+    pub fn is_bounded(&self) -> bool {
+        self.closed
+    }
+
+    /// The same stock, where its facets do not meet bit for bit: `healed` is
+    /// their surface with the small gaps closed, and the caller has proved that it
+    /// is closed. Each line through it goes in and out the same number of times, so
+    /// a square with no facet of it over the tip has no metal over the tip. The
+    /// facets of the stock are read beside it: a contact with one of them stays.
+    #[must_use]
+    pub fn bounded_by(self, healed: &'a [Triangle]) -> Self {
+        let closed = !healed.is_empty() && self.facets.iter().chain(healed).all(|t| [t.a, t.b, t.c].iter().all(|p| p.is_finite()));
+        Self { healed, closed, ..self }
     }
 
     /// The facets over the height `tip` that come near the disc (`c`, `r`), cut at that height.
@@ -75,7 +94,7 @@ impl<'a> RawMetal<'a> {
             let corners = clip(&[t.a, t.b, t.c], |p| p.z - tip);
             Some(Sheet { corners, round }).filter(|s| s.meets(c, r))
         };
-        self.facets.iter().filter_map(|t| sheet(t, false)).chain(self.round.iter().filter_map(|t| sheet(t, true))).collect()
+        self.facets.iter().chain(self.healed).filter_map(|t| sheet(t, false)).chain(self.round.iter().filter_map(|t| sheet(t, true))).collect()
     }
 
     /// Whether a cut, and not the raw stock, has the top of the cell about `c` at or under `tip`.
@@ -151,14 +170,21 @@ pub struct DiveProof<'a> {
     pub z_tol: f64,
 }
 
-/// `moves` of the path itself as a cut. None for a tool that is not a flat, a
-/// bull nose or a ball: only those take all the metal over their profile.
+/// `moves` of the path itself as a cut. Only a flat, a bull nose and a ball mill
+/// and a flat drill take all the metal over their profile. The kind decides, not the
+/// cutter of the verifier: that one reads a thread mill, a reamer with a lead or a
+/// center drill as a plain cylinder, which is more than they cut.
 #[must_use]
-pub fn own_cut<'a>(cutter: &Cutter, moves: &'a [Move]) -> Option<SimOp<'a>> {
-    let plain = cutter.undercut.is_none() && cutter.outline.is_none() && cutter.pilot.is_none() && cutter.tip_angle == 0.0;
-    let (radius, corner) = (cutter.radius, cutter.corner_r);
+pub fn own_cut<'a>(tool: &Tool, moves: &'a [Move]) -> Option<SimOp<'a>> {
+    let radius = tool.diameter * 0.5;
+    let corner = match tool.kind {
+        ToolKind::EndMill | ToolKind::BullNose => tool.corner_r,
+        ToolKind::BallNose => radius,
+        ToolKind::Drill if tool.is_flat_drill() => 0.0,
+        _ => return None,
+    };
     let ball = corner >= radius;
-    plain.then_some(SimOp { moves, radius, ball, cone: None, corner: (corner > 0.0 && !ball).then_some(corner) })
+    (corner >= 0.0).then_some(SimOp { moves, radius, ball, cone: None, corner: (corner > 0.0 && !ball).then_some(corner) })
 }
 
 /// `warns` without each rapid down whose footprint is proved to be clear at
