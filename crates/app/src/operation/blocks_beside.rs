@@ -7,7 +7,7 @@
 //!   operation itself too: that it cuts there does not say on which block.
 //! - Where the blocks are uncut the proof is a point that is in the uncut stock and in its copy there: two blocks cannot be in one
 //!   place. After an earlier setup the parts can be narrower, so the proof is `OnePart::holds`. A setup with its own
-//!   stock in the same hold does not say what the setups before it cut, so there no place has a proof.
+//!   stock in the same hold does not say what the setups before it cut, so there it is the part that is really on the table.
 //! - A setup in the same hold can declare a stock of another size than the block that stands (#9445). The block of another folder has
 //!   the size of the one that stands, and that one must agree with the proof ([`super::rapid_clip::ClippedBlocks`]).
 //! - An operation in no folder cuts the first block only. So a block at another place is never read smaller than the uncut stock that the
@@ -92,8 +92,7 @@ pub(super) fn points(world: &World, op_name: &str, setup: Option<&str>, carried:
     let mut out = Vec::new();
     for (v, proof) in places {
         let one_part = match proof {
-            Proof::OwnBox | Proof::None => false,
-            Proof::Part => meets(v) && part.get_or_insert_with(|| OnePart::of(world, op_name, setup)).holds(v, || true),
+            Proof::OwnBox | Proof::Part => meets(v) && part.get_or_insert_with(|| OnePart::on_the_table(world, op_name, setup)).holds(v, || true),
             Proof::Uncut => meets(v),
         };
         if !one_part {

@@ -127,12 +127,12 @@ fn a_copy_of_its_own_does_not_hide_the_second_block() {
     }
 }
 
-/// The copies of the drill are 40 mm apart along the one block of 100. Setup3 does not say what Setup1 cut, so there is no proof that the
-/// place is on the first part, and the uncut height counts (the limit in the decision). Where no setup cut before, the plate is known.
+/// The copies of the drill are 40 mm apart along the one block of 100. Setup3 is in the hold of Setup1, so nothing moved: the two places
+/// are on that block, whatever Setup1 cut. Two parts that stand 110 apart are not.
 #[test]
-fn a_copy_of_its_own_on_the_first_block_needs_a_proof_after_a_cut() {
-    let along_x = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: 40.0 };
-    for (cut_before, clearance, hit) in [(true, 25.0, true), (true, 35.0, false), (false, 25.0, false)] {
+fn a_copy_of_its_own_on_the_first_block_shows_no_block_after_a_cut() {
+    for (cut_before, spacing, clearance, hit) in [(true, 40.0, 25.0, false), (false, 40.0, 25.0, false), (true, 110.0, 25.0, true), (true, 110.0, 35.0, false)] {
+        let along_x = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing };
         let mut d = doc([100.0, 40.0, 20.0], Own::Box, false);
         if !cut_before {
             let w = &d.world;
@@ -142,7 +142,7 @@ fn a_copy_of_its_own_on_the_first_block_needs_a_proof_after_a_cut() {
         let w = &d.world;
         d.history.execute(w, CreatePatternFolder::new(w, &along_x, Default::default(), &["Drill1".to_owned()]).expect("folder"));
         d.generate("Drill1");
-        let what = format!("a cut before {cut_before}, clearance {clearance}");
+        let what = format!("a cut before {cut_before}, {spacing} apart, clearance {clearance}");
         if hit {
             held(&what, &d, "Drill1", 30.0);
         } else {

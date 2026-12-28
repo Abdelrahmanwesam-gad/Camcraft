@@ -107,12 +107,11 @@ fn an_operation_of_the_second_setup_reads_the_block_of_the_third() {
     held("the block of Setup3", &d, "Drill1", top + 40.002);
 }
 
-/// Setup1 can have cut the part, and Setup2 has its own stock in the same hold. Copy 2 is a part of the uncut block, and also of the box
-/// that Setup2 declares. That says nothing of the part that is left, so the block of copy 2 counts. With no cut in Setup1 the blocks are
-/// uncut, and copy 2 is on the first one.
+/// Setup1 cuts the part, and Setup2 has its own stock in the same hold. Copy 2 is on the uncut block, and nothing moved since, so it shows
+/// no second one. It does where Setup2 declares a stock that does not reach it.
 #[test]
-fn a_cut_before_an_own_stock_in_the_same_hold_leaves_no_proof_of_one_plate() {
-    for (cut, wide, want) in [(false, 40.0, None), (true, 40.0, Some(40.001)), (true, 19.0, Some(40.001))] {
+fn a_cut_before_an_own_stock_in_the_same_hold_leaves_one_plate() {
+    for (cut, wide, want) in [(false, 40.0, None), (true, 40.0, None), (true, 19.0, Some(40.001))] {
         let what = format!("a cut in Setup1: {cut}, own stock {wide} wide");
         let mut d = Doc::new(30.0, None);
         if cut {

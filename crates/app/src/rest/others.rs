@@ -14,6 +14,7 @@ use flecs_ecs::prelude::{EntityViewGet, World};
 use super::across::{Chain, chain_of};
 use super::ahead::Ahead;
 use super::copies::{Placing, V, back, near, turned, turns_after};
+use super::on_the_table::cut_behind;
 use super::plate::in_one_block;
 use crate::stock_sim::CarryTurn;
 use crate::stock_sim::carry::{Entry, entry, one_machine};
@@ -21,11 +22,9 @@ use crate::stock_sim::carry::{Entry, entry, one_machine};
 /// What proves that a copy at a place is on the part of the first place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Proof {
-    /// Nothing. The box that the setup declares holds the place, so [`places_of_others`] leaves it out.
+    /// As [`Proof::Part`]. The box that the setup declares holds the place too, so [`places_of_others`] leaves it out.
     OwnBox,
-    /// Nothing: a setup before the chain can have cut the part, and the chain does not have those cuts.
-    None,
-    /// The part as the chain leaves it (`OnePart::holds`).
+    /// The part as the setups before left it (`OnePart::on_the_table`).
     Part,
     /// The uncut block.
     Uncut,
@@ -51,7 +50,7 @@ pub(super) fn cut_ahead(p: &Placing, chain: &Chain, turns: &[Vec<CarryTurn>], ta
 
 /// The places of [`cut_ahead`] and of [`shown_outside`] where `name` is not cut itself, each with what proves that it is on the first
 /// part. A setup with its own stock in the same hold starts a chain, but the setups before it can have cut what stands there (#9431):
-/// then there is no proof, also for a place on the box that the setup declares.
+/// then that part is the proof, also for a place on the box that the setup declares.
 ///
 /// # Errors
 /// As [`chain_of`].
@@ -76,30 +75,13 @@ fn blocks_at(world: &World, name: &str, setup: Option<&str>, own: bool) -> Resul
     }
     let chain = chain_of(world, name, setup, false)?;
     let ahead = cut_ahead(&p, &chain, &turns_after(&chain), |a| shows(world, a));
-    let cut_behind = cut_behind(world, &chain);
-    let proof = |uncut: bool| match (cut_behind, uncut) {
-        (true, _) => Proof::None,
-        (false, true) => Proof::Uncut,
-        (false, false) => Proof::Part,
-    };
+    let cut_behind = !cut_behind(world, &chain).is_empty();
+    let proof = |uncut: bool| if uncut && !cut_behind { Proof::Uncut } else { Proof::Part };
     let (outside, on_own_box) = outside(world, &p, name, &chain, own);
     let ahead = ahead.into_iter().map(|(v, first)| (v, proof(first)));
     let outside = outside.into_iter().map(|v| (v, proof(!chain.crosses())));
     let on_own_box = on_own_box.into_iter().filter(|_| cut_behind).map(|v| (v, Proof::OwnBox));
     Ok(elsewhere(&p, ahead.chain(outside).chain(on_own_box).collect(), own))
-}
-
-/// A setup before the chain has an operation, and its stock stays on the table up to the chain. A setup with its own stock in the same
-/// hold starts the chain there, and it does not say what those operations cut.
-fn cut_behind(world: &World, chain: &Chain) -> bool {
-    let origin = crate::setup::effective(world, chain.origin());
-    let names = crate::setup::names(world);
-    let cuts: std::collections::HashSet<_> = crate::setup::operation_order(world)
-        .iter()
-        .filter_map(|(_, e)| crate::model::operation_of(world, e).filter(|op| !op.suppressed))
-        .filter_map(|op| crate::setup::effective(world, op.setup.as_deref()))
-        .collect();
-    names.iter().take_while(|n| Some(*n) != origin.as_ref()).any(|n| cuts.contains(n) && stays_on(world, Some(n), origin.as_deref()).is_some())
 }
 
 /// The places of the other folders that the chain does not have, where `name` is not cut itself, in the frame of `name`: of the
@@ -116,7 +98,7 @@ pub(super) fn shown_outside(world: &World, p: &Placing, name: &str, chain: &Chai
         return Vec::new();
     }
     let places = outside(world, p, name, chain, false).0;
-    elsewhere(p, places.into_iter().map(|v| (v, Proof::None)).collect(), false).into_iter().map(|(v, _)| v).collect()
+    elsewhere(p, places.into_iter().map(|v| (v, Proof::Part)).collect(), false).into_iter().map(|(v, _)| v).collect()
 }
 
 /// The places of [`shown_outside`], and the ones that it leaves out because they are on the box of the setup's own. Each one as it is
@@ -166,7 +148,7 @@ fn outside(world: &World, p: &Placing, name: &str, chain: &Chain, with_own: bool
 ///
 /// The way of the program sim is one step where that gives the same stock ([`crate::stock_sim::route`]). For a setup that is turned back
 /// into the hold of `from` that step is a clip, and the stock goes there from setup to setup. So each of the two ways shows the block.
-fn stays_on(world: &World, from: Option<&str>, to: Option<&str>) -> Option<Vec<CarryTurn>> {
+pub(super) fn stays_on(world: &World, from: Option<&str>, to: Option<&str>) -> Option<Vec<CarryTurn>> {
     turns_through(world, from, &crate::stock_sim::route::route(world, from, to)).or_else(|| {
         let names = crate::setup::names(world);
         let at = |setup: Option<&str>| names.iter().position(|n| Some(n.as_str()) == setup);

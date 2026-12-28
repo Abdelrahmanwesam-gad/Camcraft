@@ -19,6 +19,8 @@ mod traverse_over_later_setup;
 mod traverse_over_standing;
 #[path = "traverse_over_cut_9377.rs"]
 mod traverse_over_cut;
+#[path = "traverse_over_one_plate_9377.rs"]
+mod one_plate;
 #[path = "traverse_over_limits_9377.rs"]
 mod traverse_over_limits;
 
