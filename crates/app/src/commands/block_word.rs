@@ -27,8 +27,8 @@ pub(super) fn stocks(world: &World) -> Stocks {
     let (mut defs, mut there) = (Vec::new(), BTreeMap::new());
     world.each_entity::<(&Name, &SetupDef)>(|_, (n, d)| defs.push((n.0.clone(), d.stock.clone())));
     world.each_entity::<(&Name, &StockDef)>(|e, (n, _)| {
-        if !stock_proposal::is_proposed(world, e) {
-            there.insert(n.0.clone(), stock_material::of_entity(world, e));
+        if !stock_proposal::is_proposed(world, &e) {
+            there.insert(n.0.clone(), stock_material::of_entity(world, &e));
         }
     });
     defs.into_iter().map(|(setup, stock)| (setup, (stock.clone(), there.get(&stock).copied()))).collect()
