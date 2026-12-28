@@ -13,6 +13,9 @@
 //! the square, stays off all metal in it. The bar has an exact height above and
 //! below each point, so the air under its side is air here.
 //!
+//! What an earlier cut of a leaning tool took is gone ([`super::posed_cuts`]): the
+//! rest model has the cuts of an upright tool only.
+//!
 //! Bounded as the capsule is: past its limit of squares the rapid stays convicted.
 //!
 //! Provenance: our own rest-model geometry; the test of the cutter against a
@@ -21,6 +24,8 @@
 use std::collections::HashMap;
 
 use super::laws::dist2_seg;
+use super::midpose::Pose;
+use super::posed_cuts::PosedCuts;
 use super::probe::{Atom, Cutter, Frame};
 use super::rapids_capsule::{Islands, MIN_HALF, STOP_EVERY, clear_of_island, max_squares};
 use super::rapids_posed::Piece;
@@ -29,8 +34,12 @@ use super::round_bar::RoundBar;
 use super::swept::{Body, pen, pen_3d};
 use super::upright::is_upright;
 
+use crate::cl::Toolpath;
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
+
+/// A piece of a column that is shorter than this (mm) is read at its middle.
+const FINE: f64 = 0.01;
 
 /// The posed cutter along one rapid: its atoms, and each piece of the way.
 struct Swept {
@@ -54,16 +63,35 @@ impl Swept {
             })
         })
     }
+
+    /// Whether the cutter meets metal of the column over `p` from `lo` to `hi` that
+    /// no cut of `cuts` took.
+    fn stands(&mut self, cuts: &mut PosedCuts, p: Point2, (lo, hi): (f64, f64)) -> bool {
+        if !self.meets(p, (lo, hi), 0.0) {
+            return false;
+        }
+        let at = |z: f64| Point3::new(p.x, p.y, z);
+        if cuts.took(&[at(lo), at(hi)]) {
+            return false;
+        }
+        let mid = 0.5 * (lo + hi);
+        // A height that is no number splits no more, and it stands.
+        if hi - lo > FINE {
+            return self.stands(cuts, p, (lo, mid)) || self.stands(cuts, p, (mid, hi));
+        }
+        !cuts.took(&[at(mid)])
+    }
 }
 
 /// Whether the rapid `i` along `pieces`, seen from +Z along `a -> b` with its lowest
 /// tip at `low`, takes a posed cutter through the metal of `bar` that the cuts
-/// before it left. `d` is the radius of the footprint.
+/// before it left. `d` is the radius of the footprint. `path` and `poses` are of the
+/// whole program.
 pub(super) fn in_bar(
     rest: &Rest,
     cutter: &Cutter,
     bar: RoundBar,
-    pieces: &[Piece],
+    (pieces, path, poses): (&[Piece], &Toolpath, &[(Pose, Pose)]),
     (a, b): (Point2, Point2),
     (low, d): (f64, f64),
     i: usize,
@@ -101,6 +129,8 @@ pub(super) fn in_bar(
     let mut stack = vec![(Point2::new(0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y)), half, chords)];
     let limit = max_squares((b.x - a.x).hypot(b.y - a.y));
     let mut squares = 0_usize;
+    // Read only where the cutter meets a square.
+    let mut posed: Option<PosedCuts> = None;
     while let Some((p, half, chords)) = stack.pop() {
         if squares.is_multiple_of(STOP_EVERY) && crate::stop::requested() {
             return false; // the job is refused as a whole
@@ -136,10 +166,18 @@ pub(super) fn in_bar(
         if foot >= high || !tool.meets(p, (foot, high), hd) {
             continue;
         }
+        let posed = posed.get_or_insert_with(|| PosedCuts::near(rest, (path, poses), cutter, (a, b, d), i, slack));
+        let corner = |k: u8| {
+            let side = |bit: u8| if k & bit == 0 { -half } else { half };
+            Point3::new(p.x + side(1), p.y + side(2), if k & 4 == 0 { foot } else { high })
+        };
+        if posed.took(&[0, 1, 2, 3, 4, 5, 6, 7].map(corner)) {
+            continue;
+        }
         if let Some(top) = bar.top_at(p).filter(|_| far <= d) {
             let top = top.min(floor(0.0));
             let foot = below.top_at(p).map_or(f64::NEG_INFINITY, |z| -z).max(low + cutter.lift_at(far));
-            if foot < top && tool.meets(p, (foot, top), 0.0) {
+            if foot < top && tool.stands(posed, p, (foot, top)) {
                 return true;
             }
         }

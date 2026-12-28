@@ -41,12 +41,24 @@ enum Turn {
 /// [`held`] with the tool leaning along `lean` in the rapid. A part in the bar, far
 /// under each rapid, lets the posed re-read clear a finding.
 fn held_as(bar: RoundBar, cuts: &[(Point3, Point3)], rapid: (Point3, Point3), lean: Option<[f64; 3]>, turn: Turn) -> bool {
+    let mut moves: Vec<Move> = cuts.iter().map(|&(a, b)| Move::new(MoveKind::Feed, a, b, Some(500.0))).collect();
+    if turn == Turn::Before {
+        let over = |x: f64| Point3::new(x, rapid.0.y, 90.0);
+        moves.push(Move { axis: lean, ..Move::new(MoveKind::Rapid, over(rapid.0.x - 1.0), over(rapid.0.x), None) });
+    }
+    let at = moves.len();
+    moves.push(Move { axis: lean, ..Move::new(MoveKind::Rapid, rapid.0, rapid.1, None) });
+    held_at(bar, moves, at, lean.is_some())
+}
+
+/// Whether the rapid `at` of the program is held. `modelled`: with the part of [`held_as`].
+fn held_at(bar: RoundBar, moves: Vec<Move>, at: usize, modelled: bool) -> bool {
     let part = crate::geometry::cube(Point3::new(55.0, -2.0, -10.0), Point3::new(65.0, 2.0, 0.0));
     let pts = [(0.0, -MESH), (120.0, -MESH), (120.0, MESH), (0.0, MESH)].map(|(x, y)| Point2::new(x, y));
     let outline = Region::new(vec![Loop::new(pts.to_vec()).expect("loop")]).expect("region");
     let tool = ToolGeom { radius: R, nose_radius: 0.0, flute_len: 400.0, shank_radius: R, shank_len: 30.0, holder_radius: R, holder_len: 30.0 };
     let cx = VerifyContext {
-        model: lean.map(|_| &part.facets[..]),
+        model: modelled.then_some(&part.facets[..]),
         region: &outline,
         stock: Some(&outline),
         analytic_stock: true,
@@ -58,13 +70,6 @@ fn held_as(bar: RoundBar, cuts: &[(Point3, Point3)], rapid: (Point3, Point3), le
         round_bar: Some(bar),
         ..VerifyContext::default()
     };
-    let mut moves: Vec<Move> = cuts.iter().map(|&(a, b)| Move::new(MoveKind::Feed, a, b, Some(500.0))).collect();
-    if turn == Turn::Before {
-        let over = |x: f64| Point3::new(x, rapid.0.y, 90.0);
-        moves.push(Move { axis: lean, ..Move::new(MoveKind::Rapid, over(rapid.0.x - 1.0), over(rapid.0.x), None) });
-    }
-    let at = moves.len();
-    moves.push(Move { axis: lean, ..Move::new(MoveKind::Rapid, rapid.0, rapid.1, None) });
     verify(&Toolpath { moves, ..Toolpath::default() }, &cx).contains(&Warning::RapidInStock { at })
 }
 
@@ -201,6 +206,36 @@ fn a_posed_rapid_is_held_only_where_the_tool_meets_the_bar() {
 
 /// The second read holds no rapid over cut ground, and it ends within its limit of
 /// squares: along the bar, past its ends, on a bar that leans, and at the seams.
+/// The flank of a leaning tool cuts along X on the side of the bar, 0.3 mm deep, and
+/// the rapid leaves square to the bar. `deeper` moves the start of the rapid into the
+/// bar, and `past` moves it along the bar from the end of the cut.
+fn leaves_a_flank_cut(cut: bool, deeper: f64, past: f64) -> bool {
+    let (s, c) = 45.0_f64.to_radians().sin_cos();
+    let lean = Some([0.0, -c, s]);
+    // The tip, 5 mm down the axis from the contact, with the axis `out` from that of the bar.
+    let tip = |x: f64, out: f64| Point3::new(x, out * s + 5.0 * c, out * c - 5.0 * s);
+    let out = 50.0 - 0.3 + R;
+    let kind = if cut { MoveKind::Feed } else { MoveKind::Rapid };
+    let far = 20.0;
+    let mut moves = vec![Move { axis: lean, ..Move::new(MoveKind::Rapid, tip(29.0, out + far), tip(30.0, out + far), None) }];
+    // With no cut the tool goes along the bar in the air.
+    let off = if cut { 0.0 } else { far };
+    moves.push(Move { axis: lean, ..Move::new(kind, tip(30.0, out + off), tip(80.0, out + off), cut.then_some(500.0)) });
+    let start = tip(80.0 + past, out - deeper);
+    moves.push(Move { axis: lean, ..Move::new(MoveKind::Rapid, start, tip(80.0 + past, out + far), None) });
+    held_at(bar(), moves, 2, true)
+}
+
+/// The rest model has the cuts of an upright tool, so what the flank took stands in it.
+#[test]
+fn a_rapid_that_leaves_the_cut_of_a_leaning_tool_is_clean() {
+    assert!(!leaves_a_flank_cut(true, 0.0, 0.0), "the metal is gone");
+    assert!(!leaves_a_flank_cut(true, 0.0, -20.0), "from the middle of the cut");
+    assert!(leaves_a_flank_cut(false, 0.0, 0.0), "no cut took it");
+    assert!(leaves_a_flank_cut(true, 0.1, 0.0), "deeper than the cut");
+    assert!(leaves_a_flank_cut(true, 0.0, 20.0), "past the end of the cut");
+}
+
 #[test]
 fn a_clean_rapid_stays_clean() {
     let floor: Vec<_> = (-4..=4).map(|k| (Point3::new(-10.0, f64::from(k) * 5.0, 47.0), Point3::new(130.0, f64::from(k) * 5.0, 47.0))).collect();
