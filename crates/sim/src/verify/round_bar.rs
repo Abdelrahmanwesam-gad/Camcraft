@@ -154,6 +154,13 @@ impl RoundBar {
         (lo < hi).then_some(self.start.z + hi)
     }
 
+    /// The bar mirrored in the plane Z0: its top there is the underside here, less
+    /// the sign.
+    pub(super) fn upside_down(&self) -> Self {
+        let turn = |p: Point3| Point3::new(p.x, p.y, -p.z);
+        Self { start: turn(self.start), axis: turn(self.axis), ..*self }
+    }
+
     /// The direction of the axis seen from +Z, and how far `c` is on its left.
     fn aside(&self, c: Point2) -> Option<((f64, f64), f64)> {
         let h = self.lying();

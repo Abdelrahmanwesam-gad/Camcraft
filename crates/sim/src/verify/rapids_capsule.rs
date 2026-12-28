@@ -52,7 +52,7 @@ use crate::geo2d::{Point2, Region};
 
 /// Smallest quadtree half-side, mm; keeps leaf centers dense enough to hit
 /// any core wider than `2 * MIN_HALF` while capping work on tangent seams.
-const MIN_HALF: f64 = 0.01;
+pub(super) const MIN_HALF: f64 = 0.01;
 
 /// The squares that each rapid may need, whatever its length.
 const BASE_SQUARES: usize = 1 << 18;
@@ -65,18 +65,21 @@ const TOP_SQUARES: usize = 1 << 22;
 
 /// The most squares that a rapid of `len` mm may need. Past this the answer is a
 /// refusal, never a silent pass.
-fn max_squares(len: f64) -> usize {
+pub(super) fn max_squares(len: f64) -> usize {
     // The cast saturates, and a NaN gives 0.
     BASE_SQUARES.saturating_add((len * SQUARES_PER_MM) as usize).min(TOP_SQUARES)
 }
 
 /// The stop flag is read once for this many squares.
-const STOP_EVERY: usize = 256;
+pub(super) const STOP_EVERY: usize = 256;
 
-struct IslandView {
+pub(super) struct IslandView {
     slice: Rc<IndexedSlice>,
     edges: Vec<(Point2, Point2)>,
 }
+
+/// The part islands that one read cut, by the height of the plane.
+pub(super) type Islands = HashMap<u64, Option<IslandView>>;
 
 /// The uncut stock that one read is asked about.
 #[derive(Clone, Copy)]
@@ -174,7 +177,7 @@ pub(super) fn uncut_in_capsule(
     let root_cx = 0.5 * (x0 + x1);
     let root_cy = 0.5 * (y0 + y1);
     let cap_box = (Point2::new(x0, y0), Point2::new(x1, y1));
-    let mut islands: HashMap<u64, Option<IslandView>> = HashMap::new();
+    let mut islands: Islands = HashMap::new();
     let walls = match ground {
         Ground::Outline => stock_walls(stock_region, a, b, d, Point2::new(root_cx, root_cy), root_half * std::f64::consts::SQRT_2),
         Ground::Bar(_) => Some(Vec::new()),
@@ -331,13 +334,13 @@ fn along_cut<'r>(cuts: &'r [Cut], chords: &[usize], tip: f64, piece: (Point2, Po
 }
 
 /// True when no part island at `c.2` intersects the disc of radius `hd` about `p`.
-fn clear_of_island(
+pub(super) fn clear_of_island(
     rest: &Rest,
     c: &Cut,
     p: Point2,
     hd: f64,
     cap_box: (Point2, Point2),
-    islands: &mut HashMap<u64, Option<IslandView>>,
+    islands: &mut Islands,
 ) -> bool {
     let Some(f) = rest.cx().model else {
         return true;

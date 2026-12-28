@@ -26,10 +26,18 @@ fn bar() -> RoundBar {
 /// Whether the rapid after `cuts` is held in `bar`, with the outline of its mesh
 /// and the top of its mesh beside it.
 fn held(bar: RoundBar, cuts: &[(Point3, Point3)], rapid: (Point3, Point3)) -> bool {
+    held_as(bar, cuts, rapid, None)
+}
+
+/// [`held`] with the tool leaning along `lean` in the rapid. A part in the bar, far
+/// under each rapid, lets the posed re-read clear a finding.
+fn held_as(bar: RoundBar, cuts: &[(Point3, Point3)], rapid: (Point3, Point3), lean: Option<[f64; 3]>) -> bool {
+    let part = crate::geometry::cube(Point3::new(55.0, -2.0, -10.0), Point3::new(65.0, 2.0, 0.0));
     let pts = [(0.0, -MESH), (120.0, -MESH), (120.0, MESH), (0.0, MESH)].map(|(x, y)| Point2::new(x, y));
     let outline = Region::new(vec![Loop::new(pts.to_vec()).expect("loop")]).expect("region");
     let tool = ToolGeom { radius: R, nose_radius: 0.0, flute_len: 400.0, shank_radius: R, shank_len: 30.0, holder_radius: R, holder_len: 30.0 };
     let cx = VerifyContext {
+        model: lean.map(|_| part.facets.as_slice()),
         region: &outline,
         stock: Some(&outline),
         analytic_stock: true,
@@ -43,7 +51,7 @@ fn held(bar: RoundBar, cuts: &[(Point3, Point3)], rapid: (Point3, Point3)) -> bo
     };
     let mut moves: Vec<Move> = cuts.iter().map(|&(a, b)| Move::new(MoveKind::Feed, a, b, Some(500.0))).collect();
     let at = moves.len();
-    moves.push(Move::new(MoveKind::Rapid, rapid.0, rapid.1, None));
+    moves.push(Move { axis: lean, ..Move::new(MoveKind::Rapid, rapid.0, rapid.1, None) });
     verify(&Toolpath { moves, ..Toolpath::default() }, &cx).contains(&Warning::RapidInStock { at })
 }
 
@@ -101,6 +109,71 @@ fn a_thin_core_beside_the_outline_is_held() {
         }
     }
     assert!(missed.is_empty(), "{} of 120 rapids through a web pass, first {:?}", missed.len(), missed.first());
+}
+
+/// Slots across the top of the bar at Z47 that leave a web of `w` at X60.
+fn web_on_top(w: f64) -> Vec<(Point3, Point3)> {
+    (0..3)
+        .flat_map(|k| [-1.0, 1.0].map(|side| 60.0 + side * (R + w / 2.0 + f64::from(k) * 5.0)))
+        .map(|x| (Point3::new(x, -20.0, 47.0), Point3::new(x, 20.0, 47.0)))
+        .collect()
+}
+
+/// A tool axis that leans by `deg` to the side `yaw`, seen from +Z.
+fn lean(deg: f64, yaw: f64) -> Option<[f64; 3]> {
+    let ((s, c), (sy, cy)) = (deg.to_radians().sin_cos(), yaw.to_radians().sin_cos());
+    Some([s * cy, s * sy, c])
+}
+
+/// The posed re-read knows the mesh of the bar only, so it cleared this rapid
+/// (review 6529902945 of the PR for #9421).
+#[test]
+fn a_posed_rapid_keeps_the_finding_of_the_true_bar() {
+    let way = (Point3::new(52.3, -2.6, 49.77), Point3::new(67.9, -2.39, 49.77));
+    let cuts = web_on_top(0.08);
+    assert!(held(bar(), &cuts, way), "upright control");
+    assert!(held_as(bar(), &cuts, way, lean(30.0, 90.0)), "the posed rapid");
+}
+
+/// The tip goes through the web at each lean, so each rapid is held.
+#[test]
+fn a_thin_web_is_held_at_each_lean_of_the_tool() {
+    let mut missed = Vec::new();
+    for w in [0.08, 0.2] {
+        let cuts = web_on_top(w);
+        for deg in [5.0, 30.0, 60.0] {
+            for yaw in [0.0, 90.0, 200.0, 270.0] {
+                for k in 0..4 {
+                    let off = -2.6 + f64::from(k) * 1.31;
+                    if !held_as(bar(), &cuts, (Point3::new(52.3, off, 49.77), Point3::new(67.9, off + 0.21, 49.77)), lean(deg, yaw)) {
+                        missed.push((w, deg, yaw, off));
+                    }
+                }
+            }
+        }
+    }
+    assert!(missed.is_empty(), "{} of 96 posed rapids through a web pass, first {:?}", missed.len(), missed.first());
+}
+
+/// The upright reading holds each of these ways. The tool that leans off the metal
+/// is in air, and the one that leans over it is not.
+#[test]
+fn a_posed_rapid_is_held_only_where_the_tool_meets_the_bar() {
+    let slot: Vec<_> = [-5.0, 0.0, 5.0].map(|y| (Point3::new(-10.0, y, 47.0), Point3::new(130.0, y, 47.0))).to_vec();
+    let along = |y: f64, z: f64| (Point3::new(-10.0, y, z), Point3::new(130.0, y, z));
+    // Name, cuts, way, the side that is off the metal, the held control.
+    let rows = [
+        ("beside the widest line", &[][..], along(52.9, -5.0), 90.0, 270.0),
+        ("at the wall of a slot in the top", &slot[..], along(5.2, 48.0), 270.0, 90.0),
+    ];
+    for (name, cuts, way, off, over) in rows {
+        assert!(held(bar(), cuts, way), "{name}: upright");
+        assert!(!held_as(bar(), cuts, way, lean(30.0, off)), "{name}: the tool leans off the metal");
+        assert!(held_as(bar(), cuts, way, lean(30.0, over)), "{name}: the tool leans over it");
+    }
+    let under = along(51.0, -20.0);
+    assert!(held(bar(), &[], under), "under the widest line: upright");
+    assert!(!held_as(bar(), &[], under, lean(30.0, 90.0)), "the air under the side of the bar is air");
 }
 
 /// The second read holds no rapid over cut ground, and it ends within its limit of
