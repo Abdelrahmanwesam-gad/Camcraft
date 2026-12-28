@@ -98,7 +98,7 @@ fn sequence(seed: u64) -> usize {
     let mut d = Doc::empty((4000.0, 1200.0), &[(STEEL, 1500.0, 120.0), (BRASS, 5000.0, 600.0)]);
     d.tool("T2", (3000.0, 1200.0), &[(BRASS, 4000.0, 240.0)]);
     let (first, mut done) = (project::save_text(&d.w).expect("save"), 0);
-    let materials = [STEEL, BRASS, Some(WorkMaterial::Titanium), None];
+    let materials = [STEEL, BRASS, Some(WorkMaterial::Stainless304), None];
     let (mut main, mut typed): (Main, BTreeMap<String, Typed>) = Default::default();
     let mut clip: Option<(Operation, Places, OpParams, Typed)> = None;
     for i in 1..=3 {
