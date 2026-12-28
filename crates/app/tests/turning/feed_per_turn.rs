@@ -14,15 +14,21 @@
 use flecs_ecs::prelude::World;
 use serde_json::{json, Value};
 
-use camcraft_app::commands::{AddTool, CreateOperation, DeleteOperation, GenerateOperation, History};
+use camcraft_app::commands::{
+    AddTool, CommandError, CreateOperation, DeleteOperation, EditOperationLinks, EditOperationParams, GenerateOperation, History, PasteOperation, SetUnits,
+    SetWorkMaterial,
+};
+use camcraft_app::cutting_turn;
 use camcraft_app::machine::{Coolant, Machine};
 use camcraft_app::model;
-use camcraft_app::operation::{seed_for_tool, seed_params};
+use camcraft_app::operation::{seed_for_tool, seed_params, OpParams};
 use camcraft_app::post::{cnc, engine};
 use camcraft_app::schema::Operation;
-use camcraft_app::tools::{Tool, TurningData};
+use camcraft_app::tool_cutting_rows::CuttingRow;
+use camcraft_app::tools::{Tool, TurningData, WorkMaterial};
+use camcraft_app::units::Unit;
 use camcraft_app::world::new_world;
-use camcraft_app::{posting, project};
+use camcraft_app::{posting, project, setup};
 
 const FANUC: &str = include_str!("../../../../assets/posts/fanuc-lathe.cps");
 const TORMACH: &str = include_str!("../../../../assets/posts/tormach-lathe.cps");
@@ -64,17 +70,18 @@ fn op_named(world: &World, name: &str) -> Operation {
     model::find_by_name(world, name).and_then(|e| model::operation_of(world, &e)).expect("operation")
 }
 
-/// The example with its operation of `kind` taken out, and that operation.
+/// The example up to its operation of `kind`, and that operation (taken out).
 fn example(case: &str, kind: &str) -> (World, History, Operation) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../examples/catalog/turning/{case}/{case}.camproj"));
     let world = new_world();
     project::open(&world, &std::fs::read_to_string(path).expect("example")).expect("opens");
-    let (name, op) = model::named_entities(&world)
-        .into_iter()
-        .find_map(|(n, e)| model::operation_of(&world, &e).filter(|op| fields(op).0 == kind).map(|op| (n, op)))
-        .unwrap_or_else(|| panic!("{case} has a {kind}"));
+    let ops: Vec<String> = setup::operation_order(&world).into_iter().map(|(n, _)| n).collect();
+    let at = ops.iter().position(|n| fields(&op_named(&world, n)).0 == kind).unwrap_or_else(|| panic!("{case} has a {kind}"));
+    let op = op_named(&world, &ops[at]);
     let mut h = History::default();
-    h.execute(&world, DeleteOperation::new(&world, &name).expect("delete"));
+    for name in ops[at..].iter().rev() {
+        h.execute(&world, DeleteOperation::new(&world, name).expect("delete"));
+    }
     (world, h, op)
 }
 
@@ -93,14 +100,19 @@ fn with_insert(world: &World, h: &mut History, op: &Operation, change: impl FnOn
 fn new_like(world: &World, h: &mut History, op: &Operation, tool: &Tool, more: &Value) {
     let mut params = seed_params(op.params.kind().ordinal());
     seed_for_tool(world, &mut params, tool);
+    create(world, h, op, params, more).expect("create");
+    h.execute(world, GenerateOperation::new(world, "NEW").expect("generate"));
+}
+
+/// NEW from the start values `params`, with `op`'s own fields but for the feeds.
+fn create(world: &World, h: &mut History, op: &Operation, params: OpParams, more: &Value) -> Result<(), CommandError> {
     let mut patch = fields(op).1;
     let map = patch.as_object_mut().expect("fields");
     map.remove("feed");
     map.remove("plunge_feed");
     map.extend(more.as_object().expect("more fields").clone());
-    let cmd = CreateOperation::with_params_patch(world, "NEW", "INS", op.src.clone(), params, Some(&patch));
-    h.execute(world, cmd.expect("create"));
-    h.execute(world, GenerateOperation::new(world, "NEW").expect("generate"));
+    h.execute(world, CreateOperation::with_params_patch(world, "NEW", "INS", op.src.clone(), params, Some(&patch))?);
+    Ok(())
 }
 
 /// The section of NEW, the last one, in the text of a lathe post.
