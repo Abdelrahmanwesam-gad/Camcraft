@@ -7,10 +7,10 @@ use flecs_ecs::prelude::World;
 
 use super::bodies::{self, Part};
 use super::ground::Ground;
-use super::holes::{Recognised, on_its_source, onto_stored, other_axes, owners};
+use super::holes::{Recognised, on_its_source, onto_stored, owners};
 use super::lays::Lays;
+use super::lost::{Lost, points};
 use super::carry_points;
-use crate::geo2d::Point2;
 use crate::operation::{JetTabsOp, OpParams, SinkerSideBurnOp, SrcRef, Tilt};
 use crate::project::params_to_json;
 use crate::schema::{Location, Operation};
@@ -58,6 +58,30 @@ impl PagePlaces {
         let mut same = mine.clone();
         take_places(&mut same, base);
         same != *mine
+    }
+
+    /// The page got a new place under the source of `op`, and its places are of the
+    /// source before: the others of them (those that `before` has) have to lie on
+    /// this source too, else they are lost.
+    #[must_use]
+    pub fn adopt(world: &World, op: &Operation, before: &OpParams, base: &OpParams, mine: &mut OpParams) -> Lost {
+        let lost = super::landing::judged(world, &Operation { params: mine.clone(), ..op.clone() }, before, base);
+        take_lost(mine, base, lost);
+        lost
+    }
+
+    /// Another door gave the operation another Source with places of its own. Each
+    /// kind that the user did not touch is the one of the document, on the page and
+    /// on what it was read from: it is no edit of the page.
+    pub fn untouched(stored: &OpParams, base: &mut OpParams, mine: &mut OpParams) {
+        if mine.kind() != stored.kind() || base.kind() != stored.kind() {
+            return;
+        }
+        let Lost([holes, start, exit, tabs, points]) = Lost::between(base, mine);
+        let rest = !(tabs || points);
+        let same = Lost([!holes, !start, !exit, rest, rest]);
+        take_lost(base, stored, same);
+        take_lost(mine, stored, same);
     }
 
     /// Whether a body of the source lies in another way now, or has other outlines, or the
@@ -153,116 +177,6 @@ impl PagePlaces {
     }
 }
 
-/// Which pending places a page lost. Each one has a review note of its own, and
-/// only the same thing answers it: an exit is no answer to a lost start.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Lost([bool; 4]);
-
-impl Lost {
-    /// The notes, in the order of the four kinds of places.
-    pub const NOTES: [&'static str; 4] = [
-        "the holes that you chose on the page do not lie on the part any more and were dropped: pick them again, or check the stored ones and confirm the review",
-        "the start point that you picked on the page does not lie on the part any more and was dropped: pick it again, or check the start and confirm the review",
-        "the exit point that you picked on the page does not lie on the part any more and was dropped: pick it again, or check the exit and confirm the review",
-        "the points or tabs that you gave on the page do not lie on the part any more and were dropped: give them again, or check them and confirm the review",
-    ];
-
-    /// The kinds of places that `mine` has in another way than `base`.
-    #[must_use]
-    pub fn between(base: &OpParams, mine: &OpParams) -> Self {
-        let (x, y) = (base.path_picks(), mine.path_picks());
-        let mut rest = mine.clone();
-        take_holes(&mut rest, base);
-        let holes = rest != *mine;
-        if let Some(picks) = rest.path_picks_mut() {
-            (picks.start, picks.exit) = (x.start.clone(), x.exit.clone());
-        }
-        Self([holes, x.start != y.start, x.exit != y.exit, PagePlaces::pending(base, &rest)])
-    }
-
-    /// The kinds that `mine` picks anew: an answer to a lost one.
-    #[must_use]
-    pub fn again(base: &OpParams, mine: &OpParams) -> Self {
-        let Self([_, start, exit, rest]) = Self::between(base, mine);
-        Self([other_axes(base, mine), start, exit, rest])
-    }
-
-    #[must_use]
-    pub fn any(self) -> bool {
-        self.0.contains(&true)
-    }
-
-    /// Whether a place that is no hole is one of them.
-    pub(super) fn beside_holes(self) -> bool {
-        self.0[1..].contains(&true)
-    }
-
-    /// These, and the ones of `more`.
-    #[must_use]
-    pub fn and(self, more: Self) -> Self {
-        Self(std::array::from_fn(|i| self.0[i] || more.0[i]))
-    }
-
-    /// Without the ones that were given again.
-    #[must_use]
-    pub fn without(self, again: Self) -> Self {
-        Self(std::array::from_fn(|i| self.0[i] && !again.0[i]))
-    }
-
-    pub(super) fn notes(self) -> impl Iterator<Item = &'static str> {
-        Self::NOTES.into_iter().zip(self.0).filter_map(|(note, lost)| lost.then_some(note))
-    }
-}
-
-/// The points that lie on an outline, or beside one. `None`: a place that is no
-/// point of the upright plane.
-pub(super) fn points(p: &OpParams) -> Option<Vec<Point2>> {
-    let picks = p.path_picks();
-    let mut at: Vec<Point2> = picks.start.iter().chain(&picks.exit).chain(&picks.tabs).map(|pick| pick.xy).collect();
-    let mut add = |more: &[[f64; 2]]| at.extend(more.iter().map(|p| Point2::new(p[0], p[1])));
-    let sheet = match p {
-        OpParams::Circular { center, .. } => {
-            add(&[[center.x, center.y]]);
-            None
-        }
-        OpParams::Slot { a, b, .. } | OpParams::TrochoidalSlot { a, b, .. } => {
-            add(&[[a.x, a.y], [b.x, b.y]]);
-            None
-        }
-        OpParams::SlotUndercut(s) => {
-            add(&[[s.a.x, s.a.y], [s.b.x, s.b.y]]);
-            None
-        }
-        OpParams::Trace { edge: Some(e), .. } => {
-            add(e.keep.as_ref().map_or(&[], |k| k.as_slice()));
-            None
-        }
-        OpParams::WireContour(w) => {
-            add(w.tabs.as_ref().map_or(&[], |t| t.at.as_slice()));
-            let pairs = w.four_axis.iter().flat_map(|f| &f.sync).flat_map(|s| [s.upper, s.lower]).flatten();
-            add(&pairs.collect::<Vec<_>>());
-            None
-        }
-        OpParams::PlasmaProfile(o) => Some((&o.tabs, &o.rules.actions)),
-        OpParams::LaserProfile(o) => Some((&o.tabs, &o.rules.actions)),
-        OpParams::WaterjetProfile(o) => Some((&o.tabs, &o.rules.actions)),
-        OpParams::Probe { .. } | OpParams::SinkerBurn(_) | OpParams::SinkerSideBurn(_) | OpParams::RotaryGuided { axial_window: Some(_), .. } => return None,
-        OpParams::Pocket { corner_relief, .. } | OpParams::Offset2D { corner_relief, .. } | OpParams::Adaptive2D { corner_relief, .. }
-            if !corner_relief.overrides.is_empty() => return None,
-        _ => None,
-    };
-    if let Some((tabs, actions)) = sheet {
-        add(&actions.iter().map(|a| [a.at.x, a.at.y]).collect::<Vec<_>>());
-        if let Some(t) = tabs {
-            add(&t.at);
-            add(&t.suppress);
-            add(&t.overrides.iter().map(|o| o.near).collect::<Vec<_>>());
-        }
-    }
-    let typed = p.links().is_some_and(|l| l.approach.typed_hole.is_some());
-    (p.tilt().is_none() && !typed).then_some(at)
-}
-
 fn near_tilt(a: Option<Tilt>, b: Option<Tilt>) -> bool {
     a.zip(b).is_some_and(|(a, b)| Tilt { origin: b.origin, ..a } == b && a.origin.iter().zip(b.origin).all(|(a, b)| (a - b).abs() <= 1e-6))
 }
@@ -296,7 +210,7 @@ pub(super) fn take_places(p: &mut OpParams, now: &OpParams) {
     take_points(p, now);
 }
 
-fn take_holes(p: &mut OpParams, now: &OpParams) {
+pub(super) fn take_holes(p: &mut OpParams, now: &OpParams) {
     match (p, now) {
         (OpParams::Drill { holes, cross, .. }, OpParams::Drill { holes: h, cross: c, .. }) => {
             holes.clone_from(h);
@@ -304,6 +218,30 @@ fn take_holes(p: &mut OpParams, now: &OpParams) {
         }
         (OpParams::Bore { holes, .. }, OpParams::Bore { holes: h, .. }) | (OpParams::Thread { holes, .. }, OpParams::Thread { holes: h, .. }) => holes.clone_from(h),
         _ => {}
+    }
+}
+
+/// The lost kinds alone, as the stored operation has them. The points and the
+/// tabs go together: they are in one record.
+pub(super) fn take_lost(p: &mut OpParams, now: &OpParams, lost: Lost) {
+    let [holes, start, exit, tabs, points] = lost.0;
+    if holes {
+        take_holes(p, now);
+    }
+    if tabs || points {
+        clear_refused(p, now);
+        take_points(p, now);
+    }
+    let Some(picks) = p.path_picks_mut() else { return };
+    let there = now.path_picks();
+    if start {
+        picks.start.clone_from(&there.start);
+    }
+    if exit {
+        picks.exit.clone_from(&there.exit);
+    }
+    if tabs || points {
+        picks.tabs.clone_from(&there.tabs);
     }
 }
 

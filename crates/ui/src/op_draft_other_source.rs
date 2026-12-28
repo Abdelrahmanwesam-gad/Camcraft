@@ -56,7 +56,8 @@ fn a_list_of_the_source_before_does_not_land() {
     let entity = |name: &str| SrcRef::Entity(name.into());
     let detect = |st: &mut State| agent(st, "detect_holes", serde_json::json!({ "name": "Cut" }));
     for job_two in [false, true] {
-        for picked in [false, true] {
+        for way in ["apply", "picked again", "first hole"] {
+            let picked = way == "picked again";
             let mut st = job(OpType::Drill, plate(HOLES, (0.0, 40.0)));
             if job_two {
                 let to = |st: &mut State, name: &str| {
@@ -85,6 +86,13 @@ fn a_list_of_the_source_before_does_not_land() {
                 st.op_ui.params = live(&st, "Cut").params;
                 without_the_left_hole(&mut st);
             }
+            if way == "first hole" {
+                // Start, "Type X Y", and "Automatic" again: the list gets no new owner.
+                for start in [vec![(15.0, 43.0)], Vec::new()] {
+                    pick(&mut st, &start, &[]);
+                    frames(&mut st, 1);
+                }
+            }
             st.apply_operation_params("Cut");
             frames(&mut st, 1);
             let nc = post(&mut st);
@@ -111,6 +119,109 @@ fn a_start_of_the_source_before_does_not_land() {
     pick(&mut st, &[(30.0, 85.0)], &[]);
     let nc = posted(&mut st);
     assert!(at(&nc, (33.0, 85.0)) && note(&st).is_empty(), "{nc:?} {:?}", note(&st));
+}
+
+/// The start is on the path of the cutter round "Plate", 3 mm beside it. Another
+/// door makes the Source smaller, to the edges of "Plate": the start lies on it.
+#[test]
+fn a_start_beside_the_edge_lies_on_a_smaller_source() {
+    let mut st = two(OpType::Contour);
+    pick(&mut st, &[(33.0, 5.0)], &[]);
+    let src = edges(&st, &["Plate"], true);
+    st.execute_edit(EditOperationLinks::new(&st.world, "Cut", None, Some(src)).unwrap());
+    frames(&mut st, 1);
+    let nc = posted(&mut st);
+    assert!(at(&nc, (33.0, 5.0)) && note(&st).is_empty(), "{nc:?} {:?}", note(&st));
+}
+
+/// Only a first hole is picked on the page. Another door gives plate B with its
+/// holes, and then plate A again: the list is the stored one, never the one of
+/// plate B under plate A.
+#[test]
+fn a_list_that_nobody_touched_is_the_stored_one() {
+    let entity = |name: &str| SrcRef::Entity(name.into());
+    for n in [0, 1] {
+        let mut st = job(OpType::Drill, plate(HOLES, (0.0, 40.0)));
+        pick(&mut st, &[(15.0, 3.0)], &[]);
+        for name in ["B", "A"] {
+            frames(&mut st, n);
+            let mut params = live(&st, "Cut").params;
+            let OpParams::Drill { holes, .. } = &mut params else { panic!("a drill") };
+            *holes = operation::holes_of(&st.world, Some("Setup1"), &entity(name)).unwrap();
+            st.execute_edit(camcraft_app::commands::EditOperationParams::with_source(&st.world, "Cut", params, entity(name)).unwrap());
+            frames(&mut st, n);
+        }
+        st.apply_operation_params("Cut");
+        frames(&mut st, 1);
+        let mut list = places(&live(&st, "Cut").params);
+        list.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!((list, live(&st, "Cut").src), (HOLES.to_vec(), entity("A")), "{n}: {}", *st.status);
+    }
+}
+
+/// Random changes of the stored Source by another door, with the holes of that
+/// plate, and Undo; a hole that is taken off on the page, and a first hole that is
+/// picked and set back to automatic. What is posted is in the plate of the stored
+/// Source, or nothing is posted.
+#[test]
+fn chains_of_stored_sources_under_a_page() {
+    let entity = |name: &str| SrcRef::Entity(name.into());
+    let (mut posts, mut stops) = (0, 0);
+    for seed in 1..60_u32 {
+        let mut x = seed.wrapping_mul(0x9e37_79b9);
+        let mut roll = |n: u32| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x % n
+        };
+        let mut st = job(OpType::Drill, plate(HOLES, (0.0, 40.0)));
+        let (mut said, mut steps) = (Vec::new(), 0);
+        for _ in 0..8 {
+            let on_b = live(&st, "Cut").src == entity("B");
+            match roll(5) {
+                0 => {
+                    let name = if on_b { "A" } else { "B" };
+                    let mut params = live(&st, "Cut").params;
+                    let OpParams::Drill { holes, .. } = &mut params else { panic!("a drill") };
+                    *holes = operation::holes_of(&st.world, Some("Setup1"), &entity(name)).unwrap();
+                    st.execute_edit(camcraft_app::commands::EditOperationParams::with_source(&st.world, "Cut", params, entity(name)).unwrap());
+                    steps += 1;
+                    said.push(name);
+                }
+                1 if steps > 0 => {
+                    queued(&mut st, CommandKind::Undo);
+                    steps -= 1;
+                    said.push("undo");
+                }
+                2 => {
+                    let OpParams::Drill { holes, .. } = &mut st.op_ui.params else { panic!("a drill") };
+                    if holes.len() > 1 {
+                        holes.remove(roll(2) as usize);
+                        said.push("a hole less");
+                    }
+                }
+                3 => {
+                    pick(&mut st, &[(15.0, if on_b { 43.0 } else { 3.0 })], &[]);
+                    said.push("first hole");
+                }
+                4 => {
+                    pick(&mut st, &[], &[]);
+                    said.push("automatic");
+                }
+                _ => continue,
+            }
+            let n = roll(3) as usize;
+            frames(&mut st, n);
+        }
+        st.apply_operation_params("Cut");
+        frames(&mut st, 1);
+        let on_b = live(&st, "Cut").src == entity("B");
+        let list = places(&live(&st, "Cut").params);
+        assert!(list.iter().all(|p| (p.1 > 20.0) == on_b), "seed {seed} {said:?}: {list:?} {on_b} {}", *st.status);
+        if post(&mut st).starts_with("POST") { posts += 1 } else { stops += 1 }
+    }
+    assert!(posts > 5 && stops > 2, "{posts} {stops}");
 }
 
 /// A hole pick and a detected list wait in the queue behind an Undo that brings

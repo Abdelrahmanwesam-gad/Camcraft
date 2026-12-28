@@ -15,14 +15,14 @@ use crate::geo2d::{Point2, point_segment_distance};
 use crate::geometry::feature::{self, Features};
 use crate::geometry::sketch_chains::{ChainSegment, sample_segments};
 use crate::geometry::sketch_data::SketchData;
-use crate::geometry::{Point3, transform_point};
+use crate::geometry::{Point3, Triangle, transform_point};
 use crate::schema::Operation;
 use crate::{model, sketch};
 
 #[derive(Clone, Debug)]
 enum Shape {
     /// The digest of the features tells two bodies apart at no cost.
-    Body(Option<u64>, Arc<Features>),
+    Body(Option<u64>, Arc<Features>, Arc<[Triangle]>),
     Drawing(Arc<SketchData>),
 }
 
@@ -43,7 +43,7 @@ impl Ground {
             if let Some(sketch) = sketch::sketch_of(world, &e) {
                 return Some(Shape::Drawing(sketch.data));
             }
-            Some(Shape::Body(model::geometry_signature(world, &e), model::features_of(world, &e)?))
+            Some(Shape::Body(model::geometry_signature(world, &e), model::features_of(world, &e)?, model::facets_of(world, &e)?))
         };
         Self(can_cut(world, op).into_iter().filter_map(|n| shape(&n).map(|s| (n, s))).collect())
     }
@@ -51,7 +51,7 @@ impl Ground {
     /// Whether a body or a drawing that is in both has other outlines.
     pub(super) fn differs(&self, now: &Self) -> bool {
         self.0.iter().any(|(name, old)| now.0.iter().any(|(n, new)| n == name && match (old, new) {
-            (Shape::Body(a, _), Shape::Body(b, _)) => a != b,
+            (Shape::Body(a, ..), Shape::Body(b, ..)) => a != b,
             (Shape::Drawing(a), Shape::Drawing(b)) => !Arc::ptr_eq(a, b) && ids(a) != ids(b),
             _ => true,
         }))
@@ -67,29 +67,38 @@ impl Ground {
         })
     }
 
-    /// The bodies on which a point lies: those with an outline there, else those
-    /// round it (a slot in the middle of a plate; one body on another gives two).
-    pub(super) fn on(&self, lays: &Lays, p: Point2) -> Vec<&str> {
-        let all = self.outlines(lays);
-        let mut on: Vec<_> = all.iter().filter(|(.., line)| gap(line, p) <= ON).map(|(name, ..)| *name).collect();
-        if on.is_empty() {
-            let inside = |name: &str| {
-                let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-                for q in all.iter().filter(|(n, ..)| *n == name).flat_map(|(.., line)| line) {
-                    (lo, hi) = ([lo[0].min(q.x), lo[1].min(q.y)], [hi[0].max(q.x), hi[1].max(q.y)]);
-                }
-                lo[0] <= p.x && p.x <= hi[0] && lo[1] <= p.y && p.y <= hi[1]
-            };
-            on = all.iter().map(|(name, ..)| *name).filter(|n| inside(n)).collect();
+    /// The bodies on which a point lies: those with an outline there. Else the one
+    /// of the nearest outline, or two at the same distance, with each body that is
+    /// round the point: where one body lies on another, both.
+    pub(super) fn under(&self, lays: &Lays, p: Point2) -> Vec<&str> {
+        let gaps: Vec<_> = self.outlines(lays).into_iter().map(|(name, _, line)| (gap(&line, p), name)).collect();
+        let least = gaps.iter().map(|(d, _)| *d).fold(f64::INFINITY, f64::min);
+        let mut at: Vec<_> = gaps.into_iter().filter(|(d, _)| *d <= least.max(0.0) + ON).map(|(_, name)| name).collect();
+        if least > ON {
+            at.extend(self.round(lays, p));
         }
-        on.dedup();
-        on
+        at.sort_unstable();
+        at.dedup();
+        at
     }
 
-    /// The same, or the nearest body for a point beside all of them.
-    pub(super) fn under(&self, lays: &Lays, p: Point2) -> Vec<&str> {
-        let on = self.on(lays, p);
-        if on.is_empty() { nearest(&self.outlines(lays), p, |(name, ..)| *name) } else { on }
+    /// Whether the point is inside a body or a drawing, or as near to an outline.
+    pub(super) fn takes(&self, lays: &Lays, p: Point2, reach: f64) -> bool {
+        self.outlines(lays).iter().any(|(.., line)| gap(line, p) <= reach) || !self.round(lays, p).is_empty()
+    }
+
+    /// The bodies whose facets cover the point, and the drawings with a closed
+    /// outline round it, seen from above.
+    fn round(&self, lays: &Lays, p: Point2) -> Vec<&str> {
+        self.0.iter().filter(|(name, shape)| match shape {
+            Shape::Body(_, _, facets) => lays.get(name).and_then(|l| l.upright).is_some_and(|pose| facets.iter().any(|t| {
+                let [a, b, c] = [t.a, t.b, t.c].map(|q| transform_point(q, pose.pos, pose.rot));
+                let side = |a: Point3, b: Point3| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+                let sides = [side(a, b), side(b, c), side(c, a)];
+                sides.iter().any(|s| *s != 0.0) && (sides.iter().all(|s| *s >= 0.0) || sides.iter().all(|s| *s <= 0.0))
+            })),
+            Shape::Drawing(_) => self.outlines(lays).iter().any(|(n, _, line)| *n == name.as_str() && inside(line, p)),
+        }).map(|(name, _)| name.as_str()).collect()
     }
 
     fn outlines(&self, lays: &Lays) -> Vec<Outline<'_>> {
@@ -99,7 +108,7 @@ impl Ground {
                 Point2::new(p.x, p.y)
             };
             match shape {
-                Shape::Body(_, f) => feature::chains(f).iter()
+                Shape::Body(_, f, _) => feature::chains(f).iter()
                     .map(|c| (name, hashed(&c.id), feature::chain_points(f, c).iter().map(|p| at(p[0], p[1], p[2])).collect())).collect::<Vec<_>>(),
                 Shape::Drawing(d) => loops(d).map(|(segments, closed)| {
                     let line = sample_segments(segments, closed, 0.01);
@@ -131,6 +140,12 @@ fn hashed(of: &impl Hash) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     of.hash(&mut h);
     h.finish()
+}
+
+/// Even and odd crossings of a line that comes back to its start.
+fn inside(line: &[Point2], p: Point2) -> bool {
+    let closed = line.first().zip(line.last()).is_some_and(|(a, b)| line.len() > 3 && (a.x - b.x).hypot(a.y - b.y) <= 1e-7);
+    closed && line.windows(2).filter(|w| (w[0].y > p.y) != (w[1].y > p.y) && p.x < w[0].x + (p.y - w[0].y) * (w[1].x - w[0].x) / (w[1].y - w[0].y)).count() % 2 == 1
 }
 
 fn gap(line: &[Point2], p: Point2) -> f64 {

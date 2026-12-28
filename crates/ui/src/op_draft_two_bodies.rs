@@ -174,7 +174,7 @@ fn a_slot_in_a_stock_with_two_bodies() {
         assert_eq!(st.status.contains("could not follow"), want.is_none(), "{ends:?}: {}", *st.status);
         assert_eq!(slot(&st), want.map_or(stored, |w| w.to_vec()), "{ends:?}");
         if want.is_none() {
-            assert!(posted(&mut st).is_err() && note(&st).iter().any(|n| n == Lost::NOTES[3]), "{:?}", note(&st));
+            assert!(posted(&mut st).is_err() && note(&st).iter().any(|n| n == Lost::NOTES[4]), "{:?}", note(&st));
         }
     }
 }
@@ -212,6 +212,38 @@ fn a_hole_list_over_two_plates() {
             None => assert!(note(&st).iter().any(|n| n == Lost::NOTES[0]) && post(&mut st).starts_with("STOP"), "{:?}", note(&st)),
         }
     }
+}
+
+/// B is a long block that lies at 45 degrees. The box round it covers the start,
+/// and its outlines are 36 mm away. The start is on the path of the cutter.
+#[test]
+fn a_body_with_a_box_over_the_start_does_not_take_it() {
+    let mut st = two(OpType::Contour);
+    slanted(&mut st);
+    pick(&mut st, &[(33.0, 5.0)], &[]);
+    let eighth = std::f64::consts::FRAC_PI_8;
+    go(&mut st, "B", Location { pos: Point3::new(60.0, -36.0, 0.0), rot: [0.0, 0.0, eighth.sin(), eighth.cos()] });
+    frames(&mut st, 1);
+    let nc = posted(&mut st);
+    assert!(at(&nc, (33.0, 5.0)) && note(&st).is_empty(), "{nc:?} {:?}", note(&st));
+}
+
+/// The block "B" of 140 x 28 mm at X60 Y-40, turned by 45 degrees, in place of the
+/// other one.
+fn slanted(st: &mut State) {
+    let long = Mesh::from_facets(cube(Point3::new(-70.0, -14.0, -5.0), Point3::new(70.0, 14.0, 2.0)).facets.to_vec());
+    st.execute_edit(camcraft_app::commands::UpdateModel::new(&st.world, "B", long).unwrap());
+    let eighth = std::f64::consts::FRAC_PI_8;
+    go(st, "B", Location { pos: Point3::new(60.0, -40.0, 0.0), rot: [0.0, 0.0, eighth.sin(), eighth.cos()] });
+    frames(st, 1);
+    let src = edges(st, &["Plate", "B"], true);
+    st.op_ui.set_src(&src);
+    st.apply_operation_params("Cut");
+    frames(st, 1);
+    let e = model::find_by_name(&st.world, "Cut").unwrap();
+    let mut meta = model::operation_meta_of(&st.world, &e);
+    meta.needs_review.clear();
+    e.entity_view(&st.world).set(meta);
 }
 
 /// The start is on the second one of two drawings.
@@ -253,22 +285,35 @@ fn chains_of_two_bodies_in_one_source() {
             x % n
         };
         let mut st = two(OpType::Contour);
+        // In each third chain the box round B covers the start on the first block.
+        let slant = seed % 3 == 0;
+        let home = if slant { (60.0, -40.0) } else { (0.0, 80.0) };
+        if slant {
+            slanted(&mut st);
+        }
         st.history.clear();
-        let owner = roll(2) as usize;
-        let mut lays = [((0.0, 0.0), 0), ((0.0, 80.0), 0)];
-        pick(&mut st, &[(30.0, [5.0, 85.0][owner])], &[]);
+        let owner = if slant { 0 } else { roll(2) as usize };
+        let mut lays = [((0.0, 0.0), 0), (home, 0)];
+        // On the path of the cutter, 3 mm beside the block.
+        pick(&mut st, &[(33.0, [5.0, 85.0][owner])], &[]);
         let (mut done, mut undone, mut said) = (Vec::new(), Vec::new(), Vec::new());
         for _ in 0..8 {
             let before = lays;
             match roll(5) {
                 0..=2 => {
                     let n = roll(2) as usize;
-                    let xy = (f64::from(roll(9)) - 4.0, [0.0, 80.0][n] + f64::from(roll(9)) - 4.0);
-                    lays[n] = (xy, roll(4) as i32);
+                    let base = [(0.0, 0.0), home][n];
+                    let xy = (base.0 + f64::from(roll(9)) - 4.0, base.1 + f64::from(roll(9)) - 4.0);
+                    let turned = slant && n == 1;
+                    lays[n] = (xy, if turned { 0 } else { roll(4) as i32 });
                     if lays == before {
                         continue;
                     }
-                    go(&mut st, ["Plate", "B"][n], lay(xy, lays[n].1));
+                    let mut to = lay(xy, lays[n].1);
+                    if turned {
+                        to.rot = [0.0, 0.0, std::f64::consts::FRAC_PI_8.sin(), std::f64::consts::FRAC_PI_8.cos()];
+                    }
+                    go(&mut st, ["Plate", "B"][n], to);
                     done.push(before);
                     undone.clear();
                 }
@@ -293,7 +338,7 @@ fn chains_of_two_bodies_in_one_source() {
                 let p = spin(p, q);
                 (p.0 + x, p.1 + y)
             };
-            let (want, start) = (place((30.0, 5.0)), st.op_ui.params.path_picks().start);
+            let (want, start) = (place((33.0, 5.0)), st.op_ui.params.path_picks().start);
             assert!(start.len() == 1 && (start[0].xy.x - want.0).hypot(start[0].xy.y - want.1) < 1e-6, "seed {seed} {said:?}: {want:?} {start:?} {}", *st.status);
         }
         if seed % 4 == 0 {

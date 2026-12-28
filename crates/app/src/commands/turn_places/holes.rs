@@ -4,7 +4,7 @@
 use flecs_ecs::prelude::World;
 
 use super::bodies;
-use super::draft::Lost;
+use super::lost::Lost;
 use super::{Location, OpParams, Operation, Point2, Point3, transform_point, vertical};
 use crate::drilling::{CrossHole, Hole};
 use crate::operation::SrcRef;

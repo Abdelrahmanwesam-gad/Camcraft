@@ -120,7 +120,7 @@ fn a_layer_of_another_outline_keeps_the_start() {
 /// ends have the note of a new version (#8811), as before.
 #[test]
 fn a_lost_place_makes_the_post_wait_until_the_user_says_so() {
-    let dropped = |st: &State| notes(st).iter().any(|n| n == Lost::NOTES[3]);
+    let dropped = |st: &State| notes(st).iter().any(|n| n == Lost::NOTES[4]);
     for way in ["generate", "apply", "leave", "discard"] {
         let mut st = bench("Plate");
         put(&mut st.op_ui.params, [5.0, 0.0, 25.0, 0.0]);

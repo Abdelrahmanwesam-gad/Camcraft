@@ -23,15 +23,15 @@ Yes: the place stays, and all places of the page stay together. No: the stored
 places are back, and that is an edit of the page. So each way to a program lands
 it, and the operation gets a review note: the post waits until the user picks
 again or confirms. No status line is the only word about it. The note names what
-was lost (holes, start, exit, or points and tabs), and only the same thing
-answers it. "Discard edits", and an Undo of the Apply that landed the loss, are
+was lost (holes, start, exit, tabs, or other points), and only a new place of
+that kind answers it: a feed beside a point, a depth and another order do not. "Discard edits", and an Undo of the Apply that landed the loss, are
 the user's own way back to the stored operation, so they leave no note.
 
 **More than one body.** The page keeps the pose of each body and each drawing
 that its Source names (`turn_places/lays.rs`). When all of them made the same
 move, the places go along. When not, each place is tied to a body: the one with
-an outline there, else the one round it, else the nearest one; a hole to the
-plate that has it. The places of a page are one, so they go along when their
+the nearest outline, and also each one that is round the point, seen from above;
+a hole to the plate that has it. A box round a body answers nothing. The places of a page are one, so they go along when their
 bodies made one move, and they are lost with a note when these went apart or a
 place is on two bodies.
 
@@ -70,8 +70,11 @@ point that is far from the path.
 **The landing** (`turn_places/landing.rs`). An edit of a page says on which source
 its places were made. When the operation has another Source by then, and the edit
 does not give it, each place has to lie on that Source: a hole on a hole of it, a
-point on an outline or inside a body of it. Else the stored places stay and the
-note comes. So no door has to be known: an agent, an Undo and a pick that waits
+point inside a body of it or as near to an outline as Generate takes a start
+(`machining2d::pick_reach`). Else the stored places stay and the note comes. The
+same function judges the other places when the page gets a new one under another
+Source: a new first hole does not make the list a list of that Source. A kind that
+the user did not touch is always the one of the document. So no door has to be known: an agent, an Undo and a pick that waits
 in the queue are judged at one place. A detected list of the Source before is not
 stored; the line says so.
 

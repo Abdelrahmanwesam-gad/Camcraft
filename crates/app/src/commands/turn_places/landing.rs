@@ -5,12 +5,15 @@
 
 use flecs_ecs::prelude::World;
 
-use super::draft::{Lost, points, take_places};
+use super::bodies;
+use super::draft::PagePlaces;
 use super::ground::Ground;
 use super::holes::on_its_source;
 use super::lays::Lays;
-use super::bodies;
-use crate::operation::SrcRef;
+use super::lost::{Lost, has, marks};
+use crate::machining2d::pick_reach;
+use crate::model;
+use crate::operation::{OpParams, SrcRef};
 use crate::schema::Operation;
 
 /// The places of `next` that were made on another source than the one that the
@@ -18,20 +21,39 @@ use crate::schema::Operation;
 /// answer names them. A Source that the page itself gives is judged by the hold
 /// for a new Source ([`super::ELSEWHERE`]): the user sees both on the page.
 pub(crate) fn landed(world: &World, made_on: Option<&SrcRef>, prev: &Operation, next: &mut Operation) -> Lost {
-    let gone = Lost::between(&prev.params, &next.params);
-    if made_on.is_none_or(|src| *src == next.src) || prev.src != next.src || !gone.any() {
+    if made_on.is_none_or(|src| *src == next.src) || prev.src != next.src {
         return Lost::default();
     }
-    if on_its_source(world, next) && (!gone.beside_holes() || on_outlines(world, next)) {
-        return Lost::default();
-    }
-    take_places(&mut next.params, &prev.params);
-    gone
+    let all = next.clone();
+    PagePlaces::adopt(world, &all, &all.params, &prev.params, &mut next.params)
 }
 
-/// Whether each point lies on a body or a drawing of the source. A place that is
-/// no point is not known there.
-fn on_outlines(world: &World, op: &Operation) -> bool {
-    let (ground, lays) = (Ground::of(world, op), Lays::of(world, op, &bodies::part_of(world, op, op.setup.as_deref())));
-    points(&op.params).is_some_and(|all| all.iter().all(|p| !ground.on(&lays, *p).is_empty()))
+/// The kinds of pending places of `op` that `before` has too, and that do not lie
+/// on the source of `op`: a hole on a hole of it, a point inside a body of it or
+/// where Generate takes a start.
+pub(super) fn judged(world: &World, op: &Operation, before: &OpParams, base: &OpParams) -> Lost {
+    let Lost([holes, rest @ ..]) = Lost::between(base, &op.params);
+    let mut lost = [holes && !on_its_source(world, op), false, false, false, false];
+    if rest.contains(&true) {
+        let (ground, lays) = (Ground::of(world, op), Lays::of(world, op, &bodies::part_of(world, op, op.setup.as_deref())));
+        let reach = reach(world, op);
+        let Lost([_, new @ ..]) = Lost::between(before, &op.params);
+        let known = marks(&op.params).zip(marks(before)).zip(marks(base));
+        for k in 0..4 {
+            lost[k + 1] = rest[k] && match &known {
+                Some(((mine, before), base)) => mine[k].iter().any(|p| has(&before[k], *p) && !has(&base[k], *p) && !ground.takes(&lays, *p, reach)),
+                // No points: nothing says where they lie.
+                None => !new[k],
+            };
+        }
+    }
+    Lost(lost)
+}
+
+/// How far beside a wall Generate takes a start at most: its reach from the path
+/// of the cutter, which is beside the wall. It refuses by name what is farther.
+fn reach(world: &World, op: &Operation) -> f64 {
+    let stock = if let OpParams::Contour { stock_to_leave, .. } = &op.params { *stock_to_leave } else { 0.0 };
+    let tool = model::find_by_name(world, &op.tool).and_then(|e| model::tool_of(world, &e)).map_or(0.0, |t| t.diameter);
+    pick_reach(tool, stock) + tool / 2.0 + stock
 }

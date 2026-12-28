@@ -167,4 +167,15 @@ fn a_tab_that_is_clicked_behind_an_undo_of_a_move_makes_the_post_wait() {
     let notes = model::operation_meta_of(&st.world, &e).needs_review;
     assert!(stored(&st).suppress.is_empty(), "{}", st.status);
     assert_eq!(notes, [camcraft_app::commands::turn_places::Lost::NOTES[3]], "{}", st.status);
+    // Another feed of an action point is no new tab: the note stays.
+    for (n, feed) in [1.0, 0.8].into_iter().enumerate() {
+        st.sync_ops_ui();
+        let OpParams::PlasmaProfile(p) = &mut st.op_ui.params else { panic!("a plasma profile") };
+        let at = camcraft_app::geo2d::Point2::new(5.0, -20.0);
+        p.rules.actions = vec![camcraft_app::plasma::ActionPoint { at, length: 5.0, feed, thc_lock: true, signal: None }];
+        st.apply_operation_params("Plasma1");
+        st.drain_actions();
+        let notes = model::operation_meta_of(&st.world, &model::find_by_name(&st.world, "Plasma1").unwrap()).needs_review;
+        assert_eq!(notes, [camcraft_app::commands::turn_places::Lost::NOTES[3]], "{n}: {}", st.status);
+    }
 }

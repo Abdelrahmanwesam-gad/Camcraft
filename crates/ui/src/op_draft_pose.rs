@@ -35,11 +35,25 @@ impl OpUi {
         let looked = self.stood.as_ref().is_some_and(|(stood, _)| *stood == src);
         let made = self.stood.as_ref().is_some_and(|(_, params)| *params != self.params);
         let again = looked && self.stood.as_ref().is_some_and(|(_, params)| PagePlaces::pending(params, &self.params));
-        if !moved && looked && !made && *places.src() == base.src {
+        if !moved && looked && !made && *places.src() == base.src && base.src == op.src {
             return false;
+        }
+        if base.src != op.src {
+            PagePlaces::untouched(&op.params, &mut base.params, &mut self.params);
         }
         let of = Operation { src: places.src().clone(), ..op.clone() };
         let lost = if moved || of.src != base.src { places.follow(world, &of, &mut base.params, &mut self.params) } else { Lost::default() };
+        // A new place under another Source takes no other place over: those have to
+        // lie there too.
+        let mut late = Lost::default();
+        if again && src != of.src && let Some((_, before)) = &self.stood {
+            let mut before = before.clone();
+            if moved || of.src != base.src {
+                let _ = places.follow(world, &of, &mut base.params.clone(), &mut before);
+            }
+            late = PagePlaces::adopt(world, &Operation { src: src.clone(), ..op.clone() }, &before, &base.params, &mut self.params);
+        }
+        let lost = lost.and(late);
         self.lost = self.lost.and(lost);
         // A place belongs to the source on which it was made, until it is applied
         // or made again.
