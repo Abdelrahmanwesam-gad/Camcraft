@@ -232,9 +232,9 @@ also belong here.
 
 ## Known issues
 Each `P1` and `P2` issue that is open at the cut line (2026-12-27 18:16 UTC),
-and seventeen `P1` issues that were found after it (#9499, #9505, #9536, #9539,
+and nineteen `P1` issues that were found after it (#9499, #9505, #9536, #9539,
 #9556, #9569, #9574, #9580, #9581, #9585, #9590, #9592, #9631, #9632,
-#9636, #9642, #9661),
+#9636, #9642, #9661, #9674, #9675),
 and the `P3` issue #9589.
 Their fixes ship in a later minor.
 
@@ -280,6 +280,14 @@ others, examine the program before you cut.
   result).
   - Way round: Set the side of each hole by itself (Inside), or repair the
     outline in the drawing. Measure a hole in the simulation before you cut.
+- #9675 2D Contour, 2D Chamfer, Plasma Profile and Laser Profile with side Auto
+  on a DXF with a broken outline round an island or a hole (corners open by 0.8
+  mm or more, a side or the large fillets missing): the island or the hole is
+  cut on the wrong side, and the program posts with no finding (seen on `main`;
+  not run in 0.34.0, which has the same or a wider fault, #9574 and #9580).
+  - Way round: Set the side of each island and hole by itself, or repair the
+    outline in the drawing. Check in the simulation that the tool runs on the
+    correct side of each line.
 - #9661 Haas Lathe and Doosan Puma lathe posts with the post option "Feed
   mode" on G98 (feed per minute, not the default): with constant surface
   speed (G96) the cut runs at more feed for each turn than stated, and the
@@ -355,6 +363,10 @@ others, examine the program before you cut.
 - #9505 Seat check: a very small rest of the stock gives no warning in the
   height of the vise jaws, on a taken-over stock, or under a step or a round
 - #9499 A block that stands in a soft jaw gives no finding
+- #9674 A block that stands in a jaw of a plain vise gives no finding, and the
+  job posts (found by reading the code of 0.34.0, not measured with a job)
+  - Way round: Look at each block beside the jaws in the simulation, and move
+    it out of the jaw.
 - #9477 A sheet in a stock model on a plate with one more closed body on the
   line reads as closed: a rapid goes into the block under its gap and posts
   - Way round: Use a box or a cylinder as the stock, or a closed, clean mesh.
