@@ -124,10 +124,12 @@ fn sequence(seed: u64) -> usize {
                 d.on(i);
                 done += 1;
                 let Ok(pick) = SetStockMaterial::new(&d.w, m) else { continue };
+                // The pick is for the block, so `main` gets it in the setup of that stock.
+                let of = setup::names(&d.w).into_iter().find(|s| setup::stock_entity_name(&d.w, Some(s)) == pick.stock_name()).expect("its setup");
                 let take = |main: &mut Main| {
-                    main.own.insert(name(i), m);
+                    main.own.insert(of.clone(), m);
                 };
-                main.pick(&d, take, Some(&name(i)));
+                main.pick(&d, take, Some(&of));
                 named = before.iter().filter(|(_, op)| setup::stock_entity_name(&d.w, op.setup.as_deref()) == pick.stock_name()).map(|(n, _)| n.clone()).collect();
                 d.h.execute(&d.w, pick);
                 done += 1;

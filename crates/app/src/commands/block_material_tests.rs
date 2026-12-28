@@ -39,7 +39,7 @@ fn each_feed_of_each_kind_goes_down_with_the_speed() {
         }
         // A turned thread feeds by its lead, and a probe cuts nothing.
         // The feed of a torch, a jet or a wire goes with no spindle speed.
-        let spins = !["Plasma", "Waterjet", "Laser", "Wire", "Agie"].iter().any(|word| kind.label.contains(word));
+        let spins = !["Plasma", "Waterjet", "Laser", "Wire", "Agie", "Sinker"].iter().any(|word| kind.label.contains(word));
         if !spins || matches!(p, OpParams::Threading { .. } | OpParams::Probe { .. }) {
             continue;
         }
