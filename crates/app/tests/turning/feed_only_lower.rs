@@ -148,6 +148,10 @@ fn no_note_speaks_of_a_number_that_the_program_does_not_have() {
     assert_eq!(notes(&world).len(), 1, "0.30 above 0.15");
     h.execute(&world, SetPostOptions::new(&world, PostOptions { threading: ThreadingOutput::G76Cycle, ..Default::default() }).expect("G76"));
     assert_eq!(notes(&world), Vec::<String>::new());
+    // Another kind keeps its note under that option.
+    let (world, mut h, _) = facing(&json!({ "feed": 900.0 }), stated(2000.0, 0.15));
+    h.execute(&world, SetPostOptions::new(&world, PostOptions { threading: ThreadingOutput::G76Cycle, ..Default::default() }).expect("G76"));
+    assert_eq!(notes(&world).len(), 1);
     // 0.1501 and 0.1500 mm are the same F0.00591 in inch.
     let (world, mut h, _) = facing(&json!({}), stated(2000.0, 0.15));
     set_feeds(&world, &mut h, 300.2, 150.0);
@@ -168,6 +172,17 @@ fn a_blade_a_gauge_and_a_thread_are_judged_by_the_feed_that_they_post() {
         set_plunge(&mut p, 300.0);
         h.execute(&world, EditOperationParams::new(&world, "NEW", p).expect("plunge"));
         assert_eq!(notes(&world).len(), 1, "{kind}: {:?}", notes(&world));
+        if plunges {
+            // A cutting feed that no program has can be as low as it likes.
+            let mut p = op_named(&world, "NEW").params;
+            set_plunge(&mut p, 75.0);
+            match &mut p {
+                OpParams::Threading { feed, .. } => *feed = 0.5,
+                other => *cutting_turn::turn_feeds_mut(other).expect("feeds").0 = 0.5,
+            }
+            h.execute(&world, EditOperationParams::new(&world, "NEW", p).expect("a low feed"));
+            assert_eq!(notes(&world), Vec::<String>::new(), "{kind}");
+        }
     }
 }
 
