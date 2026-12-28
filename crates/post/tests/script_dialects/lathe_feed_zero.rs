@@ -73,7 +73,9 @@ fn a_feed_under_the_step_of_the_f_word_is_refused_and_never_f0() {
         for units in ["mm", "inch"] {
             for mode in modes {
                 let opts = options(units, mode);
-                for what in ["line", "arc", "drill"] {
+                // The Tormach lathe has no drill cycle: it drills in lines.
+                let cuts: &[&str] = if name == "tormach-lathe" { &["line", "arc"] } else { &["line", "arc", "drill"] };
+                for what in cuts {
                     // The stream has thousandths of a mm/min: 0.001 is its least feed.
                     let per_minute = mode.ends_with("98") || mode.ends_with("94");
                     let rpm = if per_minute { 1.0 } else { 6000.0 };
