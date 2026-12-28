@@ -36,8 +36,12 @@ is farther away than Generate takes a start does not count.
 
 With a stock as the Source, the side of the block counts too
 (`turn_places/block_side.rs`): a start, an exit or a tab beside the block alone
-stays while the block does. Beside the block and a body that moves, or beside
-nothing, it is lost. In a stock with one part, all places belong to that part, as
+stays while the block does, also when all the bodies in it make one move. When the
+block makes that move too, it goes along: the corners of the block say it, not its
+name. Beside the block and a body that moves, or beside nothing, it is lost. When
+the stock alone gets another size, the start keeps its number and Generate judges
+it: it takes it on a near side and refuses it by name on a far one, as for a stored
+start on `main`. In a stock with one part, all places belong to that part, as
 the stored ones do (#8412). The places of a page are one, so they go along when their
 bodies made one move, and they are lost with a note when these went apart or a
 place is on two bodies.
@@ -53,7 +57,7 @@ Each kind of Source, and what its page does (tests in `op_draft_*.rs` and in
 | `Stock`, made from a model or round one part (`Part::One`) | that part | the part, the setup | `a_list_under_the_stock_as_source_goes_with_the_part` |
 | `Stock`, made from another model now | no part any more | lost, with the note | `a_stock_that_is_made_from_another_body_takes_no_pending_place_along` |
 | `Stock` with two parts (`Part::Unknown`, no name) | the part on which each place lies | each part by itself, the setup | `a_slot_in_a_stock_with_two_bodies` |
-| the same, a start on the side of the block | the block | the block | `a_start_on_the_side_of_the_stock_stays_with_the_stock`, `a_start_near_the_stock_and_a_block_is_lost` |
+| the same, a start on the side of the block | the block | the block | `a_start_on_the_side_of_the_stock_stays_with_the_stock`, `both_blocks_move_and_the_start_stays_with_the_stock`, `a_start_near_the_stock_and_a_block_is_lost` |
 | `Stock` with a tagged body only (`Part::Unknown` with names) | the tagged body on which each place lies | that body; a turn of the setup does not turn it | `a_tagged_body_in_the_stock_takes_its_places_along` |
 | `Stock` without a body (`Part::Unknown`, no name) | the setup | the setup | `a_stock_without_a_body_turns_with_its_setup` |
 | `Selection` on one body | that body | the body, the setup | `chains_of_sources_and_moves`, and the doors of `op_draft_turn_doors.rs` |

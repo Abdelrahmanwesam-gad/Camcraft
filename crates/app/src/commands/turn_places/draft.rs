@@ -13,6 +13,7 @@ use super::lays::Lays;
 use super::landing::{reach, stays_on_a_hole};
 use super::lost::{Lost, marks, points};
 use super::carry_points;
+use crate::geo2d::Point2;
 use crate::operation::{JetTabsOp, OpParams, SinkerSideBurnOp, SrcRef, Tilt};
 use crate::project::params_to_json;
 use crate::schema::{Location, Operation};
@@ -99,17 +100,22 @@ impl PagePlaces {
     /// made. `None`: a place is on none of them, or the bodies went apart.
     fn way(&self, now: &Self, world: &World, op: &Operation, mine: &OpParams) -> Option<(Vec<String>, Location)> {
         let (all, tilted) = (self.lays.names(), mine.tilt().is_some());
+        let reach = reach(world, op);
+        // The first and the last hole of a list lie on a hole of it. A start, an exit
+        // or a tab beside the block can be on its side.
+        let of_a_hole = |k: usize| k < 2 && stays_on_a_hole(mine);
+        let beside = |k: usize, p: Point2| !of_a_hole(k) && self.block.near(p, if k < 3 { reach } else { ON });
         if let Some(step) = self.lays.together(&now.lays, &all, tilted) {
-            return Some((all, step));
+            // The block can stay while all the bodies in it make one move.
+            let none = || marks(mine).is_none_or(|all| !all.iter().enumerate().any(|(k, all)| all.iter().any(|p| beside(k, *p))));
+            if step == Location::default() || self.block.went(&now.block, step) || none() {
+                return Some((all, step));
+            }
         }
         let (mut names, mut on_block) = (Vec::new(), false);
-        let reach = reach(world, op);
         for (k, p) in marks(mine)?.into_iter().enumerate().flat_map(|(k, all)| all.into_iter().map(move |p| (k, p))) {
-            // The first and the last hole of a list lie on a hole of it. A start, an
-            // exit or a tab beside the block can be on its side.
-            let of_a_hole = k < 2 && stays_on_a_hole(mine);
-            let block = !of_a_hole && self.block.near(p, if k < 3 { reach } else { ON });
-            let under = if of_a_hole || self.ground.takes(&self.lays, p, reach) { self.ground.under(&self.lays, p) } else { Vec::new() };
+            let block = beside(k, p);
+            let under = if of_a_hole(k) || self.ground.takes(&self.lays, p, reach) { self.ground.under(&self.lays, p) } else { Vec::new() };
             if under.is_empty() && !block {
                 return None;
             }
