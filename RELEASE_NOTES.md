@@ -232,8 +232,8 @@ also belong here.
 
 ## Known issues
 Each `P1` and `P2` issue that is open at the cut line (2026-12-27 18:16 UTC),
-and eleven issues that were found after it (#9499, #9505, #9536, #9539, #9556,
-#9569, #9574, #9580, #9581, #9585, #9589).
+and twelve issues that were found after it (#9499, #9505, #9536, #9539, #9556,
+#9569, #9574, #9580, #9581, #9585, #9589, #9590).
 Their fixes ship in a later minor.
 
 **Use only closed, clean meshes as stock, and look at the holder at each copy
@@ -242,6 +242,12 @@ of a pattern folder** (#9342, #9433, #9477).
 Issues where a program can cut wrong, or where a check can pass a wrong
 program (all `P1`, but #9589 is `P3`). A way round is given only where the issue has one. For the
 others, examine the program before you cut.
+- #9590 Stock from a model that leans and is also turned about Z: a low rapid
+  across can take the cutter past the sharp corner of the block, up to 1.5 mm
+  in the metal with a 50 mm tool (0.5 mm with a 20 mm tool), and the program
+  posts with no finding
+  - Way round: Keep each low rapid 3 mm or more clear of a leaning block, or
+    lift it above the block.
 - #9589 Web app in a browser that has only WebGL2: the simulation plays to the
   end, but the stock stays an uncut transparent box, and the window gives no
   message. A collision that shows only on the cut stock can be missed by eye.
