@@ -116,21 +116,40 @@ Rules for the Enter key on a decision prompt, as decided:
 
 ## 4. The design of an operation page
 
-The design is the one of #5502, #7530 and #9320. A UI owner decides a change
-of it (`docs/process/merge.md`, **UI owners see the look**).
+The design is the card layout of #8719 (24 December 2026), as #9627 has it.
+#5502 and #7530 give the order of the groups. The row layout of #9320 is not
+the design. A UI owner decides a change of it (`docs/process/merge.md`, **UI
+owners see the look**). Until all groups on `main` have the card layout, judge
+a pull request by this text and not by the pages of `main`.
 
 - **One page form.** The page is one scrolling column between a fixed top
   (the header with the more-menu, the status band) and a fixed bottom (Close,
   Apply, Generate). A kind that has this form does not go back to tabs.
-- **Fold groups in program order.** Each group is a compact card with a title
-  in sentence case and one line of facts, which stays while the group is open.
-- **A new value goes into the group where it belongs.** It uses the form
-  helpers, with the narrow label column of its neighbours. Rows that most jobs
-  leave alone go under "Advanced" where the kind has it.
+- **Fold groups in program order.** A group has a title in sentence case and
+  one line of facts at the right, which stays while the group is open. The
+  facts of the Tool group are the tool number, the name, the speed, the feed
+  and the coolant: "T2 EM-1000-4FL · S 5889 · F 1413 · Flood".
+- **Two columns, the same on the whole page.** The label is at the left, and
+  each field starts at the same place and fills the column. A label and a
+  value are never cut off. A label is short, and it has no unit.
+- **The unit is in the field.** A value that belongs to it stands dim at the
+  right end of the same field: "5889 rpm · Vc 185", "25.000 mm · Z +65.000".
+- **A height has two rows:** "From" and "Offset".
 - **One field for one value.** The field shows the value that the program
   gets. A second field for the same value is a fault.
-- **An automatic value stands in the place of the field** ("Auto · by the
-  cycle"). A click makes it the user's; the small "Auto" gives it back.
+- **An automatic value is in the field, and the user can type over it.** A
+  typed value has a mark. "Back to automatic" is in the menu of the field.
+- **The material is set on the stock only.** An operation shows it and has no
+  field for it.
+- **A new value goes into the group where it belongs.** Rows that most jobs
+  leave alone go under "Advanced".
+- **Warnings and refusals** are in the Issues card and in the status band. A
+  row has at most a short mark. The one exception is a tool without values for
+  the material of the stock: that line is under the feed, with its button.
+- **Spacing.** Compact is the standard. "Comfortable rows" is a switch of the
+  user.
+- **A number field shows that it can be dragged:** an up-down pointer, a small
+  mark at its right end, and a label with the step during the drag.
 
 ## 5. Known gaps on `main` (c5aa918fb)
 
