@@ -123,7 +123,7 @@ skill and this layer disagree, this layer is correct.
      two counted reviews by different agents on that head, and its targeted
      heavy step where "Heavy lanes at review" gives it one (**Review
      tier**). A gate of **Quick gate takeover** counts as the author's
-     quick gate. A `P1` or safety-floor PR that merges alone also has a
+     quick gate. Each PR that merges to `main` outside a train also has a
      green **Wide run** on its final head.
   5. Its kind can merge now (**When PRs merge**). These merges wait:
      - A PR with a new dependency, a `build.rs`, a `.cargo/` directory at
@@ -444,11 +444,17 @@ skill and this layer disagree, this layer is correct.
 - **Wide run** (#3557). It is `cargo xtask gate quick --wide --base
   origin/main` (**Wide plan**), one time, on the exact head of the train.
   - The builder of the train runs it, or orders an agent to run it, on a
-    free runner or host (**The host decides its builds**). A `P1` or
-    safety-floor PR that merges alone gets the same run on its final head,
-    from its author or from the agent of a **Quick gate takeover**.
+    free runner or host (**The host decides its builds**).
+  - Each PR that merges to `main` outside a train gets the same run on its
+    final head, before its merge: one by one, in a batch, or a breaking PR
+    alone, of each level. Its author runs it, or the agent of a **Quick
+    gate takeover**, or an agent that the merger orders. A later head
+    needs a new run.
+  - When the plan of the quick gate on that exact head has no `NOT RUN`
+    line, the two plans are the same. Then the green quick gate record of
+    that head is the record of the Wide run.
   - Its record is a comment on the train PR, or on the PR that merges
-    alone: the full head sha, the table of the steps and the `Agent:`
+    outside a train: the full head sha, the table of the steps and the `Agent:`
     line. It is not a review.
   - A red step stops the merge. The rider that caused it leaves the train,
     and the builder builds a new train, as for a finding of the **Train

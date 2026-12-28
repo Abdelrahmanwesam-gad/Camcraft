@@ -59,8 +59,9 @@ tests are in `crates/ui/tests/`; they start the real app through
   - A changed source file of `geometry` or `cl` selects by Gate map. A
     changed `Cargo.toml`, `Cargo.lock`, `.cargo/` or toolchain file gives
     the batch plan.
-  - The wide plan runs one time for each train, on its head, before the
-    merge (**Wide run**).
+  - The wide plan runs before each merge to `main` (**Wide run**): one time
+    for each train, on its head, and one time for each PR that merges
+    outside a train, on its final head.
 - **The light lane** (#2569, #6194). `cargo xtask gate light` runs the light
   twins of the heavy tests, in release. It is a tool: no review runs it, of
   each level, and it is not a condition for "ready" or for a merge of a PR to
@@ -94,7 +95,8 @@ tests are in `crates/ui/tests/`; they start the real app through
     that those files call for. Under the safety floor (**The class follows
     the diff**) that includes the targeted heavy step of a `P1` PR. For
     the other binaries the quick gate of the earlier head counts.
-  - A train gets the wide plan one time, on its head (**Wide run**). A
+  - A train gets the wide plan one time, on its head, and each PR that
+    merges outside a train gets it on its final head (**Wide run**). A
     safety train also gets the pinning tests of its riders and the targeted heavy step of each `P1` rider, one time, on the
     train head (**Train check**).
   - The safety floor level of the **Review tier** adds evidence rows to

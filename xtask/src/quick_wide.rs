@@ -1,7 +1,7 @@
 //! The quick tier's limit for a wide match (#3557). A Gate map that names only the module of a changed
 //! file, or the rule of #8915, can select hundreds of suites that do not read the change. The PR plan does
 //! not run such a group: it prints the group as left, with the count and the reason. The wide plan
-//! (`gate quick --wide`) has no limit and runs one time for each train, before the merge.
+//! (`gate quick --wide`) has no limit and runs before each merge: on a train, or on a PR outside a train.
 //! Provenance: our own build law (AGENTS.md "Test the change, not everything"); the maintainer's order on
 //! #3557.
 
@@ -115,7 +115,7 @@ pub(super) fn describe(p: &Picks, notes: &mut Vec<String>) {
     }
     if !all.is_empty() {
         notes.push(format!("  NOT RUN, together {} suite(s): {}", all.len(), ps_sorted(all.into_iter().cloned()).join(" ")));
-        notes.push("  `gate quick --wide` runs them: one time for each train, on its head, before the merge (#3557)".into());
+        notes.push("  `gate quick --wide` runs them before the merge: on the head of the train, or of a PR outside a train (#3557)".into());
     }
 }
 

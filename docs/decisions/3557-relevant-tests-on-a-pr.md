@@ -1,6 +1,6 @@
-## #3557 - The quick gate of a PR runs the relevant tests, and a train runs the wide plan one time
+## #3557 - The quick gate of a PR runs the relevant tests, and the wide plan runs before each merge
 
-**What was decided:** the plan of a PR does not run a wide match. It prints the group as "left to the train and to main", with the count, the reason and the names. `gate quick --wide` runs the plan with these groups, one time for each train, before the merge. The rule is in `xtask/src/quick_wide.rs`.
+**What was decided:** the plan of a PR does not run a wide match. It prints the group as "left to the train and to main", with the count, the reason and the names. `gate quick --wide` runs the plan with these groups before each merge to `main`: one time for each train, and one time for each PR that merges outside a train, on its final head. The rule is in `xtask/src/quick_wide.rs`.
 
 **Why:** the maintainer's order on #3557 (2026-12-28). 17 changed lines in `crates/cl/src/cl/frame.rs` gave a plan of 1001 steps, about 2 hours, and the post-merge run does the batch tier again on `main`.
 
@@ -12,6 +12,8 @@
 - A changed data file below `crates/<crate>/tests/` selected each suite of the crate. The order does not name this rule. The suites that name the folder of the file run on the PR, and the other suites are a wide group when the crate has more than 40. Without this, two of the four cases of the issue do not get shorter: #2515 kept 796 steps and #3472 kept 723. A file that no suite names still runs each suite, and so does shared test code (`.rs`).
 - A `SLOW_BINARIES` suite in a group that the PR leaves runs on the PR, because the post-merge run does not have it.
 - `--wide` for `geometry` and `cl` uses the Gate maps without the limit, not the batch plan.
+- The order names the wide run for a train, and for a `P1` or safety-floor PR that merges alone. The coordinator extended it to each PR outside a train. Without that, a wide fault of an ordinary PR shows only on `main`.
+- When the PR plan leaves nothing, the quick gate record of that exact head is the record of the wide run, because the two plans are the same.
 - A listed example suite that does not exist gets a `NO SUITE` line.
 
 **Considered and dropped:**

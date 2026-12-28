@@ -15,7 +15,7 @@ pub struct GateArgs {
     pub binary: Option<String>,
     pub exact: bool,
     pub heavy: bool,
-    /// `gate quick --wide` (#3557): the plan without the limit for wide matches, one time for each train.
+    /// `gate quick --wide` (#3557): the plan without the limit for wide matches, before each merge.
     pub wide: bool,
     pub dry: bool,
     /// `gate release --no-snapshots` (#1413): the release plan without the two ui pixel-snapshot lanes.
