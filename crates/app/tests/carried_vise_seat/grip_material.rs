@@ -269,3 +269,23 @@ fn a_tongue_between_two_across_samples_says_its_length() {
     assert!(said.len() == 1 && said[0].fixture == name && said[0].what.contains("only 0.500 mm") && said[0].what.contains("on it"), "{:?}", seat_check::findings(&j.0));
     assert!(of(&j.0, Level::Hold).is_empty(), "a warning, not a hold: {:?}", seat_check::findings(&j.0));
 }
+
+#[test]
+fn a_post_between_two_across_samples_is_read_when_both_scans_miss() {
+    // #9489 point D of the pre-read of 97a0e4beb3 (comment 8153578821): a plate
+    // on one square post of 0.9 mm, over the middle of a 20 mm block. The post
+    // falls between the 9 across samples of both scans (2.5 mm apart), both
+    // scans read 0, and the foot said nothing - though the post is wider than
+    // the 0.25 mm lattice. When both scans read 0, the two are read again with
+    // the across samples at the lattice step, and the post says its length.
+    let mut j = own(false);
+    let p = Point3::new;
+    mesh_stock(&mut j, "post", &[
+        (p(0.2, 0.2, 0.0), p(1.1, 1.1, 5.0)),
+        (p(-4.0, -4.0, 5.0), p(5.0, 5.0, 6.0)),
+    ]);
+    let name = placed_block(&mut j, at(0.0, 0.0, -20.0));
+    let said = of(&j.0, Level::Unchecked);
+    assert!(said.len() == 1 && said[0].fixture == name && said[0].what.contains("only 0.900 mm") && said[0].what.contains("on it"), "{:?}", seat_check::findings(&j.0));
+    assert!(of(&j.0, Level::Hold).is_empty(), "a warning, not a hold: {:?}", seat_check::findings(&j.0));
+}

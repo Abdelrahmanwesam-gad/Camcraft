@@ -45,9 +45,15 @@
   scan is read again with the across samples at the 0.25 mm lattice (#9489
   point C of comment 8151541691), and a slice thinner than one eighth of the
   foot is read when the other scan stands on it (pin
-  `a_tongue_between_two_across_samples_says_its_length`). Material that both
-  scans miss, in a slice thinner than one lattice step away from its ends, is
-  still not read. Where an exact point
+  `a_tongue_between_two_across_samples_says_its_length`). When both scans of a
+  foot read 0, the two are read again at the 0.25 mm lattice (#9489 point D of
+  comment 8153578821): a post at least one lattice step wide is read wherever
+  it stands on the foot (pin
+  `a_post_between_two_across_samples_is_read_when_both_scans_miss`). What
+  still reads 0 is material thinner than one lattice step, or no material at
+  all. The re-read runs for a foot whose scans read 0; a foot that holds no
+  material pays two dense scans, and the read is a post-time read of
+  `seat_check::findings`, not a per-frame read. Where an exact point
   ray cannot be read, a chuck falls back to the older heights read, and the
   scans of a vise and a top read no material. Each of these states nothing
   rather than a wrong length.

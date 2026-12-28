@@ -259,8 +259,8 @@ pub(super) fn spans_at(s: &Scene, plan: &Plan, z: f64) -> Option<(Range, Range)>
 /// reports the overlap along; a stock that lies wholly within a foot along
 /// reports the overlap across; else the smaller of the two (#9489 review,
 /// SHOULD-FIX 1). The air between two runs on one foot is no hold (#9489 point
-/// A, as [`jaw_span`]), and a scan that reads 0 while the other sees material is
-/// read again at the lattice step (#9489 point C).
+/// A, as [`jaw_span`]), and a scan that reads 0 is read again at the lattice
+/// step, alone or with its twin (#9489 points C and D).
 pub(super) fn on_feet(s: &Scene, plan: &Plan, top_z: f64, feet: &[Foot]) -> f64 {
     let Some((su, _)) = spans_at(s, plan, top_z) else {
         return 0.0;
@@ -281,12 +281,19 @@ pub(super) fn on_feet(s: &Scene, plan: &Plan, top_z: f64, feet: &[Foot]) -> f64 
                 summed(&runs(s, plan, band, f.0, f.1)),
                 summed(&runs(s, &turned, band, f.1, (-f.0.1, -f.0.0))),
             );
-            // #9489 point C: one scan reads 0 when its across samples fall
-            // between a slice thinner than one eighth of the foot. When the
-            // other scan sees material, the zero is a miss, not an empty foot:
-            // the missed scan is read again with the across samples at the
-            // lattice step ([`runs_dense`]).
-            let (ou, ov) = if ou == 0.0 && ov > 0.0 {
+            // #9489 points C and D: a scan reads 0 when its across samples fall
+            // between the slices of the foot that the eighths miss. When the
+            // other scan sees material, or when both read 0 - on_feet reads only
+            // a top that carries, so a zero from both is a miss, not an empty
+            // foot - the missed scans are read again with the across samples at
+            // the lattice step ([`runs_dense`]), which hits any slice at least
+            // one step wide.
+            let (ou, ov) = if ou == 0.0 && ov == 0.0 {
+                (
+                    summed(&runs_dense(s, plan, band, f.0, f.1)),
+                    summed(&runs_dense(s, &turned, band, f.1, (-f.0.1, -f.0.0))),
+                )
+            } else if ou == 0.0 && ov > 0.0 {
                 (summed(&runs_dense(s, plan, band, f.0, f.1)), ov)
             } else if ov == 0.0 && ou > 0.0 {
                 (ou, summed(&runs_dense(s, &turned, band, f.1, (-f.0.1, -f.0.0))))
