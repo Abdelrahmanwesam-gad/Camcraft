@@ -193,8 +193,8 @@ fn each_milling_kind_follows_the_chain() {
         }
         kinds += 1;
         let chain = [WorkMaterial::MildSteel, WorkMaterial::Brass, WorkMaterial::Stainless304];
-        for at in 0..3 {
-            let prev = at.checked_sub(1).map(|i: usize| chain[i]);
+        for at in 0..3_usize {
+            let prev = at.checked_sub(1).map(|i| chain[i]);
             p = reseeded_params(&p, &t, prev, Some(chain[at]), None).unwrap_or(p);
         }
         let stored = camcraft_app::project::params_to_json(&p);
