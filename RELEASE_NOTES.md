@@ -255,12 +255,16 @@ others, examine the program before you cut.
   - Way round: Leave the Clearance of a Drill at its default, or set it above
     the top of the stock. Do not post when adding the drill gives the Clearance
     warning.
-- #9581 Upright stock from a model, with a cut ahead in the same setup: a rapid
-  down beside the stock can go up to 0.25 mm into its uncut side (measured on
-  `main`), and the program posts with no finding
-  - Way round: Keep each rapid down at 0.5 mm or more from the sides of the
-    stock. If the stock is a plain block, declare it as a box: then the contact
-    is refused (measured).
+- #9581 With a cut ahead in the same setup, a rapid down beside a wall can go
+  into the metal, and the program posts with no finding. At the wall that the
+  earlier cut leaves, this applies to stock from a model and to a declared box.
+  At the uncut side of the stock, it applies to stock from a model (measured on
+  `main`: up to 0.45 mm deep with a 20 mm mill, up to 0.25 mm with a small
+  mill; the depth grows with the mill)
+  - Way round: Keep each rapid down 1 mm or more from the sides of the stock
+    and from each wall that an earlier cut leaves. With a mill larger than
+    20 mm, keep 5 percent of its diameter. A declared box does not close the
+    gap at a wall that a cut leaves.
 - #9580 Plasma Profile on a DXF with the holes on their own layer: when the
   outline on another layer is broken, the holes are cut as outsides. Each hole
   is too large by two times the kerf, and the program posts
