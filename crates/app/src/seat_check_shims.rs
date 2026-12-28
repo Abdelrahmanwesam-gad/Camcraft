@@ -5,6 +5,7 @@
 
 use super::{Scene, Steel};
 use crate::accessory::Accessory;
+use crate::geometry::{Point3, quat_rotate_point};
 use crate::held_stock::{Foot, Held, Plan, Range, TOL};
 use crate::vise::ViseParams;
 use crate::vise_grip::{self, Rails, around};
@@ -61,11 +62,17 @@ impl Shim<'_> {
 }
 
 /// The parallels between the jaws of the vise `v` that stands on `plan`, and
-/// the blocks there with the part over them.
+/// the blocks there.
 ///
 /// A pair counts while any of its span stands between the jaws (#9447): its
 /// middle can be on a jaw face or past it, and a bar still stands in the vise
 /// then. `jaw` tells how far one of its bars stands in a jaw of the vise.
+///
+/// #9669: a block counts by the same rule - the span of its footprint, not
+/// its centre, so a rotated block that reaches the jaws is kept. The stock
+/// over the footprint decides only what the block carries, never what is read
+/// of its place: a block with no stock over it stays in the reading, and the
+/// caller keeps it out of the seat.
 pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan) -> Vec<Shim<'a>> {
     let jaws = vise_grip::jaws(p);
     s.tagged
@@ -85,9 +92,9 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan) 
                     (height, length, Kind::Bars { rails, spacing, along: own.is_some_and(|q| q.parallel_to(plan)) }, jaw, lo < jaws.1 && hi > jaws.0)
                 }
                 Accessory::Block { length, width, height } => {
-                    let (plan, foot) = (own?, (around(0.0, length), around(0.0, width)));
-                    s.held.heights(&plan, foot)?;
-                    (height, length, Kind::Block { plan, foot }, 0.0, across > jaws.0 && across < jaws.1)
+                    let (own_plan, foot) = (own?, (around(0.0, length), around(0.0, width)));
+                    let spans = block_spans(o, foot, plan);
+                    (height, length, Kind::Block { plan: own_plan, foot }, 0.0, spans[1].1 > jaws.0 && spans[1].0 < jaws.1)
                 }
                 _ => return None,
             };
@@ -98,6 +105,25 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan) 
             (inside && level).then_some(Shim { steel: o, height, over, jaw, kind })
         })
         .collect()
+}
+
+/// The (along, across) spans of a block's four footprint corners through its
+/// own rotation, in the plan `plan` (#9669). The selection of what stands
+/// between the jaws and the reading of its place share this one rule, so a
+/// rotated block that reaches the jaws is kept whichever of the two reads it.
+/// The pattern is `Soft::steel_box`'s.
+pub(super) fn block_spans(steel: &Steel, foot: Foot, plan: &Plan) -> [Range; 2] {
+    let at = &steel.at;
+    let mut spans = [(f64::INFINITY, f64::NEG_INFINITY); 2];
+    for sx in [foot.0.0, foot.0.1] {
+        for sy in [foot.1.0, foot.1.1] {
+            let d = quat_rotate_point(at.rot, Point3::new(sx, sy, 0.0));
+            let (a, c) = plan.local(at.pos.x + d.x, at.pos.y + d.y);
+            spans[0] = (spans[0].0.min(a), spans[0].1.max(a));
+            spans[1] = (spans[1].0.min(c), spans[1].1.max(c));
+        }
+    }
+    spans
 }
 
 /// The highest ones: the part lies on these.

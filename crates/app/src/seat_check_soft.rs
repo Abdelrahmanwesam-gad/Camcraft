@@ -62,9 +62,12 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
         if j.fixed_side { jaws.1 -= j.thickness } else { jaws.0 += j.thickness }
     }
     // A pair beyond the vise, with no stock over it, carries nothing: its height
-    // and its floor say nothing about the seat. Steel in a jaw is read for each.
-    let (shims, spare): (Vec<Shim>, Vec<Shim>) =
-        shims.into_iter().partition(|t| !beyond(t, p, plan) || shims::lowest(&s.held, &[t], plan, jaws).is_some());
+    // and its floor say nothing about the seat. A block with no stock over it
+    // carries nothing too, and its place is read whatever carries (#9669): the
+    // stock over its footprint decides the seat, not the reading of its place.
+    let (shims, spare): (Vec<Shim>, Vec<Shim>) = shims.into_iter().partition(|t| {
+        (matches!(t.kind, Kind::Bars { .. }) && !beyond(t, p, plan)) || shims::lowest(&s.held, &[t], plan, jaws).is_some()
+    });
     // What carries: the highest nest floor, else the parallels or the floor.
     let nests: Vec<(f64, f64)> = soft.iter().filter_map(|j| carriers::gap_over_top(s, j.steel)).collect();
     let up = if let Some((_, gap)) = nests.iter().copied().max_by(|a, b| a.0.total_cmp(&b.0)) {
@@ -253,15 +256,8 @@ fn out_of_place(t: &Shim, p: &ViseParams, plan: &Plan, soft: &[Soft]) -> Option<
             (around(rails.along, rails.length), around(plan.local(at.x, at.y).1, wide), advice, Some(wide))
         }
         Kind::Block { foot, .. } => {
-            let mut spans = [(f64::INFINITY, f64::NEG_INFINITY); 2];
-            for sx in [foot.0.0, foot.0.1] {
-                for sy in [foot.1.0, foot.1.1] {
-                    let d = quat_rotate_point(t.steel.at.rot, Point3::new(sx, sy, 0.0));
-                    let (a, c) = plan.local(at.x + d.x, at.y + d.y);
-                    spans[0] = (spans[0].0.min(a), spans[0].1.max(a));
-                    spans[1] = (spans[1].0.min(c), spans[1].1.max(c));
-                }
-            }
+            // #9669: the one footprint rule, shared with the selection.
+            let spans = shims::block_spans(t.steel, *foot, plan);
             (spans[0], spans[1], "stand the block between the jaws", None)
         }
     };

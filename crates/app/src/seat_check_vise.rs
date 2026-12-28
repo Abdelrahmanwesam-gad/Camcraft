@@ -179,10 +179,17 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
 
     let soft = super::soft::in_the_jaws(s, v, p, &plan);
     let shims = super::soft::shims_between(s, v, p, &plan, &soft);
-    let on_top = shims::highest(&shims);
     if !soft.is_empty() {
         return seen(super::soft::judge(s, v, p, &plan, shims, &soft), false);
     }
+    // #9669: this path reads a block for no place, and a shim with no stock
+    // over it carries nothing: it stays out of the seat, as the soft path
+    // keeps it out in its `spare`.
+    let shims: Vec<Shim> = shims
+        .into_iter()
+        .filter(|t| matches!(t.kind, Kind::Bars { .. }) || shims::lowest(&s.held, &[t], &plan, jaws).is_some())
+        .collect();
+    let on_top = shims::highest(&shims);
     let under = on_top.first().map_or(0.0, |t| t.height);
     // Where the vise floor goes: the part comes down on the floor or on the
     // parallels, and what then stands between the jaws can be another section.

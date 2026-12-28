@@ -176,3 +176,31 @@ fn a_block_between_the_soft_jaws_is_no_finding() {
         }
     }
 }
+
+/// #9669: a rotated block whose centre stands past the jaws is not lost. Its
+/// footprint reaches the soft jaw, so the hold names the block.
+#[test]
+fn reviewer_9669_rotated_block_with_centre_past_the_jaw_is_not_lost() {
+    let mut j = job(CENTRED, 100.0, false);
+    j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+    let block = j.block(80.0, 8.0, j.spot(0.0, 45.0, 0.0, 90.0));
+    let found = j.found();
+    let posted = j.hole(-15.5);
+    assert!(found.iter().any(|(level, what)| *level == Level::Hold && what.contains(&block)),
+        "block={block}, findings={found:?}, post={posted:?}");
+}
+
+/// #9669: a block with no stock over it is kept for the reading of its place,
+/// as a spare pair is: the deeper it stands in the jaw, the sooner the stock
+/// ends, and the post must not go through.
+#[test]
+fn a_block_wholly_in_the_soft_jaw_holds_the_post() {
+    for y in [26.1, 30.0, 32.0, 38.0] {
+        let mut j = job(CENTRED, 100.0, false);
+        j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+        let block = j.block(30.0, 8.0, j.spot(0.0, y, 0.0, 0.0));
+        let found = j.found();
+        assert!(found.iter().any(|(l, what)| *l == Level::Hold && what.contains(&block)), "at {y}: {found:?}");
+        assert!(j.hole(-15.5).is_err(), "at {y}: the post went through");
+    }
+}
