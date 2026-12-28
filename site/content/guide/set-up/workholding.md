@@ -191,10 +191,10 @@ A vise that CamCraft put on the stock goes with a stock that you change on the
 setup page, with the parallels that CamCraft put in it. The jaws then stand in
 another place, so read the status line, and look at the vise before you post.
 When you move or turn that vise, type its jaw opening, import another shape for
-it or move its parallels, it is your placement, also when you type the old
+it or place its parallels, it is your placement, also when you type the old
 number again: it stays, until you undo that or press **Put the part in the
-vise**. An imported shape stays your placement: the button moves it to the
-stock, and the page does not say how it holds. Each other fixture is fitted to the stock one time, and does not move when you
+vise**. When you import another shape over a vise or over parallels, the page
+shows its place only, and no step moves it: place it by hand. Each other fixture is fitted to the stock one time, and does not move when you
 change the size or the place of the stock later. If a vise, parallels, a plate, a
 block or a chuck then stands off the stock or in it, the Issues card says which
 one and by how much, and the post is held. Press **Put the part in the vise**

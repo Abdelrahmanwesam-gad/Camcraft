@@ -96,7 +96,10 @@ fn run(r: &mut Rehearsal, step: &Step) -> Result<(), CommandError> {
             r.keeps_its_shape(n)?;
             r.run(SetAccessory::new(r.world(), n, a.clone())?);
         }
-        Step::Move(n, at) => r.run(MoveFixture::locating(r.world(), n, *at)?),
+        Step::Move(n, at) => {
+            r.keeps_its_shape(n)?;
+            r.run(MoveFixture::locating(r.world(), n, *at)?);
+        }
         Step::Refit(n) => r.run(RefitModVise::to_partner(r.world(), n)?),
     }
     Ok(())

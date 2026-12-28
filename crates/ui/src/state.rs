@@ -180,7 +180,7 @@ mod fixture_library;
 pub use fixture_library::{FixtureLibDialog, InsertFixtureDraft, LibraryRow, SaveFixtureDraft};
 #[path = "state_vise.rs"]
 mod vise_ui;
-pub use vise_ui::{HoldingCmd, HoldingEdit, HoldingField, HoldingUi, ViseDraft};
+pub use vise_ui::{HoldRead, HoldingCmd, HoldingEdit, HoldingField, HoldingUi, ViseDraft};
 #[path = "state_plate.rs"]
 mod plate_ui;
 pub use plate_ui::{PlateDraft, PlatePlaceDraft};

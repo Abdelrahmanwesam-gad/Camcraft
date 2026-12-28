@@ -1,7 +1,7 @@
 //! The poses that a fixture command writes (#8605). Only [`BodyMoves`] writes
 //! such a pose, and it cannot exist without the carry, so a new fixture command
 //! cannot forget it. Nor can it forget the marks of CamCraft (`vise_print`): what a user
-//! moves, or what a plate carries, is the user's. Provenance: our own fixture and setup frame laws.
+//! places, also where it stands already, or what a plate carries, is the user's. Provenance: our own fixture and setup frame laws.
 
 use flecs_ecs::prelude::World;
 
@@ -9,13 +9,13 @@ use super::Changes;
 use crate::commands::CommandError;
 use crate::model;
 use crate::plate::RiderMove;
-use crate::vise_print::{Marks, stands_off};
+use crate::vise_print::Marks;
 
 /// The bodies that a fixture command moves, with what goes with them.
 pub(crate) struct BodyMoves {
     moves: Vec<RiderMove>,
     places: Vec<Changes>,
-    /// The marks that end with the places before.
+    /// The marks that end by it.
     ended: Marks,
 }
 
@@ -25,8 +25,7 @@ impl BodyMoves {
         // A fixture moves no stock, so no DXF profile rides here.
         let mut places = moves.iter().map(|m| Changes::model(world, &m.name, m.before, m.after, |_| None)).collect::<Result<Vec<_>, _>>()?;
         super::join(&mut places)?;
-        let off = moves.iter().filter(|m| stands_off(&m.before, &m.after));
-        let ended = off.fold(Marks::default(), |all, m| all.and(Marks::ended_by(world, &m.name)));
+        let ended = moves.iter().fold(Marks::default(), |all, m| all.and(Marks::ended_by(world, &m.name)));
         Ok(Self { moves, places, ended })
     }
 

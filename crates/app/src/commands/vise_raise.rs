@@ -27,6 +27,7 @@ use crate::accessory::Accessory;
 use crate::commands::{AccessoryPlacement, BatchCommand, Command, CommandError, DeleteEntity, InsertAccessory, MoveFixture, SetAccessory};
 use crate::held_stock::{self, Plan, TOL};
 use crate::seat_check::facts::{On, ViseFact, vise_facts};
+use crate::vise_print::not_built;
 
 /// See the module.
 pub struct RaiseInVise {
@@ -44,6 +45,9 @@ impl RaiseInVise {
         let v = placed.iter().find(|p| p.name == vise).ok_or_else(|| CommandError::NotFound(vise.to_owned()))?;
         let refused = |why: &str| CommandError::Invalid(format!("'{vise}': {why}"));
         let p = v.def.vise.as_ref().ok_or_else(|| refused("is not a built-in vise"))?;
+        if !v.built {
+            return Err(CommandError::Invalid(not_built(vise)));
+        }
         Plan::of(&v.at).ok_or_else(|| refused("is tilted: stand it upright first"))?;
         let facts = vise_facts(world, setup);
         let fact = facts.iter().find(|f| f.vise == vise).ok_or_else(|| refused("is not in this setup"))?;
@@ -56,9 +60,6 @@ impl RaiseInVise {
         let lies = |f: &ViseFact| f.sound().map(|s| s.on.clone());
         let was = lies(fact);
         let mut r = Rehearsal::of(world, setup);
-        for o in std::iter::once(v).chain(pair) {
-            r.keeps_its_shape(&o.name)?;
-        }
         let (label, height) = match pair {
             None => {
                 let params = Accessory::default_of("parallels").ok_or_else(|| refused("no parallels are known"))?;

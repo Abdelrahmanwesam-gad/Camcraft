@@ -136,6 +136,9 @@ pub(super) fn fit_under_stock(
     let vp = fixture::def_of(world, &entity)
         .and_then(|d| d.vise)
         .ok_or_else(|| CommandError::Invalid(format!("'{vise}' is not a built-in vise")))?;
+    if !crate::vise_print::built_in(world, &entity) {
+        return Err(CommandError::Invalid(crate::vise_print::not_built(vise)));
+    }
     // A grip jaw's frame z = 0 is its ledge, not the floor: a fit from
     // the floor would stand the stock clear of the jaws (#1274 review).
     if vp.seat_height() > 0.0 {
@@ -238,7 +241,7 @@ impl SetAccessory {
             crate::commands::fixture_plate::still_seated(world, name, m, &params, &facets)?;
         }
         let update = UpdateModel::new(world, name, Mesh::from_facets(facets))?.keeping_marks();
-        let ended = if prev.accessory.as_ref() == Some(&params) { Marks::default() } else { Marks::ended_by(world, name) };
+        let ended = Marks::ended_by(world, name);
         let next = FixtureDef { accessory: Some(params), ..prev.clone() };
         Ok(Self { name: name.to_owned(), update, prev, next, ended })
     }

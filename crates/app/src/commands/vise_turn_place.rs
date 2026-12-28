@@ -4,8 +4,8 @@
 //! Z, and offers to turn the PART and place the vise in one undo step. The offer is
 //! the step itself, tried out on a twin of the document (`rehearsal`): the dialog says
 //! where that vise then stands, or why the step is refused.
-//! When the stock fits neither way, the dialog names the smallest listed vise of the same
-//! kind that can be placed as the stock stands: each one is tried as "Choose" and "Place"
+//! When the stock fits neither way, the dialog names the smallest listed vise, of
+//! the same kind if there is one, that can be placed as the stock stands: each one is tried as "Choose" and "Place"
 //! put it there, with no turn of the part. That a vise holds the stock is said only where
 //! the seat check has it so ([`tried`]).
 //! Provenance: our own composition of this repo's turn in the vise
@@ -75,6 +75,24 @@ pub fn tried(world: &World, params: &ViseParams, setup: Option<&str>, turn_deg: 
     Ok(sound(r.world(), setup, &name))
 }
 
+/// Up to so many moves of paths, and facets of a stock that is a model, a judged vise takes
+/// less than a tenth of a second (measured: 65 ns for a move that a twin copies, 4 us for a
+/// facet that the seat check reads).
+const MOVES: usize = 100_000;
+const FACETS: usize = 20_000;
+
+/// Is [`tried`] or [`advice`] too slow here to run at each edit of a dialog?
+#[must_use]
+pub fn slow_to_judge(world: &World, setup: Option<&str>) -> bool {
+    use flecs_ecs::core::EntityViewGet;
+    // A document with one setup is judged without the moves (`twin::of_the_holds`).
+    let many = crate::setup::names(world).len() > 1;
+    let of = |e: &flecs_ecs::prelude::Entity| e.entity_view(world).try_get::<&crate::schema::Toolpath>(|t| t.path.moves.len()).unwrap_or(0);
+    let moves: usize = if many { crate::model::named_entities(world).iter().map(|(_, e)| of(e)).sum() } else { 0 };
+    let facets = crate::setup::stock_entity(world, setup).and_then(|e| crate::model::facets_of(world, &e)).map_or(0, |f| f.len());
+    moves > MOVES || facets > FACETS
+}
+
 fn sound(world: &World, setup: Option<&str>, vise: &str) -> Option<Seat> {
     vise_facts(world, setup).iter().find(|f| f.vise == vise).and_then(|f| f.sound().cloned())
 }
@@ -118,10 +136,11 @@ pub fn advice(world: &World, params: &ViseParams, setup: Option<&str>, turn_deg:
             Err(other) => TurnAdvice::TurnRefused { widths, why: other.to_string() },
         });
     }
-    let centred = matches!(params.style, ViseStyle::SelfCentering(_));
+    let kind = |p: &ViseParams| matches!(p.style, ViseStyle::SelfCentering(_));
     let mut all: Vec<(usize, ViseParams)> = vise::presets().map(|s| s.half_open()).enumerate().collect();
-    all.retain(|(_, p)| matches!(p.style, ViseStyle::SelfCentering(_)) == centred && holds(p, &stock, turn_deg));
-    all.sort_by(|a, b| a.1.max_opening.total_cmp(&b.1.max_opening));
+    all.retain(|(_, p)| holds(p, &stock, turn_deg));
+    // The kind that the user picked comes first, then the smallest.
+    all.sort_by(|a, b| (kind(&a.1) != kind(params)).cmp(&(kind(&b.1) != kind(params))).then(a.1.max_opening.total_cmp(&b.1.max_opening)));
     let other = all.iter().find_map(|(k, p)| tried(world, p, setup, turn_deg).ok().map(|seat| Other { size: *k, holds: seat.is_some() }));
     Some(TurnAdvice::FitsNeither { widths, other })
 }

@@ -14,7 +14,7 @@
 //!   would lie at another height in it, or tip. The setup is judged as a whole on a
 //!   twin of the document (`rehearsal`) before the document changes.
 //! - **Other steel stays** ([`TurnInVise::left`]): the document knows no seat of an
-//!   imported fixture, and a plate or a clamp has its own place on the table. The
+//!   imported fixture (also one that was imported over a vise or a pair), and a plate or a clamp has its own place on the table. The
 //!   caller names it.
 //! - **A stock that waits for an operation** of an earlier setup is not known yet:
 //!   the part turns, nothing else moves, and `seat_check` says so.
@@ -170,7 +170,7 @@ pub(super) fn names_of(held: &[Holding]) -> Vec<String> {
 pub(super) fn holdings(world: &World, setup: Option<&str>, h: &Held, of: impl Fn(&str) -> bool) -> Result<Vec<Holding>, (String, String)> {
     let (placed, facts) = (placed_in(world, setup), vise_facts(world, setup));
     let mut out = Vec::new();
-    for f in facts.iter().filter(|f| !f.spare && of(&f.vise)) {
+    for f in facts.iter().filter(|f| f.built && !f.spare && of(&f.vise)) {
         let bars = own_steel(world, &facts, f).map_err(|why| (f.vise.clone(), why))?;
         out.push(holding(h, f, &placed, bars.as_deref()).map_err(|why| (f.vise.clone(), why))?);
     }
@@ -244,7 +244,7 @@ fn holding(h: &Held, f: &ViseFact, placed: &[Placed], bars: Option<&str>) -> Res
 
 /// `o` as a pair of parallels that stands along the jaws of vise `p`, against both.
 fn against_both(p: &ViseParams, plan: &Plan, o: &Placed) -> Option<Pair> {
-    let Some(Accessory::Parallels { height, thickness, length, spacing }) = o.def.accessory else { return None };
+    let Some(Accessory::Parallels { height, thickness, length, spacing }) = o.def.accessory.clone().filter(|_| o.built) else { return None };
     let (jaws, (along, across)) = (vise_grip::jaws(p), plan.local(o.at.pos.x, o.at.pos.y));
     let there = (spacing + 2.0 * thickness - p.opening).abs() <= TOL && (across - 0.5 * (jaws.0 + jaws.1)).abs() <= TOL;
     (there && Plan::of(&o.at)?.parallel_to(plan)).then(|| Pair { name: o.name.clone(), height, rails: Rails { thickness, length, along }, at: o.at })
@@ -254,7 +254,7 @@ fn against_both(p: &ViseParams, plan: &Plan, o: &Placed) -> Option<Pair> {
 /// it: their floors, and the parallels in them.
 fn supports(placed: &[Placed], but: &str) -> Vec<(Plan, Foot)> {
     let mut out = Vec::new();
-    for v in placed.iter().filter(|v| v.name != but) {
+    for v in placed.iter().filter(|v| v.built && v.name != but) {
         let (Some(p), Some(plan)) = (v.def.vise.as_ref(), Plan::of(&v.at)) else { continue };
         out.push((plan, (around(0.0, p.width), vise_grip::jaws(p))));
         let bars = placed.iter().filter_map(|o| against_both(p, &plan, o));
@@ -356,11 +356,9 @@ fn goes(h: &Held, all: &Aabb, v: &Holding) -> Result<Goes, String> {
     Ok(Goes { params, at, plan, on, pair: pair.transpose()? })
 }
 
-/// Bring vise `v` there, and say what changes. The shape that an import put in place of
-/// a built-in one is not written over.
+/// Bring vise `v` there, and say what changes.
 fn run(r: &mut Rehearsal, all: &Aabb, v: &Holding, to: &Goes) -> Result<Closed, CommandError> {
     if to.params != v.params {
-        r.keeps_its_shape(&v.name)?;
         r.run(SetVise::new(r.world(), &v.name, to.params.clone())?);
     }
     r.run(MoveFixture::locating(r.world(), &v.name, to.at)?);
@@ -375,7 +373,6 @@ fn run(r: &mut Rehearsal, all: &Aabb, v: &Holding, to: &Goes) -> Result<Closed, 
     if let (Some(pair), Some((bars, at))) = (&v.pair, &to.pair) {
         let gap = |open: f64| open - 2.0 * pair.rails.thickness;
         if to.params != v.params {
-            r.keeps_its_shape(&pair.name)?;
             r.run(SetAccessory::new(r.world(), &pair.name, bars.clone())?);
         }
         r.run(MoveFixture::locating(r.world(), &pair.name, *at)?);

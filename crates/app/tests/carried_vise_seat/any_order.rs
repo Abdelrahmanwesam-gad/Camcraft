@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use super::*;
 use camcraft_app::commands::{
-    Command, DeleteEntity, DeleteFixture, InsertFixture, MoveFixture, TurnFixture, UpdateModel, vise_follow::StockInVise, vise_raise::RaiseInVise, vise_refit::TurnInVise, vise_turn_place::TurnAndPlace,
+    Command, DeleteEntity, DeleteFixture, InsertFixture, InsertPlate, MoveFixture, PlaceOnPlate, PlatePlacement, TurnFixture, UpdateModel, vise_follow::StockInVise, vise_raise::RaiseInVise, vise_refit::TurnInVise, vise_turn_place::TurnAndPlace,
 };
 use camcraft_app::fixture_library::{DatumChoice, entry_from_model};
 use camcraft_app::seat_check::facts::vise_facts;
@@ -29,20 +29,21 @@ mod run;
 #[path = "any_order_shadow.rs"]
 mod shadow;
 use run::{Run, Shadow};
-use shadow::{Dice, bars_in, clashes, differ, imported, picture, ribbed, table_at};
+use shadow::{Dice, bars_in, clashes, differ, flanged, imported, picture, ribbed, table_at};
 
 const SETUPS: [&str; 2] = ["Setup1", "Setup2"];
 
 fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
     let mut d = Dice(k.wrapping_mul(7919).wrapping_add(31));
     let side = [60.0, 80.0, 100.0, 150.0, 240.0];
-    // One in six is a model with a rib under it.
+    // One in six is the model: with a rib under it, or with a flange.
     let block = |d: &mut Dice| {
         let plain = StockShape::Box { dx: d.of(&side).unwrap_or(60.0), dy: d.of(&side).unwrap_or(60.0), dz: d.mm(20, 40) };
         if d.roll(6) == 0 { StockShape::FromModel { source: "part".into() } } else { plain }
     };
     let first = block(&mut d);
-    let (w, h) = bare(Some(ribbed()), (d.roll(2) == 0).then_some(AlignPreset::FlipX), first);
+    let part = if d.roll(2) == 0 { ribbed() } else { flanged() };
+    let (w, h) = bare(Some(part), (d.roll(2) == 0).then_some(AlignPreset::FlipX), first);
     if d.roll(2) == 0 {
         table_at(&w, d.mm(-60, -20));
     }
@@ -63,7 +64,7 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
         let mut refused = false;
         let mut whole: Option<Vec<String>> = None;
         // Without a vise there is little to do: mostly CamCraft places one.
-        let pick = if vises.is_empty() && r.d.roll(3) > 0 { 0 } else { r.d.roll(38) };
+        let pick = if vises.is_empty() && r.d.roll(3) > 0 { 0 } else { r.d.roll(40) };
         match pick {
             0..=2 if vises.len() < 3 => {
                 let all: Vec<ViseParams> = vise::presets().map(|s| s.half_open()).collect();
@@ -173,18 +174,16 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
                     _ => to.pos.z += r.d.mm(-3, 3),
                 }
                 let cmd = if r.d.roll(2) == 0 { MoveFixture::new(&r.w, &n, to) } else { MoveFixture::locating(&r.w, &n, to) };
-                let moves = to != before[&n].at;
+                // Also where it stands already: the user placed it.
                 r.execute(cmd.expect("a place"));
-                if moves {
-                    r.touched(&n);
-                }
+                r.moved_by_hand(&n, &before);
             }
             14 => {
                 step = "quarter turn of a fixture";
                 let Some(n) = r.d.of(&any) else { continue };
                 let cmd = TurnFixture::new(&r.w, &n, 2, 90.0).expect("turns");
                 r.execute(cmd);
-                r.touched(&n);
+                r.moved_by_hand(&n, &before);
             }
             15 => {
                 step = "typed opening";
@@ -192,12 +191,8 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
                 let open = r.d.of(&side).unwrap_or(60.0) + r.d.mm(0, 3);
                 match SetVise::opening(&r.w, &v, open) {
                     Ok(cmd) => {
-                        // The number that stands there is no change.
-                        let other = cmd.params() != before[&v].vise.as_ref();
                         r.execute(cmd);
-                        if other {
-                            r.touched(&v);
-                        }
+                        r.touched(&v);
                     }
                     Err(_) => refused = true,
                 }
@@ -224,15 +219,11 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
                     Ok(cmd) => {
                         whole = Some(cmd.moved().to_vec());
                         r.execute(cmd);
-                        // Of a shape that an import put there nobody knows how it holds.
-                        let known = !imported(&before).any(|(n, _)| *n == v);
-                        if known {
-                            r.went(setup, &before, &own_bars, None);
+                        assert!(!imported(&before).any(|(n, _)| *n == v), "job {k}: the sizes of an imported shape say nothing");
+                        r.went(setup, &before, &own_bars, None);
+                        // With an imported pair in it nobody knows how it holds.
+                        if !bars_in(&before, &before[&v]).iter().any(|n| imported(&before).any(|(i, _)| i == n)) {
                             r.put_down(setup, &[v]);
-                        } else {
-                            for n in differ(&before, &picture(&r.w, setup)) {
-                                r.touched(&n);
-                            }
                         }
                         r.count("seated");
                     }
@@ -254,8 +245,25 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
                 for at in [to, from] {
                     let cmd = MoveFixture::new(&r.w, &n, at).expect("a place");
                     r.execute(cmd);
-                    r.touched(&n);
+                    r.moved_by_hand(&n, &before);
                 }
+            }
+            38 | 39 => {
+                step = "mount on a grid";
+                let steel: Vec<String> = any.iter().filter(|n| before[*n].vise.is_some() || before[*n].bars.is_some()).cloned().collect();
+                let Some(n) = r.d.of(if own_bars.is_empty() { &steel } else { &own_bars }) else { continue };
+                // The hole C3 is 125 mm from the corner on both sides: half of the time it is
+                // under the very place where the thing stands already.
+                let (on, off) = (before[&n].at.pos, if r.d.roll(2) == 0 { 0.0 } else { 500.0 });
+                let p = plate::preset("400 x 300 mm").expect("listed").params();
+                let cmd = InsertPlate::new(&r.w, &p, Some(setup), PlatePlacement::At(at(on.x - 125.0 + off, on.y - 125.0, on.z))).expect("a plate");
+                let grid = cmd.name().to_owned();
+                cmd.apply(&r.w);
+                let mount = PlaceOnPlate::new(&r.w, &n, &grid, plate::MountAt::Hole("C3".into()), 0.0);
+                cmd.invert(&r.w);
+                let Ok(mount) = mount else { continue };
+                r.execute(camcraft_app::commands::BatchCommand::new("mount on a grid", vec![Box::new(cmd), Box::new(mount)]));
+                r.moved_by_hand(&n, &before);
             }
             18 if r.d.roll(3) == 0 => {
                 step = "delete";
@@ -322,7 +330,7 @@ fn job(k: u64, steps: u64) -> BTreeMap<&'static str, usize> {
                 assert_eq!(stocks_from(&r.w, &before), bar_stocks, "job {k}: {step} changed the stock of a setup");
             }
             assert_eq!(differ(&before, &now), said, "job {k}: {step} names each fixture that moved");
-            assert!(imported(&before).all(|(n, s)| now.get(n).is_some_and(|t| t.steel == s.steel)), "job {k}: {step} took an imported shape away");
+            assert!(imported(&before).all(|(n, s)| now.get(n) == Some(s)), "job {k}: {step} moved an imported shape or took it away");
             let was = clashes(&before);
             let new: Vec<_> = clashes(&now).into_iter().filter(|c| !was.contains(c)).collect();
             assert!(new.is_empty(), "job {k}: {step} brings {new:?} into one space");
@@ -364,7 +372,7 @@ fn run(from: u64, jobs: u64, steps: u64) {
         }
     }
     println!("{jobs} jobs of {steps} steps from {from}: {all:?}");
-    for what in ["bars by hand", "type and type back", "followed", "turned", "raised", "seated", "sound", "refused", "turn and place", "import over it", "delete", "equal bars by hand", "bars from the library", "bars as the stock of the other setup", "undo", "redo"] {
+    for what in ["bars by hand", "type and type back", "followed", "turned", "raised", "seated", "sound", "refused", "turn and place", "import over it", "imported vise", "mount on a grid", "delete", "equal bars by hand", "bars from the library", "bars as the stock of the other setup", "undo", "redo"] {
         assert!(all.get(what).is_some_and(|n| *n > 0), "no {what}: {all:?}");
     }
 }

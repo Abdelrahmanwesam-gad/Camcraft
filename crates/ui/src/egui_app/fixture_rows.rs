@@ -54,7 +54,9 @@ pub(crate) fn menu_name(name: &str) -> String {
 pub(super) fn row(ui: &mut Ui, state: &mut State, name: &str, loc: &Location, fixed: bool) {
     let u = state.units();
     let def = model::find_by_name(&state.world, name).and_then(|e| fixture::def_of(&state.world, &e));
-    item_line(ui, state, name, loc, def.as_ref());
+    // The sizes of a thing that an import put another shape over say nothing of it.
+    let reshaped = model::find_by_name(&state.world, name).is_some_and(|e| camcraft_app::vise_print::reshaped(&state.world, &e));
+    item_line(ui, state, name, loc, def.as_ref(), reshaped);
     super::fixture_says::answers(ui, state, name);
     if state.fixture_ui.name == name {
         if state.fixture_ui.of != Some(*loc) {
@@ -67,12 +69,15 @@ pub(super) fn row(ui: &mut Ui, state: &mut State, name: &str, loc: &Location, fi
     }
     if let Some(d) = &def
         && let Some(p) = &d.vise
+        && !reshaped
     {
         super::vise_card::rows(ui, state, name, p, d.setup.as_deref());
     }
     prop_row(ui, POSITION, |ui| ui.add(egui::Label::new(place_text(loc, u)).wrap()));
     super::fixture_plate_rows::plate_rows(ui, state, name);
-    super::fixture_accessory_rows::sizes(ui, state, name);
+    if !reshaped {
+        super::fixture_accessory_rows::sizes(ui, state, name);
+    }
     super::fixture_profile_rows::row(ui, state, name);
     ui.push_id(name, |ui| group_open(ui, CHECK, None, false, |ui| check(ui, state, name, fixed)));
 }
@@ -112,9 +117,9 @@ fn kind_words(loc: &Location, def: Option<&camcraft_app::schema::FixtureDef>, u:
 }
 
 /// The item line: the name, what it is, and the item's menu.
-fn item_line(ui: &mut Ui, state: &mut State, name: &str, loc: &Location, def: Option<&camcraft_app::schema::FixtureDef>) {
+fn item_line(ui: &mut Ui, state: &mut State, name: &str, loc: &Location, def: Option<&camcraft_app::schema::FixtureDef>, reshaped: bool) {
     use solidcraft_ui_kit::{Item, Menu};
-    let what = kind_words(loc, def, state.units());
+    let what = if reshaped { "Imported shape".to_owned() } else { kind_words(loc, def, state.units()) };
     let mut pick = None;
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

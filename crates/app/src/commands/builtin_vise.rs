@@ -137,11 +137,11 @@ impl SetVise {
         let prev = vise_def(world, name)?;
         let facets = params.mesh().map_err(CommandError::Invalid)?;
         let update = UpdateModel::new(world, name, Mesh::from_facets(facets))?.keeping_marks();
-        // Other jaws than CamCraft gave it: a placement of the user (`vise_print`). It keeps
-        // its number, for the parallels that were made for it.
+        // The user set its jaws: a placement of the user (`vise_print`). It keeps its number,
+        // for the parallels that were made for it.
         let fitted = match prev.fitted.clone() {
-            Some(Fit::Vise { id, .. }) if prev.vise.as_ref() != Some(&params) => Some(Fit::Vise { id, placed: None }),
-            same => same,
+            Some(Fit::Vise { id, .. }) => Some(Fit::Vise { id, placed: None }),
+            other => other,
         };
         let next = FixtureDef { vise: Some(params), fitted, ..prev.clone() };
         Ok(Self { name: name.to_owned(), update, prev, next })

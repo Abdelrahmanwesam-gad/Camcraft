@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::super::*;
-use super::shadow::{Dice, Picture, Stands, across, bars_in, is_box, lowest, picture, stock};
+use super::shadow::{Dice, Picture, Stands, across, bars_in, is_box, is_imported, lowest, picture, stock};
 use camcraft_app::commands::Command;
 use camcraft_app::seat_check::facts::{On, vise_facts};
 use camcraft_app::vise::ViseStyle;
@@ -59,6 +59,15 @@ impl Run {
         self.mine.made.remove(name);
     }
 
+    /// The user moved `name`, and what is mounted on it went along.
+    pub(super) fn moved_by_hand(&mut self, name: &str, before: &Picture) {
+        let mut all = vec![name.to_owned()];
+        while let Some(n) = all.pop() {
+            self.touched(&n);
+            all.extend(before.iter().filter(|(_, s)| s.on.as_ref() == Some(&n)).map(|(r, _)| r.clone()));
+        }
+    }
+
     /// The user deleted `name`: no bars are made for a new vise with its name.
     pub(super) fn deleted(&mut self, name: &str) {
         self.touched(name);
@@ -111,6 +120,13 @@ impl Run {
             let v = &p[&f.vise];
             let against = found.iter().any(|s| s.setup == setup && (s.fixture == f.vise || bars_in(&p, v).contains(&s.fixture)));
             assert!(!(against && f.sound().is_some()), "{}: {f:?}", what());
+            // Of an imported shape, and beside one between the jaws, there is no word.
+            if is_imported(v) {
+                assert!(!f.built && f.seat.is_none() && f.wide.is_none() && f.above.is_none(), "{}: {f:?}", what());
+                *self.seen.entry("imported vise").or_default() += 1;
+                continue;
+            }
+            assert!(f.sound().is_none() || !bars_in(&p, v).iter().any(|n| is_imported(&p[n])), "{}: {f:?}", what());
             let boxed = held_stock::taken(&self.w, Some(setup)).is_none() && is_box(&self.w, setup);
             assert!(f.sound().is_none() || (boxed && self.is_mine(setup, &f.vise)), "{}: a word on what nobody knows: {f:?}", what());
             let Some((b, _)) = stock(&self.w, setup) else {

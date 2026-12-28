@@ -33,6 +33,8 @@ pub(super) struct Stands {
     pub(super) vise: Option<ViseParams>,
     pub(super) bars: Option<Accessory>,
     pub(super) steel: Vec<Triangle>,
+    /// The plate that it is mounted on.
+    pub(super) on: Option<String>,
 }
 
 pub(super) type Picture = BTreeMap<String, Stands>;
@@ -40,7 +42,7 @@ pub(super) type Picture = BTreeMap<String, Stands>;
 pub(super) fn picture(w: &World, setup: &str) -> Picture {
     let read = |(n, e)| {
         let d = fixture::def_of(w, &e)?;
-        Some((n, Stands { at: model::transform_of(w, &e)?, vise: d.vise, bars: d.accessory, steel: model::facets_of(w, &e)?.to_vec() }))
+        Some((n, Stands { at: model::transform_of(w, &e)?, vise: d.vise, bars: d.accessory, steel: model::facets_of(w, &e)?.to_vec(), on: d.plate.mount.map(|m| m.plate) }))
     };
     fixture::tagged(w, Some(setup)).into_iter().filter_map(read).collect()
 }
@@ -110,9 +112,20 @@ pub(super) fn differ(a: &Picture, b: &Picture) -> Vec<String> {
     out
 }
 
-/// The vises whose steel is not the one of their sizes: an import put it there.
+/// The vises and the bars whose steel is not the one of their sizes: an import put it there.
 pub(super) fn imported(p: &Picture) -> impl Iterator<Item = (&String, &Stands)> {
-    p.iter().filter(|(_, s)| s.vise.as_ref().is_some_and(|v| v.mesh().is_ok_and(|m| m != s.steel)))
+    p.iter().filter(|(_, s)| is_imported(s))
+}
+
+pub(super) fn is_imported(s: &Stands) -> bool {
+    let own = s.vise.as_ref().map(ViseParams::mesh).or_else(|| s.bars.as_ref().map(Accessory::mesh));
+    own.is_some_and(|m| m.is_ok_and(|m| m != s.steel))
+}
+
+/// A block 60 wide under a flange 80 wide, 16 high.
+pub(super) fn flanged() -> Mesh {
+    let ring = [(-30.0, 0.0), (30.0, 0.0), (30.0, 16.0), (40.0, 16.0), (40.0, 32.0), (-40.0, 32.0), (-40.0, 16.0), (-30.0, 16.0)];
+    prism(ring, [(0, 1, 2), (0, 2, 7), (6, 7, 2), (6, 2, 3), (6, 3, 4), (6, 4, 5)])
 }
 
 /// Is the stock of `setup` a box?
@@ -124,12 +137,17 @@ pub(super) fn is_box(w: &World, setup: &str) -> bool {
 /// A block 80 x 60 x 30 with a rib 40 wide and 2 high under it.
 pub(super) fn ribbed() -> Mesh {
     let ring = [(-20.0, 0.0), (20.0, 0.0), (20.0, 2.0), (30.0, 2.0), (30.0, 32.0), (-30.0, 32.0), (-30.0, 2.0), (-20.0, 2.0)];
+    prism(ring, [(0, 1, 2), (0, 2, 7), (6, 7, 2), (6, 2, 3), (6, 3, 4), (6, 4, 5)])
+}
+
+/// The profile `ring` (Y, Z), 80 long, with the ends that `ends` fill.
+fn prism(ring: [(f64, f64); 8], ends: [(usize, usize, usize); 6]) -> Mesh {
     let at = |x: f64, i: usize| Point3::new(x, ring[i % 8].0, ring[i % 8].1);
     let mut t = Vec::new();
     for i in 0..8 {
         t.extend([Triangle::new(at(-40.0, i), at(40.0, i + 1), at(40.0, i)), Triangle::new(at(-40.0, i), at(-40.0, i + 1), at(40.0, i + 1))]);
     }
-    for (a, b, c) in [(0, 1, 2), (0, 2, 7), (6, 7, 2), (6, 2, 3), (6, 3, 4), (6, 4, 5)] {
+    for (a, b, c) in ends {
         t.extend([Triangle::new(at(40.0, a), at(40.0, b), at(40.0, c)), Triangle::new(at(-40.0, a), at(-40.0, c), at(-40.0, b))]);
     }
     Mesh::from_facets(t)

@@ -19,7 +19,7 @@ use camcraft_app::units::{Unit, len};
 use camcraft_app::vise::{self, ViseStyle};
 use camcraft_app::vise_fit::VisePreview;
 
-use crate::state::{CommandKind, HoldingCmd, ViseDraft};
+use crate::state::{CommandKind, HoldRead, HoldingCmd, ViseDraft};
 
 use super::fields::{num_plain_row, num_row};
 use super::layout::{prop_row, prop_row_hint};
@@ -27,6 +27,10 @@ use super::layout::{prop_row, prop_row_hint};
 const LIP_TIP: &str = "A dovetail jaw: a lip standing above the jaw top at each clamping face. 0 for none. A jaw is a dovetail or a grip jaw, not both.";
 const GRIP_DEPTH_TIP: &str = "A grip jaw: how far below the jaw top the step's ledge sits - the stock rests on the ledge and is gripped over this depth only (typically 3 mm). 0 for no step; set the dovetail lip to 0 to use it.";
 const GRIP_WIDTH_TIP: &str = "A grip jaw: how far the ledge reaches in from each clamping face, under the stock's edge (typically 1.5 mm). Less than the jaw thickness; 0 for no step.";
+
+/// On a large job the hold is read when the user asks.
+pub(crate) const LARGE_JOB: &str = "This job is large. How the vise holds the stock, and what else fits, is read when you ask.";
+pub(crate) const CHECK_HOLD: &str = "Check the hold";
 
 /// The Place button's command for this draft.
 #[must_use]
@@ -149,25 +153,28 @@ fn fit_lines(ui: &mut Ui, u: Unit, d: &ViseDraft) -> Option<FitAct> {
             );
         }
         Some(VisePreview::Fits { opening, at, centred, turn_deg }) if d.fit_stock => {
-            ui.label(RichText::new("The vise grips the stock (set on the Stock page), not the imported model.").small());
+            ui.label(RichText::new("The vise goes to the stock (set on the Stock page), not the imported model.").small());
             let l = |v: f64| format!("{} {}", len(v, u, 3), u.suffix());
             let (x, y, z) = (l(at.x), l(at.y), l(at.z));
             let seat = d.params.seat_height();
-            // On what the stock sits is said only where the seat check has it so.
-            let sits = |on: &str| if d.holds { format!("the stock sits on the {on}") } else { format!("the {on}") };
+            // That a jaw touches, and on what the stock sits, is said only where the seat
+            // check has it so. Else: where the vise goes, and how far it is open.
+            if !d.holds {
+                let low = if seat > 0.0 { "grip steps" } else { "jaw floor" };
+                ui.label(format!("Goes to the stock at X {x}, Y {y}, with the jaws {} apart and the {low} at Z {z}.", l(*opening)));
+                return None;
+            }
             let width_axis = if *turn_deg == 90 || *turn_deg == 270 { "X" } else { "Y" };
             if *centred && seat > 0.0 {
                 ui.label(format!(
-                    "Centred on the stock at X {x}, Y {y}; the jaws close on its {} {width_axis} width; {} (Z {z}), {} above the vise floor.",
+                    "Centred on the stock at X {x}, Y {y}; the jaws close on its {} {width_axis} width; the stock sits on the grip steps (Z {z}), {} above the vise floor.",
                     l(*opening),
-                    sits("grip steps"),
                     l(seat)
                 ));
             } else if *centred {
                 ui.label(format!(
-                    "Centred on the stock at X {x}, Y {y}; the jaws close on its {} {width_axis} width; {} (Z {z}).",
-                    l(*opening),
-                    sits("jaw floor")
+                    "Centred on the stock at X {x}, Y {y}; the jaws close on its {} {width_axis} width; the stock sits on the jaw floor (Z {z}).",
+                    l(*opening)
                 ));
             } else {
                 let (side, fixed_at, centre_axis, centre_at) = match *turn_deg {
@@ -177,9 +184,8 @@ fn fit_lines(ui: &mut Ui, u: Unit, d: &ViseDraft) -> Option<FitAct> {
                     _ => ("+Y", format!("Y {y}"), "X", x.as_str()),
                 };
                 ui.label(format!(
-                    "Opens to {} on the stock's {width_axis} width; the fixed jaw sits against the stock's {side} side ({fixed_at}), centred in {centre_axis} ({centre_at}); {} (Z {z}).",
-                    l(*opening),
-                    sits("jaw floor")
+                    "Opens to {} on the stock's {width_axis} width; the fixed jaw sits against the stock's {side} side ({fixed_at}), centred in {centre_axis} ({centre_at}); the stock sits on the jaw floor (Z {z}).",
+                    l(*opening)
                 ));
             }
         }
@@ -187,7 +193,7 @@ fn fit_lines(ui: &mut Ui, u: Unit, d: &ViseDraft) -> Option<FitAct> {
             ui.colored_label(ui.visuals().error_fg_color, format!("This vise cannot be fitted to the stock: {why}"));
         }
         _ => {
-            ui.label(RichText::new("The vise grips the stock (set on the Stock page), not the imported model.").small());
+            ui.label(RichText::new("The vise goes to the stock (set on the Stock page), not the imported model.").small());
         }
     }
     None
@@ -270,6 +276,12 @@ pub(crate) fn body(ui: &mut Ui, u: Unit, d: &mut ViseDraft) -> Option<CommandKin
         None => {}
     }
     let fit_on = fitting(d);
+    if fit_on && d.hold == HoldRead::Waits && d.fit.is_some() {
+        ui.label(RichText::new(LARGE_JOB).small());
+        if super::layout::button(ui, CHECK_HOLD).clicked() {
+            d.hold = HoldRead::Asked;
+        }
+    }
     if !fit_on {
         prop_row(ui, "Jaw opening", |ui| num_row(ui, u, &mut d.params.opening));
         let axes = if centred { ["Centre X", "Centre Y", "Floor Z"] } else { ["Fixed jaw X", "Fixed jaw Y", "Floor Z"] };

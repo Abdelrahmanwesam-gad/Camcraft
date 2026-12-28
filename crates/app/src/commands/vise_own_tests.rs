@@ -7,6 +7,8 @@ use super::*;
 use crate::commands::{ActivateSetup, Command, DeleteEntity, DuplicateModel, InsertFixture};
 use crate::fixture_library::{DatumChoice, entry_from_model};
 
+#[path = "vise_built_tests.rs"]
+mod built;
 #[path = "vise_guards_tests.rs"]
 mod guards;
 
@@ -241,16 +243,17 @@ fn a_pair_that_an_operation_names_is_not_taken_out() {
     assert_eq!(j.bars(), [bars]);
 }
 
-/// A shape that was imported over the vise is moved as on `main`. Nobody says how it holds,
-/// and it follows nothing.
+/// A shape that was imported over the vise is steel of the user: the button does not move it,
+/// nobody says how it holds, and it follows nothing.
 #[test]
-fn an_imported_shape_gets_no_record() {
+fn an_imported_shape_is_not_put_on_the_stock() {
     let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
     let v = j.vise(&listed("125 mm"), VisePlacement::FitStock);
     j.place(&v, at(0.0, 30.0, -5.0));
     j.h.execute(&j.w, UpdateModel::new(&j.w, &v, cube(Point3::new(-5.0, -35.0, -60.0), Point3::new(5.0, -25.0, -50.0))).expect("imported"));
-    j.h.execute(&j.w, SeatFixture::new(&j.w, &v).expect("seats"));
-    assert!(near(j.pos(&v), [0.0, 30.0, 0.0]), "it moves");
-    assert!(j.fact(&v).sound().is_none() && !Fit::stands(&j.w, &v), "{:?}", j.fact(&v));
+    let was = j.file();
+    let why = SeatFixture::new(&j.w, &v).err().expect("refused").to_string();
+    assert!(why.contains("imported shape") && why.contains("place it by hand"), "{why}");
+    assert!(j.file() == was && j.fact(&v).sound().is_none() && !Fit::stands(&j.w, &v), "{:?}", j.fact(&v));
     assert!(j.follow(100.0, 70.0).moved.is_empty());
 }

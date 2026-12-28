@@ -128,7 +128,7 @@ fn table_note(ui: &mut Ui, state: &State, name: &str, p: &ViseParams, setup: Opt
 fn unsaid(ui: &mut Ui, state: &State, fact: &ViseFact) {
     let u = state.units();
     let high = |n: &String| {
-        let e = camcraft_app::model::find_by_name(&state.world, n)?;
+        let e = camcraft_app::model::find_by_name(&state.world, n).filter(|e| camcraft_app::vise_print::built_in(&state.world, e))?;
         match camcraft_app::fixture::def_of(&state.world, &e)?.accessory? {
             Accessory::Parallels { height, .. } => Some(height),
             _ => None,
@@ -174,13 +174,10 @@ pub(crate) fn raised_words(state: &State, raise: &RaiseInVise) -> String {
 }
 
 /// What the step of the seat check did to fixture `name`, read after it. A built-in vise is
-/// "seated" only where the check then has the stock in it and nothing against it; how a
-/// shape that was imported over a vise holds, nobody knows.
+/// "seated" only where the check then has the stock in it and nothing against it.
 pub(crate) fn seated_words(state: &State, name: &str, setup: Option<&str>) -> &'static str {
-    let w = &state.world;
-    let known = camcraft_app::model::find_by_name(w, name).is_some_and(|e| camcraft_app::vise_print::is_generated(w, &e));
     match vise_facts::of(state, name, setup) {
-        Some(f) if !known || f.seat.is_none() || f.held().is_some() => "moved to the stock",
+        Some(f) if f.seat.is_none() || f.held().is_some() => "moved to the stock",
         _ => "seated on the stock",
     }
 }

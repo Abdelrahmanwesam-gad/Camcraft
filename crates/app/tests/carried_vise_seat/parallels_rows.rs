@@ -5,7 +5,7 @@
 //! Provenance: our own fixtures; a pair against both jaws is plain vise practice.
 
 use super::*;
-use camcraft_app::commands::{MoveFixture, SetAccessory, vise_follow::StockInVise, vise_raise::RaiseInVise, vise_refit::TurnInVise};
+use camcraft_app::commands::{vise_follow::StockInVise, vise_raise::RaiseInVise, vise_refit::TurnInVise};
 use camcraft_app::vise::ViseStyle;
 
 /// The part and a stock 80 x 50 x 30 about X 6, Y 4, on Z 0, in Setup1.
@@ -40,15 +40,6 @@ fn wrong(world: &World, bars: &str, turn: f64) -> Option<String> {
     })
 }
 
-/// The pair put right by hand, whatever the command of the fit did.
-fn by_hand(world: &World, h: &mut History, bars: &str) {
-    let def = fixture::def_of(world, &model::find_by_name(world, bars).expect("there")).expect("a fixture");
-    let mut to = model::transform_of(world, &model::find_by_name(world, bars).expect("there")).expect("placed");
-    (to.pos.x, to.pos.y) = (6.0, 4.0);
-    h.execute(world, SetAccessory::new(world, bars, def.accessory.expect("a pair")).expect("sizes"));
-    h.execute(world, MoveFixture::new(world, bars, to).expect("moves"));
-}
-
 fn rows(centred: bool, door: &str) -> Vec<String> {
     let size = vise::presets().find(|s| matches!(s.style, ViseStyle::SelfCentering(_)) == centred && s.max_opening >= 100.0).expect("a vise");
     let mut out = Vec::new();
@@ -61,8 +52,7 @@ fn rows(centred: bool, door: &str) -> Vec<String> {
         let bars = fixture::tagged(&world, Some("Setup1")).into_iter().map(|(n, _)| n).find(|n| *n != name).expect("a pair");
         let mut lies = turn;
         if door != "above the jaws" {
-            by_hand(&world, &mut h, &bars);
-            assert_eq!(wrong(&world, &bars, turn), None, "by hand: {} at {turn}", size.label);
+            assert_eq!(wrong(&world, &bars, turn), None, "the input state: {} at {turn}", size.label);
         }
         match door {
             "above the jaws" => {}

@@ -11,12 +11,14 @@
 //! - **The numbers only take away.** A marked pair is CamCraft's ([`owns`]) while it stands
 //!   as it was written down, and a vise follows a changed stock (`commands::vise_follow`)
 //!   while the vise, the steel between its jaws and the stock are the ones of its record.
-//! - **A command of the user that moves, changes or imports over a thing takes its mark
-//!   away in the same step** ([`Marks::ended_by`]), so only an undo brings it back: the old
-//!   number, typed again, does not.
+//! - **A command of the user that names a thing takes its mark away in the same step**
+//!   ([`Marks::ended_by`]): a place, a mount on a plate, a size, an import, a mark as a
+//!   fixture, also when no number changes by it. Only an undo brings the mark back.
+//! - **An import over a vise or over parallels makes it steel of the user** ([`built_in`]):
+//!   its sizes are read as facts nowhere here, and no step moves it.
 //! - **Each input of a placement is in it**: the place and the very mesh of the vise and
 //!   of each thing between its jaws, and the surface of the stock. Not in it: names, sizes
-//!   (the mesh is made from them, and [`is_generated`] asks for that), the setup, and the
+//!   (the mesh is made from them, and [`built_in`] asks for that), the setup, and the
 //!   words of the user on a seat.
 //! - An older build ignores the mark, and a project from before has none.
 //!
@@ -65,16 +67,20 @@ pub struct Stood {
 }
 
 impl Stood {
-    /// The built-in vise `name` as it stands now. `None`: it is no built-in vise, an import
-    /// put another shape in its place, it is tilted, or its stock is not known.
+    /// The built-in vise `name` as it stands now. `None`: it is not built in ([`built_in`]),
+    /// or something between its jaws is not, it is tilted, or its stock is not known.
     fn now(world: &World, name: &str) -> Option<Self> {
         let e = model::find_by_name(world, name)?;
         let def = fixture::def_of(world, &e)?;
         let at = model::transform_of(world, &e).unwrap_or_default();
-        if def.vise.is_none() || Plan::of(&at).is_none() || !is_generated(world, &e) {
+        if def.vise.is_none() || Plan::of(&at).is_none() || !built_in(world, &e) {
             return None;
         }
-        let mut steel: Vec<Vec<f64>> = between(world, name).into_iter().map(|(_, e)| numbers(world, &e)).collect::<Option<_>>()?;
+        let within = between(world, name);
+        if !within.iter().all(|(_, e)| built_in(world, e)) {
+            return None;
+        }
+        let mut steel: Vec<Vec<f64>> = within.into_iter().map(|(_, e)| numbers(world, &e)).collect::<Option<_>>()?;
         steel.sort_by(|a, b| a.iter().zip(b).map(|(a, b)| a.total_cmp(b)).find(|o| o.is_ne()).unwrap_or(std::cmp::Ordering::Equal));
         Some(Self { vise: numbers(world, &e)?, steel, stock: stock_print(world, def.setup.as_deref())? })
     }
@@ -126,17 +132,10 @@ fn number_of(world: &World, name: &str) -> u64 {
 pub fn owns(world: &World, vise: &str, steel: &str) -> bool {
     let Some(Fit::Vise { id, .. }) = mark_of(world, vise) else { return false };
     let Some(Fit::Steel { made_for, stood }) = mark_of(world, steel) else { return false };
-    let now = model::find_by_name(world, steel).and_then(|e| numbers(world, &e));
+    let now = model::find_by_name(world, steel).filter(|e| built_in(world, e)).and_then(|e| numbers(world, &e));
     // Two vises with one number are not of our making: nobody knows whose the steel is.
     let alone = || marks(world).iter().filter(|(_, f)| matches!(f, Fit::Vise { id: other, .. } if *other == id)).count() == 1;
     made_for == id && now.is_some_and(|now| same(&stood, &now)) && alone()
-}
-
-/// Is `to` another place than `from`, by more than the rounding of a sum?
-#[must_use]
-pub fn stands_off(from: &Location, to: &Location) -> bool {
-    let of = |l: &Location| [l.pos.x, l.pos.y, l.pos.z, l.rot[0], l.rot[1], l.rot[2], l.rot[3]];
-    !same(&of(from), &of(to))
 }
 
 /// Marks that a step writes or takes away: the fixture, its mark before, and after.
@@ -144,7 +143,7 @@ pub fn stands_off(from: &Location, to: &Location) -> bool {
 pub struct Marks(Vec<(String, Option<Fit>, Option<Fit>)>);
 
 impl Marks {
-    /// What ends when the user moves, changes or deletes fixture `name`: its own mark, but
+    /// What ends when the user places, changes or deletes fixture `name`: its own mark, but
     /// for the number of a vise, and the placement of each vise that has it as steel.
     #[must_use]
     pub fn ended_by(world: &World, name: &str) -> Self {
@@ -264,11 +263,12 @@ impl Sum {
     }
 }
 
-/// Is the mesh of `e` the one that its record as a built-in vise or accessory gives? An
-/// import over a built-in vise puts another shape in its place, and a change of the jaws
-/// would take that shape away.
+/// Is `e` a built-in vise or accessory, with the very mesh that its sizes make? An import
+/// over it puts another shape in its place and leaves the sizes: they say nothing of that
+/// shape, and a change of them would take it away. Whoever reads the sizes as facts, or
+/// moves the thing as CamCraft's, asks this first.
 #[must_use]
-pub fn is_generated(world: &World, e: &Entity) -> bool {
+pub fn built_in(world: &World, e: &Entity) -> bool {
     let Some(def) = fixture::def_of(world, e) else { return false };
     let own = match (&def.vise, &def.accessory) {
         (Some(p), _) => p.mesh(),
@@ -276,6 +276,18 @@ pub fn is_generated(world: &World, e: &Entity) -> bool {
         _ => return false,
     };
     own.ok().zip(model::facets_of(world, e)).is_some_and(|(own, now)| own[..] == now[..])
+}
+
+/// Is `e` a vise or an accessory by its sizes, and another shape by its mesh?
+#[must_use]
+pub fn reshaped(world: &World, e: &Entity) -> bool {
+    fixture::def_of(world, e).is_some_and(|d| d.vise.is_some() || d.accessory.is_some()) && !built_in(world, e)
+}
+
+/// Why no step takes an imported shape along, with the way out.
+#[must_use]
+pub fn not_built(name: &str) -> String {
+    format!("'{name}' has an imported shape, and its sizes say nothing of it: place it by hand, or delete it and add a new one")
 }
 
 /// The fixtures of the setup that reach into the room between the jaws of the upright

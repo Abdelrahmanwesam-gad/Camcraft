@@ -136,12 +136,12 @@ fn an_imported_shape_is_never_replaced() {
         assert!(j.follow(dx, dy).moved.is_empty());
         assert!(kept(&j) && near(j.pos(&v), [0.0, 30.0, 0.0]), "{dx} x {dy}");
     }
-    // A turn needs other jaws, and says so.
+    // The part turns, and that shape stays and is named.
     let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
     let v = j.vise(&listed("125 mm"), VisePlacement::FitStock);
     j.h.execute(&j.w, UpdateModel::new(&j.w, &v, Mesh::from_facets(steel)).expect("imported"));
     let was = j.file();
-    assert!(j.turn([0.0, 0.0, 90.0]).err().expect("refused").contains("has an imported shape"));
+    assert_eq!(j.turn([0.0, 0.0, 90.0]).expect("turns").left(), std::slice::from_ref(&v));
     assert!(RaiseInVise::new(&j.w, j.setup, &v, 5.0).err().expect("refused").to_string().contains("has an imported shape"));
     assert_eq!(j.file(), was);
     // The undo of the import gives the vise of the fit back.

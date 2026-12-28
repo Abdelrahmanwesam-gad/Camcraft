@@ -6,6 +6,8 @@
 //!   or on the steel in it, is in [`ViseFact::found`].
 //! - **A good word claims little** ([`ViseFact::sound`]): no finding, a plain box, and a
 //!   vise that stands as CamCraft placed it. Else the numbers of the vise stand alone.
+//! - **Built in first** (`vise_print::built_in`): of a vise with an imported shape nothing
+//!   is read from its sizes, and no word stands on a hold with other steel between the jaws.
 //! - **The same reads**: the jaws, the steel between them and the faces of the stock
 //!   come from the functions of the check, with the same contact.
 //! - **All vises of the setup**: a vise that holds nothing is spare, as the check has it.
@@ -26,6 +28,9 @@ use crate::{model, setup, vise_print};
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViseFact {
     pub vise: String,
+    /// Its sizes are true of it: no import put another shape in its place. Else every
+    /// other field but [`Self::found`] is empty.
+    pub built: bool,
     /// Nothing of the stock is between its jaws: it holds nothing.
     pub spare: bool,
     pub tilted: bool,
@@ -106,22 +111,31 @@ pub fn vise_facts(world: &World, declared: Option<&str>) -> Vec<ViseFact> {
     let said: Vec<Finding> = findings(world).into_iter().filter(|f| f.setup == setup).collect();
     let held = held_stock::standing(world, declared).ok().flatten().and_then(|h| h.whole().ok().map(|all| (h, all)));
     let stock = held.as_ref().map_or(Stock::Unknown, |(h, _)| stock_of(world, declared, h));
-    let bare = |s: &super::steel::Steel| ViseFact {
-        vise: s.name.clone(),
-        spare: false,
-        tilted: Plan::of(&s.at).is_none(),
-        wide: None,
-        above: None,
-        steel: vise_print::between(world, &s.name).into_iter().map(|(n, _)| n).collect(),
-        seat: None,
-        placed: vise_print::Fit::stands(world, &s.name),
-        stock: stock.clone(),
-        found: Vec::new(),
+    let is_built = |n: &str| model::find_by_name(world, n).is_some_and(|e| vise_print::built_in(world, &e));
+    let bare = |s: &super::steel::Steel| {
+        let built = is_built(&s.name);
+        let within = if built { vise_print::between(world, &s.name) } else { Vec::new() };
+        ViseFact {
+            vise: s.name.clone(),
+            built,
+            spare: false,
+            tilted: built && Plan::of(&s.at).is_none(),
+            wide: None,
+            above: None,
+            steel: within.into_iter().map(|(n, _)| n).collect(),
+            seat: None,
+            placed: vise_print::Fit::stands(world, &s.name),
+            stock: stock.clone(),
+            found: Vec::new(),
+        }
     };
     let mut out: Vec<ViseFact> = tagged.iter().filter(|s| s.def.vise.is_some()).map(bare).collect();
     if let Some((held, all)) = held {
         let scene = Scene { world, held, all, tagged, setup, word: None };
-        out.iter_mut().for_each(|f| read(&scene, f));
+        out.iter_mut().filter(|f| f.built).for_each(|f| read(&scene, f));
+        // The check reads parallels by their sizes, which an imported shape does not have.
+        let reshaped = |n: &String| model::find_by_name(world, n).is_some_and(|e| vise_print::reshaped(world, &e));
+        out.iter_mut().filter(|f| f.steel.iter().any(reshaped)).for_each(|f| f.seat = None);
     }
     for f in &mut out {
         f.found = said.iter().filter(|s| s.fixture == f.vise || f.steel.contains(&s.fixture)).cloned().collect();

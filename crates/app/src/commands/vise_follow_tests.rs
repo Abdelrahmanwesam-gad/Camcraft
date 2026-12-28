@@ -155,23 +155,15 @@ fn only_the_fitted_one_of_two_goes_along() {
     is(&world, &other, [200.0, 30.0, 0.0, 60.0]);
 }
 
-/// "Apply" in the place form with the numbers that stand there moves nothing, also at a
-/// quarter turn, whose angles come back with the rounding of a sum: the vise is still the
-/// one that CamCraft put on the stock. A thousandth of a millimetre is a move.
+/// The place form, applied with the numbers that stand there: the user placed it.
 #[test]
-fn a_place_that_does_not_change_keeps_the_record() {
+fn a_place_that_does_not_change_is_a_placement_of_the_user() {
     for turn in [0.0, 90.0, 270.0] {
         let (world, mut h, vise) = job(VisePlacement::FitStockTurned(turn));
         let here = model::transform_of(&world, &model::find_by_name(&world, &vise).expect("there")).expect("placed");
-        let (r, p, y) = crate::geometry::quat_to_euler(here.rot);
-        let rot = crate::commands::from_euler_degrees([r.to_degrees(), p.to_degrees(), y.to_degrees()]).expect("angles");
-        h.execute(&world, MoveFixture::new(&world, &vise, Location { rot, ..here }).expect("the same place"));
-        assert!(Fit::stands(&world, &vise), "{turn}");
-        assert!(follow(&world, &mut h, (100.0, 80.0, 30.0), at(0.0, 0.0, 0.0)).is_empty());
-        assert!(Fit::stands(&world, &vise), "{turn}: it went along");
-        let to = Location { pos: Point3::new(0.0, 0.001, 0.0), rot };
-        h.execute(&world, MoveFixture::new(&world, &vise, to).expect("a move"));
+        h.execute(&world, MoveFixture::new(&world, &vise, here).expect("the same place"));
         assert!(!Fit::stands(&world, &vise), "{turn}");
+        assert!(h.undo(&world) && Fit::stands(&world, &vise), "{turn}: undone");
     }
 }
 

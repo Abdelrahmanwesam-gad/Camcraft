@@ -5,7 +5,7 @@
 //! are view state, never history.
 //! Provenance: our own dialog state over our own vise commands.
 
-use camcraft_app::commands::{Command, CommandError, ConfirmHang, InsertVise, SeatFixture, SetStock, SetVise, VisePlacement, vise_follow::StockInVise, vise_raise::RaiseInVise, vise_refit::{Closed, TurnInVise}, vise_turn_place::{TurnAdvice, TurnAndPlace, advice, tried}};
+use camcraft_app::commands::{Command, CommandError, ConfirmHang, InsertVise, SeatFixture, SetStock, SetVise, VisePlacement, vise_follow::StockInVise, vise_raise::RaiseInVise, vise_refit::{Closed, TurnInVise}, vise_turn_place::{TurnAdvice, TurnAndPlace}};
 use camcraft_app::setup_turn::TurnPivot;
 use camcraft_app::commands::from_euler_degrees;
 use camcraft_app::geometry::Point3;
@@ -14,6 +14,10 @@ use camcraft_app::vise::{self, ViseParams};
 use camcraft_app::vise_fit;
 
 use super::{ErrorScope, FixtureLibDialog, State};
+
+#[path = "state_vise_fit.rs"]
+mod fit_read;
+pub use fit_read::HoldRead;
 use crate::egui_app::vise_card;
 
 /// What a fit was read from: the document and its revision, the setup, the
@@ -49,6 +53,7 @@ pub struct ViseDraft {
     /// The seat check has a good word on the vise as "Place" would put it: only then the
     /// dialog says on what the stock sits. Read with `fit`.
     pub holds: bool,
+    pub hold: HoldRead,
 }
 
 impl ViseDraft {
@@ -57,7 +62,7 @@ impl ViseDraft {
     pub fn new(setup: String, size: usize) -> Self {
         let size = size.min(vise::presets().count().saturating_sub(1));
         let params = vise::preset(size).map_or_else(empty_params, vise::ViseSize::half_open);
-        Self { setup, size, params, fit_stock: true, pos: [0.0; 3], yaw_deg: 0.0, error: None, fit: None, fit_of: None, advice: None, holds: false }
+        Self { setup, size, params, fit_stock: true, pos: [0.0; 3], yaw_deg: 0.0, error: None, fit: None, fit_of: None, advice: None, holds: false, hold: HoldRead::Waits }
     }
 
     /// Pick size row `size`: its figures replace the draft's.
@@ -169,20 +174,6 @@ fn empty_params() -> ViseParams {
 }
 
 impl State {
-    /// Refresh the vise dialog's `fit` when the document or its draft changed.
-    pub(crate) fn read_vise_fit(&mut self) {
-        let Some(FixtureLibDialog::Vise(d)) = self.fixture_lib.as_mut() else { return };
-        let of = (self.history.identity(), self.doc_version, d.setup.clone(), d.params.clone(), d.yaw_deg);
-        if d.fit.is_none() || d.fit_of.as_deref() != Some(&of) {
-            let setup = (!d.setup.is_empty()).then_some(d.setup.as_str());
-            d.fit = Some(vise_fit::preview(&self.world, &d.params, setup, d.yaw_deg));
-            d.advice = advice(&self.world, &d.params, setup, d.yaw_deg);
-            let fits = matches!(d.fit, Some(vise_fit::VisePreview::Fits { .. }));
-            d.holds = fits && matches!(tried(&self.world, &d.params, setup, d.yaw_deg), Ok(Some(_)));
-            d.fit_of = Some(Box::new(of));
-        }
-    }
-
     /// One edit of a placed fixture: one undo step.
     fn edit_fixture(&mut self, command: impl Command + 'static) {
         self.history.execute(&self.world, command);

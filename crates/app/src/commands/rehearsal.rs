@@ -33,6 +33,8 @@ type Steps = Vec<Box<dyn Command>>;
 pub(super) struct Placed {
     pub name: String,
     pub def: FixtureDef,
+    /// Its sizes are true of it (`vise_print::built_in`).
+    pub built: bool,
     pub at: Location,
     mesh: Arc<[Triangle]>,
 }
@@ -51,7 +53,7 @@ impl Placed {
 pub(super) fn placed_in(world: &World, setup: Option<&str>) -> Vec<Placed> {
     let read = |(name, e)| {
         let (at, mesh) = (model::transform_of(world, &e).unwrap_or_default(), model::facets_of(world, &e).unwrap_or_default());
-        Some(Placed { name, def: fixture::def_of(world, &e)?, at, mesh })
+        Some(Placed { name, def: fixture::def_of(world, &e)?, built: vise_print::built_in(world, &e), at, mesh })
     };
     fixture::tagged(world, setup).into_iter().filter_map(read).collect()
 }
@@ -99,12 +101,13 @@ impl Rehearsal {
         out
     }
 
-    /// Refuses a change of the size of fixture `name` when an import put another shape in
-    /// place of the built-in one: the change would take that shape away.
+    /// Refuses a step on fixture `name` when an import put another shape in place of the
+    /// built-in one: the step reads its sizes, and a change of them would take that shape
+    /// away.
     pub(super) fn keeps_its_shape(&self, name: &str) -> Result<(), CommandError> {
         match model::find_by_name(&self.twin, name) {
-            Some(e) if vise_print::is_generated(&self.twin, &e) => Ok(()),
-            _ => Err(CommandError::Invalid(format!("'{name}' has an imported shape, and its size cannot be changed: place it again"))),
+            Some(e) if vise_print::reshaped(&self.twin, &e) => Err(CommandError::Invalid(vise_print::not_built(name))),
+            _ => Ok(()),
         }
     }
 

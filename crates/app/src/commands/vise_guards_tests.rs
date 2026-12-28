@@ -35,7 +35,7 @@ fn a_plate_that_carries_the_pair_back_does_not_give_the_mark_back() {
     assert!(def(&j, &bars).fitted.is_none() && !Fit::stands(&j.w, &v), "on the plate they are the user's");
     let (now, under) = (stands(&j, &bars), stands(&j, &plate));
     j.place(&plate, shifted(under, [home.pos.x - now.pos.x, home.pos.y - now.pos.y, home.pos.z - now.pos.z]));
-    assert!(!crate::vise_print::stands_off(&home, &stands(&j, &bars)), "back at the old place: {:?}", stands(&j, &bars));
+    assert!(near(j.pos(&bars), [home.pos.x, home.pos.y, home.pos.z]), "back at the old place: {:?}", j.pos(&bars));
     refused(&j, &v, &bars, "carried back by a plate");
     // Undo of both gives the pair of CamCraft back.
     assert!(j.h.undo(&j.w) && j.h.undo(&j.w) && owns(&j.w, &v, &bars) && Fit::stands(&j.w, &v));
@@ -87,7 +87,8 @@ fn a_mark_counts_only_where_the_thing_stands_as_written() {
             *length -= 1.0;
         }
     });
-    assert!(RaiseInVise::new(&j.w, j.setup, &v, 20.0).err().expect("refused").to_string().contains("has an imported shape"));
+    assert!(!owns(&j.w, &v, &bars));
+    refused(&j, &v, &bars, "other sizes");
 }
 
 /// Bars that stick out of the vise at both ends stand in it.
