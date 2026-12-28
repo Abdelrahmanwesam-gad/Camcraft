@@ -38,6 +38,8 @@ mod turning_contour;
 mod turning_contour_stock;
 #[path = "turning/face_approach.rs"]
 mod turning_face_approach;
+#[path = "turning/feed_per_turn.rs"]
+mod turning_feed_per_turn;
 #[path = "turning/face_seed.rs"]
 mod turning_face_seed;
 #[path = "turning/new_op_source.rs"]
