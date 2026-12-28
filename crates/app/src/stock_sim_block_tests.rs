@@ -146,7 +146,7 @@ fn chain(dice: &mut Dice) -> (World, Vec<String>) {
 #[test]
 fn the_block_of_a_setup_is_the_one_that_the_simulation_has() {
     let (mut dice, mut compared, mut taken, mut passed) = (Dice(9632), 0, 0, 0);
-    for round in 0..400 {
+    for round in 0..900 {
         let (world, cuts) = chain(&mut dice);
         let words = [None, Some(WorkMaterial::MildSteel), Some(WorkMaterial::Brass)];
         for name in crate::setup::names(&world) {
@@ -167,5 +167,5 @@ fn the_block_of_a_setup_is_the_one_that_the_simulation_has() {
         }
     }
     println!("compared {compared}, on the block of an earlier setup {taken}, of those past a block between {passed}");
-    assert!(compared > 500 && taken > 100 && passed > 20, "{compared} {taken} {passed}");
+    assert!(compared > 1200 && taken > 400 && passed > 30, "{compared} {taken} {passed}");
 }

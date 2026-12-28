@@ -14,8 +14,8 @@
 
 use flecs_ecs::prelude::World;
 
+use crate::commands::block_material::after_pick;
 use crate::commands::{Command, CommandError, EditOperationParams};
-use crate::cutting_rows;
 use crate::model;
 use crate::setup;
 use crate::stock_material;
@@ -58,7 +58,8 @@ impl SetStockMaterial {
                 continue;
             };
             let prev_in_force = stock_material::in_force(world, op.setup.as_deref());
-            if let Some(params) = cutting_rows::reseeded_params(&op.params, &tool, prev_in_force, material, crate::cutting::material_of(world)) {
+            let named = setup::stock_entity_name(world, op.setup.as_deref()) == stock_name;
+            if let Some(params) = after_pick(&op, &tool, (prev_in_force, material), crate::cutting::material_of(world), named) {
                 ops.push(EditOperationParams::new(world, &name, params)?);
             }
         }
@@ -79,6 +80,10 @@ impl SetStockMaterial {
 }
 
 impl Command for SetStockMaterial {
+    fn settles_feeds(&self) -> bool {
+        true
+    }
+
     fn apply(&self, world: &World) {
         stock_material::land(world, &self.stock_name, self.next);
         self.own.iter().for_each(|name| stock_material::set_own(world, name, false));

@@ -207,8 +207,7 @@ pub use repair_model::RepairModel;
 pub use vouch_fidelity::VouchModelFidelity;
 pub use ribbon_pins::SetRibbonPins;
 pub use select_entity::SelectEntity;
-pub use set_stock::SetStock;
-pub use stock_source_only::SetStockSourceOnly;
+pub use set_stock::SetStock; pub use stock_source_only::SetStockSourceOnly;
 pub use stock_material::SetStockMaterial; pub(crate) mod block_material;
 pub use setup::{ActivateSetup, CreateSetup, DeleteSetup, SetOperationSetup};
 pub use setup_align::AlignPartToSetup;
@@ -327,6 +326,7 @@ pub trait Command {
     fn undo_refusal(&self) -> Option<&'static str> {
         None
     }
+    fn settles_feeds(&self) -> bool { false } // else the history does it (`block_material`)
 }
 
 // Globally unique identities survive Undo/Redo but never a replacement edit or document.

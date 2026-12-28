@@ -33,7 +33,9 @@ fn blocks(materials: &[Option<WorkMaterial>]) -> Doc {
         d.setup(None);
         d.on(i + 1);
         d.stock();
-        d.material(i + 1, *m);
+        if m.is_some() {
+            d.material(i + 1, *m);
+        }
     }
     d
 }
@@ -114,7 +116,6 @@ fn a_typed_feed_that_equals_a_row_does_not_go_up() {
 fn brass_in_steel() -> Doc {
     let mut d = blocks(&[STEEL, BRASS, BRASS]);
     d.source(2, StockSource::FromPrevious);
-    d.source(3, StockSource::Own);
     d.on(3);
     d.face(3);
     assert_eq!(runs(&d, "Op3"), (4000.0, 240.0));
@@ -204,27 +205,50 @@ fn second_brass(document: Option<WorkMaterial>, first: Option<WorkMaterial>, sec
     d
 }
 
-/// Each other door that changes the material. The operation had brass at S4000 F240.
+/// One pick, both laws. The operation of the setup with the stock has the result that it had
+/// before this change: a seed goes to the row, also up, and a typed feed stays. The one of the
+/// setup that takes over the stock only goes down.
+#[test]
+fn a_pick_goes_up_for_its_own_stock_and_only_down_for_a_setup_that_takes_it_over() {
+    let mut d = blocks(&[STEEL, None]);
+    d.source(2, StockSource::FromPrevious);
+    for setup in 1..=2 {
+        d.on(setup);
+        d.face(setup);
+    }
+    assert_eq!((runs(&d, "Op1"), runs(&d, "Op2")), ((1500.0, 120.0), (1500.0, 120.0)));
+    d.material(1, BRASS);
+    assert_eq!((runs(&d, "Op1"), runs(&d, "Op2")), ((4000.0, 240.0), (4000.0, 120.0)));
+    for op in ["Op1", "Op2"] {
+        d.h.execute(&d.w, EditOperationParams::with_params_patch(&d.w, op, &json!({ "feed": 500.0 })).expect("typed"));
+    }
+    d.material(1, STEEL);
+    assert_eq!((runs(&d, "Op1"), runs(&d, "Op2")), ((1500.0, 500.0), (1500.0, 187.0)));
+}
+
+/// Each other door that changes the material. The operation had brass at S4000 F240. A pick for
+/// its own stock or for its document gives the F120 of the row, as before.
 #[test]
 fn each_door_lowers_the_feed_and_undo_gives_it_back() {
     type Door = fn(&mut Doc);
-    let doors: [(&str, &str, Doc, Door); 7] = [
-        ("the stock source", "Op2", second_brass(None, STEEL, BRASS), |d| d.source(2, StockSource::FromPrevious)),
-        ("a stock that is deleted", "Op2", second_brass(STEEL, BRASS, BRASS), |d| d.delete_stock(2)),
-        ("a pick for the stock", "Op2", second_brass(None, STEEL, BRASS), |d| d.h.execute(&d.w, SetStockMaterial::new(&d.w, STEEL).expect("steel"))),
-        ("a pick for the document", "Op2", second_brass(BRASS, None, None), |d| d.h.execute(&d.w, SetWorkMaterial::new(&d.w, STEEL).expect("steel"))),
-        ("the cut between is deleted", "Op3", third_takes([STEEL, BRASS], &[1, 2]), |d| d.h.execute(&d.w, DeleteOperation::new(&d.w, "Op2").expect("delete"))),
-        ("the cut between is off", "Op3", third_takes([STEEL, BRASS], &[1, 2]), |d| d.h.execute(&d.w, EditOperationParams::with_suppressed(&d.w, "Op2", true).expect("off"))),
-        ("a cut between is made", "Op3", third_takes([BRASS, STEEL], &[1]), |d| {
+    let doors: [(&str, &str, Doc, f64, Door); 8] = [
+        ("the stock source", "Op2", second_brass(None, STEEL, BRASS), 90.0, |d| d.source(2, StockSource::FromPrevious)),
+        ("a stock that is deleted", "Op2", second_brass(STEEL, BRASS, BRASS), 90.0, |d| d.delete_stock(2)),
+        ("a pick for the stock", "Op2", second_brass(None, STEEL, BRASS), 120.0, |d| d.h.execute(&d.w, SetStockMaterial::new(&d.w, STEEL).expect("steel"))),
+        ("a pick for the stock that it takes over", "Op3", third_takes([BRASS, None], &[1]), 90.0, |d| d.material(1, STEEL)),
+        ("a pick for the document", "Op2", second_brass(BRASS, None, None), 120.0, |d| d.h.execute(&d.w, SetWorkMaterial::new(&d.w, STEEL).expect("steel"))),
+        ("the cut between is deleted", "Op3", third_takes([STEEL, BRASS], &[1, 2]), 90.0, |d| d.h.execute(&d.w, DeleteOperation::new(&d.w, "Op2").expect("delete"))),
+        ("the cut between is off", "Op3", third_takes([STEEL, BRASS], &[1, 2]), 90.0, |d| d.h.execute(&d.w, EditOperationParams::with_suppressed(&d.w, "Op2", true).expect("off"))),
+        ("a cut between is made", "Op3", third_takes([BRASS, STEEL], &[1]), 90.0, |d| {
             d.h.execute(&d.w, ActivateSetup::new(&d.w, Some("Setup2")).expect("active"));
             d.face(2);
         }),
     ];
-    for (what, name, mut d, door) in doors {
+    for (what, name, mut d, feed, door) in doors {
         let before = op(&d, name);
         assert_eq!(runs(&d, name), (4000.0, 240.0), "{what}");
         door(&mut d);
-        assert_eq!(runs(&d, name), (1500.0, 90.0), "{what}");
+        assert_eq!(runs(&d, name), (1500.0, feed), "{what}");
         let after = op(&d, name);
         d.h.undo(&d.w);
         assert_eq!(op(&d, name), before, "{what}: undo");

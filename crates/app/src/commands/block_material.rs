@@ -7,7 +7,9 @@
 //! that somebody typed is never exceeded.
 //!
 //! The history asks this around each command ([`apply`]), whatever else that command does to the
-//! operation, in one undo step with it. An operation that comes from elsewhere (a paste, a move, a
+//! operation, in one undo step with it. The two picks of a material (`SetStockMaterial`,
+//! `SetWorkMaterial`) move the operations of the stock that they name by their own law, and ask
+//! [`lower`] for each other one ([`after_pick`]). An operation that comes from elsewhere (a paste, a move, a
 //! cut recipe) brings the speed at which it stood ([`Stood`]). The list of the doors is in
 //! `docs/decisions/9632-one-block-one-material.md`.
 //! Provenance: our own command law; F = fz z n of any machining handbook.
@@ -74,10 +76,20 @@ pub(crate) fn lower(was: &OpParams, now: &OpParams, tool: &Tool, (from, to): (St
     moved.then_some(next)
 }
 
-/// `feed` at `slower` times the speed, rounded down to 0.01 mm/min. Not under 1 mm/min: that
-/// posts as F0.
+/// The numbers of `op` after a pick that gives it another material. `named`: the pick is for the
+/// stock of its own setup, or for the document where that stock states none. Somebody chose the
+/// material for this operation then, so its seeds go to the row (`reseeded_params`).
+pub(crate) fn after_pick(op: &Operation, tool: &Tool, (from, to): (Option<WorkMaterial>, Option<WorkMaterial>), document: Option<WorkMaterial>, named: bool) -> Option<OpParams> {
+    if named {
+        return cutting_rows::reseeded_params(&op.params, tool, from, to, document);
+    }
+    lower(&op.params, &op.params, tool, (Stood::at(op, tool, from), Stood::at(op, tool, to)), document)
+}
+
+/// `feed` at `slower` times the speed, rounded down to 1 mm/min as a post writes it. Not under
+/// that: it posts as F0.
 fn share(feed: f64, slower: f64) -> f64 {
-    if slower < 1.0 { ((feed * slower * 100.0 + 1e-6).floor() / 100.0).max(feed.min(1.0)) } else { feed }
+    if slower < 1.0 { (feed * slower + 1e-6).floor().max(feed.min(1.0)) } else { feed }
 }
 
 /// The feeds (mm/min) and the steps that `p` states, by name. A 0 ("Auto") states nothing. Not
@@ -175,6 +187,10 @@ struct WithNumbers {
 
 /// Apply `command`; what is returned undoes and redoes it with the numbers of the operations.
 pub(super) fn apply(world: &World, command: impl Command + 'static) -> Box<dyn Command> {
+    if command.settles_feeds() {
+        command.apply(world);
+        return Box::new(command);
+    }
     let before = materials(world);
     command.apply(world);
     let mut changed: Vec<String> = materials(world)
@@ -233,6 +249,10 @@ impl Command for WithNumbers {
     fn invert(&self, world: &World) {
         self.land(world, false);
         self.command.invert(world);
+    }
+
+    fn settles_feeds(&self) -> bool {
+        true
     }
 
     fn undo_refusal(&self) -> Option<&'static str> {

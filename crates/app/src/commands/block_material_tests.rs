@@ -9,7 +9,7 @@ use serde_json::Value;
 fn feeds(v: &Value, at: &str, out: &mut Vec<(String, f64)>) {
     match v {
         Value::Object(map) => map.iter().for_each(|(k, v)| feeds(v, &format!("{at}.{k}"), out)),
-        Value::Number(n) if at.ends_with("feed") => out.extend(n.as_f64().map(|n| (at.to_owned(), n))),
+        Value::Number(n) if at.ends_with("feed") && !at.ends_with("infeed") => out.extend(n.as_f64().map(|n| (at.to_owned(), n))),
         _ => {}
     }
 }
@@ -43,7 +43,7 @@ fn each_feed_of_each_kind_goes_down_with_the_speed() {
         }
         let half = lower(&p, &p, &tool, (at(4000.0), at(2000.0)), None).unwrap_or_else(|| p.clone());
         for ((what, was), (_, now)) in written(&p).into_iter().zip(written(&half)).filter(|((_, was), _)| *was > 0.0) {
-            assert!((now - was * 0.5).abs() < 0.011, "{}: {what} from {was} to {now}", kind.label);
+            assert!(now == (was * 0.5).floor(), "{}: {what} from {was} to {now}", kind.label);
             checked += 1;
         }
         assert_eq!(lower(&p, &p, &tool, (at(2000.0), at(4000.0)), None), None, "{}: nothing goes up", kind.label);
@@ -52,7 +52,7 @@ fn each_feed_of_each_kind_goes_down_with_the_speed() {
 }
 
 #[test]
-fn a_feed_is_rounded_down_and_stays_over_zero() {
-    assert_eq!((share(100.0, 1.0 / 3.0), share(240.0, 0.375), share(300.0, 2.0)), (33.33, 90.0, 300.0));
+fn a_feed_is_a_whole_number_over_zero() {
+    assert_eq!((share(100.0, 1.0 / 3.0), share(240.0, 0.375), share(300.0, 2.0)), (33.0, 90.0, 300.0));
     assert_eq!((share(2.0, 0.1), share(0.4, 0.1)), (1.0, 0.4));
 }

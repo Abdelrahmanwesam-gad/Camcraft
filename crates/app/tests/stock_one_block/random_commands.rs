@@ -1,8 +1,9 @@
 //! #9632: random commands over three setups, two tools and three materials.
 //!
 //! The oracle, after each command, for the feed and the plunge feed of each operation:
-//! - no number is above the one that was typed;
-//! - a command that types nothing makes no number and no feed per tooth greater;
+//! - no number is above the one that was typed, or above the one of `main`;
+//! - a command that types nothing makes no number and no feed per tooth greater; a pick of the
+//!   material for the operation's own stock or document does as on `main`;
 //! - the feed per tooth is at most the one of `main` for the same commands, the one that the tool
 //!   states for the material of the block, or the one that the user typed. `main` reads the word
 //!   of the setup's own stock, else the document's, and moves a feed at a pick only.
@@ -115,12 +116,16 @@ fn sequence(seed: u64) -> usize {
         let some = before.keys().nth(dice.roll(before.len().max(1))).cloned();
         let m = materials[dice.roll(4)];
         let mut states = None;
+        // The operations of a pick for their own stock or document: it gives a seed the feed of
+        // its row, as on `main`.
+        let mut named: Vec<String> = Vec::new();
         let what = match (dice.roll(11), some) {
             (0 | 1, _) => {
                 d.on(i);
                 done += 1;
                 let Ok(pick) = SetStockMaterial::new(&d.w, m) else { continue };
                 main.pick(&d, |main| drop(main.own.insert(name(i), m)), Some(&name(i)));
+                named = before.iter().filter(|(_, op)| setup::stock_entity_name(&d.w, op.setup.as_deref()) == pick.stock_name()).map(|(n, _)| n.clone()).collect();
                 d.h.execute(&d.w, pick);
                 done += 1;
                 format!("{m:?} for the stock of Setup{i}")
@@ -128,6 +133,8 @@ fn sequence(seed: u64) -> usize {
             (2, _) => {
                 let Ok(pick) = SetWorkMaterial::new(&d.w, m) else { continue };
                 main.pick(&d, |main| main.document = m, None);
+                let own = |op: &Operation| setup::stock_entity(&d.w, op.setup.as_deref()).and_then(|e| stock_material::of_entity(&d.w, &e));
+                named = before.iter().filter(|(_, op)| own(op).is_none()).map(|(n, _)| n.clone()).collect();
                 d.h.execute(&d.w, pick);
                 done += 1;
                 format!("{m:?} for the document")
@@ -180,7 +187,8 @@ fn sequence(seed: u64) -> usize {
                 let stood = pair(&op.params);
                 places.place(&d.w, &key, &mut op, &mut notes).expect("place");
                 assert!(pair(&op.params).iter().zip(stood).all(|(now, was)| *now <= was), "seed {seed}: {said:?}");
-                d.h.execute(&d.w, PasteOperation::new(&d.w, &key, op, notes).expect("paste"));
+                let Ok(paste) = PasteOperation::new(&d.w, &key, op, notes) else { continue };
+                d.h.execute(&d.w, paste);
                 (made, done) = (made + 1, done + 1);
                 main.params.insert(key.clone(), params);
                 typed.insert(key.clone(), was);
@@ -219,10 +227,10 @@ fn sequence(seed: u64) -> usize {
             let on_main = cutting_rows::row_in(&t, main.reads(&setup)).expect("a row").rpm;
             for (at, now) in now.into_iter().enumerate() {
                 let tell = || format!("seed {seed}, {key} {}: F{now} at S{rpm} after {said:#?}", ["feed", "plunge"][at]);
-                assert!(typed[&key].number[at].is_none_or(|top| now <= top + TINY), "over the typed one: {}", tell());
+                assert!(typed[&key].number[at].is_none_or(|top| now <= top.max(pair(m)[at]) + TINY), "over the typed one: {}", tell());
                 let bound = (pair(m)[at] / on_main).max(typed[&key].turn[at]).max(if at == 0 { row.feed / row.rpm } else { 0.0 });
                 assert!(now / rpm <= bound + TINY, "over {bound}: {}", tell());
-                if let Some(was) = before.get(&key).filter(|_| states.as_ref() != Some(&key)) {
+                if let Some(was) = before.get(&key).filter(|_| states.as_ref() != Some(&key) && !named.contains(&key)) {
                     let was = pair(&was.params)[at];
                     assert!(now <= was + TINY && now / rpm <= was / ran[&key] + TINY, "from F{was} at S{}: {}", ran[&key], tell());
                     lowered += usize::from(now < was);

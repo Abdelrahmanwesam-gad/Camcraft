@@ -23,6 +23,9 @@ const BRASS: Option<WorkMaterial> = Some(WorkMaterial::Brass);
 /// general speed, with the start feed of a Face).
 const IN_STEEL: [&str; 3] = ["S1500", "F300.", "F120."];
 const GENERAL: [&str; 3] = ["S4000", "F300.", "F1200."];
+/// [`GENERAL`] after a command that gives it steel: F120 of the row, and the plunge feed that
+/// keeps its feed per tooth.
+const LOWERED: [&str; 3] = ["S1500", "F112.", "F120."];
 
 struct Doc {
     w: World,
@@ -104,17 +107,13 @@ impl Doc {
         stock_material::in_force(&self.w, Some(&name(setup)))
     }
 
-    /// The S and the F words of the program of `setup`, each one time, from a copy with
-    /// the operation of that setup alone.
+    /// The S and the F words of the program of `setup`, each one time.
     fn words(&self, setup: usize) -> Vec<String> {
         let mut d = Self::open(&project::save_text(&self.w).expect("save"));
         d.on(setup);
         for (op, _) in model::named_entities(&d.w).into_iter().filter(|(_, e)| model::is_operation(&d.w, e)) {
-            if op != format!("Op{setup}") {
-                d.h.execute(&d.w, DeleteOperation::new(&d.w, &op).expect("delete"));
-            }
+            d.h.execute(&d.w, GenerateOperation::new(&d.w, &op).expect("generate"));
         }
-        d.h.execute(&d.w, GenerateOperation::new(&d.w, &format!("Op{setup}")).expect("generate"));
         let text = posting::post_setup_unwritten(&d.w).expect("the post").program;
         let mut out: Vec<String> = Vec::new();
         for word in text.split_whitespace().filter(|w| w.starts_with(['S', 'F']) && w[1..].starts_with(|c: char| c.is_ascii_digit())) {
@@ -156,7 +155,7 @@ fn a_block_that_is_made_again_gives_its_material_to_each_setup_on_it() {
     d.stock();
     d.material(1, STEEL);
     for setup in 1..=3 {
-        assert_eq!((d.reads(setup), d.words(setup)), (STEEL, IN_STEEL.map(str::to_owned).to_vec()), "Setup{setup}");
+        assert_eq!((d.reads(setup), d.words(setup)), (STEEL, LOWERED.map(str::to_owned).to_vec()), "Setup{setup}");
     }
 }
 
@@ -182,19 +181,27 @@ fn a_setup_without_a_block_reads_the_stock_that_it_takes_over() {
 }
 
 /// Setup2 takes over the brass of Setup1 and goes back to its own steel. Its word was never
-/// touched, and the feed goes with the speed each time.
+/// touched. The feeds never go up on the way, and undo gives each of them back.
 #[test]
 fn a_setup_that_goes_back_to_its_own_stock_has_its_own_material() {
     let mut d = Doc::new(2);
     d.material(1, BRASS);
     d.material(2, STEEL);
-    for _ in 0..2 {
-        assert_eq!((d.reads(2), d.words(2)), (STEEL, IN_STEEL.map(str::to_owned).to_vec()));
-        d.source(2, StockSource::FromPrevious);
-        // The start feed was replaced by F120, and brass has no row, so F120 stays: as with a
-        // pick of brass.
-        assert_eq!((d.reads(2), d.words(2)), (BRASS, ["S4000", "F300.", "F120."].map(str::to_owned).to_vec()));
-        d.source(2, StockSource::Own);
+    let way = [
+        (StockSource::Own, STEEL, IN_STEEL),
+        (StockSource::FromPrevious, BRASS, ["S4000", "F300.", "F120."]),
+        // The feed per tooth that ran in brass: under the F120 of the row.
+        (StockSource::Own, STEEL, ["S1500", "F112.", "F45."]),
+    ];
+    for (i, (source, material, words)) in way.into_iter().enumerate() {
+        if i > 0 {
+            d.source(2, source);
+        }
+        assert_eq!((d.reads(2), d.words(2)), (material, words.map(str::to_owned).to_vec()));
+    }
+    for (_, material, words) in way.into_iter().rev().skip(1) {
+        d.h.undo(&d.w);
+        assert_eq!((d.reads(2), d.words(2)), (material, words.map(str::to_owned).to_vec()), "undo");
     }
 }
 
@@ -205,7 +212,7 @@ fn a_block_goes_through_delete_make_again_undo_save_and_open() {
     let mut d = Doc::with(2, STEEL, BRASS);
     d.source(2, StockSource::FromPrevious);
     let both = |d: &Doc| (d.words(1), d.words(2));
-    let (steel, brass) = (IN_STEEL.map(str::to_owned).to_vec(), GENERAL.map(str::to_owned).to_vec());
+    let (steel, brass) = (LOWERED.map(str::to_owned).to_vec(), GENERAL.map(str::to_owned).to_vec());
     let before = both(&d);
     assert_eq!((d.reads(1), d.reads(2)), (BRASS, BRASS));
     assert_eq!(before, (brass.clone(), brass));
