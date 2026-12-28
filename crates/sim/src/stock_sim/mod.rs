@@ -89,6 +89,7 @@ mod carry_memory;
 // #9319: a body that meets itself when it is moved is one part.
 pub mod carry_overlap;
 mod carry_profile;
+mod carry_round_cut;
 mod carry_capsule;
 // #874: the side-on quarter turns.
 mod carry_side;
@@ -256,6 +257,7 @@ pub use field_lathe::{LatheAxis, MERIDIAN_TOL};
 pub use lathe_plan::LathePlan;
 pub use rotary_slice::{rotary_pose_tol, simulate_rotary_slice};
 pub use field_rotary::{rotary_chords, rotary_chords_law, ChordLaw, RotaryChordStats, MAX_SUBCHORDS, ROTARY_COLUMN_REFUSAL};
+pub(crate) use gouge::dist_pt_tri;
 pub use gouge::dist_seg_tri;
 pub use kernel::{cells_across, measure, part_surface, StockError, StockReport};
 pub use preview::{preview, Preview, PreviewCamera};
