@@ -195,7 +195,8 @@ so the law reads them and refuses by name.
   part top - the entry substitute still feeds into metal at that point.
   The reword is deferred: the same advice text serves the MCP advice
   path and is pinned by its tests, and changing it ripples through
-  them. Recorded as a limitation, not fixed in this PR.
+  them. Recorded as a limitation, not fixed in this PR. The follow-up
+  issue for the text is #9646 (the SHOULD-FIX of review 6528573235).
 - Top of Part at the true part top on the holed block refuses the
   zigzag and the adaptive feeds (mkinney's section 3: the metal under
   the feeds is real - 81 and 671 of 2769 tool-disc columns measured -
