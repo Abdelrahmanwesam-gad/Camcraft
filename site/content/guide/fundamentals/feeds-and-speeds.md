@@ -81,8 +81,9 @@ On an operation's **Feeds** tab:
 - The **Cutting data** group holds the document's workpiece material, the
   tool's edge material (HSS or carbide) and flute count. With all three
   stated, **Suggested** shows a starting rpm and feed from
-  the formulas above. Nothing changes until you click **Apply
-  suggestion**, and the apply is one undoable step.
+  the formulas above. **Use suggestion** gives them to this operation only.
+  **Save in the tool** writes them in the tool, and the other operations of that
+  tool follow. Each click is one undo step.
 - `camcraft-tools speeds` refuses a tool diameter that is zero, negative,
   not finite or above 1000 mm, and a diameter so small that the spindle
   speed or the feed overflows. It prints no figure then. The refusal names

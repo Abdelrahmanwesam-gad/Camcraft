@@ -193,7 +193,7 @@ pub(crate) fn gives_more(world: &World, op: &Operation, cut: &Cut<'_>, u: Unit) 
     }
     // Only the material of the suggestion is needed here, so a change that is not made yet
     // reads it for the material that it brings.
-    let suggested = cut.material.and_then(|m| crate::cutting::suggest_for(world, op, cut.tool, m).ok());
+    let suggested = cut.material.and_then(|m| crate::cutting::suggest_for(world, op, cut.tool, m).ok()).map(|s| crate::cutting_hole::held_to_tool(world, op, cut.tool, s));
     let raises = suggested.is_some_and(|s| {
         slower.is_some_and(|now| s.feed >= now + 1.0) || faster.is_some() && op.spindle_rpm.is_some_and(|now| s.rpm >= now + 1.0)
     });

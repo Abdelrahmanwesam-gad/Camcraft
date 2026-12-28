@@ -230,6 +230,18 @@ pub fn suggest(world: &World, name: &str) -> Result<Suggestion, String> {
     suggest_for(world, &op, &tool, material)
 }
 
+/// [`suggest`] as operation `name` alone can run it (`cutting_hole::held_to_tool`): what "Use
+/// suggestion" states, and what the page shows.
+pub fn suggest_own(world: &World, name: &str) -> Result<Suggestion, String> {
+    let s = suggest(world, name)?;
+    let op = model::find_by_name(world, name).and_then(|e| model::operation_of(world, &e));
+    let tool = op.as_ref().and_then(|op| model::find_by_name(world, &op.tool)).and_then(|t| model::tool_of(world, &t));
+    Ok(match op.zip(tool) {
+        Some((op, tool)) => crate::cutting_hole::held_to_tool(world, &op, &tool, s),
+        None => s,
+    })
+}
+
 /// [`suggest`] for `op` as it is given, with `tool` in `material`.
 pub(crate) fn suggest_for(world: &World, op: &crate::schema::Operation, tool: &Tool, material: WorkMaterial) -> Result<Suggestion, String> {
     if crate::cutting_turn::css_op(&op.params) {
