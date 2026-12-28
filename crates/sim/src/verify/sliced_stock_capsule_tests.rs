@@ -119,3 +119,59 @@ fn hop_over_corner_in_channel_or_under_drill_point_stays_clear() {
     let m_drill = Move::new(MoveKind::Rapid, Point3::new(-80.0, y_drill, corner.z - 2.0), Point3::new(80.0, y_drill, corner.z - 2.0), None);
     assert_eq!(judged(vec![m_drill], &block, &outline, top, 20.0, Some(drill_cutter(20.0))), vec![], "20 mm drill point clears corner");
 }
+
+/// Inside the 2D sliced outline, a hair-thin chordal seam (~0.005 mm gap between
+/// two parallel cuts) is acquitted by `rapids_capsule`'s slack and must not be
+/// re-convicted by `SlicedStock::uncut_in_capsule`.
+#[test]
+fn chordal_seam_inside_outline_stays_clear_while_corner_outside_is_held() {
+    let block = leaning_turned_cube();
+    let (corner, top) = corner_and_top(&block);
+    let outline = inner_outline(corner);
+    let z = -10.0;
+    // Two 6 mm (r = 3.0) cuts along X at Y = -2.8125 and Y = +3.1925 leave a
+    // 0.005 mm seam at Y = 0.19 (halfway between the center and ring 1 at d/8)
+    // inside `outline`, acquitted by `rapids_capsule`'s `gouge_tol = 0.01` slack.
+    let cut_a = Move::new(MoveKind::Feed, Point3::new(-9.0, -2.8125, z), Point3::new(9.0, -2.8125, z), Some(500.0));
+    let cut_b = Move::new(MoveKind::Feed, Point3::new(-9.0, 3.1925, z), Point3::new(9.0, 3.1925, z), Some(500.0));
+    // A rapid along Y = 0 inside the cleared pocket stays wholly inside `outline`.
+    let rapid = Move::new(MoveKind::Rapid, Point3::new(-6.0, 0.0, z), Point3::new(6.0, 0.0, z), None);
+    assert_eq!(judged(vec![cut_a, cut_b, rapid], &block, &outline, top, 6.0, None), vec![], "seam inside outline stays clear");
+
+    // The same fixture still holds a sharp corner outside `outline`.
+    let y_corner = corner.y + 3.0 - 0.05;
+    let m_hit = Move::new(MoveKind::Rapid, Point3::new(-80.0 + 2.41, y_corner, corner.z - 20.0), Point3::new(80.0 + 2.41, y_corner, corner.z - 20.0), None);
+    assert_eq!(
+        judged(vec![m_hit], &block, &outline, top, 6.0, None),
+        vec![Warning::RapidInStock { at: 0 }],
+        "corner outside outline still held"
+    );
+}
+
+/// A vertical rapid down (`a == b`, finite `below`) catches a sharp corner
+/// sitting halfway between two rim samples of a 50 mm tool, and stays clear
+/// when its Z span stops above the corner or stays below the overhang.
+#[test]
+fn vertical_rapid_down_catches_corner_between_rim_samples_and_clears_above_or_below() {
+    let block = leaning_turned_cube();
+    let (corner, top) = corner_and_top(&block);
+    let outline = inner_outline(corner);
+    // Halfway between rim sample 12 (270 deg) and 13 (292.5 deg) of a 50 mm tool:
+    // chord bulge is 0.48 mm > 0.2 mm incursion, so `samples(a)` alone misses it.
+    let (s, c) = 11.25_f64.to_radians().sin_cos();
+    let reach = 25.0 - 0.2;
+    let (x, y) = (corner.x - reach * s, corner.y + reach * c);
+
+    let hit = Move::new(MoveKind::Rapid, Point3::new(x, y, 100.0), Point3::new(x, y, corner.z - 20.0), None);
+    assert_eq!(
+        judged(vec![hit], &block, &outline, top, 50.0, None),
+        vec![Warning::RapidInStock { at: 0 }],
+        "vertical rapid down through corner between rim samples"
+    );
+
+    let above = Move::new(MoveKind::Rapid, Point3::new(x, y, 100.0), Point3::new(x, y, corner.z + 2.0), None);
+    assert_eq!(judged(vec![above], &block, &outline, top, 50.0, None), vec![], "stops above corner");
+
+    let under = Move::new(MoveKind::Rapid, Point3::new(x, y, corner.z - 5.0), Point3::new(x, y, corner.z - 20.0), None);
+    assert_eq!(judged(vec![under], &block, &outline, top, 50.0, None), vec![], "starts below overhang");
+}

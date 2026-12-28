@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use super::super::laws::dist2_seg;
 use super::super::probe::Cutter;
 use super::super::rapids_capsule::{
-    IslandView, STOP_EVERY, along_cut, clear_of_island, highest, max_squares, piece_near,
+    IslandView, STOP_EVERY, Wall, along_cut, clear_of_island, highest, max_squares, piece_near, walls_near,
 };
 use super::super::rest::Rest;
 use super::super::stock_top::{dist2_seg_tri, dist2_tri};
@@ -87,14 +87,13 @@ impl SlicedStock<'_> {
             return false;
         }
 
-        // Fast path: test each clipped triangle's centroid directly. A sharp
-        // corner poking into the capsule has its centroid strictly inside the
-        // solid, catching sub-grid slivers on the first probe.
+        // Fast path: test each clipped triangle's centroid directly (only
+        // outside the sliced outline; `rapids_capsule` already decided inside).
         let d2_max = d * d;
         for tri in &tris {
             let c = Point2::new((tri.a.x + tri.b.x + tri.c.x) / 3.0, (tri.a.y + tri.b.y + tri.c.y) / 3.0);
             let d2 = dist2_seg(c, a, b);
-            if d2 <= d2_max {
+            if d2 <= d2_max && !rest.in_stock(c) {
                 let tip = low + cutter.lift_at(d2.sqrt());
                 let top = rest.surface_before(c, i).min(below);
                 if rest.law_failed() {
@@ -140,18 +139,25 @@ impl SlicedStock<'_> {
             })
             .collect();
 
-        let min_half = (cx.gouge_tol * 0.25).clamp(MIN_HALF, 0.005).min(d * 0.25).max(MIN_HALF * 0.5);
+        let tol = if cx.gouge_tol.is_finite() { cx.gouge_tol.max(0.0) } else { 0.0 };
+        let min_half = (tol * 0.25).clamp(MIN_HALF, 0.005).min(d * 0.25).max(MIN_HALF * 0.5);
         let root_half = 0.5 * (x1 - x0).max(y1 - y0).max(min_half * 2.0);
         let root_cx = 0.5 * (x0 + x1);
         let root_cy = 0.5 * (y0 + y1);
         let cap_box = (Point2::new(x0, y0), Point2::new(x1, y1));
         let mut islands: HashMap<u64, Option<IslandView>> = HashMap::new();
         let all_tris: Vec<usize> = (0..tris.len()).collect();
-        let mut stack = vec![(root_cx, root_cy, root_half, local, all_tris)];
+        let mut all_walls: Vec<Wall> = Vec::new();
+        for lp in cx.stock.unwrap_or(cx.region).loops() {
+            let pts = lp.points();
+            all_walls.extend(pts.iter().copied().zip(pts.iter().copied().cycle().skip(1)));
+        }
+        let root_walls = walls_near(&all_walls, Point2::new(root_cx, root_cy), root_half * std::f64::consts::SQRT_2);
+        let mut stack = vec![(root_cx, root_cy, root_half, local, all_tris, root_walls)];
 
         let limit = max_squares((b.x - a.x).hypot(b.y - a.y));
         let mut squares = 0_usize;
-        while let Some((px, py, half, chords, cell_tris)) = stack.pop() {
+        while let Some((px, py, half, chords, cell_tris, walls)) = stack.pop() {
             if squares.is_multiple_of(STOP_EVERY) && crate::stop::requested() {
                 return false;
             }
@@ -164,6 +170,12 @@ impl SlicedStock<'_> {
             let d2_seg = dist2_seg(p, a, b);
             let reach_cap = d + hd;
             if d2_seg > reach_cap * reach_cap {
+                continue;
+            }
+            // A square wholly inside the 2D sliced outline was already decided
+            // by `rapids` and `rapids_capsule`.
+            let in_stock = rest.in_stock(p);
+            if in_stock && walls.is_empty() {
                 continue;
             }
             let d_seg = d2_seg.sqrt();
@@ -185,7 +197,7 @@ impl SlicedStock<'_> {
                 continue;
             }
 
-            if d_seg <= d {
+            if d_seg <= d && !in_stock {
                 let tip = low + cutter.lift_at(d_seg);
                 let top = rest.surface_before(p, i).min(below);
                 if rest.law_failed() {
@@ -221,7 +233,8 @@ impl SlicedStock<'_> {
                     .copied()
                     .filter(|&k| cuts.get(k).is_some_and(|c| dist2_seg(q, c.0, c.1) <= child_reach2))
                     .collect();
-                stack.push((cx_q, cy_q, child_half, child_chords, near_tris.clone()));
+                let child_walls = walls_near(&walls, q, child_half * std::f64::consts::SQRT_2);
+                stack.push((cx_q, cy_q, child_half, child_chords, near_tris.clone(), child_walls));
             }
         }
         false

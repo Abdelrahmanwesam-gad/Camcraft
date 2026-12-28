@@ -230,7 +230,7 @@ pub(super) fn uncut_in_capsule(
 }
 
 /// One edge of the stock outline.
-type Wall = (Point2, Point2);
+pub(super) type Wall = (Point2, Point2);
 
 /// The edges of `stock` that come into the disc of radius `reach` about `c`,
 /// or `None` where the whole capsule of radius `d` along `a -> b` is in air:
@@ -249,7 +249,7 @@ fn stock_walls(stock: &Region, a: Point2, b: Point2, d: f64, c: Point2, reach: f
 }
 
 /// The edges of `walls` that come into the disc of radius `reach` about `c`.
-fn walls_near(walls: &[Wall], c: Point2, reach: f64) -> Vec<Wall> {
+pub(super) fn walls_near(walls: &[Wall], c: Point2, reach: f64) -> Vec<Wall> {
     let reach = reach + 1e-9;
     walls.iter().copied().filter(|&(p, q)| dist2_seg(c, p, q) <= reach * reach).collect()
 }
