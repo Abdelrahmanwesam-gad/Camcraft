@@ -48,6 +48,70 @@ fn a_face_that_round_passes_cut_level_needs_few_reads() {
     }
 }
 
+/// Far from the origin two numbers beside each other are further apart than the closest read:
+/// 0.0001 mm at 1e12 mm and 0.1 mm at 1e15 mm. Each search still ends, and the side still
+/// holds the metal. The offset is along the outward direction, along the side, and on both.
+#[test]
+fn a_side_far_from_the_origin_is_found_and_holds_the_metal() {
+    let mut far = 0;
+    for ball in [false, true] {
+        for offset in [1e6, 1e9, 1e12, 1e13, 1e14, 1e15] {
+            for (dx, dy) in [(0.0, offset), (offset, 0.0), (offset, -offset)] {
+                let block = Dexel::block(-12.0, -12.0, 12.0, 12.0, 9.0, 0.75).expect("block");
+                let mut stock = CarriedStock::Column(Body::on_floor(block, 0.0));
+                let moves: Vec<Move> = (-3..=3).map(|i| 6.0 * f64::from(i)).map(|x| Move::new(MoveKind::Feed, Point3::new(x, -30.0, FLOOR), Point3::new(x, 30.0, FLOOR), Some(600.0))).collect();
+                stock.simulate(&[SimOp { moves: &moves, radius: 6.0, ball, cone: None, corner: None }]).expect("cuts");
+                let Ok(turn) = CarryTurn::from_matrix(X_M90, [dx, dy, 0.0]) else { continue };
+                // A carry that refuses such numbers is an answer too.
+                let Ok(body) = stock.carry_through(&turn).and_then(CarriedStock::into_body) else { continue };
+                let Some((lo, hi)) = body.side_reach() else { continue };
+                far += usize::from(offset >= 1e12);
+                // The cusps of the ball stand 6 - sqrt(27) = 0.804 mm over the floor.
+                let top = FLOOR + if ball { 6.0 - 27f64.sqrt() } else { 0.0 };
+                // Some steps of the numbers there.
+                let step = 4.0 * offset * f64::EPSILON + 1e-6;
+                let what = format!("ball {ball}, ({dx}, {dy}): {lo:?} to {hi:?}");
+                assert!(hi.y - dy >= top - step && lo.y - dy <= step, "short, {what}");
+                assert!(lo.x - dx <= -12.0 + step && hi.x - dx >= 12.0 - step, "short along the side, {what}");
+                assert!(hi.y - dy <= 9.0 + step, "past the uncut stock, {what}");
+            }
+        }
+    }
+    assert!(far > 0, "no body far from the origin was read");
+}
+
+/// Ball grooves along Y, 6 mm apart, seen from their side: a line along them has metal where
+/// the circles of the ball leave it, and nowhere else. The exact read spends its budget on some
+/// of the lines beside a groove. The coarse read settles each one, and it loses no metal.
+#[test]
+fn a_line_that_the_exact_read_refuses_is_read_coarsely() {
+    let (tip, r) = (4.0, 6.0);
+    let block = Dexel::block(-12.0, -20.0, 12.0, 20.0, 9.0, 0.75).expect("block");
+    let mut stock = CarriedStock::Column(Body::on_floor(block, 0.0));
+    let at = |i: i32| -17.375 + 6.0 * f64::from(i);
+    let moves: Vec<Move> = (0..7).map(|i| Move::new(MoveKind::Feed, Point3::new(at(i), -35.0, tip), Point3::new(at(i), 35.0, tip), Some(600.0))).collect();
+    stock.simulate(&[SimOp { moves: &moves, radius: r, ball: true, cone: None, corner: None }]).expect("cuts");
+    let turn = CarryTurn::from_matrix(X_M90, [0.0; 3]).expect("on its edge");
+    let body = stock.carry_through(&turn).expect("turned").into_body().expect("body");
+    let top = |x: f64| (0..7).map(|i| r * r - (x - at(i)).powi(2)).filter(|d| *d > 0.0).map(|d| tip + r - d.sqrt()).fold(9.0, f64::min);
+    // Lines over the whole section. The edge itself is no question there: a read ends less
+    // than 0.01 mm past the metal.
+    let spread = (0..=110).flat_map(|i| (0..=100).map(move |j| (-11.93 + 0.217 * f64::from(i), 3.013 + 0.0597 * f64::from(j))));
+    // Lines 0.0002 mm beside a groove: in the metal, and in the air that the next groove made.
+    let beside = (0..7).flat_map(|i| (-29..=29).map(move |j| (i, 0.2 * f64::from(j)))).map(|(i, dx)| (at(i) + dx, tip + r - ((r + 0.0002).powi(2) - dx * dx).sqrt()));
+    let (mut air, mut metal) = (0, 0);
+    for (x, y) in spread.filter(|(x, y)| (y - top(*x)).abs() >= 0.01).chain(beside).filter(|(x, y)| x.abs() < 11.99 && *y < 8.99) {
+        let read = body.coarse_spans_at(x, y).expect("each line is settled");
+        let long: f64 = read.iter().map(|(lo, hi)| hi - lo).sum();
+        let stands = y < top(x);
+        assert!((long - if stands { 40.0 } else { 0.0 }).abs() < 0.01, "({x}, {y}), top {}: {read:?}", top(x));
+        if body.continuous_spans_at(x, y).is_err() {
+            *if stands { &mut metal } else { &mut air } += 1;
+        }
+    }
+    assert!(air > 10 && metal > 10, "lines that the exact read refuses: {air} in air, {metal} in metal");
+}
+
 /// Round passes that also go up and down leave ridges over all of the face, and a ray beside
 /// them is slow: the reads come to their limit. What is open then counts as metal up to the
 /// limit of the cuts, so the side holds the ridges and does not go to the uncut stock.

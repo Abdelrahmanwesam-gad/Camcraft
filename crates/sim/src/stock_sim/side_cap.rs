@@ -288,7 +288,8 @@ impl Caps {
                 most = f64::INFINITY;
                 break;
             }
-            if cap - real <= NEAR || ray.1 - ray.0 <= shortest {
+            // Or no number stands between the two ends: no smaller cell exists.
+            if cap - real <= NEAR || ray.1 - ray.0 <= shortest || super::side_reach::middle(ray.0, ray.1).is_none() {
                 most = most.max(cap);
                 continue;
             }

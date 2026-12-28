@@ -44,6 +44,29 @@ fn the_heights_in_the_box_follow_the_turn() {
     assert!((from + 10.0).abs() < 1e-5 && to.abs() < 1e-5, "{from} {to}");
 }
 
+/// #9392: a line 0.0002 mm beside a ball groove spends the budget of the exact read. In the
+/// air of the next groove it is no metal, and in the metal under the groove it still is.
+#[test]
+fn a_line_that_spends_its_budget_is_metal_only_where_metal_stands() {
+    use crate::cl::{Move, MoveKind};
+    use crate::stock_sim::{CarriedStock, Dexel, SimOp};
+    let (tip, r) = (4.0, 6.0);
+    let mut stock = CarriedStock::Column(Body::on_floor(Dexel::block(-12.0, -20.0, 12.0, 20.0, 9.0, 0.75).expect("grid"), 0.0));
+    let moves = [0.0, 6.0].map(|x| Move::new(MoveKind::Feed, Point3::new(x, -35.0, tip), Point3::new(x, 35.0, tip), Some(600.0)));
+    stock.simulate(&[SimOp { moves: &moves, radius: r, ball: true, cone: None, corner: None }]).expect("cuts");
+    let turn = CarryTurn::from_matrix([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]], [0.0; 3]).expect("on its edge");
+    let body = Arc::new(stock.carry_through(&turn).expect("turned").into_body().expect("body"));
+    let record = Record { common: body.clone(), copies: Vec::new(), to_here: Vec::new() };
+    let beside = |dx: f64| Point3::new(dx, tip + r - ((r + 0.0002).powi(2) - dx * dx).sqrt(), 55.0);
+    let (air, metal) = (beside(5.0), beside(1.0));
+    for p in [air, metal] {
+        assert!(body.continuous_spans_at(p.x, p.y).is_err(), "the exact read must refuse {p:?}");
+    }
+    assert_eq!(record.standing(air), None);
+    let (lo, hi) = record.standing(metal).expect("metal");
+    assert!((lo + 20.0).abs() < 1e-6 && (hi - 20.0).abs() < 1e-6, "{lo} {hi}");
+}
+
 #[test]
 fn a_turn_is_taken_back() {
     let turn = crate::stock_sim::TiltTurn::from_matrix([[0.8, -0.6, 0.0], [0.6, 0.8, 0.0], [0.0, 0.0, 1.0]], [3.0, -2.0, 7.0]).map(CarryTurn::Tilted).expect("turn");

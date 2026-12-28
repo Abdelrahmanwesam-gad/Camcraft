@@ -52,6 +52,14 @@ const SHORT: f64 = 0.4 * Body::FILM;
 /// A read stays this far inside the blank, mm.
 const INSIDE: f64 = 2e-6;
 
+/// The middle of two places; `None` where no number stands between them. Far from the origin
+/// two numbers beside each other are further apart than the closest read (0.0001 mm at
+/// 1e12 mm), and a search that halves would not end.
+pub(super) fn middle(from: f64, to: f64) -> Option<f64> {
+    let mid = 0.5 * (from + to);
+    (mid > from && mid < to).then_some(mid)
+}
+
 /// One side of the blank. All distances are along the outward direction.
 pub(super) struct Side<'a> {
     pub(super) history: &'a History,
@@ -135,7 +143,7 @@ impl Side<'_> {
     /// The first air past the metal, between `metal` and `air`, to `close`.
     pub(super) fn between(&self, at: f64, (mut metal, mut air): (f64, f64), close: f64) -> f64 {
         while air - metal > close {
-            let mid = 0.5 * (air + metal);
+            let Some(mid) = middle(metal, air) else { break };
             if self.has(at, mid) { metal = mid } else { air = mid }
         }
         air
@@ -148,6 +156,10 @@ impl Side<'_> {
         let (mut below, mut above) = (((metal - self.low) / self.step).floor(), ((air - self.low) / self.step).ceil());
         while above - below > 1.0 {
             let mid = (0.5 * (below + above)).floor();
+            if mid <= below || mid >= above {
+                // Steps that no number can count: the read ends at the air.
+                return place(above).max(air).min(self.rim);
+            }
             let stands = place(mid) <= metal || place(mid) < air && self.has(at, place(mid));
             if stands { below = mid } else { above = mid }
         }
@@ -182,6 +194,17 @@ impl Side<'_> {
 }
 
 impl Body {
+    /// The metal on the line at (`x`, `y`), for a line whose exact read is refused
+    /// ([`Body::continuous_spans_at`]). It holds all the metal: a piece that it cannot
+    /// settle stays in it.
+    ///
+    /// # Errors
+    /// No exact record of the cuts, or a ray that spends its budget here too.
+    pub fn coarse_spans_at(&self, x: f64, y: f64) -> Result<Vec<(f64, f64)>, String> {
+        let history = self.dex.history.as_ref().filter(|h| h.record).ok_or("no exact record of the cuts")?;
+        history.coarse_spans(x, y, SHORT, &Cell::new(0))
+    }
+
     /// The box that holds the metal in X and Y, also where it stands between two grid
     /// lines, for a body that keeps the exact record of its cuts. `None` for each
     /// other body, and where only films stand. The heights are those of the columns.

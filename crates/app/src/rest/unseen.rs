@@ -124,7 +124,10 @@ impl Record {
             if !body.has_continuous_history() {
                 return Some((p.z, p.z));
             }
-            let Ok(spans) = body.continuous_spans_at(p.x, p.y) else { return Some((p.z, p.z)) };
+            // An exact ray along a groove that it comes near to can spend its budget in the air
+            // beside it. The coarse read settles that ray. It holds all the metal, and what it
+            // leaves open is metal too (#9392).
+            let Ok(spans) = body.continuous_spans_at(p.x, p.y).or_else(|_| body.coarse_spans_at(p.x, p.y)) else { return Some((p.z, p.z)) };
             let mut thick = spans.into_iter().filter(|(lo, hi)| hi - lo > SAME);
             let first = thick.next()?;
             Some((first.0, thick.next_back().unwrap_or(first).1))

@@ -53,6 +53,16 @@ a cusp, a ridge or a slope can stand between two lines, so the box still ended u
   distance to it is convex along the ray, so three values bound it from below. What is
   not proven to be cut stays metal. The exact reads (`RAY_EPS`) do not change. The same
   bodies now take 17 and 71 milliseconds.
+- The read of the metal that no column shows (#9406) asks single lines of the same record.
+  An exact line that misses a groove by less than 0.001 mm can spend its budget, also in
+  the air that the next groove made. It counted as metal, and a clear rapid 1.9 mm from
+  there was refused. Such a line is now read again with the coarse read
+  (`Body::coarse_spans_at`). That read removes only what a cut surely took, so it holds all
+  the metal: a line is air only where nothing at all is left of it. A line that both reads
+  refuse still counts as metal.
+- Each search that halves an interval ends where no number stands between its two ends, on
+  the outer side (review of #9408). Two numbers at 1e12 mm are 0.0001 mm apart: a search to
+  0.000001 mm did not end there.
 - Without a record of the cuts, the side moves by half a cell, as before.
 
 **What was dropped.**

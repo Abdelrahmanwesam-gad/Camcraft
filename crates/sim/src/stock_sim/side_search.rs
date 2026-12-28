@@ -5,7 +5,7 @@
 //! 1972; Shubert, 1972).
 
 use super::carry::Body;
-use super::side_reach::Side;
+use super::side_reach::{Side, middle};
 
 /// The places of the reads in each cell. No pitch down to a quarter of a cell has
 /// the same height at the three.
@@ -200,7 +200,11 @@ impl Side<'_> {
                     closer.push(g);
                     continue;
                 }
-                let mid = 0.5 * (g.at.0 + g.at.1);
+                let Some(mid) = middle(g.at.0, g.at.1) else {
+                    // No place for a closer read: all that can stand there counts.
+                    left = left.max(g.most());
+                    continue;
+                };
                 if g.blind || self.spent() {
                     // No more reads: the cuts alone can still give a closer limit.
                     let most = g.most();
