@@ -14,9 +14,10 @@
 //! - **A command of the user that moves, changes or imports over a thing takes its mark
 //!   away in the same step** ([`Marks::ended_by`]), so only an undo brings it back: the old
 //!   number, typed again, does not.
-//! - **Each input of a placement is in it**: the place, the sizes and the very mesh of
-//!   the vise and of each thing between its jaws, and the surface of the stock. Not in it:
-//!   names, the setup, and the words of the user on a seat.
+//! - **Each input of a placement is in it**: the place and the very mesh of the vise and
+//!   of each thing between its jaws, and the surface of the stock. Not in it: names, sizes
+//!   (the mesh is made from them, and [`is_generated`] asks for that), the setup, and the
+//!   words of the user on a seat.
 //! - An older build ignores the mark, and a project from before has none.
 //!
 //! Provenance: our own design; the sum is FNV-1a (Fowler, Noll, Vo; public domain).
@@ -65,13 +66,12 @@ pub struct Stood {
 
 impl Stood {
     /// The built-in vise `name` as it stands now. `None`: it is no built-in vise, an import
-    /// put another shape in its place, it is tilted, it stands on the grid of a plate, or
-    /// its stock is not known.
+    /// put another shape in its place, it is tilted, or its stock is not known.
     fn now(world: &World, name: &str) -> Option<Self> {
         let e = model::find_by_name(world, name)?;
         let def = fixture::def_of(world, &e)?;
         let at = model::transform_of(world, &e).unwrap_or_default();
-        if def.plate.mount.is_some() || def.vise.is_none() || Plan::of(&at).is_none() || !is_generated(world, &e) {
+        if def.vise.is_none() || Plan::of(&at).is_none() || !is_generated(world, &e) {
             return None;
         }
         let mut steel: Vec<Vec<f64>> = between(world, name).into_iter().map(|(_, e)| numbers(world, &e)).collect::<Option<_>>()?;
@@ -201,12 +201,10 @@ impl Marks {
     }
 }
 
-/// The place of a fixture, and the sum of its sizes and of its mesh.
+/// The place of a fixture, and the sum of its mesh.
 fn numbers(world: &World, e: &Entity) -> Option<Vec<f64>> {
-    let def = fixture::def_of(world, e)?;
     let at = model::transform_of(world, e).unwrap_or_default();
     let mut sum = Sum::default();
-    sum.bytes(format!("{:?} {:?} {:?} {:?}", def.vise, def.accessory, def.mod_jaw, def.profile).as_bytes());
     sum.facets(&model::facets_of(world, e)?);
     let mut out = vec![at.pos.x, at.pos.y, at.pos.z];
     out.extend(at.rot);

@@ -7,6 +7,9 @@ use super::*;
 use crate::commands::{ActivateSetup, Command, DeleteEntity, DuplicateModel, InsertFixture};
 use crate::fixture_library::{DatumChoice, entry_from_model};
 
+#[path = "vise_guards_tests.rs"]
+mod guards;
+
 /// A stock 100 x 60 x 50 at Z 0. The jaws of the vise are 40 high: on its floor the top of
 /// the stock stands 10 over them.
 fn high(j: &mut Job) {

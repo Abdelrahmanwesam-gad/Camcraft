@@ -32,7 +32,7 @@
   new stock. A document that names no setup does the same.
 - **Who placed it is on record.** Each placement by the program (the fit of a new vise, "Put the part in the vise",
   parallels under the stock, a turn, a follow) writes on the vise what stands then (`fitted` in the file,
-  `vise_print::Fit::Vise`): a number for this vise, the place, the sizes and the very mesh of the vise and of what is
+  `vise_print::Fit::Vise`): a number for this vise, the place and the very mesh of the vise and of what is
   between its jaws, and the surface of the stock. A typed opening or place, a turn of the vise, a locate, an import over
   it, and a move or a deletion of the steel in it end that placement in the same step, so a number that is typed back
   does not bring the following back. An undo does, and so does a new placement by the program. The numbers are compared

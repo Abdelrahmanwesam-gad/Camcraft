@@ -127,7 +127,9 @@ fn an_undo_gives_the_same_pair_back() {
     j.raise(&v, 5.0);
     j.raise(&v, 6.0);
     let was = j.file();
-    j.raise(&v, 30.0 - listed("125 mm").jaw_height);
+    let bars = j.bars();
+    let moved = j.raise(&v, 30.0 - listed("125 mm").jaw_height);
+    assert_eq!(moved, [bars[0].clone(), v.clone()], "the line of the step names the pair that goes");
     assert!(j.bars().is_empty() && j.h.undo(&j.w));
     assert_eq!(j.file(), was);
 }
