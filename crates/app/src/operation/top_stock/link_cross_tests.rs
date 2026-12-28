@@ -8,6 +8,8 @@ use crate::cl::PathBuilder;
 use crate::geometry::Point3;
 
 const CARRIED: f64 = 20.0;
+/// A flat end mill, and no program ahead.
+const FLAT: (Option<f64>, Option<&Dexel>) = (Some(0.0), None);
 
 /// A dive on Y 0: X, the Z it starts at, the Z it ends at.
 type Dive = (f64, f64, f64);
@@ -37,7 +39,7 @@ fn takes_before_under(block: f64, raised: &[Dive], before: Option<&[Dive]>) -> b
     let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, CARRIED)).facets.to_vec();
     let ls = LevelStock { upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true, top: Some(CARRIED), tool_r: 3.0, doubt: None };
     let (path, old) = ls
-        .planned_over((CARRIED, block), |old| match (old, before) {
+        .planned_over((CARRIED, block), FLAT, |old| match (old, before) {
             (false, _) => Ok(dives(raised)),
             (true, Some(before)) => Ok(dives(before)),
             (true, None) => Err("refused"),
@@ -99,7 +101,7 @@ fn rapid_down(x: f64, z: f64) -> Toolpath {
 fn a_rapid_down_an_uncut_column_at_a_new_place_keeps_the_plan_of_before() {
     let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, CARRIED)).facets.to_vec();
     let ls = LevelStock { upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true, top: Some(CARRIED), tool_r: 3.0, doubt: None };
-    let old = |x: f64, z: f64| ls.planned_over((CARRIED, CARRIED), |old| Ok::<_, ()>(if old { rapid_down(-40.0, 14.0) } else { rapid_down(x, z) })).expect("a plan").1;
+    let old = |x: f64, z: f64| ls.planned_over((CARRIED, CARRIED), FLAT, |old| Ok::<_, ()>(if old { rapid_down(-40.0, 14.0) } else { rapid_down(x, z) })).expect("a plan").1;
     assert!(old(5.0, 14.0), "a place where the plan of before has no rapid");
     assert!(old(8.0, 13.5), "lower than the rapid of before at that place");
     assert!(!old(8.0, 14.0), "where a rapid of before ends that low");
@@ -130,7 +132,7 @@ fn a_dive_down_a_cut_core_with_a_standing_rim_is_compared_too() {
     let last = dive_beside_a_cut(21.0);
     let done = last.moves.get(..last.moves.len() - 1).unwrap_or_default();
     assert!(!camcraft_motion::plunge_law::into_solid_at(done, Point2::new(0.0, 0.0), 13.0, CARRIED, 3.0), "the core of the column is cut");
-    let taken = |raised: f64, before: f64| ls.planned_over((CARRIED, CARRIED), |old| Ok::<_, ()>(dive_beside_a_cut(if old { before } else { raised }))).expect("a plan").1;
+    let taken = |raised: f64, before: f64| ls.planned_over((CARRIED, CARRIED), FLAT, |old| Ok::<_, ()>(dive_beside_a_cut(if old { before } else { raised }))).expect("a plan").1;
     assert!(taken(21.0, 14.0), "7 mm of rim from over the stock, 1 mm from the retract plane");
     assert!(!taken(14.0, 14.0), "the same feed");
 }
@@ -175,7 +177,7 @@ fn a_link_that_is_lower_than_the_link_of_before_keeps_the_plan_of_before() {
         b.finish()
     };
     let plans = |raised: (f64, f64), before: (f64, f64)| {
-        ls.planned_over((CARRIED, CARRIED), |old| Ok::<_, ()>(link(if old { before } else { raised }))).expect("a plan").1
+        ls.planned_over((CARRIED, CARRIED), FLAT, |old| Ok::<_, ()>(link(if old { before } else { raised }))).expect("a plan").1
     };
     let taken = |raised: f64, before: f64| plans((-10.0, raised), (-10.0, before));
     assert!(taken(20.7, 21.02), "0.32 mm lower than the lifted link");
@@ -201,9 +203,9 @@ fn an_asked_plunge_of_a_centre_cutting_tool_is_compared_too() {
 fn a_refused_plan_over_the_stock_gives_the_plan_of_before_or_its_refusal() {
     let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, CARRIED)).facets.to_vec();
     let ls = LevelStock { upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true, top: Some(CARRIED), tool_r: 3.0, doubt: None };
-    let made = ls.planned_over((CARRIED, CARRIED), |old| if old { Ok(dives(&[])) } else { Err("over the stock") });
+    let made = ls.planned_over((CARRIED, CARRIED), FLAT, |old| if old { Ok(dives(&[])) } else { Err("over the stock") });
     assert!(made.is_ok_and(|(_, old)| old), "the plan of before");
-    let refused = ls.planned_over((CARRIED, CARRIED), |old| Err::<Toolpath, _>(if old { "before" } else { "over the stock" }));
+    let refused = ls.planned_over((CARRIED, CARRIED), FLAT, |old| Err::<Toolpath, _>(if old { "before" } else { "over the stock" }));
     assert_eq!(refused.err(), Some("before"), "the refusal of the plan of before");
 }
 

@@ -55,8 +55,15 @@ impl LevelStock<'_> {
     /// - where it brings the tool down by a rapid into a column that is not
     ///   proved open, at a place to which no rapid of the plan of before
     ///   comes that low ([`new_rapid_down`]), the plan of before stands: no
-    ///   rapid into stock at a new place.
-    pub fn planned_over<E>(&self, (m, block): (f64, f64), mut plan: impl FnMut(bool) -> Result<Toolpath, E>) -> Result<(Toolpath, bool), E> {
+    ///   rapid into stock at a new place;
+    /// - where it cuts deeper sideways at any place than the plan of before
+    ///   does at that place, or leaves a place lower
+    ///   ([`side_cut::cuts_more`](super::side_cut::cuts_more)), the plan of
+    ///   before stands: an entry from higher is another entry, with another
+    ///   drop for each turn and another ramp line. `nose` is the tool's end
+    ///   ([`side_cut::nose`](super::side_cut::nose)), `prior` the program
+    ///   ahead.
+    pub fn planned_over<E>(&self, (m, block): (f64, f64), (nose, prior): (Option<f64>, Option<&Dexel>), mut plan: impl FnMut(bool) -> Result<Toolpath, E>) -> Result<(Toolpath, bool), E> {
         let Ok(raised) = plan(false) else {
             return plan(true).map(|path| (path, true));
         };
@@ -65,7 +72,9 @@ impl LevelStock<'_> {
         };
         let (dives, before) = (axial_dives(&raised.moves, m, block.max(m), self.tool_r), axial_dives(&old.moves, m, block.max(m), self.tool_r));
         let deeper = dives.len() > before.len() || dives.iter().zip(&before).any(|(a, b)| *a > *b + Z_TOL);
-        if deeper || lower_link(&raised.moves, &old.moves) || new_rapid_down(&raised.moves, &old.moves, m, self.tool_r) { Ok((old, true)) } else { Ok((raised, false)) }
+        let start = super::side_cut::Start { stock: self.stock(), prior, tool_r: self.tool_r, nose };
+        let worse = deeper || lower_link(&raised.moves, &old.moves) || new_rapid_down(&raised.moves, &old.moves, m, self.tool_r) || super::side_cut::cuts_more(&raised.moves, &old.moves, &start);
+        if worse { Ok((old, true)) } else { Ok((raised, false)) }
     }
 }
 

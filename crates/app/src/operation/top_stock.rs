@@ -10,6 +10,8 @@ mod level_stock;
 pub(super) use level_stock::LevelStock;
 pub use level_stock::AIR_PASS_NOTE;
 mod link_cross; // #8946: a traverse under the carried stock asks for its top too
+mod side_cut; // #8946: and the plan over that stock cuts no deeper sideways
+pub(super) use side_cut::nose;
 #[cfg(test)]
 use crate::stock_sim::Dexel;
 
