@@ -34,6 +34,6 @@ fn a_start_on_the_top_of_a_block_is_held_from_the_rounding_of_the_post_on() {
         assert!(read.is_none_or(|top| (top - 20.0 - higher).abs() < 1e-6), "{what}: {read:?}");
         // The usual machine has no axis that tilts, so the post says something for each row.
         let why = verdict(&d, "Disc").1.expect_err(&what);
-        assert_eq!(why.contains("under the stock top"), hit, "{what}: {why}");
+        assert_eq!(why.contains("unknown position at the clearance height"), hit, "{what}: {why}");
     }
 }
