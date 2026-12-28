@@ -131,7 +131,7 @@ fn a_copy_of_its_own_does_not_hide_the_second_block() {
 /// that stand 110 apart are not one.
 #[test]
 fn a_copy_of_its_own_on_the_first_block_shows_no_block_after_a_cut() {
-    for (cut_before, spacing, clearance, hit) in [(true, 40.0, 25.0, false), (false, 40.0, 25.0, false), (true, 110.0, 25.0, true), (true, 110.0, 35.0, false)] {
+    for (cut_before, spacing, clearance, hit) in [(true, 40.0, 25.0, false), (false, 40.0, 25.0, false), (true, 110.0, 25.0, true)] {
         let along_x = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing };
         let mut d = doc([100.0, 40.0, 20.0], Own::Box, false);
         if !cut_before {

@@ -101,8 +101,10 @@ fn a_part_that_was_cut_is_one_part_where_it_reaches_the_copy() {
         (Cut::Narrow, Own, FromPrevious, false, second),
         (Cut::OneSide, FromPrevious, Own, false, None),
         (Cut::Narrow, FromPrevious, Own, false, second),
-        // Setup2 is turned over onto a block of its own, and Setup3 is back in the first hold: the way back does not get to the cut.
-        (Cut::OneSide, Own, Own, true, second),
+        // Setup2 is turned over, and Setup3 is back in the first hold. After a block of its own, the one of Setup3 is new and uncut.
+        (Cut::Narrow, Own, Own, true, None),
+        // The part of Setup1 goes through Setup2, and the way back from Setup3 does not get to the cut.
+        (Cut::OneSide, FromPrevious, Own, true, second),
     ] {
         let what = format!("{cut:?}, Setup2 {two:?}, Setup3 {three:?}, turned {turned}");
         let mut d = Doc::new(30.0, None);
@@ -161,7 +163,9 @@ fn the_copies_on_one_plate_are_no_second_one_in_a_turned_setup() {
         let w = &d.world;
         let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: 20.001 };
         d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Slot".to_owned()]).expect("folder"));
-        switch_of(&mut d, "Slot", 3, copy_3);
+        if !copy_3 {
+            switch_of(&mut d, "Slot", 3, false);
+        }
         d.generate("Slot");
         let w = &d.world;
         d.history.execute(w, CreateSetup::new(w, Some("Setup3"), Some("Setup2")).expect("Setup3"));
