@@ -117,10 +117,12 @@ fn over(more: &[Triangle], closed: bool) -> Vec<Triangle> {
 }
 
 fn in_each_pose(what: &str, facets: &[Triangle], is_open: bool) {
-    assert_eq!(open_at(facets, TOL).is_some(), is_open, "{what}");
-    for i in 1..12 {
-        assert_eq!(open_at(&posed(facets, f64::from(i) * 0.51), TOL).is_some(), is_open, "{what}, turn {i}");
-    }
+    std::thread::scope(|s| {
+        s.spawn(|| assert_eq!(open_at(facets, TOL).is_some(), is_open, "{what}"));
+        for i in 1..12 {
+            s.spawn(move || assert_eq!(open_at(&posed(facets, f64::from(i) * 0.51), TOL).is_some(), is_open, "{what}, turn {i}"));
+        }
+    });
 }
 
 /// #9433: a closed body below the sheet, or over a part of its gap.
@@ -149,12 +151,11 @@ fn a_sheet_on_or_over_a_closed_body_is_open() {
 
 /// #9477: with more bodies on the line, it has as many facets elsewhere as at the
 /// sheet, or more. Only the ways to the side show the sheet.
-#[test]
-fn a_sheet_on_a_plate_with_more_bodies_is_open() {
+fn plates_with_more_bodies() -> Vec<(&'static str, Vec<Triangle>)> {
     let wide = |lo: f64, hi: f64| block([-21.0, -22.0, lo], [43.0, 44.0, hi]);
     let same = |lo: f64, hi: f64| block([0.0, 0.0, lo], [20.0, 20.0, hi]);
     let lid = block([0.0, 0.0, 10.0], [20.0, 13.6, 14.0]);
-    for (what, more) in [
+    [
         ("plate and table", vec![wide(-10.0, 0.0), wide(-40.0, -20.0)]),
         ("plate, table and floor", vec![wide(-10.0, 0.0), wide(-40.0, -20.0), wide(-70.0, -50.0)]),
         ("plate, table and lid", vec![wide(-10.0, 0.0), wide(-40.0, -20.0), lid.clone()]),
@@ -166,8 +167,34 @@ fn a_sheet_on_a_plate_with_more_bodies_is_open() {
         ("plate on a wider plate", vec![same(-5.0, 0.0), wide(-10.0, -5.0)]),
         ("plate in a wider plate", vec![wide(-10.0, 0.0), same(-8.0, -2.0)]),
         ("plate and a body over the gap", vec![wide(-10.0, 0.0), wide(30.0, 40.0)]),
-    ] {
-        let more = more.concat();
+    ]
+    .map(|(what, more)| (what, more.concat()))
+    .to_vec()
+}
+
+/// Each arrangement, straight and in one turned pose, a different one for each.
+/// [`a_sheet_on_a_plate_with_more_bodies_is_open_in_each_pose`] has all of them.
+#[test]
+fn a_sheet_on_a_plate_with_more_bodies_is_open() {
+    let check = |i: i32, what: &str, more: &[Triangle]| {
+        for (closed, is_open) in [(false, true), (true, false)] {
+            let facets = over(more, closed);
+            assert_eq!(open_at(&facets, TOL).is_some(), is_open, "{what}, closed block: {closed}");
+            assert_eq!(open_at(&posed(&facets, f64::from(i) * 0.51), TOL).is_some(), is_open, "{what}, closed block: {closed}, turn {i}");
+        }
+    };
+    std::thread::scope(|s| {
+        for (i, (what, more)) in (1..).zip(plates_with_more_bodies()) {
+            s.spawn(move || check(i, what, &more));
+        }
+    });
+}
+
+/// The full matrix: each arrangement in 12 poses, each also with a closed block.
+#[test]
+#[ignore = "heavy lane (app heavy: lib): 220 s in debug; a_sheet_on_a_plate_with_more_bodies_is_open is the fast pin"]
+fn a_sheet_on_a_plate_with_more_bodies_is_open_in_each_pose() {
+    for (what, more) in plates_with_more_bodies() {
         in_each_pose(what, &over(&more, false), true);
         in_each_pose(&format!("{what}, closed block"), &over(&more, true), false);
     }
@@ -241,9 +268,12 @@ fn a_small_sheet_on_a_closed_body_is_open_in_each_pose() {
         ("sheet on a plate", on_plate(false), true),
         ("closed block on a plate", on_plate(true), false),
     ] {
-        for i in 0..200 {
-            assert_eq!(open_at(&posed(&facets, f64::from(i) * 0.031), TOL).is_some(), is_open, "{what}, turn {i}");
-        }
+        let check = |i: i32| assert_eq!(open_at(&posed(&facets, f64::from(i) * 0.031), TOL).is_some(), is_open, "{what}, turn {i}");
+        std::thread::scope(|s| {
+            for part in 0..8 {
+                s.spawn(move || (part * 25..(part + 1) * 25).for_each(check));
+            }
+        });
     }
 }
 
