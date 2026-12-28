@@ -73,7 +73,7 @@ impl CreateOperation {
     pub(crate) fn stating(mut self, what: &[String]) -> Self {
         if let Some(asked) = self.asked.take() {
             // A feed that is stated keeps the speed that it was stated for: that of the tool.
-            if what.iter().any(|w| w == "feed" || (w == "plunge_feed" && matches!(asked.params, OpParams::Drill { .. }))) {
+            if what.iter().any(|w| w == "feed" || (w == "plunge_feed" && matches!(asked.params, crate::operation::OpParams::Drill { .. }))) {
                 self.operation = *asked;
             } else {
                 crate::operation::origins::copy(&mut self.operation.params, &asked.params, Some(what));
