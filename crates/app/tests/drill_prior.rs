@@ -68,12 +68,18 @@ mod old_copy_between_9226;
 // #9001: a low hop beside a carried stock that does not fill its bounds.
 #[path = "drill_prior/low_hop_carried_9001.rs"]
 mod low_hop_carried_9001;
+// #9351: a holder just under the highest edge of a tilted stock.
+#[path = "drill_prior/tilted_carry_9351.rs"]
+mod tilted_carry_9351;
 // #9336: a low rapid into a round that an earlier setup cut, at its rim.
 #[path = "drill_prior/carried_round_9336.rs"]
 mod carried_round_9336;
 // #9365: a side of the carried stock that an earlier setup faced.
 #[path = "drill_prior/faced_side_9365.rs"]
 mod faced_side_9365;
+// #9392: the same, where cusps or a slope stand at that side.
+#[path = "drill_prior/cusped_side_9392.rs"]
+mod cusped_side_9392;
 // #9373: a low rapid through a rib of a carried model that no grid column shows.
 #[path = "drill_prior/carried_rib_9373.rs"]
 mod carried_rib_9373;
@@ -117,6 +123,8 @@ mod lying_round_cutter_9335;
 // #9400: the first traverse over a round.
 #[path = "drill_prior/first_traverse_round_9400.rs"]
 mod first_traverse_round_9400;
+#[path = "drill_prior/standing_round_9404.rs"]
+mod standing_round_9404;
 mod thread_support;
 
 use flecs_ecs::prelude::World;
