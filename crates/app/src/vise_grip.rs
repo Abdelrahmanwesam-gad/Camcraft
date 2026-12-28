@@ -172,8 +172,8 @@ fn on_a_face(side: &[(f64, f64)], beside: f64, tol: f64) -> bool {
         }
     }
     let falls = |to: f64| {
-        let near = side.iter().filter(|s| (s.0 - to).abs() <= beside).min_by(|a, b| (a.0 - to).abs().total_cmp(&(b.0 - to).abs()));
-        near.is_some_and(|s| (s.0 - to).abs() <= 0.5 * beside && most - s.1 <= ROUND * beside)
+        let near = side.iter().filter(|s| (s.0 - to).abs() <= 0.5 * beside).min_by(|a, b| (a.0 - to).abs().total_cmp(&(b.0 - to).abs()));
+        near.is_some_and(|s| most - s.1 <= ROUND * beside)
     };
     falls(first - beside) && falls(last + beside)
 }
