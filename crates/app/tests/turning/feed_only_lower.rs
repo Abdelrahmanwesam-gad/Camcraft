@@ -131,7 +131,7 @@ fn the_least_feed_per_turn_is_a_number_in_each_lathe_program() {
                 assert!(!f.contains(&0.0), "{what}, {unit:?}, {share}: {f:?}");
                 // The Sinumerik control takes no F below 0.001.
                 assert!(share < 1.0 || !f.is_empty() || what == "sinumerik", "{what}, {unit:?}: no F");
-                refused += usize::from(share > 0.5 && share < 1.0 && f.is_empty() && what != "sinumerik");
+                refused += usize::from(share > 0.5 && share < 1.0 && f.len() < 2 && what != "sinumerik");
             }
         }
     }

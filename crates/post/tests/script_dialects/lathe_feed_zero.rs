@@ -37,9 +37,12 @@ fn post(name: &str, opts: &Value, what: &str, rpm: f64, feed: f64) -> engine::Po
     let mut stream = vec![
         Record::Param { name: "OperationName".into(), value: json!("CUT") },
         Record::Param { name: "SpindleSpeed".into(), value: json!(rpm) },
-        Record::Tool { number: 1, name: "T1".into() },
-        Record::Section { begin: true },
     ];
+    // The block and the clearance, which Tormach needs for its G30.
+    for (name, value) in [("ClearancePlane", 5.0), ("StockXYLeft", -15.0), ("StockXYRight", 15.0), ("StockXYFront", -15.0), ("StockXYBack", 15.0), ("StockZTop", 0.0)] {
+        stream.push(Record::Param { name: name.into(), value: json!(value) });
+    }
+    stream.extend([Record::Tool { number: 1, name: "T1".into() }, Record::Section { begin: true }]);
     match what {
         "drill" => {
             stream.push(mv(MoveKind::Rapid, 0.0, 5.0, None, None));
