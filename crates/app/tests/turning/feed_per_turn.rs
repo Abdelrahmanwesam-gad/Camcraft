@@ -30,8 +30,8 @@ use camcraft_app::units::Unit;
 use camcraft_app::world::new_world;
 use camcraft_app::{chip_pair, posting, project, setup, turn_feed};
 
-const FANUC: &str = include_str!("../../../../assets/posts/fanuc-lathe.cps");
-const TORMACH: &str = include_str!("../../../../assets/posts/tormach-lathe.cps");
+pub(super) const FANUC: &str = include_str!("../../../../assets/posts/fanuc-lathe.cps");
+pub(super) const TORMACH: &str = include_str!("../../../../assets/posts/tormach-lathe.cps");
 
 /// Each turning kind: its shipped example and the operation there.
 const KINDS: [(&str, &str); 12] = [
@@ -49,7 +49,7 @@ const KINDS: [(&str, &str); 12] = [
     ("cone-thread", "threading"),
 ];
 
-fn machine(spindle_max: f64) -> Machine {
+pub(super) fn machine(spindle_max: f64) -> Machine {
     Machine {
         model: "TestBench lathe".into(),
         kind: Some("lathe".into()),
@@ -66,12 +66,12 @@ fn fields(op: &Operation) -> (String, Value) {
     (kind.clone(), v.clone())
 }
 
-fn op_named(world: &World, name: &str) -> Operation {
+pub(super) fn op_named(world: &World, name: &str) -> Operation {
     model::find_by_name(world, name).and_then(|e| model::operation_of(world, &e)).expect("operation")
 }
 
 /// The example up to its operation of `kind`, and that operation (taken out).
-fn example(case: &str, kind: &str) -> (World, History, Operation) {
+pub(super) fn example(case: &str, kind: &str) -> (World, History, Operation) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../examples/catalog/turning/{case}/{case}.camproj"));
     let world = new_world();
     project::open(&world, &std::fs::read_to_string(path).expect("example")).expect("opens");
@@ -86,7 +86,7 @@ fn example(case: &str, kind: &str) -> (World, History, Operation) {
 }
 
 /// The tool of `op`, as `change` states it, in the document as INS.
-fn with_insert(world: &World, h: &mut History, op: &Operation, change: impl FnOnce(&mut Tool)) -> Tool {
+pub(super) fn with_insert(world: &World, h: &mut History, op: &Operation, change: impl FnOnce(&mut Tool)) -> Tool {
     let mut tool = model::find_by_name(world, &op.tool).and_then(|e| model::tool_of(world, &e)).expect("its tool");
     tool.cutting.clear();
     change(&mut tool);
@@ -97,7 +97,7 @@ fn with_insert(world: &World, h: &mut History, op: &Operation, change: impl FnOn
 /// A new operation NEW of the kind of `op` with INS: the start values, and
 /// `op`'s own fields over them but for the feeds. The road of MCP
 /// `add_operation` and of the ribbon.
-fn new_like(world: &World, h: &mut History, op: &Operation, tool: &Tool, more: &Value) {
+pub(super) fn new_like(world: &World, h: &mut History, op: &Operation, tool: &Tool, more: &Value) {
     let mut params = seed_params(op.params.kind().ordinal());
     seed_for_tool(world, &mut params, tool);
     create(world, h, op, params, more).expect("create");
@@ -116,16 +116,25 @@ fn create(world: &World, h: &mut History, op: &Operation, params: OpParams, more
 }
 
 /// The section of NEW, the last one, in the text of a lathe post.
-fn section(world: &World, cps: &str, machine: &Machine) -> String {
+pub(super) fn section(world: &World, cps: &str, machine: &Machine) -> String {
+    section_with(world, cps, machine, None)
+}
+
+/// [`section`] with the feed mode of the post.
+pub(super) fn section_with(world: &World, cps: &str, machine: &Machine, feed_mode: Option<&str>) -> String {
     let records = posting::stream_records(world).expect("each operation has a path");
     let machine = posting::machine_value_for(&("lathe.mch".into(), Some(machine.clone())));
-    let out = engine::run_with(cps, &machine, &cnc::serialize(&records), &posting::program_options(world)).expect("posts");
+    let mut options = posting::program_options(world);
+    if let Some(mode) = feed_mode {
+        options["feedMode"] = json!(mode);
+    }
+    let out = engine::run_with(cps, &machine, &cnc::serialize(&records), &options).expect("posts");
     let at = out.program.rfind("G96 ").or_else(|| out.program.rfind("G97 S")).unwrap_or_else(|| panic!("{:?} {}", out.warnings, out.program));
     out.program[at..].to_owned()
 }
 
 /// The F words of `text`, in order, each value one time.
-fn f_words(text: &str) -> Vec<f64> {
+pub(super) fn f_words(text: &str) -> Vec<f64> {
     let mut out: Vec<f64> = Vec::new();
     for v in text.split_whitespace().filter_map(|w| w.strip_prefix('F')?.parse().ok()) {
         if !out.contains(&v) {
@@ -135,7 +144,7 @@ fn f_words(text: &str) -> Vec<f64> {
     out
 }
 
-fn stated(rpm: f64, per_turn: f64) -> impl FnOnce(&mut Tool) {
+pub(super) fn stated(rpm: f64, per_turn: f64) -> impl FnOnce(&mut Tool) {
     move |t| {
         t.rpm = rpm;
         t.feed = per_turn * rpm;
@@ -170,7 +179,7 @@ fn each_new_turning_kind_posts_the_feed_per_turn_of_its_insert() {
 }
 
 /// A new Facing with INS as `change` states it: the document and the tool.
-fn facing(more: &Value, change: impl FnOnce(&mut Tool)) -> (World, History, Operation) {
+pub(super) fn facing(more: &Value, change: impl FnOnce(&mut Tool)) -> (World, History, Operation) {
     let (world, mut h, op) = example("cone-thread", "facing");
     let tool = with_insert(&world, &mut h, &op, change);
     new_like(&world, &mut h, &op, &tool, more);
@@ -184,12 +193,12 @@ fn posted(world: &World, spindle_max: f64) -> Vec<f64> {
     t
 }
 
-fn feeds(world: &World) -> (f64, f64) {
+pub(super) fn feeds(world: &World) -> (f64, f64) {
     cutting_turn::turn_feeds_mut(&mut op_named(world, "NEW").params).map(|(f, p)| (*f, *p)).expect("turning feeds")
 }
 
 /// The notes of the gate on NEW; a note never is a refusal.
-fn notes(world: &World) -> Vec<String> {
+pub(super) fn notes(world: &World) -> Vec<String> {
     assert_eq!(chip_pair::problems(world), Vec::<String>::new(), "a note never holds the post");
     chip_pair::warnings(world).into_iter().filter(|w| w.op == "NEW").map(|w| w.message).collect()
 }
@@ -245,7 +254,7 @@ fn an_operation_with_its_own_speed_feeds_per_turn_too_and_a_typed_feed_stays() {
     assert_eq!(posted(&world, 12000.0), [0.075, 0.04]);
 }
 
-fn steel(rpm: f64, feed: f64) -> CuttingRow {
+pub(super) fn steel(rpm: f64, feed: f64) -> CuttingRow {
     CuttingRow::plain(Some(WorkMaterial::MildSteel), rpm, feed)
 }
 
@@ -263,7 +272,7 @@ fn a_row_of_the_material_can_lower_the_feed_and_never_raise_it() {
     }
 }
 
-fn set_feeds(world: &World, h: &mut History, feed: f64, plunge: f64) {
+pub(super) fn set_feeds(world: &World, h: &mut History, feed: f64, plunge: f64) {
     let mut p = op_named(world, "NEW").params;
     if let Some((f, d)) = cutting_turn::turn_feeds_mut(&mut p) {
         (*f, *d) = (feed, plunge);
@@ -362,7 +371,7 @@ fn an_insert_without_a_feed_keeps_the_start_values_and_the_operation_says_so() {
     assert_eq!(cutting_turn::turn_feeds_mut(&mut p).map(|(f, d)| (*f, *d)), Some((1200.0, 300.0)), "no feed is made up");
     e.entity_view(&world).set(camcraft_app::schema::ToolDef { tool: none, number: Some(1) });
     set_feeds(&world, &mut h, 1200.0, 300.0);
-    assert!(notes(&world)[0].contains("states no feed per turn, so the feed of this operation is a start value"), "{:?}", notes(&world));
+    assert!(notes(&world)[0].contains("states no feed per turn that a program can hold, so the feed of this operation is a start value"), "{:?}", notes(&world));
     set_feeds(&world, &mut h, 100.0, 50.0);
     assert_eq!(notes(&world), Vec::<String>::new(), "typed feeds are no start values");
     // Without a speed there is no feed per turn to judge.

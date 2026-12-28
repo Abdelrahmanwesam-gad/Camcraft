@@ -81,7 +81,7 @@ pub fn seed_for_tool(world: &World, params: &mut OpParams, tool: &Tool) {
     seed_stepover_for_tool(params, tool);
     seed_finish3d_for_tool(params, tool.kind);
     seed_feed_for_tool(world, params, tool);
-    crate::turn_feed::seed_into(params, tool, crate::stock_material::in_force(world, crate::setup::active(world).as_deref()));
+    crate::turn_feed::seed_into(params, tool, crate::stock_material::in_force(world, crate::setup::active(world).as_deref()), None);
 }
 
 /// #535 / #2011 / #6882: the seed condition of a NEW Wire Contour - the
