@@ -69,6 +69,8 @@ pub struct GenJob {
     pub(super) stack_excess: f64,
     /// #9001: the true shape of a carried stock that is judged as a box, for the holder law; #9212: and the copies of the path.
     pub(super) stack_carried: super::rapid_copies::Stock,
+    /// #9377: the points of the blocks that only another folder ahead shows, for the first traverse.
+    pub(super) blocks_beside: Vec<Point3>,
     pub(super) section_z: Option<Result<f64, GenError>>,
     pub(super) picked_region: Option<Result<Region, GenError>>,
     pub(super) contour_sel:
@@ -479,6 +481,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         stock_cover_carried = facets.filter(|_| matches!(op.params, OpParams::Contour { .. }));
     }
     let mut stack_carried = super::rapid_copies::Stock::of(world, op_name, setup, &op.src, carried.stock.is_some(), super::plunge_copies::reads(&op.params, &tool));
+    let blocks_beside = super::blocks_beside::points(world, op_name, setup, carried.stock.as_ref()).map_err(|e| GenError::Invalid(format!("{op_name}: {e}")))?;
     if let Some((facets, aabb)) = carried.stock {
         if matches!(op.src, SrcRef::Stock) {
             material.facets = facets.clone();
@@ -656,6 +659,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         stock_fidelity_known:crate::model_fidelity::stock_fidelity_known(world, setup),
         stack_excess: super::material::judged_excess(world, setup, &op.src),
         stack_carried,
+        blocks_beside,
         section_z,
         picked_region,
         contour_sel,

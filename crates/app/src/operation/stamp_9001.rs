@@ -90,14 +90,21 @@ fn write_copies(world: &World, op_name: &str, setup: Option<&str>, places: &[[f6
     copies
 }
 
-/// #9280: the blocks that only another folder ahead shows. An operation in no folder is read beside them too, so it takes the program
-/// ahead into its stamp as a member does (`copies`: [`write_copies`] did it). The law reads no path of a rotary or a lathe kind there.
-fn write_shown(world: &World, op_name: &str, setup: Option<&str>, (params, others): (&OpParams, &Result<Vec<[f64; 3]>, String>), copies: bool, h: &mut std::hash::DefaultHasher) {
-    if skip_salt() || *others == Ok(Vec::new()) || matches!(params.kind().info().mode, Mode::Radial | Mode::Rotary | Mode::Revolve) {
+/// What `rest::blocks_of_others_at` gives: each place, and whether its block is uncut; or why the program ahead is refused.
+type Shown = Result<Vec<([f64; 3], bool)>, String>;
+
+/// #9280: the blocks that only another folder shows. An operation in no folder is read beside them too, so it takes the program
+/// ahead into its stamp as a member does (`copies`: [`write_copies`] did it). #9377: the first traverse of each milling kind goes over
+/// them, a rotary one too. No law reads them for a turning kind.
+fn write_shown(world: &World, op_name: &str, setup: Option<&str>, (params, others): (&OpParams, &Shown), copies: bool, h: &mut std::hash::DefaultHasher) {
+    if skip_salt() || *others == Ok(Vec::new()) || params.kind().info().mode == Mode::Revolve {
         return;
     }
-    h.write(b"blocks-of-other-folders-9280");
-    others.iter().flatten().flatten().for_each(|v| h.write_u64(v.to_bits()));
+    h.write(b"blocks-of-other-folders-9377");
+    for (v, uncut) in others.iter().flatten() {
+        v.iter().for_each(|v| h.write_u64(v.to_bits()));
+        h.write_u8(u8::from(*uncut));
+    }
     if !copies {
         crate::rest::write_ahead(world, op_name, setup, h);
     }
@@ -114,7 +121,7 @@ pub(in crate::operation) fn write(
 ) {
     let places = crate::rest::places(world, op_name);
     let copies = write_copies(world, op_name, setup, &places, h);
-    let others = crate::rest::places_of_others(world, op_name, setup);
+    let others = crate::rest::blocks_of_others_at(world, op_name, setup);
     write_shown(world, op_name, setup, (params, &others), copies, h);
     // #9347: a feed straight down of a tool that does not cut at its centre. It is read at each copy, and beside a block of another folder.
     let beside = copies || others != Ok(Vec::new());

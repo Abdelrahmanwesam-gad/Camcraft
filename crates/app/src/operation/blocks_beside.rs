@@ -1,0 +1,93 @@
+//! #9377: the blocks that only another pattern folder shows, as the first traverse reads them: a folder ahead, a later one of the setup,
+//! or one of a later setup that carries the stock on (#9356). That rapid comes from an unknown X/Y, so it can go over each block on the
+//! table. In a turned setup, or along a tilted axis, such a block can stand higher than the first one. Its points then raise the stock
+//! top, and they ride the rotaries with the work.
+//!
+//! - A place counts, unless it is proved to be on the part of the first place. No proof is no credit.
+//! - Where the blocks are uncut the proof is a point that is in the uncut stock and in its copy there: two blocks cannot be in one
+//!   place. After an earlier setup the parts can be narrower, so the proof is `OnePart::holds`.
+//! - A setup in the same hold can declare a stock of another size than the block that stands (#9445). The block of another folder has
+//!   the size of the one that stands, and that one must agree with the proof ([`super::rapid_clip::ClippedBlocks`]).
+//!
+//! Provenance: our own document model of the pattern folders (#3012).
+
+use flecs_ecs::prelude::World;
+
+use crate::geometry::{Point3, Triangle};
+use crate::operation::SrcRef;
+use crate::rest::{OnePart, blocks_of_others_at};
+
+/// The most facets, over all the places, that are read one by one. Over it each block is the box round it, and no place has a proof.
+const MOST_FACETS: usize = 400_000;
+
+/// The points of the stock of the setup, moved to each block that only another folder shows. No point of such a block is higher than the
+/// highest of them, along any axis. Empty for a job with no such block. `carried` is the stock that `carried_stock::judged` puts in
+/// place of the setup's own one.
+///
+/// # Errors
+/// The program ahead is refused, or the block that stands cannot be read, so the blocks are not known.
+pub(super) fn points(world: &World, op_name: &str, setup: Option<&str>, carried: Option<&(Vec<Triangle>, (Point3, Point3))>) -> Result<Vec<Point3>, String> {
+    let places = blocks_of_others_at(world, op_name, setup)?;
+    if places.is_empty() {
+        return Ok(Vec::new());
+    }
+    let own;
+    let (facets, aabb) = match carried {
+        Some((facets, aabb)) => (Some(facets), Some(*aabb)),
+        None => {
+            own = crate::setup_stock::effective_stock_facets(world, setup);
+            (own.as_ref(), crate::setup_stock::effective_stock_aabb(world, setup).map(|b| (b.min, b.max)))
+        }
+    };
+    let few = |f: &[Triangle]| f.len().saturating_mul(places.len()) <= MOST_FACETS;
+    let exact = facets.filter(|f| few(f) && crate::model_fidelity::stock_fidelity_known(world, setup));
+    let mut block = super::first_traverse::rides_of(exact.map(Vec::as_slice), aabb, &[]);
+    // The mesh of a declared round stands inside its circle, so a bar beside can be higher than its mesh (#9400). A carried bar is a
+    // box round that mesh, so the round comes from the declared stock.
+    let round = crate::setup_stock::effective_stock_facets(world, setup).and_then(|f| super::round_top::declared(world, setup, Some(&f), &SrcRef::Stock, &[]));
+    if let Some(bar) = round {
+        let solid = bar.solid();
+        if few(&solid) {
+            block.extend(bar.rims());
+        } else if let Some(round) = super::rapid_copies::box_round(&solid) {
+            block.extend(round.iter().flat_map(|t| [t.a, t.b, t.c]));
+        }
+    }
+    let behind = super::rapid_clip::ClippedBlocks::of(world, &crate::rest::BehindClip::of(world, op_name, setup));
+    let stands = behind.standing().map_err(|()| "the stock of an earlier setup in the same hold cannot be read, so the height of a block of another pattern folder is not known".to_owned())?;
+    if let Some(stands) = stands {
+        let round = if few(stands) { None } else { super::rapid_copies::box_round(stands) };
+        // That block can stand past its mesh by the error of the mesh, to each side.
+        let e = behind.error;
+        let sides: &[f64] = if e > 0.0 { &[-e, e] } else { &[0.0] };
+        for p in round.as_deref().unwrap_or(stands).iter().flat_map(|t| [t.a, t.b, t.c]) {
+            for &x in sides {
+                for &y in sides {
+                    block.extend(sides.iter().map(|&z| Point3::new(p.x + x, p.y + y, p.z + z)));
+                }
+            }
+        }
+    }
+    // The first of the solids is the uncut stock. The others are what a later setup declares, which can be wider than the part.
+    let uncut = match crate::rest::carried_solids(world, op_name, setup)? {
+        Some(solids) => solids.into_iter().next().filter(|(of, _)| crate::model_fidelity::stock_fidelity_known(world, of.as_deref())).map(|(_, f)| f),
+        None => exact.cloned(),
+    }
+    .filter(|f| few(f));
+    let meets = |v| behind.shared(v) && uncut.as_ref().is_some_and(|f| super::rapid_stack::share_a_point(f, f, v));
+    // Read only where a place needs it: it sweeps the program ahead.
+    let mut part = None;
+    let mut out = Vec::new();
+    for (v, uncut_there) in places {
+        let one_part = meets(v) && (uncut_there || part.get_or_insert_with(|| OnePart::of(world, op_name, setup)).holds(v, || true));
+        if !one_part {
+            out.extend(block.iter().map(|p| Point3::new(p.x + v[0], p.y + v[1], p.z + v[2])));
+        }
+    }
+    Ok(out)
+}
+
+/// The height of the highest of `points`, along the tool of the plane `frame`.
+pub(super) fn top(points: &[Point3], frame: Option<&crate::cl::TiltedFrame>) -> f64 {
+    points.iter().map(|&p| frame.map_or(p.z, |f| f.z_local(p))).fold(f64::NEG_INFINITY, f64::max)
+}

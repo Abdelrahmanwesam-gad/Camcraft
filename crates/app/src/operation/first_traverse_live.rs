@@ -70,12 +70,13 @@ fn live_over(
         .then(|| crate::setup_stock::effective_stock_facets(world, setup))
         .flatten();
     let mut stock_aabb = crate::setup_stock::effective_stock_aabb(world, setup).map(|b| (b.min, b.max));
+    let beside = super::blocks_beside::points(world, op_name, setup, carried.stock.as_ref()).ok()?; // #9377
     if let Some((facets, aabb)) = carried.stock {
         stock_facets = Some(facets);
         stock_aabb = Some(aabb);
     }
     let standing = standing(); // #9164
-    let stock_top = match frame.as_ref() {
+    let own_top = match frame.as_ref() {
         Some(f) => {
             let is_stock = matches!(op.src, SrcRef::Stock);
             let known = crate::model_fidelity::stock_fidelity_known(world, setup);
@@ -83,9 +84,11 @@ fn live_over(
             tilted_stock_top(f, stock_aabb, own, is_stock && stock_facets.is_none(), &material.facets)
         }
         None => material.top.max(stock_aabb.map(|(_, b)| b.z).unwrap_or(f64::NEG_INFINITY)),
-    }.max(standing.iter().map(|&p| frame.as_ref().map_or(p.z, |f| f.z_local(p))).fold(f64::NEG_INFINITY, f64::max));
+    }.max(super::blocks_beside::top(&standing, frame.as_ref()));
     let round = super::round_top::declared(world, setup, stock_facets.as_deref(), &op.src, &material.facets); // #9400
-    let stock_top = super::round_top::over_in(stock_top, round, frame.as_ref());
+    let own_top = super::round_top::over_in(own_top, round, frame.as_ref());
+    let beside_top = super::blocks_beside::top(&beside, frame.as_ref());
+    let stock_top = own_top.max(beside_top);
     let (names, fixtures): (Vec<String>, Vec<FixtureBox>) =
         crate::fixture::named_boxes_for(world, setup).into_iter().unzip();
     let workholding = crate::fixture::workholding_for(world, setup);
@@ -114,7 +117,7 @@ fn live_over(
         super::first_traverse_posed::turn_of_chain(world, setup, &op.params, mill_order, rots, wcs_origin).ok()?
     };
     let rides = if turned_axis.is_some() || posed_turn.is_some() {
-        super::round_top::ride(rides_of(stock_facets.as_deref(), stock_aabb, &material.facets), round).into_iter().chain(standing.iter().copied()).collect()
+        super::round_top::ride(rides_of(stock_facets.as_deref(), stock_aabb, &material.facets), round).into_iter().chain(standing.iter().chain(&beside).copied()).collect()
     } else {
         Vec::new()
     };
@@ -176,6 +179,10 @@ fn live_over(
         rotaries: rots,
     };
     super::first_traverse_posed::judge(judged_path, &op.params, frame.as_ref(), &posed, &mut warns);
+    // #9377: a start at the exact top of a block that the setup does not show is held too. On the level of the setup's own stock the
+    // height is a choice of the user (#9330). Where the work turns, the level says nothing, so each block is read.
+    let hidden = beside_top > own_top + crate::verify::POSTED_ROUNDING || over.turned.is_some() || posed.turn.is_some();
+    let standing: Vec<_> = standing.iter().chain(beside.iter().filter(|_| hidden)).copied().collect();
     super::on_standing_top::judge(judged_path, &op.params, mill, frame.as_ref(), (&over, &posed), (&standing, &super::carried_top::Carried { world, op_name, setup, tool_r: tool.diameter * 0.5 }), &mut warns); // #9272, #9330
     Some(Live { warns, table_unjudged })
 }

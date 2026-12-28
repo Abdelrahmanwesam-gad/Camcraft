@@ -1,0 +1,30 @@
+## #9377 - The first traverse goes over a block that only another folder shows
+
+**Decided:** The first rapid of an operation comes from an unknown X/Y at the clearance height. Its law (`first_traverse`) now also counts the blocks that the operations of the other folders show: those ahead, the later ones of the same setup, those of a later setup that carries the stock on, and those of a setup with its own stock in the same hold (#9431) (`operation/blocks_beside.rs`). The clearance must be over the highest of them along the tool.
+
+- The places come from the list of #9280, #9299 and #9356 (`rest/others.rs`), so the two laws know the same blocks.
+- A place that is proved to be on the first block has no block of its own: one plate that holds each slot asks for no higher clearance. For a place that is not proved, the block counts.
+- A setup in the same hold can declare a stock of another size than the block that stands (#9445). The height of the block of another folder is then the higher of the two: the declared stock and the block that stands. Two places are one block only if the two agree. When the block that stands cannot be read, Generate refuses the operation with the reason.
+- A declared round bar of another folder is read at its true round, not at its mesh (#9400), also in a setup that takes the bar from the setup before. The bar of an earlier setup that still stands beside an own stock is read at its mesh plus the error of that mesh, so it is never read too low.
+- This is so for an operation in a folder and for one in no folder, for a tilted tool, for a table that can stand at each angle, and for a rotary kind.
+- The post holds a start at the exact top of such a block too, or less than 0.002 mm over it, as #9272 and #9330 do for a stock that an earlier setup left. A block on the level of the setup's own stock does not add this step: that height is a choice of the user. Where the work turns, each block has the step.
+- Generate and the post read the same function. The post reads it again without a new Generate.
+- The places are in the stamp of each kind but a turning one. A copy of the other folder that goes on or off makes the operation out of date. An operation behind such a folder reads Stale one time.
+- When the program ahead cannot be read, Generate refuses the operation with the reason.
+- Above 400 000 facets for all blocks together, and for a stock of unknown shape, the corners of the box of the stock stand for it. The box is never lower than the stock, so a clear start can be refused there.
+
+**Why:** the Prime Directive. In a setup that is turned a quarter about X, the second block of a row stands 40 mm higher. The program posted with the clearance 30 mm under its top.
+
+**Considered and dropped:**
+
+- To count each block only where the path of the operation goes near it. The first rapid can start at each X/Y, so the path does not say where it goes.
+- To count the box of the blocks always. A tilted block then reads higher than it is.
+
+**Limits:**
+
+- A block that only a setup before a new own stock in the same hold shows has no proof that it is uncut. It counts, unless the parts are proved to be one.
+- After an earlier setup, a copy that is higher along the tool has no proof that it is on the first block. It counts as a block, so a clear start can be refused there.
+- What was cut from such a block counts as standing.
+- An own stock that is declared larger than the block that stands makes each block of another folder as large as that stock. A clear start can be refused there.
+
+**Cost to change later:** one module and one part of the stamp. No stored field and no file format changes.
