@@ -250,7 +250,7 @@ fn row(t: &Tool, m: Option<WorkMaterial>) -> Option<f64> {
 #[test]
 fn no_chain_feeds_faster_than_before_or_than_the_tool_states() {
     let mut dice = Dice(9696);
-    let mut above_main = 0;
+    let mut above = [0, 0];
     for chain in 0..300 {
         let world = new_world();
         let mut h = History::default();
@@ -304,7 +304,11 @@ fn no_chain_feeds_faster_than_before_or_than_the_tool_states() {
             }
             if given.is_none() {
                 assert!(feed <= main.max(last), "{said}: {feed} above {main} and {last}");
-                above_main += usize::from(feed > main);
+                let edited = said.contains("edit");
+                if feed > main && !edited {
+                    println!("{said}: {feed} above {main}");
+                }
+                above[usize::from(edited)] += usize::from(feed > main);
                 if let (Some(r), true) = (row(&tool(&world, on), material), !said.contains("edit")) {
                     assert!(feed <= r, "{said}: {feed} above the row {r}");
                 }
@@ -315,5 +319,5 @@ fn no_chain_feeds_faster_than_before_or_than_the_tool_states() {
             assert_eq!(feeds(&world), *want, "{said}: undo");
         }
     }
-    println!("above the feed of before, at the row of the tool: {above_main}");
+    println!("above the feed of before, at the row of the tool: {above:?} without and with an edit of the tool");
 }
