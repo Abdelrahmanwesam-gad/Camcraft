@@ -99,7 +99,18 @@ fn never_lands(h: &mut H, label: &str, window: bool, owner: &str, way: &str, go:
     // A number that landed in its own thing is in the draft of the stock-fit
     // room too, which the next setup reads until its own stock has sides.
     let on: Vec<_> = fields(h, window).into_iter().filter(|(.., v)| v.contains(TYPED)).collect();
-    assert!(landed || on.is_empty(), "{way}, {label}: the number is on {on:?}");
+    let draft = label == "Add sides";
+    assert!((landed && draft) || on.is_empty(), "{way}, {label}: the number is on {on:?}");
+    if landed && label.ends_with(" origin") {
+        // The work zero of the first setup has the number, and that of the other one did not change.
+        let at = |h: &H, setup: &str| {
+            let w = &h.state().state.world;
+            let p = model::transform_of(w, &model::find_by_name(w, &setup::wcs_entity_name(w, Some(setup)))?)?.pos;
+            Some([p.x, p.y, p.z][usize::from(label.starts_with('Y')) + 2 * usize::from(label.starts_with('Z'))])
+        };
+        assert_eq!(at(h, "Setup1"), TYPED.parse().ok(), "{way}, {label}: the work zero of Setup1 has the number");
+        assert_ne!(at(h, "Setup2"), TYPED.parse().ok(), "{way}, {label}: the work zero of Setup2 did not change");
+    }
 }
 
 fn add_op(h: &mut H, name: &str, kind: OpType) {
