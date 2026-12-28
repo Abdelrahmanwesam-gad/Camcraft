@@ -139,6 +139,30 @@ fn a_given_feed_stays_in_the_same_chain() {
     assert_eq!(posted(&mut c, "half"), ["S1500", "F20.", "F210."]);
 }
 
+/// Over a material without a row a feed only goes down; an edit of the row raises it to 1200 at
+/// most; and the quarter of a given feed is a start value of the plunge feed.
+#[test]
+fn the_limits_of_a_feed_that_follows() {
+    let mut c = in_mild_steel();
+    to(&mut c, "stainless_304");
+    face(&mut c, json!({}));
+    to(&mut c, "brass");
+    to(&mut c, "mild_steel");
+    assert_eq!(posted(&mut c, "limit-up"), ["S2000", "F20.", "F80."], "not up to 150");
+
+    let mut c = in_mild_steel();
+    face(&mut c, json!({}));
+    c.ok("edit_tool", rows(CUTTER, 1400.0));
+    let feeds = c.ops()[0]["params"]["face"].clone();
+    assert_eq!((&feeds["feed"], &feeds["plunge_feed"]), (&json!(1200.0), &json!(300.0)));
+
+    let mut c = in_mild_steel();
+    face(&mut c, json!({ "feed": 100.0 }));
+    assert_eq!(posted(&mut c, "limit-quarter"), ["S2000", "F25.", "F100."]);
+    to(&mut c, "stainless_304");
+    assert_eq!(posted(&mut c, "limit-given"), ["S1500", "F20.", "F100."]);
+}
+
 /// The chain of the issue for a new operation OP on `source`.
 fn chain(kind: &str, source: &str, params: &Value, block: impl Fn(&mut Client)) -> Vec<String> {
     let mut c = in_mild_steel();
@@ -247,7 +271,7 @@ fn random_tool(dice: &mut Dice) -> Tool {
     let mut cutting = vec![CuttingRow::plain(None, 4000.0, general)];
     for m in MATERIALS {
         let f = feed();
-        if f as usize % 3 > 0 {
+        if !(f as usize).is_multiple_of(3) {
             cutting.push(CuttingRow::plain(Some(m), 2000.0, f));
         }
     }
