@@ -90,8 +90,8 @@ impl Fields {
             coolant: (self.coolant != from.coolant).then_some(self.coolant),
             spindle_rpm: (self.spindle_rpm != from.spindle_rpm).then_some(self.spindle_rpm),
             // The same thing given again is the answer to a lost one.
-            lost: self.lost.without(Lost::between(&from.params, &self.params)),
-            tool,
+            lost: self.lost.without(Lost::again(&from.params, &self.params)),
+            tool, made_on: None,
         }
     }
 }
@@ -256,7 +256,8 @@ impl State {
         let base = draft.base.as_deref()?;
         let target = if *base == now { mine } else { merge::onto(base, &mine, &now)? };
         let edit = target.edit_of(&now);
-        (!edit.is_empty()).then(|| (edit, names::changed(&now, &target).len().max(1)))
+        let made_on = draft.places.as_ref().map(|p| p.src().clone());
+        (!edit.is_empty()).then(|| (PageEdit { made_on, ..edit }, names::changed(&now, &target).len().max(1)))
     }
 
     /// Queue the edits of the open page before a run that was asked for from a
@@ -316,7 +317,7 @@ impl State {
                 self.op_ui.take_fields(merge::landed(self.op_ui.base.as_deref(), &before, edit, &mine, &now));
             }
             self.op_ui.base = Some(Box::new(now));
-            }
+        }
         let line = self.applied_line(name, n, edit);
         self.op_page.note = Some(line.clone());
         *self.status = line;
@@ -329,7 +330,7 @@ impl State {
         self.op_page.mark = self.culprit(&draft, edit, why).map(|mark| (name.clone(), mark));
         if self.op_ui.name != name || self.pane_target() != UiTarget::Operation(name.clone()) {
             self.op_ui = draft;
-                self.ui_target = UiTarget::Operation(name.clone());
+            self.ui_target = UiTarget::Operation(name.clone());
             // Not in step with the document: the next look takes in what
             // changed beside the edits.
             self.op_synced = (String::new(), self.doc_version);

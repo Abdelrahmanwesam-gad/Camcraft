@@ -6,27 +6,23 @@
 use flecs_ecs::prelude::World;
 
 use super::bodies::{self, Part};
-use super::frame::{plane_pose, upright_pose};
 use super::ground::Ground;
-use super::holes::{Recognised, on_its_source, onto_stored};
+use super::holes::{Recognised, on_its_source, onto_stored, other_axes, owners};
+use super::lays::Lays;
 use super::carry_points;
 use crate::geo2d::Point2;
-use crate::model;
 use crate::operation::{JetTabsOp, OpParams, SinkerSideBurnOp, SrcRef, Tilt};
 use crate::project::params_to_json;
 use crate::schema::{Location, Operation};
-use crate::setup_align::{compose, inverse};
 
-/// The source on which the places of a page were made, and how it lies, in the
-/// two frames that a place can be in: the page can switch the tilted plane on or
-/// off before it is applied. Each `op` here is the stored operation with that
+/// The source on which the places of a page were made, and how each of its bodies
+/// lies, in the two frames that a place can be in: the page can switch the tilted
+/// plane on or off before it is applied. Each `op` here is the stored operation with that
 /// source, but for [`Self::of`] and [`Self::owns`].
 #[derive(Clone, Debug)]
 pub struct PagePlaces {
     src: SrcRef,
-    /// `None`: a DXF profile with no face to lie on.
-    upright: Option<Location>,
-    plane: Location,
+    lays: Lays,
     part: Part,
     /// A new version of the part has the pose of the old one (#8811).
     ground: Ground,
@@ -35,15 +31,13 @@ pub struct PagePlaces {
 impl PagePlaces {
     #[must_use]
     pub fn of(world: &World, op: &Operation) -> Self {
-        Self::with(world, op, bodies::part_of(world, op, op.setup.as_deref()))
-    }
-
-    fn with(world: &World, op: &Operation, part: Part) -> Self {
-        Self { src: op.src.clone(), upright: upright_pose(world, op, &part), plane: plane_pose(world, &part), part, ground: Ground::of(world, op) }
+        let part = bodies::part_of(world, op, op.setup.as_deref());
+        Self { src: op.src.clone(), lays: Lays::of(world, op, &part), part, ground: Ground::of(world, op) }
     }
 
     fn now(&self, world: &World, op: &Operation) -> Self {
-        Self::with(world, op, bodies::part_now(world, op, &self.part))
+        let part = bodies::part_now(world, op, &self.part);
+        Self { src: op.src.clone(), lays: self.lays.now(world, op, &part), part, ground: Ground::of(world, op) }
     }
 
     #[must_use]
@@ -66,12 +60,38 @@ impl PagePlaces {
         same != *mine
     }
 
-    /// Whether the source lies in another way now, or has other outlines, or the
+    /// Whether a body of the source lies in another way now, or has other outlines, or the
     /// tilted plane of the stored operation is not the one of `base`.
     #[must_use]
     pub fn moved(&self, world: &World, op: &Operation, base: &OpParams) -> bool {
         let now = self.now(world, op);
-        self.upright != now.upright || self.plane != now.plane || self.ground.differs(&now.ground) || base.tilt() != op.params.tilt()
+        self.part != now.part || self.lays != now.lays || self.ground.differs(&now.ground) || base.tilt() != op.params.tilt()
+    }
+
+    /// The bodies on which the places of the page lie, and the one move that they
+    /// made. `None`: a place is on none of them, or the bodies went apart.
+    fn way(&self, now: &Self, world: &World, op: &Operation, mine: &OpParams) -> Option<(Vec<String>, Location)> {
+        let (all, tilted) = (self.lays.names(), mine.tilt().is_some());
+        if let Some(step) = self.lays.together(&now.lays, &all, tilted) {
+            return Some((all, step));
+        }
+        let mut names = Vec::new();
+        for p in points(mine)? {
+            let under = self.ground.under(&self.lays, p);
+            if under.is_empty() {
+                return None;
+            }
+            names.extend(under.into_iter().map(str::to_owned));
+        }
+        let steps: Vec<_> = all.iter().filter_map(|n| Some((n.clone(), self.lays.step(&now.lays, n, tilted)?))).collect();
+        names.extend(owners(world, op, mine, &steps)?);
+        names.sort_unstable();
+        names.dedup();
+        // The user took every place off the page: nothing has to go along.
+        if names.is_empty() {
+            return Some((all, Location::default()));
+        }
+        self.lays.together(&now.lays, &names, tilted).map(|step| (names, step))
     }
 
     /// THE QUESTION of each pending place: does it lie on its source as it is
@@ -79,13 +99,10 @@ impl PagePlaces {
     /// not change answers yes; else each hole has to be a hole of it, and the
     /// outline nearest to each point has to be the one that was there.
     fn lies(&self, now: &Self, world: &World, op: &Operation, there: &OpParams) -> bool {
-        let Part::One(name) = &now.part else { return !self.ground.differs(&now.ground) };
-        if now.part != self.part || model::find_by_name(world, name).is_none() {
-            return false;
-        }
-        !self.ground.differs(&now.ground)
-            || on_its_source(world, &Operation { params: there.clone(), ..op.clone() })
-                && points(there).zip(now.upright).is_some_and(|(at, pose)| self.ground.holds(&now.ground, pose, &at))
+        now.part == self.part
+            && (!self.ground.differs(&now.ground)
+                || on_its_source(world, &Operation { params: there.clone(), ..op.clone() })
+                    && points(there).is_some_and(|at| self.ground.holds(&now.ground, &now.lays, &at)))
     }
 
     /// Move the page (`mine`) to where its source lies now. The places of a page
@@ -103,15 +120,12 @@ impl PagePlaces {
         let mut lost = Lost::default();
         if Self::pending(base, mine) {
             let now = self.now(world, op);
-            // A stock has no hole: they are read on the part in it.
-            let src = if let Part::One(part) = &now.part { SrcRef::Entity(part.clone()) } else { op.src.clone() };
-            let on_part = Operation { src, ..op.clone() };
+            let way = self.way(&now, world, op, mine);
             let carried = |p: &OpParams| {
-                let (from, to) = if p.tilt().is_some() { (self.plane, now.plane) } else { self.upright.zip(now.upright)? };
+                let (names, delta) = way.as_ref()?;
                 let mut p = p.clone();
-                if from != to {
-                    let delta = compose(to, inverse(from));
-                    let whole = Recognised::before(world, &on_part, &p, delta).carry(&mut p, delta) && carry_points(&mut p, delta).is_ok();
+                if *delta != Location::default() {
+                    let whole = Recognised::on(world, op, names, &p, *delta).carry(&mut p, *delta) && carry_points(&mut p, *delta).is_ok();
                     onto_stored(&mut p, stored);
                     return whole.then_some(p);
                 }
@@ -166,9 +180,21 @@ impl Lost {
         Self([holes, x.start != y.start, x.exit != y.exit, PagePlaces::pending(base, &rest)])
     }
 
+    /// The kinds that `mine` picks anew: an answer to a lost one.
+    #[must_use]
+    pub fn again(base: &OpParams, mine: &OpParams) -> Self {
+        let Self([_, start, exit, rest]) = Self::between(base, mine);
+        Self([other_axes(base, mine), start, exit, rest])
+    }
+
     #[must_use]
     pub fn any(self) -> bool {
         self.0.contains(&true)
+    }
+
+    /// Whether a place that is no hole is one of them.
+    pub(super) fn beside_holes(self) -> bool {
+        self.0[1..].contains(&true)
     }
 
     /// These, and the ones of `more`.
@@ -190,7 +216,7 @@ impl Lost {
 
 /// The points that lie on an outline, or beside one. `None`: a place that is no
 /// point of the upright plane.
-fn points(p: &OpParams) -> Option<Vec<Point2>> {
+pub(super) fn points(p: &OpParams) -> Option<Vec<Point2>> {
     let picks = p.path_picks();
     let mut at: Vec<Point2> = picks.start.iter().chain(&picks.exit).chain(&picks.tabs).map(|pick| pick.xy).collect();
     let mut add = |more: &[[f64; 2]]| at.extend(more.iter().map(|p| Point2::new(p[0], p[1])));
@@ -258,7 +284,7 @@ fn same_places(a: &OpParams, stored: &OpParams) -> bool {
 }
 
 /// Each place as the stored operation has it; the numbers of the page stay.
-fn take_places(p: &mut OpParams, now: &OpParams) {
+pub(super) fn take_places(p: &mut OpParams, now: &OpParams) {
     take_holes(p, now);
     clear_refused(p, now);
     if let Some(tilt) = p.tilt_slot() {

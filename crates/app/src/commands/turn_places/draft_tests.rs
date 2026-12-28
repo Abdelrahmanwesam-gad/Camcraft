@@ -305,25 +305,72 @@ fn a_new_shape_of_the_part_takes_no_pending_place_along() {
     assert_eq!(page(&world, &places, &read, &read), (true, read.params.clone()));
 }
 
-/// The outline of a drawing ends where it starts. A start on its last side lies on
-/// it, and another outline 10 mm beside that side is not the nearest one.
+/// The outline of a drawing ends where it starts, and each of its sides counts:
+/// the one that closes it too. A point on a side lies on it, and another outline
+/// 5 mm beside that side is not the nearest one. The body lies inside, so no
+/// edge of it is on the drawing.
 #[test]
-fn the_last_side_of_an_outline_counts() {
+fn each_side_of_an_outline_counts() {
     use crate::commands::ImportDxf;
-    let (world, mut h, op) = job();
-    let square = |a: i32, b: i32, y: i32| format!("0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n10\n{a}\n20\n-{y}\n10\n{b}\n20\n-{y}\n10\n{b}\n20\n{y}\n10\n{a}\n20\n{y}\n");
-    let draw = |beside: i32| format!("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}{}0\nENDSEC\n0\nEOF\n", square(-20, 20, 18), square(beside, -30, 4));
-    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 120.0, dy: 40.0, dz: 20.0 }, Location::default()).expect("stock"));
-    for (name, beside) in [("P", -40), ("N", -44)] {
-        h.execute(&world, ImportDxf::from_bytes(&world, Some("Setup1"), &format!("{name}.dxf"), draw(beside).as_bytes(), &Default::default()).expect("a drawing"));
+    let square = |x: i32, y: i32, r: i32| {
+        let at = [(-r, -r), (r, -r), (r, r), (-r, r)].map(|(a, b)| format!("10\n{}\n20\n{}\n", x + a, y + b)).concat();
+        format!("0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n{at}")
+    };
+    for (x, y) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+        let (world, mut h, op) = job();
+        h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 120.0, dy: 120.0, dz: 20.0 }, Location::default()).expect("stock"));
+        for (name, r) in [("P", 4), ("N", 3)] {
+            let far = 30 + 5 + r;
+            let dxf = format!("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}{}0\nENDSEC\n0\nEOF\n", square(0, 0, 30), square(x * far, y * far, r));
+            h.execute(&world, ImportDxf::from_bytes(&world, Some("Setup1"), &format!("{name}.dxf"), dxf.as_bytes(), &Default::default()).expect("a drawing"));
+        }
+        let ends = |off: f64| {
+            let mut p = slot(0.0, 0.0);
+            let OpParams::Slot { a, b, .. } = &mut p else { panic!("a slot") };
+            let at = Point2::new(f64::from(x) * 30.0, f64::from(y) * 30.0);
+            (*a, *b) = (at, Point2::new(at.x + off * f64::from(y), at.y + off * f64::from(x)));
+            p
+        };
+        let op = Operation { src: SrcRef::Entity("P".into()), params: ends(0.0), ..op };
+        let places = PagePlaces::of(&world, &op);
+        let (_, other) = crate::sketch::find(&world, "N").expect("N");
+        let (e, sketch) = crate::sketch::find(&world, "P").expect("P");
+        e.entity_view(&world).set(crate::schema::Sketch { data: other.data, ..sketch });
+        let (mut base, mut mine) = (op.params.clone(), ends(1.0));
+        assert!(places.moved(&world, &op, &base));
+        assert!(!places.follow(&world, &op, &mut base, &mut mine).any(), "side {x} {y}");
+        assert_eq!(mine, ends(1.0), "side {x} {y}");
     }
-    let op = Operation { src: SrcRef::Entity("P".into()), params: slot(-20.0, -20.0), ..op };
+}
+
+/// Only the body with the fixture tag stands in the stock, and "b" is far from
+/// it. An alignment does not turn the tagged one, and its own move takes the page
+/// along.
+#[test]
+fn a_tagged_body_in_the_stock_takes_its_places_along() {
+    let (world, mut h, op) = job();
+    let op = Operation { src: SrcRef::Stock, ..op };
+    h.execute(&world, MoveModel::new(&world, "b", shift(500.0)).expect("move"));
+    h.execute(&world, crate::commands::TagFixture::new(&world, "a", None).expect("tag"));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 200.0, dy: 200.0, dz: 20.0 }, Location::default()).expect("stock"));
     let places = PagePlaces::of(&world, &op);
-    let (_, other) = crate::sketch::find(&world, "N").expect("N");
-    let (e, sketch) = crate::sketch::find(&world, "P").expect("P");
-    e.entity_view(&world).set(crate::schema::Sketch { data: other.data, ..sketch });
-    let (mut base, mut mine) = (op.params.clone(), slot(-20.0, -19.0));
-    assert!(places.moved(&world, &op, &base));
-    assert!(!places.follow(&world, &op, &mut base, &mut mine).any());
-    assert_eq!(mine, slot(-20.0, -19.0));
+    assert!(matches!(&places.part, super::Part::Unknown(names) if names.contains(&"a".to_owned())), "{places:?}");
+    h.execute(&world, AlignPartToSetup::angles(&world, "Setup1", [0.0, 0.0, 90.0]).expect("turn"));
+    assert_eq!(page(&world, &places, &op, &op), (false, slot(0.0, 15.0)), "the setup");
+    let e = crate::model::find_by_name(&world, "a").expect("a");
+    e.entity_view(&world).set(shift(30.0));
+    assert_eq!(page(&world, &places, &op, &op), (false, slot(30.0, 45.0)), "the body");
+}
+
+#[test]
+fn a_stock_without_a_body_turns_with_its_setup() {
+    let world = crate::world::new_world();
+    let mut h = History::default();
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("setup"));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 200.0, dy: 200.0, dz: 20.0 }, Location::default()).expect("stock"));
+    let (_, _, op) = job();
+    let op = Operation { src: SrcRef::Stock, ..op };
+    let places = PagePlaces::of(&world, &op);
+    h.execute(&world, AlignPartToSetup::new(&world, "Setup1", Some(shift(30.0))).expect("align"));
+    assert_eq!(page(&world, &places, &op, &op), (false, slot(30.0, 45.0)));
 }

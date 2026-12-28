@@ -3,7 +3,7 @@
 //! Gate map: covers ui::op_draft.
 //! Provenance: our own page law on two plates; the hole centres are by hand.
 
-use camcraft_app::commands::turn_places::ELSEWHERE;
+use camcraft_app::commands::turn_places::{ELSEWHERE, Lost};
 use camcraft_app::commands::{AddTool, CreateOperation, CreateSetup, ImportModel, SetStock};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, Triangle, cube, feature};
@@ -353,7 +353,9 @@ fn a_source_of_an_agent_makes_the_post_wait_too() {
     frames(&mut st, 1);
     st.apply_operation_params("Cut");
     frames(&mut st, 1);
-    assert_eq!(places(&live(&st, "Cut").params), [(15.0, 3.0)]);
+    // The list of the page is of plate A: it does not land on plate B, and says so.
+    assert_eq!(places(&live(&st, "Cut").params), A);
+    assert!([Lost::NOTES[0], ELSEWHERE].iter().all(|n| note(&st).iter().any(|s| s == n)), "{:?}", note(&st));
     assert!(post(&mut st).starts_with("STOP"));
     // The edges of plate B by the tool of the agent, on a slot.
     let mut st = job(OpType::Contour, plate(A, (0.0, 40.0)));
@@ -364,5 +366,5 @@ fn a_source_of_an_agent_makes_the_post_wait_too() {
     frames(&mut st, 1);
     st.apply_operation_params("Cut");
     frames(&mut st, 1);
-    assert!(post(&mut st).starts_with("STOP Cut: its last generation failed"));
+    assert!(post(&mut st).starts_with("STOP") && note(&st) == [Lost::NOTES[1]], "{:?}", note(&st));
 }

@@ -191,6 +191,10 @@ impl State {
             self.detect_holes(name);
             return;
         }
+        if self.other_source(page) {
+            self.refuse(ErrorScope::Operation, format!("holes of {name} not stored: its Source changed - use \"Detect holes\" again"));
+            return;
+        }
         match EditOperationParams::new(&self.world, name, params) {
             Ok(command) => {
                 self.execute_edit(command);

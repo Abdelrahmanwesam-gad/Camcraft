@@ -193,22 +193,29 @@ fn a_counterbore_and_a_model_of_another_format_ask_nothing() {
     }
 }
 
-/// A drawing with the same two circles, and one with none: the holes of a drawing
-/// are not recognised, so no list is judged on it, and it posts as before.
+/// A drawing with the same two circles is no Source of a hole list: a Drill and a
+/// Bore do not take it, and a Thread does not generate on it.
 #[test]
-fn a_drawing_as_the_source_is_not_judged() {
+fn a_drawing_is_refused_as_the_source() {
     let circle = |x: i32, y: i32| format!("0\nCIRCLE\n8\n0\n10\n{x}\n20\n{y}\n40\n4\n");
-    for body in [format!("{}{}", circle(-15, -3), circle(15, 3)), circle(0, 0)] {
-        let dxf = format!("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{body}0\nENDSEC\n0\nEOF\n");
-        let mut st = away();
-        let drawing = camcraft_app::commands::ImportDxf::from_bytes(&st.world, Some("Setup1"), "H.dxf", dxf.as_bytes(), &Default::default()).unwrap();
-        st.history.execute(&st.world, drawing);
-        frames(&mut st, 1);
-        st.op_ui.set_src(&entity("H"));
-        st.apply_operation_params("Cut");
-        frames(&mut st, 1);
-        assert!(note(&st).is_empty(), "{:?}: {}", note(&st), *st.status);
-    }
+    let dxf = format!("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}{}0\nENDSEC\n0\nEOF\n", circle(-15, -3), circle(15, 3));
+    let mut st = away();
+    let drawing = camcraft_app::commands::ImportDxf::from_bytes(&st.world, Some("Setup1"), "H.dxf", dxf.as_bytes(), &Default::default()).unwrap();
+    st.history.execute(&st.world, drawing);
+    frames(&mut st, 1);
+    st.op_ui.set_src(&entity("H"));
+    st.apply_operation_params("Cut");
+    frames(&mut st, 1);
+    assert!(st.status.contains("a Drill operation needs a solid model - 'H' is a DXF profile"), "{}", *st.status);
+    assert_eq!(live(&st, "Cut").src, entity("A"));
+    let mill = camcraft_app::tools::catalog().into_iter().find(|(t, _)| *t == "TM-0600-P125").unwrap().1;
+    st.history.execute(&st.world, camcraft_app::commands::AddTool::new(&st.world, "TM-0600-P125", mill).unwrap());
+    let made = |kind: OpType, tool| CreateOperation::new(&st.world, "Other", tool, entity("H"), operation::seed_params(kind.ordinal()));
+    assert!(made(OpType::Bore, "EM-0600-4FL").err().is_some_and(|e| e.to_string().contains("a Bore operation needs a solid model")));
+    let thread = made(OpType::Thread, "TM-0600-P125").unwrap();
+    st.history.execute(&st.world, thread);
+    let refused = camcraft_app::commands::GenerateOperation::new(&st.world, "Other").err().map(|e| e.to_string());
+    assert!(refused.as_ref().is_some_and(|e| e.contains("a toolpath from the chains of a DXF profile is not generated yet")), "{refused:?}");
 }
 
 /// A copy that stands elsewhere is another place.
@@ -368,4 +375,22 @@ fn an_older_file_posts_as_before() {
     open(&mut again, "Cut");
     assert!(waits(&again));
     assert!(post(&mut again).starts_with("STOP Cut: "));
+}
+
+/// A hole of another size at the same place is another hole.
+#[test]
+fn a_hole_of_another_size_at_the_same_place_waits() {
+    for (radius, waits) in [(2.5, false), (4.5, false), (3.5, true), (2.6, true)] {
+        let st = away();
+        let mut h = camcraft_app::commands::History::default();
+        h.execute(&st.world, camcraft_app::commands::ImportModel::from_mesh("disc", counterbored(0.0)));
+        let mut params = live(&st, "Cut").params;
+        let OpParams::Drill { holes, .. } = &mut params else { panic!("a drill") };
+        holes.truncate(1);
+        (holes[0].xy, holes[0].radius) = (camcraft_app::geo2d::Point2::new(0.0, 0.0), radius);
+        h.execute(&st.world, CreateOperation::new(&st.world, "Other", "DR-0600", entity("A"), params).unwrap());
+        h.execute(&st.world, EditOperationLinks::new(&st.world, "Other", None, Some(entity("disc"))).unwrap());
+        let notes = model::operation_meta_of(&st.world, &model::find_by_name(&st.world, "Other").unwrap()).needs_review;
+        assert_eq!(notes.iter().any(|n| n == ELSEWHERE), waits, "{radius}");
+    }
 }

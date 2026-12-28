@@ -49,10 +49,12 @@ pub(super) fn plane_pose(world: &World, part: &Part) -> Location {
 /// Where the source lies for places that are in no tilted plane.
 pub(super) fn upright_pose(world: &World, op: &Operation, part: &Part) -> Option<Location> {
     let profiles = source_profiles(world, &op.src);
-    if profiles.is_empty() {
-        return Some(part_pose(world, part, tag::turn_of(world, op, part)));
-    }
-    sketch::find(world, profiles.first()?).and_then(|(e, _)| sketch::world_pose(world, &e))
+    let profile = match part {
+        Part::One(name) => profiles.iter().find(|p| *p == name),
+        Part::Unknown(_) => profiles.first(),
+    };
+    let Some(profile) = profile else { return Some(part_pose(world, part, tag::turn_of(world, op, part))) };
+    sketch::find(world, profile).and_then(|(e, _)| sketch::world_pose(world, &e))
 }
 
 fn part_pose(world: &World, part: &Part, a: Location) -> Location {

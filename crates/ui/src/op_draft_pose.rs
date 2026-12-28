@@ -109,14 +109,19 @@ impl State {
         op_of(self, &page.name).is_some_and(|op| page.moved(&self.world, &op))
     }
 
+    /// Whether the operation got another Source since that page.
+    pub(crate) fn other_source(&self, page: &OpUi) -> bool {
+        op_of(self, &page.name).zip(page.base.as_deref()).is_some_and(|(op, base)| op.src != base.src)
+    }
+
     /// The parameters of that pick where the part lies now, when a command
     /// before it moved the part. An error: the pick has nothing left to store.
     pub(crate) fn picked_here(&mut self, mut page: OpUi) -> Result<Option<OpParams>, ()> {
-        if !self.picked_elsewhere(&page) {
+        if !self.picked_elsewhere(&page) && !self.other_source(&page) {
             return Ok(None);
         }
         let Some((edit, n)) = self.edit_of_draft(&mut page) else { return Err(()) };
-        if edit.lost.any() {
+        if edit.lost.any() || self.other_source(&page) {
             if let Ok(command) = EditOperationPage::new(&self.world, &page.name, &edit) {
                 self.land_page_edit(&page.name, command, &edit, n);
             }
@@ -139,7 +144,7 @@ impl State {
     /// Undo, then Apply) can have moved the part: the edits are then read again
     /// from their page.
     pub(crate) fn run_page_edit(&mut self, draft: OpUi, edit: &PageEdit, n: usize) {
-        if self.picked_elsewhere(&draft) {
+        if self.picked_elsewhere(&draft) || self.other_source(&draft) {
             self.land_draft("parameters not updated", draft);
             return;
         }

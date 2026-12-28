@@ -199,3 +199,48 @@ fn an_exit_is_no_answer_to_a_lost_start() {
         assert!(notes(&st).is_empty(), "applied {applied}: {:?}", notes(&st));
     }
 }
+
+/// A new version of plate A under a list that is not applied: with the hole of
+/// the list, and with that hole at another place.
+#[test]
+fn a_new_version_without_the_hole_of_the_page_waits() {
+    use super::new_source::{A, edit, frames, job, note, places, plate, post};
+    for (holes, stays) in [([(-10.0, 0.0), (15.0, 3.0)], true), ([(-15.0, -3.0), (10.0, 0.0)], false)] {
+        let mut st = job(OpType::Drill, plate(A, (0.0, 40.0)));
+        edit(OpType::Drill, &mut st.op_ui.params);
+        let version = UpdateModel::new(&st.world, "A", plate(holes, (0.0, 0.0))).unwrap();
+        st.execute_edit(version);
+        frames(&mut st, 1);
+        st.apply_operation_params("Cut");
+        frames(&mut st, 1);
+        assert_eq!(note(&st).iter().any(|n| n == Lost::NOTES[0]), !stays, "{holes:?}: {:?}", note(&st));
+        if stays {
+            assert_eq!(places(&super::live(&st, "Cut").params), [(15.0, 3.0)]);
+        } else {
+            assert!(post(&mut st).starts_with("STOP"));
+        }
+    }
+}
+
+/// Another depth of a stored hole is no new pick of the lost holes. Another list
+/// of holes is one.
+#[test]
+fn a_depth_is_no_answer_to_lost_holes() {
+    use super::new_source::{A, edit, frames, job, note, plate};
+    let mut st = job(OpType::Drill, plate(A, (0.0, 40.0)));
+    edit(OpType::Drill, &mut st.op_ui.params);
+    st.execute_edit(UpdateModel::new(&st.world, "A", plate([(-15.0, -3.0), (10.0, 0.0)], (0.0, 0.0))).unwrap());
+    let lost = |st: &State| note(st).iter().any(|n| n == Lost::NOTES[0]);
+    for (step, waits) in [("the loss", true), ("a depth", true), ("a hole less", false)] {
+        frames(&mut st, 1);
+        let OpParams::Drill { holes, .. } = &mut st.op_ui.params else { panic!("a drill") };
+        match step {
+            "a depth" => holes[0].floor_z += 1.0,
+            "a hole less" => drop(holes.remove(1)),
+            _ => {}
+        }
+        st.apply_operation_params("Cut");
+        frames(&mut st, 1);
+        assert_eq!(lost(&st), waits, "{step}: {:?}", note(&st));
+    }
+}

@@ -7,6 +7,7 @@ use super::bodies;
 use super::draft::Lost;
 use super::{Location, OpParams, Operation, Point2, Point3, transform_point, vertical};
 use crate::drilling::{CrossHole, Hole};
+use crate::operation::SrcRef;
 use crate::{model, operation, setup, setup_align};
 
 /// Persist with the other operation review notes. A new turn with no
@@ -90,6 +91,18 @@ impl Recognised {
             }
         }
         Self(places, cross)
+    }
+
+    /// The same for the bodies `names`, all together. An empty name: the source.
+    pub(super) fn on(world: &World, op: &Operation, names: &[String], page: &OpParams, delta: Location) -> Self {
+        let mut all = Self::default();
+        for name in names {
+            let src = if name.is_empty() { op.src.clone() } else { SrcRef::Entity(name.clone()) };
+            let one = Self::before(world, &Operation { src, ..op.clone() }, page, delta);
+            all.0.extend(one.0);
+            all.1.extend(one.1);
+        }
+        all
     }
 
     fn at(&self, h: &Hole) -> Option<&Hole> {
@@ -210,7 +223,7 @@ fn same_hole(a: &Hole, b: &Hole) -> bool {
 fn on_its_holes(world: &World, op: &Operation) -> bool {
     let parts = on_moved_part(world, op);
     parts.is_empty() || parts.into_iter().any(|part| {
-        let of_part = Operation { src: crate::operation::SrcRef::Entity(part), ..op.clone() };
+        let of_part = Operation { src: SrcRef::Entity(part), ..op.clone() };
         let found = Recognised::of(world, &of_part);
         found.matches(&op.params) && list(&op.params).iter().all(|h| found.at(h).is_some_and(|m| same_hole(m, h)))
     })
@@ -232,7 +245,7 @@ pub(super) fn on_its_source(world: &World, op: &Operation) -> bool {
     let play = if let OpParams::Thread { pitch, .. } = &op.params { pitch.unwrap_or(1.0) } else { FIT };
     let (mut steps, mut radial) = (Vec::new(), Vec::new());
     for part in parts {
-        let of = Operation { src: crate::operation::SrcRef::Entity(part), ..op.clone() };
+        let of = Operation { src: SrcRef::Entity(part), ..op.clone() };
         let found = Recognised::of(world, &of);
         let rings = operation::counterbores_of(world, op.setup.as_deref(), &of.src).unwrap_or_default();
         steps.extend(found.0.iter().map(|h| (h.xy, h.radius)).chain(rings.iter().map(|c| (c.xy, c.radius))));
@@ -245,6 +258,31 @@ pub(super) fn on_its_source(world: &World, op: &Operation) -> bool {
             near(u.x, v.x) && near(u.y, v.y) && near(u.z, v.z) && near(m.radius, h.radius) && near(m.floor_d, h.floor_d)
                 && (m.dir.x * h.dir.x + m.dir.y * h.dir.y + m.dir.z * h.dir.z) > 1.0 - 1e-6
         }))
+}
+
+/// The bodies that have the holes of the list, each one read by its own move.
+/// `None`: a hole is on none of them.
+pub(super) fn owners(world: &World, op: &Operation, page: &OpParams, steps: &[(String, Location)]) -> Option<Vec<String>> {
+    if !stated(page) {
+        return Some(Vec::new());
+    }
+    let found: Vec<_> = steps.iter().map(|(n, d)| (n, Recognised::on(world, op, std::slice::from_ref(n), page, *d))).collect();
+    let mut all = Vec::new();
+    let mut add = |has: &dyn Fn(&Recognised) -> bool| {
+        let before = all.len();
+        all.extend(found.iter().filter(|(_, f)| has(f)).map(|(n, _)| (*n).clone()));
+        all.len() > before
+    };
+    let whole = list(page).iter().all(|h| add(&|f| f.at(h).is_some())) && directed(page).iter().all(|h| add(&|f| f.1.iter().any(|m| on_axis(m, h))));
+    whole.then_some(all)
+}
+
+/// Whether the lists have other hole axes: another depth or order is no new pick.
+pub(super) fn other_axes(a: &OpParams, b: &OpParams) -> bool {
+    let near = |a: &Hole, b: &Hole| (a.xy.x - b.xy.x).hypot(a.xy.y - b.xy.y) <= 1e-6;
+    let within = |a: &OpParams, b: &OpParams| list(a).iter().all(|h| list(b).iter().any(|m| near(h, m)))
+        && directed(a).iter().all(|h| directed(b).iter().any(|m| on_axis(h, m)));
+    !within(a, b) || !within(b, a)
 }
 
 /// No previous alignment survives in an older file, and a list can name a
@@ -296,7 +334,7 @@ impl Review {
             }
         }
         // Only the same thing answers a lost one.
-        let again: Vec<_> = Lost::between(&prev.params, &next.params).notes().collect();
+        let again: Vec<_> = Lost::again(&prev.params, &next.params).notes().collect();
         after.retain(|s| !again.contains(&s.as_str()));
         for note in lost.notes().filter(|n| !before.iter().any(|s| s == n)) {
             after.insert(0, note.to_owned());
