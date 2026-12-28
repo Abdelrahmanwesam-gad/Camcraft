@@ -82,7 +82,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         spindle,
         fixtures,
         fixture_names,
-        unread_steel,
+        unread_steel, lifts,
         z_ceiling,
         z_stroke,
         workholding,
@@ -4767,7 +4767,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         }
         _ => None,
     };
-    match &frame {
+    let lifts = lifts && frame.is_none() && is_mill && hl.clearance >= stock_top_z;
+    let lifts = lifts.then(|| super::lifted_links::Lifts { clearance: hl.clearance, stock_top: stock_top_z, radius: d * 0.5, corner: if tool.kind == crate::tools::ToolKind::BullNose { tool.corner_r } else { 0.0 } });
+    super::lifted_links::judged(path, lifts.as_ref(), &mut verify_prior, |mut path, mut verify_prior| match &frame { // #8946: all the laws of a finished path
         None => {
             // #9000: the stock beside a region that is less than it (a Slot off the stock).
             let outline = super::stock_top_law::outline(stock_region.as_ref(), super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets));
@@ -5404,7 +5406,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             warns.extend(strategy_fallback(&path_world));
             Ok((path_world, warns))
         }
-    }
+    })
 }
 
 pub(super) fn drop_stay_clear_notes(notes: &mut [String]) {
