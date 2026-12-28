@@ -272,3 +272,46 @@ fn a_vise_does_not_open_over_bars_of_the_user() {
     let said = j.follow(100.0, 100.0);
     assert!(said.moved.is_empty() && said.stayed.len() == 1 && said.stayed[0].1.contains(&words), "{:?}", said.stayed);
 }
+
+/// Bars that the user had put into the stock, and a vise that is then placed round them: they
+/// stand between its jaws, so no line says that it is closed on the stock and right.
+#[test]
+fn no_good_word_beside_bars_in_the_stock() {
+    let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
+    let bars = pair(&mut j, at(0.0, 34.5, 0.0), 54.0);
+    let v = j.vise(&listed("125 mm"), VisePlacement::FitStock);
+    let f = j.fact(&v);
+    assert!(f.placed && f.seat.is_some() && f.steel == [bars.clone()], "the input state: {f:?}");
+    assert!(f.found.iter().any(|s| s.fixture == bars) && f.sound().is_none(), "{f:?}");
+}
+
+/// A stock 60 wide with a head 80 wide past the end of the jaws: the page says the width that
+/// stands between the jaws.
+#[test]
+fn the_width_is_the_one_between_the_jaws() {
+    let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
+    let ring = [(-100.0, -30.0), (80.0, -30.0), (80.0, -40.0), (120.0, -40.0), (120.0, 40.0), (80.0, 40.0), (80.0, 30.0), (-100.0, 30.0)];
+    let bar = along_x(&ring, &[(0, 1, 6), (0, 6, 7), (2, 3, 1), (1, 3, 6), (6, 3, 4), (6, 4, 5)]);
+    // The profile lies in X and Y, and the bar stands 100 high on Z 0.
+    let up = |p: Point3| Point3::new(p.y, p.z, p.x + 50.0);
+    let bar = Mesh::from_facets(bar.facets.iter().map(|t| crate::geometry::Triangle::new(up(t.a), up(t.b), up(t.c))).collect::<Vec<_>>());
+    j.h.execute(&j.w, ImportModel::from_mesh("bar", bar));
+    j.h.execute(&j.w, SetStock::new(&j.w, StockShape::FromModel { source: "bar".into() }, Location::default()).expect("a stock"));
+    let v = j.vise(&listed("125 mm").with_opening(60.0), VisePlacement::At(at(0.0, 30.0, 0.0)));
+    let f = j.fact(&v);
+    assert!(f.wide.is_some_and(|w| (w - 60.0).abs() < 1e-6) && f.seat.is_some(), "{f:?}");
+}
+
+/// A stop that the user let into the side of the vise bed was in its space before: it is the
+/// user's own, and does not stop a raise.
+#[test]
+fn what_shared_a_space_before_stops_nothing() {
+    let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
+    let v = j.vise(&listed("125 mm"), VisePlacement::FitStock);
+    let stop = Accessory::Block { length: 10.0, width: 10.0, height: 10.0 };
+    let cmd = InsertAccessory::new(&j.w, &stop, j.setup, AccessoryPlacement::At(at(75.0, 0.0, -40.0))).expect("a block");
+    let stop = cmd.name().to_owned();
+    j.h.execute(&j.w, cmd);
+    let moved = j.raise(&v, 5.0);
+    assert!(moved.contains(&v) && !moved.contains(&stop) && j.fact(&v).seat.is_some(), "{moved:?}");
+}

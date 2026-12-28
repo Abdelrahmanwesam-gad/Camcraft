@@ -115,12 +115,17 @@ fn a_part_that_hangs_is_on_no_floor() {
     assert!(why.contains("with nothing under it, by your word"), "{why}");
 }
 
-/// One jaw touches and the other stands 5 mm off: the vise does not have the stock.
+/// One jaw touches and the other stands 5 mm off, on each side: the vise does not have the
+/// stock, and a turn says how far it is open.
 #[test]
 fn one_jaw_is_not_a_hold() {
-    let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
-    let v = j.vise(&listed("125 mm").with_opening(65.0), VisePlacement::At(at(0.0, 30.0, 0.0)));
-    assert!(j.fact(&v).seat.is_none(), "{:?}", j.fact(&v));
+    for y in [30.0, 35.0] {
+        let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
+        let v = j.vise(&listed("125 mm").with_opening(65.0), VisePlacement::At(at(0.0, y, 0.0)));
+        assert!(j.fact(&v).seat.is_none(), "{y}: {:?}", j.fact(&v));
+        let why = j.turn([0.0, 0.0, 180.0]).err().expect("refused");
+        assert!(why.contains("open 65.000 mm, and the stock there is 60.000 mm"), "{y}: {why}");
+    }
 }
 
 /// Each of the three things that a good word needs, taken away alone.
