@@ -32,14 +32,25 @@ struct Doc {
 impl Doc {
     /// `setups` setups with a block and a Face in each.
     fn new(setups: usize) -> Self {
+        Self::with(setups, None, None)
+    }
+
+    /// The same; the `document` and each block state a material before the Face is made.
+    fn with(setups: usize, document: Option<WorkMaterial>, block: Option<WorkMaterial>) -> Self {
         let mut d = Self { w: new_world(), h: History::default() };
         let t = catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").map(|(_, t)| t).expect("tool");
         let t = Tool { rpm: 4000.0, feed: 800.0, tool_material: Some(ToolMaterial::Carbide), cutting: vec![CuttingRow::plain(STEEL, 1500.0, 120.0)], ..t };
         d.h.execute(&d.w, AddTool::new(&d.w, "T", t).expect("tool"));
+        if document.is_some() {
+            d.h.execute(&d.w, SetWorkMaterial::new(&d.w, document).expect("the document"));
+        }
         for i in 1..=setups {
             d.setup(None);
             d.on(i);
             d.stock();
+            if block.is_some() {
+                d.material(i, block);
+            }
             d.face(i);
         }
         d
@@ -88,6 +99,8 @@ impl Doc {
         d.on(setup);
         for (op, _) in model::named_entities(&d.w).into_iter().filter(|(_, e)| model::is_operation(&d.w, e)) {
             d.h.execute(&d.w, GenerateOperation::new(&d.w, &op).expect("generate"));
+            let other = op != format!("Op{setup}");
+            d.h.execute(&d.w, EditOperationParams::with_suppressed(&d.w, &op, other).expect("the others are left out"));
         }
         let text = posting::post_setup_unwritten(&d.w).expect("the post").program;
         let mut out: Vec<String> = Vec::new();
@@ -118,11 +131,7 @@ fn version(text: &str) -> u64 {
 /// made again, and steel is picked on it.
 #[test]
 fn a_block_that_is_made_again_gives_its_material_to_each_setup_on_it() {
-    let mut d = Doc::new(3);
-    d.h.execute(&d.w, SetWorkMaterial::new(&d.w, STEEL).expect("the document"));
-    for setup in 1..=3 {
-        d.material(setup, BRASS);
-    }
+    let mut d = Doc::with(3, STEEL, BRASS);
     for setup in 2..=3 {
         d.source(setup, StockSource::FromPrevious);
     }
@@ -180,12 +189,10 @@ fn a_setup_that_goes_back_to_its_own_stock_has_its_own_material() {
 /// feed never meets the slow speed of steel.
 #[test]
 fn a_block_goes_through_delete_make_again_undo_save_and_open() {
-    let mut d = Doc::new(2);
-    d.h.execute(&d.w, SetWorkMaterial::new(&d.w, STEEL).expect("the document"));
-    d.material(1, BRASS);
+    let mut d = Doc::with(2, STEEL, BRASS);
     d.source(2, StockSource::FromPrevious);
     let both = |d: &Doc| (d.words(1), d.words(2));
-    let (steel, brass) = (IN_STEEL.map(str::to_owned).to_vec(), ["S4000", "F300.", "F120."].map(str::to_owned).to_vec());
+    let (steel, brass) = (IN_STEEL.map(str::to_owned).to_vec(), GENERAL.map(str::to_owned).to_vec());
     let before = both(&d);
     assert_eq!((d.reads(1), d.reads(2)), (BRASS, BRASS));
     assert_eq!(before, (brass.clone(), brass));
@@ -196,7 +203,8 @@ fn a_block_goes_through_delete_make_again_undo_save_and_open() {
     d.material(1, STEEL);
     let again = Doc::open(&project::save_text(&d.w).expect("save"));
     assert_eq!(both(&again), (steel.clone(), steel));
-    for _ in 0..4 {
+    // The delete, two times the active setup, the stock and the pick.
+    for _ in 0..5 {
         d.h.undo(&d.w);
     }
     assert_eq!((d.reads(1), d.reads(2), both(&d)), (BRASS, BRASS, before));
