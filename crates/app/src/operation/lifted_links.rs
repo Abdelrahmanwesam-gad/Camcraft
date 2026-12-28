@@ -2,7 +2,8 @@
 //!
 //! Each link of such a program that crosses under the clearance plane goes straight up to it, across, and straight down to its own
 //! end point. This edits the finished path: the cuts, their order and each entry stay. All the laws that judged the plan then judge
-//! the lifted path. When it does not post, or has a finding that the plan does not have, the plan goes out as it is.
+//! the lifted path, and [`super::way_down`] reads each way down over the whole disc of the tool. When the lifted path does not post,
+//! has a finding that the plan does not have, or comes down on stock, the plan goes out as it is.
 //!
 //! A path is judged at its own place only, so an operation of a pattern folder is never lifted ([`at_a_copy`]).
 //!

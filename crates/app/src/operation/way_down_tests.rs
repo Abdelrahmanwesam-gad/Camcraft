@@ -37,7 +37,8 @@ fn the_tool_comes_down_where_it_stood_at_that_height_or_lower() {
     }
     assert!(!open(&[cut((-9.0, 0.0), (9.0, 0.0), 8.01)], &TOOL, None), "0.01 mm over it");
     let beside = cut((9.0, 0.0), (9.0, 9.0), 8.0);
-    assert!(!open(&[mv(true, (-9.0, 0.0, 8.0), (9.0, 0.0, 8.0)), beside], &TOOL, None), "a rapid cuts nothing");
+    let over = mv(true, (-9.0, 0.0, 8.0), (9.0, 0.0, 8.0));
+    assert!(!open(&[beside.clone(), over, beside], &TOOL, None), "a rapid cuts nothing");
     assert!(!open(&[mv(false, (-9.0, 0.0, 7.0), (9.0, 0.0, 9.0))], &TOOL, None), "a ramp is read at its higher end");
     assert!(!open(&[], &TOOL, None));
 }
@@ -60,6 +61,8 @@ fn two_passes_open_the_disc_only_together_and_a_hair_closes_it() {
     let pass = |y: f64| cut((-9.0, y), (9.0, y), 8.0);
     assert!(!open(&[pass(1.0)], &TOOL, None), "one pass leaves the far side");
     assert!(open(&[pass(1.0), pass(-1.0)], &TOOL, None));
+    let noise = |y: f64| cut((-9.0, y), (9.0, y), 8.0 + SAME / 2.0);
+    assert!(open(&[noise(1.0), noise(-1.0)], &TOOL, None), "the same height but for the rounding");
     assert!(open(&[pass(3.5), pass(-1.0)], &TOOL, None), "one of them runs beside the disc");
     // The passes end short of each other: a strip 0.004 mm wide stands between them, through the axis.
     assert!(!open(&[pass(3.002), pass(-3.002)], &TOOL, None));
@@ -127,5 +130,6 @@ fn the_program_ahead_opens_the_cells_that_it_surely_cut() {
     assert!(all_open(&down(&[], -20.0, 0.0), &TOOL, Some(&half)), "over the side of the stock");
     assert!(!all_open(&down(&[], 20.0, 0.0), &TOOL, Some(&half)), "over the uncut side");
     assert!(!open(&[], &TOOL, Some(&ahead(|x| x < 2.5, 10.0))), "a strip stands at the rim");
+    assert!(!all_open(&down(&[], 0.1, 0.0), &TOOL, Some(&ahead(|x| x < 3.0, 10.0))), "the rim ends in the last cell");
     assert!(!open(&[], &TOOL, Some(&ahead(|x| x < 2.5, f64::NAN))), "a column that cannot be read is no air");
 }
