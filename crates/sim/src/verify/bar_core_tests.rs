@@ -164,7 +164,8 @@ fn a_posed_rapid_is_held_only_where_the_tool_meets_the_bar() {
     // Name, cuts, way, the side that is off the metal, the held control.
     let rows = [
         ("beside the widest line", &[][..], along(52.9, -5.0), 90.0, 270.0),
-        ("at the wall of a slot in the top", &slot[..], along(5.2, 48.0), 270.0, 90.0),
+        // The low side of the tip is 1.5 under its centre, so it stays over the floor at Z47.
+        ("at the wall of a slot in the top", &slot[..], along(5.2, 48.8), 270.0, 90.0),
     ];
     for (name, cuts, way, off, over) in rows {
         assert!(held(bar(), cuts, way), "{name}: upright");
