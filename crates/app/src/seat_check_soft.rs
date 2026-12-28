@@ -229,49 +229,72 @@ impl Soft<'_> {
     }
 }
 
-/// Why a pair of parallels cannot stand where it is drawn (#9470), and what to
-/// do: it runs across the jaws, or it reaches past the clamping face of a soft
-/// jaw that it meets in height and along the jaws, or past the vise's own jaw.
-/// A cut that clears the drawn bar can go into the real one.
+/// Why a pair of parallels or a block cannot stand where it is drawn (#9470,
+/// #9499), and what to do: it runs across the jaws, or it reaches past the
+/// clamping face of a soft jaw that it meets in height and along the jaws, or
+/// past the vise's own jaw. A cut that clears the drawn bar can go into the
+/// real one.
 ///
 /// A soft jaw stands against the vise's jaw, so its face is where its thickness
 /// ends, also when it is drawn deeper. A bar on the vise floor meets the steel
 /// under a nest; only one that is cut through has room for it ([`Soft::open`]).
 fn out_of_place(t: &Shim, p: &ViseParams, plan: &Plan, soft: &[Soft]) -> Option<(String, String)> {
-    let Kind::Bars { rails, spacing, .. } = &t.kind else { return None };
     let (name, at) = (&t.steel.name, t.steel.at.pos);
-    let advice = "stand the parallels between the jaws, along them";
-    if t.across() {
-        return Some((format!("the parallels '{name}' do not run along its jaws"), advice.into()));
-    }
+    // The footprint of the pair or of the block in the vise plan: its (along,
+    // across) spans. A block reads its four corners through its own rotation,
+    // as [`Soft::steel_box`] reads a jaw; a pair reads its rails.
+    let (along, across, advice, wide) = match &t.kind {
+        Kind::Bars { rails, spacing, .. } => {
+            let advice = "stand the parallels between the jaws, along them";
+            if t.across() {
+                return Some((format!("the parallels '{name}' do not run along its jaws"), advice.into()));
+            }
+            let wide = spacing + 2.0 * rails.thickness;
+            (around(rails.along, rails.length), around(plan.local(at.x, at.y).1, wide), advice, Some(wide))
+        }
+        Kind::Block { foot, .. } => {
+            let mut spans = [(f64::INFINITY, f64::NEG_INFINITY); 2];
+            for sx in [foot.0.0, foot.0.1] {
+                for sy in [foot.1.0, foot.1.1] {
+                    let d = quat_rotate_point(t.steel.at.rot, Point3::new(sx, sy, 0.0));
+                    let (a, c) = plan.local(at.x + d.x, at.y + d.y);
+                    spans[0] = (spans[0].0.min(a), spans[0].1.max(a));
+                    spans[1] = (spans[1].0.min(c), spans[1].1.max(c));
+                }
+            }
+            (spans[0], spans[1], "stand the block between the jaws", None)
+        }
+    };
     let own = vise_grip::jaws(p);
-    let wide = spacing + 2.0 * rails.thickness;
-    let pair = around(plan.local(at.x, at.y).1, wide);
     // The faces that it must stand between, and the soft jaw that has them.
     let (mut lo, mut hi) = ((own.0, None::<&Soft>), (own.1, None::<&Soft>));
     for j in soft {
-        let [along, across, z] = j.steel_box(plan);
-        if !meet(around(rails.along, rails.length), along) || !meet((at.z, at.z + t.height), z) {
+        let [jaw_along, jaw_across, z] = j.steel_box(plan);
+        if !meet(along, jaw_along) || !meet((at.z, at.z + t.height), z) {
             continue;
         }
-        let open = j.open(t, rails.length, plan);
+        let open = j.open(t, along.1 - along.0, plan);
         if j.fixed_side {
-            let face = across.0.min(own.1 - j.thickness) + open;
+            let face = jaw_across.0.min(own.1 - j.thickness) + open;
             if face < hi.0 {
                 hi = (face, Some(j));
             }
         } else {
-            let face = across.1.max(own.0 + j.thickness) - open;
+            let face = jaw_across.1.max(own.0 + j.thickness) - open;
             if face > lo.0 {
                 lo = (face, Some(j));
             }
         }
     }
-    let (deep, whose) = if pair.1 - hi.0 > lo.0 - pair.0 { (pair.1 - hi.0, hi.1) } else { (lo.0 - pair.0, lo.1) };
+    let (deep, whose) = if across.1 - hi.0 > lo.0 - across.0 { (across.1 - hi.0, hi.1) } else { (lo.0 - across.0, lo.1) };
     let whose = whose.map_or("a jaw".to_owned(), |j| format!("the soft jaw '{}'", j.steel.name));
     let gap = (hi.0 - lo.0).max(0.0);
-    let narrower = if wide > gap + TOL { format!(": a narrower pair, at most {gap:.3} mm over both bars") } else { String::new() };
-    (deep > TOL).then(|| (format!("the parallels '{name}' stand {deep:.3} mm in {whose}"), format!("{advice}{narrower}")))
+    let narrower = match wide {
+        Some(w) if w > gap + TOL => format!(": a narrower pair, at most {gap:.3} mm over both bars"),
+        _ => String::new(),
+    };
+    let stand = if matches!(t.kind, Kind::Block { .. }) { "stands" } else { "stand" };
+    (deep > TOL).then(|| (format!("the {} '{name}' {stand} {deep:.3} mm in {whose}", t.word()), format!("{advice}{narrower}")))
 }
 
 /// How far the jaw on one side stands off the faces `on`.
