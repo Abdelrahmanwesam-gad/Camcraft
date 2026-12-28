@@ -462,8 +462,10 @@ gh pr merge <train PR> --merge --match-head-commit <train head> --delete-branch
 gh pr view <N> --json state,closingIssuesReferences
 ```
 
-- No suite runs on a train. Do not start a gate for it. A safety train
-  gets only the rows of AGENTS.md **Train check**, row 4.
+- One suite run is made on a train: `cargo xtask gate quick --wide --base
+  origin/main` on its head, before the merge (AGENTS.md **Wide run**). Do
+  not start a different gate for it. A safety train also gets the rows of
+  AGENTS.md **Train check**, row 4.
 - The train body has one `BREAKING CHANGE:` line for each breaking rider
   (AGENTS.md **Train build**).
 - Breaking, `.github/` and process PRs can ride (AGENTS.md **Train

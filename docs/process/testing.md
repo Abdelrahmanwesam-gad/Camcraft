@@ -35,9 +35,32 @@ tests are in `crates/ui/tests/`; they start the real app through
 
   | Tier | When | Target | Runs |
   |---|---|---|---|
-  | quick | each patch, by the agent or gate-runner | ≤ 5 min | only the test binaries that the diff touches, one step for each binary; the whole-file steps of one test root run in one process; clippy -D warnings for the crates the diff touches; debug; no heavy lanes. A diff in `crates/app/src/commands/` or of `posting*` or `post_*` in `crates/app/src/` runs the whole `camcraft-app` suite and the `camcraft-ui` lib, about 18 min (#8915), if it does not fall back to batch |
+  | quick | each patch, by the agent or gate-runner | ≤ 5 min | only the test binaries that the diff touches, one step for each binary; the whole-file steps of one test root run in one process; clippy -D warnings for the crates the diff touches; debug; no heavy lanes. A wide match does not run on the PR: the plan names it as "left to the train and to main" (**Wide plan**) |
   | batch | before a batch is committed; each push to `main` | ≤ 20 min | one build for each crate, then one step for each debug test binary that is not slow (kernel and ui included), in parallel lanes; clippy |
   | release | only at a cut | - | one step for each debug test binary and the `--ignored` heavy lanes in release |
+- **Wide plan** (#3557). The quick plan of a PR runs the tests that are
+  relevant to its diff. `cargo xtask gate quick --wide` also runs each group
+  that the plan of the PR leaves.
+  - The plan of a PR leaves a group in these cases only:
+    - only the module name in the Gate maps matches the changed file, and
+      it selects more than 40 suites;
+    - the rule of #8915 selects each suite of `camcraft-app` and the
+      `camcraft-ui` lib (a diff in `crates/app/src/commands/`, or of
+      `posting*` or `post_*` in `crates/app/src/`);
+    - a changed data file below `crates/<crate>/tests/` selects each suite
+      of a crate with more than 40 suites. The suites that name the folder
+      of the file run on the PR.
+  - The plan prints each group that it leaves, with the count, the reason
+    and the names of the suites. A group is never left without that line.
+  - These always run on the PR: the changed and new tests, the lib tests
+    of the touched crates, clippy, the named UI readers, the example
+    catalog suites where a post or a toolpath changed, and each
+    `SLOW_BINARIES` suite that the wide plan selects.
+  - A changed source file of `geometry` or `cl` selects by Gate map. A
+    changed `Cargo.toml`, `Cargo.lock`, `.cargo/` or toolchain file gives
+    the batch plan.
+  - The wide plan runs one time for each train, on its head, before the
+    merge (**Wide run**).
 - **The light lane** (#2569, #6194). `cargo xtask gate light` runs the light
   twins of the heavy tests, in release. It is a tool: no review runs it, of
   each level, and it is not a condition for "ready" or for a merge of a PR to
@@ -71,8 +94,8 @@ tests are in `crates/ui/tests/`; they start the real app through
     that those files call for. Under the safety floor (**The class follows
     the diff**) that includes the targeted heavy step of a `P1` PR. For
     the other binaries the quick gate of the earlier head counts.
-  - A train gets no suite. A safety train gets the pinning tests of its
-    riders and the targeted heavy step of each `P1` rider, one time, on the
+  - A train gets the wide plan one time, on its head (**Wide run**). A
+    safety train also gets the pinning tests of its riders and the targeted heavy step of each `P1` rider, one time, on the
     train head (**Train check**).
   - The safety floor level of the **Review tier** adds evidence rows to
     these results: a named mutation, and the catalog suites in each case.
