@@ -19,7 +19,7 @@ use super::rapids::RINGS;
 use super::types::Warning;
 use crate::cl::Toolpath;
 use crate::geo2d::Point2;
-use crate::geometry::{Point3, Triangle};
+use crate::geometry::{Aabb, Point3, Triangle};
 use crate::stock_sim::Columns;
 
 /// The fewest sides of a mesh that is read as a round.
@@ -129,17 +129,16 @@ impl RoundBar {
         self.start.z.max(self.start.z + self.axis.z * self.length) + self.radius * self.lying()
     }
 
-    /// The corners of the box that holds the bar: its two end discs, each out to
-    /// `radius * sqrt(1 - a^2)` along a direction where the axis has the part `a` (#9412).
+    /// The box round the bar, along the axes of its frame (#9404, #9412).
     #[must_use]
-    pub fn bounds(&self) -> (Point3, Point3) {
-        let end = along(self.start, self.axis, self.length);
-        let span = |s: f64, e: f64, a: f64| {
-            let out = self.radius * (1.0 - a * a).max(0.0).sqrt();
-            (s.min(e) - out, s.max(e) + out)
-        };
-        let (x, y, z) = (span(self.start.x, end.x, self.axis.x), span(self.start.y, end.y, self.axis.y), span(self.start.z, end.z, self.axis.z));
-        (Point3::new(x.0, y.0, z.0), Point3::new(x.1, y.1, z.1))
+    pub fn bounds(&self) -> Aabb {
+        let (a, u) = (self.start, self.axis);
+        let b = along(a, u, self.length);
+        // A disc square to the axis goes out along X by the part of the axis across X.
+        let half = Point3::new(u.y.hypot(u.z), u.x.hypot(u.z), u.x.hypot(u.y));
+        let far = |low: f64, high: f64, half: f64| (low.min(high) - self.radius * half, low.max(high) + self.radius * half);
+        let (x, y, z) = (far(a.x, b.x, half.x), far(a.y, b.y, half.y), far(a.z, b.z, half.z));
+        Aabb { min: Point3::new(x.0, y.0, z.0), max: Point3::new(x.1, y.1, z.1) }
     }
 
     /// The top of the bar over `q`; `None` where no metal is.

@@ -10,7 +10,7 @@
 use flecs_ecs::prelude::World;
 
 use crate::cl::TiltedFrame;
-use crate::geometry::{Point3, Triangle, cube};
+use crate::geometry::{Aabb, Point3, Triangle, cube};
 use crate::stock::StockShape;
 use crate::verify::RoundBar;
 
@@ -59,7 +59,7 @@ pub(super) fn carried_box(world: &World, setup: Option<&str>, src: &SrcRef) -> O
         return None;
     }
     let mesh = crate::setup_stock::effective_stock_aabb(world, setup)?;
-    let (lo, hi) = declared(world, setup, None, src, &[])?.bounds();
+    let Aabb { min: lo, max: hi } = declared(world, setup, None, src, &[])?.bounds();
     let low = |m: f64, r: f64| if r < m - LEVEL { r } else { m };
     let high = |m: f64, r: f64| if r > m + LEVEL { r } else { m };
     let lo = Point3::new(low(mesh.min.x, lo.x), low(mesh.min.y, lo.y), low(mesh.min.z, lo.z));
@@ -76,4 +76,16 @@ pub(super) fn hold_carried(world: &World, setup: Option<&str>, src: &SrcRef, mat
         material.top = hi.z;
         *stock_aabb = Some((lo, hi));
     }
+}
+
+/// The box round the own block of `setup`, out to the true round where the block is
+/// declared as one (#9404). The box is only made larger, so no top gets lower.
+pub(super) fn block_box(world: &World, setup: &str) -> Option<Aabb> {
+    let mesh = crate::model::stock_world_aabb_for(world, Some(setup))?;
+    let e = crate::setup::stock_entity(world, Some(setup))?;
+    let declared = matches!(crate::model::stock_def_of(world, &e), Some(StockShape::Cylinder { .. }));
+    let Some(bar) = round_bar(declared, crate::model::world_facets(world, &e).as_deref()) else { return Some(mesh) };
+    let round = bar.bounds();
+    let (lo, hi) = (|a: Point3, b: Point3| Point3::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z)), |a: Point3, b: Point3| Point3::new(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z)));
+    Some(Aabb { min: lo(mesh.min, round.min), max: hi(mesh.max, round.max) })
 }

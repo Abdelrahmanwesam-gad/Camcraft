@@ -244,7 +244,7 @@ fn the_rims_reach_the_true_top_in_each_frame() {
         let high = bar.rims().iter().map(|p| p.z).fold(f64::NEG_INFINITY, f64::max);
         assert!((bar.top() - high).abs() < 5e-4 && high <= bar.top() + 1e-9, "{high} of {}", bar.top());
         // #9412: the box of the bar is the box of its rims, on each side.
-        let (lo, hi) = bar.bounds();
+        let Aabb { min: lo, max: hi } = bar.bounds();
         for (at, side) in [(|p: Point3| p.x) as fn(Point3) -> f64, |p| p.y, |p| p.z].into_iter().zip(["x", "y", "z"]) {
             let (low, high) = bar.rims().into_iter().map(at).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(v), h.max(v)));
             assert!((at(lo) - low).abs() < 5e-4 && at(lo) <= low + 1e-9, "{side}: {} of {low}", at(lo));
@@ -255,5 +255,19 @@ fn the_rims_reach_the_true_top_in_each_frame() {
         let turned: Vec<Triangle> = facets.iter().map(|t| Triangle::new(to(t.a), to(t.b), to(t.c))).collect();
         let want = RoundBar::of(&turned).expect("a bar").top();
         assert!((bar.moved(to).top() - want).abs() < 1e-6, "{} of {want}", bar.moved(to).top());
+    }
+}
+
+/// #9404: the box holds each point of the two rims, and is no larger.
+#[test]
+fn the_box_is_the_one_of_the_true_round() {
+    for (spin, lean, yaw) in [(0.0, 90.0, 0.0), (5.625, 90.0, 0.0), (5.625, 90.0, 30.0), (5.625, 0.0, 0.0), (3.0, 40.0, 70.0)] {
+        let bar = RoundBar::of(&mesh(150.0, spin, lean, yaw)).expect("a bar");
+        let (b, rims) = (bar.bounds(), bar.rims());
+        let ends = |of: fn(&Point3) -> f64| rims.iter().map(of).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        for ((lo, hi), min, max) in [(ends(|p| p.x), b.min.x, b.max.x), (ends(|p| p.y), b.min.y, b.max.y), (ends(|p| p.z), b.min.z, b.max.z)] {
+            assert!(min <= lo + 1e-9 && lo - min < 5e-4 && max >= hi - 1e-9 && max - hi < 5e-4, "{spin} {lean} {yaw}: {min}..{max} of {lo}..{hi}");
+        }
+        assert!((b.max.z - bar.top()).abs() < 1e-9, "{spin} {lean} {yaw}: {} of {}", b.max.z, bar.top());
     }
 }
