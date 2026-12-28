@@ -138,8 +138,8 @@ pub fn advice(world: &World, params: &ViseParams, setup: Option<&str>, turn_deg:
     }
     let kind = |p: &ViseParams| matches!(p.style, ViseStyle::SelfCentering(_));
     let mut all: Vec<(usize, ViseParams)> = vise::presets().map(|s| s.half_open()).enumerate().collect();
-    all.retain(|(_, p)| holds(p, &stock, turn_deg));
-    // The kind that the user picked comes first, then the smallest.
+    // The kind that the user picked comes first, then the smallest. One that does not fit is
+    // refused by its fit.
     all.sort_by(|a, b| (kind(&a.1) != kind(params)).cmp(&(kind(&b.1) != kind(params))).then(a.1.max_opening.total_cmp(&b.1.max_opening)));
     let other = all.iter().find_map(|(k, p)| tried(world, p, setup, turn_deg).ok().map(|seat| Other { size: *k, holds: seat.is_some() }));
     Some(TurnAdvice::FitsNeither { widths, other })
