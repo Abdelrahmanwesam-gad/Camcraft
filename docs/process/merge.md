@@ -154,8 +154,8 @@ skill and this layer disagree, this layer is correct.
   6. **Red main hold**, **Post-merge hold** and **Merge batches are small**
      permit it. A **Maintainer bulk merge** line in force lifts only the
      parts of the last two that it names.
-- **UI owners see the look.** The page design of `docs/ui/structure.md`,
-  section 4, and the design of #8719 are followed (the maintainer on #4245,
+- **UI owners see the look.** The design of `docs/ui/design.md` and
+  of #8719 are followed (the maintainer on #4245,
   28 Dec 2026). The UI owners are the accounts `qsmits` and `sn3ro`.
   - A PR that changes the look or the layout merges only with a comment or
     a review of a UI owner that says `UI look: OK` and names the current

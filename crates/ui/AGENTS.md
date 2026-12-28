@@ -7,9 +7,8 @@ and the root file differ, the root file wins.
 
 For which UI surface shows what, see `docs/ui/structure.md`.
 
-A change of look or layout follows the page design in `docs/ui/structure.md`,
-section 4, and needs the OK of a UI owner before it merges
-(`docs/process/merge.md`, **UI owners see the look**).
+A change of look or layout follows `docs/ui/design.md` and needs the
+OK of a UI owner before it merges (`docs/process/merge.md`, **UI owners see the look**).
 
 ## Layering
 

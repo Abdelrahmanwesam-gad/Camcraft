@@ -8,6 +8,8 @@ decision of the UI owners or of the maintainer, and each one names its
 source (links at the end). Where the code on `main` does not yet follow a
 decision, the gap is in "Known gaps".
 
+How a page looks is in `docs/ui/design.md`.
+
 The root `AGENTS.md` and `crates/ui/AGENTS.md` stay the law. If this guide
 and those files disagree, those files are correct.
 
@@ -114,44 +116,7 @@ Rules for the Enter key on a decision prompt, as decided:
 - **Every UI change is a command.** Layout and hover are view state; a state
   change is an undoable command (`crates/ui/AGENTS.md`).
 
-## 4. The design of an operation page
-
-The design is the card layout of #8719 (24 December 2026), as #9627 has it.
-#5502 and #7530 give the order of the groups. The row layout of #9320 is not
-the design. A UI owner decides a change of it (`docs/process/merge.md`, **UI
-owners see the look**). Until all groups on `main` have the card layout, judge
-a pull request by this text and not by the pages of `main`.
-
-- **One page form.** The page is one scrolling column between a fixed top
-  (the header with the more-menu, the status band) and a fixed bottom (Close,
-  Apply, Generate). A kind that has this form does not go back to tabs.
-- **Fold groups in program order.** A group has a title in sentence case and
-  one line of facts at the right, which stays while the group is open. The
-  facts of the Tool group are the tool number, the name, the speed, the feed
-  and the coolant: "T2 EM-1000-4FL · S 5889 · F 1413 · Flood".
-- **Two columns, the same on the whole page.** The label is at the left, and
-  each field starts at the same place and fills the column. A label and a
-  value are never cut off. A label is short, and it has no unit.
-- **The unit is in the field.** A value that belongs to it stands dim at the
-  right end of the same field: "5889 rpm · Vc 185", "25.000 mm · Z +65.000".
-- **A height has two rows:** "From" and "Offset".
-- **One field for one value.** The field shows the value that the program
-  gets. A second field for the same value is a fault.
-- **An automatic value is in the field, and the user can type over it.** A
-  typed value has a mark. "Back to automatic" is in the menu of the field.
-- **The material is set on the stock only.** An operation shows it and has no
-  field for it.
-- **A new value goes into the group where it belongs.** Rows that most jobs
-  leave alone go under "Advanced".
-- **Warnings and refusals** are in the Issues card and in the status band. A
-  row has at most a short mark. The one exception is a tool without values for
-  the material of the stock: that line is under the feed, with its button.
-- **Spacing.** Compact is the standard. "Comfortable rows" is a switch of the
-  user.
-- **A number field shows that it can be dragged:** an up-down pointer, a small
-  mark at its right end, and a label with the step during the drag.
-
-## 5. Known gaps on `main` (c5aa918fb)
+## 4. Known gaps on `main` (c5aa918fb)
 
 Each gap names its issue or open PR, or says none exists yet. This guide
 does not fix code.
@@ -195,7 +160,7 @@ does not fix code.
 12. **A raw button on a page banner.** The post offer in `pages.rs` uses `layout::status_banner`
     with a raw `ui.button` beside it, not the form seam ([#1122]).
 
-## 6. Checklist for a UI PR
+## 5. Checklist for a UI PR
 
 - [ ] Each new control or message is on the surface that section 1 gives it.
 - [ ] A state shows as ONE word; its reason is only in the Issues card
@@ -213,10 +178,10 @@ does not fix code.
       test (section 3).
 - [ ] The Settings window holds its draft until OK or Apply; Cancel writes nothing
       (section 3).
-- [ ] An operation page keeps the design of section 4. A change of look or
-      layout has the OK of a UI owner (`docs/process/merge.md`).
+- [ ] The look follows `docs/ui/design.md`. A change of look or layout has the OK
+      of a UI owner (`docs/process/merge.md`).
 - [ ] A state change is an undoable command (`crates/ui/AGENTS.md`).
-- [ ] The PR does not add a gap from section 5. If it closes one, it says so.
+- [ ] The PR does not add a gap from section 4. If it closes one, it says so.
 
 ## Sources
 
