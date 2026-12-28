@@ -82,10 +82,12 @@ impl EditOperationPage {
         let next = match first {
             // A new tool can need the new numbers first (a narrower slot, then
             // its cutter), and they land once more over the tool's own feeds.
-            Err(why) if edit.links() && edit.cut() => {
+            // Both orders refused: the second one runs the drafted numbers
+            // first, so its reason is the drafted values' (#9203).
+            Err(_) if edit.links() && edit.cut() => {
                 let second = Self::run(world, name, edit, &[Part::Cut, Part::Links, Part::Cut, Part::Rest]);
                 put_back();
-                second.map_err(|_| why)?
+                second?
             }
             other => other?,
         };
