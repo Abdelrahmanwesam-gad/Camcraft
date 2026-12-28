@@ -157,9 +157,10 @@ pub fn on_tool(params: &OpParams, was: &Tool, now: &Tool, material: Option<WorkM
         };
     }
     let (old, new) = (plunges_of(&old), plunges_of(&new));
-    if same(*plunge, plunge_of(before.0)) && !same(*plunge, kind.1) {
+    let quarter = same(*plunge, plunge_of(before.0));
+    if !same(before.0, *feed) && (quarter || has(&old, *plunge) || same(*plunge, kind.1)) {
         *plunge = plunge_of(*feed);
-    } else if has(&old, *plunge) && !same(*plunge, kind.1) && !has(&new, *plunge) {
+    } else if has(&old, *plunge) && !quarter && !same(*plunge, kind.1) && !has(&new, *plunge) {
         *plunge = next_lower(&new, *plunge);
     }
     (before != (*feed, *plunge)).then_some(next)
