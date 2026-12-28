@@ -232,8 +232,8 @@ also belong here.
 
 ## Known issues
 Each `P1` and `P2` issue that is open at the cut line (2026-12-27 18:16 UTC),
-and six `P1` issues that were found after it (#9499, #9505, #9536, #9539,
-#9540, #9556).
+and seven `P1` issues that were found after it (#9499, #9505, #9536, #9539,
+#9540, #9556, #9569).
 Their fixes ship in a later minor.
 
 **Use only closed, clean meshes as stock, and look at the holder at each copy
@@ -242,6 +242,13 @@ of a pattern folder** (#9342, #9433, #9477).
 Issues where a program can cut wrong, or where a check can pass a wrong
 program (all `P1`). A way round is given only where the issue has one. For the
 others, examine the program before you cut.
+- #9569 An operation page with edits that are not applied keeps its old places
+  when the part turns under it (Undo, Redo, or a turn or an undo by an agent).
+  Apply then writes the old places: the tool can drill the wrong hole, or go
+  down at the wrong start point, and the program posts with no message
+  - Way round: Click Apply or leave the operation page before you turn the
+    part, undo or redo. After a turn, look at the picked holes and the start
+    point before Generate, then simulate (by reading, not run).
 - #9556 Plasma Profile on a DXF with a broken outline (a gap, very short
   pieces, a branch, a side that two plates share) posts a wrong program: the
   outline is cut on its line, or it is left out, and the gate says ok
