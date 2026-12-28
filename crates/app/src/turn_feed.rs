@@ -18,8 +18,8 @@
 //!   value. It raises none: the document does not say who typed a number.
 //! - A stated feed that a program would write as zero counts as not stated
 //!   ([`LEAST_PER_TURN`]).
-//! - An operation that feeds above what its insert states gets a note
-//!   ([`finding`]). The note never holds the post.
+//! - An operation that feeds above what its insert states, or so slowly that a
+//!   program can have F0, gets a note ([`finding`]). It never holds the post.
 //!
 //! A blade, a form gauge and a threading insert go into the work at the plunge
 //! feed. The program has no other feed of theirs: a thread runs at its lead.
@@ -192,8 +192,8 @@ fn per_turn(mm: f64, unit: Unit) -> String {
 }
 
 /// The note on the operation `op`, named `name`, that posts the speed `rpm`:
-/// it feeds above what its insert states, or its insert states no feed and it
-/// still has the start value. A note only: its factor never blocks a post.
+/// a feed of it can be F0 in the program, it feeds above what its insert states,
+/// or its insert states no feed and it still has the start value. A note only: its factor never blocks a post.
 #[must_use]
 pub(crate) fn finding(world: &World, name: &str, op: &Operation, tool: &Tool, rpm: f64) -> Option<Finding> {
     let (feed, plunge) = feeds_of(&op.params)?;
@@ -202,6 +202,14 @@ pub(crate) fn finding(world: &World, name: &str, op: &Operation, tool: &Tool, rp
         return None;
     }
     let unit = units::of(world);
+    let slowest = if plunges_only(&op.params) { plunge } else { feed.min(plunge) } / rpm;
+    if slowest < LEAST_PER_TURN {
+        return Some(Finding {
+            factor: 1.0,
+            message: format!("{name}: a feed of {} per turn at {rpm:.0} rpm can be F0 in the program - state a higher feed", per_turn(slowest, unit)),
+            phrase: "a feed that can be F0 in the program".into(),
+        });
+    }
     let Some(most) = stated(tool, crate::stock_material::in_force(world, op.setup.as_deref())) else {
         return kind_start(&op.params).is_some_and(|s| same(s.0, feed) || same(s.1, plunge)).then(|| Finding {
             factor: 1.0,

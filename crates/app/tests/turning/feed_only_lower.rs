@@ -114,13 +114,15 @@ fn the_least_feed_per_turn_is_a_number_in_each_lathe_program() {
             generate(&world, &mut h);
             for (what, cps) in LATHES {
                 let f = f_words(&section(&world, cps, &machine(12000.0)));
-                let written = f.len() == 2 && f.iter().all(|v| *v > 0.0);
                 if share < 1.0 {
-                    lost += usize::from(!written);
+                    lost += usize::from(f.is_empty() || f.contains(&0.0));
                 } else {
-                    assert!(written || (f.len() == 1 && f[0] > 0.0), "{what}, {unit:?}: {f:?}");
+                    // The Sinumerik control takes no F below 0.001: its post refuses by name.
+                    let refused = f.is_empty() && what == "sinumerik";
+                    assert!(refused || !(f.is_empty() || f.contains(&0.0)), "{what}, {unit:?}: {f:?}");
                 }
             }
+            assert_eq!(notes(&world).iter().filter(|n| n.contains("can be F0")).count(), usize::from(share < 1.0));
         }
     }
     assert!(lost > 0, "the limit is not too high");
@@ -198,7 +200,7 @@ impl Dice {
 
 #[test]
 fn no_chain_of_changes_feeds_faster_than_the_fixed_start_values_or_writes_zero() {
-    let mut dice = Dice(9631);
+    let (mut dice, mut slowed) = (Dice(9631), 0);
     for chain in 0..24 {
         let (world, mut h, op) = example("cone-thread", "facing");
         let inch = dice.of(2) == 0;
@@ -249,14 +251,19 @@ fn no_chain_of_changes_feeds_faster_than_the_fixed_start_values_or_writes_zero()
             let (name, cps) = LATHES[dice.of(6)];
             let mode = (matches!(name, "haas" | "doosan") && dice.of(2) == 0).then_some("G98");
             let posted = |world: &World| f_words(&section_with(world, cps, &machine(12000.0), mode));
-            let ours = posted(&world);
+            let (ours, noted) = (posted(&world), notes(&world));
             set_feeds(&world, &mut h, old.0, old.1);
             generate(&world, &mut h);
             let before = posted(&world);
             assert!(h.undo(&world) && h.undo(&world), "back to {now:?}");
             assert_eq!(feeds(&world), now);
             let most = |f: &[f64]| f.iter().copied().fold(0.0, f64::max);
-            assert!(!ours.is_empty() && ours.iter().all(|f| *f > 0.0), "{said}, {name}: F {ours:?}");
+            // An F0 has its note. The Sinumerik control takes no F below 0.001: its post refuses.
+            let slow = noted.iter().any(|n| n.contains("can be F0"));
+            slowed += usize::from(slow);
+            let refused = ours.is_empty() && name == "sinumerik";
+            assert!(slow || refused || !(ours.is_empty() || ours.contains(&0.0)), "{said}, {name}: F {ours:?}");
+            assert!(step > 0 || !slow, "{said}: a new operation is never that slow");
             assert!(most(&ours) <= most(&before), "{said}, {name}: F {ours:?} above {before:?}");
             if step == 0 && mode.is_none() {
                 let material = None;
@@ -269,4 +276,5 @@ fn no_chain_of_changes_feeds_faster_than_the_fixed_start_values_or_writes_zero()
             }
         }
     }
+    assert!(slowed < 10, "{slowed} of 96 programs are too slow");
 }
