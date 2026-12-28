@@ -488,6 +488,16 @@ check. A block that has an A word beside X, Y or Z, an arc word, a tool
 change, a plane, units or cutter compensation word, an arc or a canned cycle
 at an index other than 0, or any B or C word, is refused by line.
 
+**The generated machine model.** A machine file with no `urdf` gets a
+generated model: a block for each slide that states a `travel`, a table as
+large as the X and Y travel, and a cylinder for a head that states
+`body_diameter` and `body_length`. A part that states no such number gets no
+body, and a rotary part never gets one. The machine model check judges the
+bodies that the model has, and a contact between two of them fails by line.
+It names each part that has no body as not judged, and it then gives no
+pass: a contact with a part that is not in the model cannot be found. State
+the sizes in the machine file, or state a URDF model.
+
 **A URDF machine model.** `--machine <file.mch>` reads the machine file. When
 that file states `kinematics.default.urdf`, the machine model is built from
 the URDF file, which is read from the folder of the `.mch` file, and its
