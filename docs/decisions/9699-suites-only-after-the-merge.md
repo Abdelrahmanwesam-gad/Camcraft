@@ -15,7 +15,7 @@ MERGE`, with the count of the suites of the batch plan that neither plan runs.
 - When all suites run, there is no line.
 
 **Why.** Before #3557 such a file gave the batch plan with all suites. Now one changed
-line in `geometry` can leave 970 of 981 suites, and no line said so. The first run of
+line in `geometry` can leave 971 of 982 suites (970 of 981 in the issue), and no line said so. The first run of
 those suites is on `main`.
 
 **Considered and dropped.** The names of the suites: about 970 names in each plan, and
