@@ -256,7 +256,7 @@ fn a_row_of_the_material_can_lower_the_feed_and_never_raise_it() {
         h.execute(&world, SetWorkMaterial::new(&world, Some(WorkMaterial::MildSteel)).expect("steel"));
         let tool = with_insert(&world, &mut h, &op, |t| {
             stated(2000.0, 0.15)(t);
-            t.cutting = vec![CuttingRow::plain(None, 2000.0, 300.0), row.clone()];
+            t.cutting = vec![CuttingRow::plain(None, 2000.0, 300.0), row];
         });
         new_like(&world, &mut h, &op, &tool, &json!({}));
         assert_eq!(posted(&world, 12000.0), want, "{row:?}");
