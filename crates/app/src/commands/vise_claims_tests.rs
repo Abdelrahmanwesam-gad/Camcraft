@@ -55,6 +55,93 @@ fn no_good_word_on_a_stock_that_is_no_box() {
     assert!(j.fact(&v).sound().is_none(), "{:?}", j.fact(&v));
 }
 
+/// A stock with the profile `ring` along X, in place of the block.
+fn shaped(j: &mut Job, ring: &[(f64, f64)], tris: &[(usize, usize, usize)]) {
+    j.h.execute(&j.w, ImportModel::from_mesh("shape", along_x(ring, tris)));
+    j.h.execute(&j.w, SetStock::new(&j.w, StockShape::FromModel { source: "shape".into() }, Location::default()).expect("a stock"));
+}
+
+/// A block turned 30 degrees about Z has two edges at the jaws: no line says that they closed
+/// on it. A block that was turned a quarter is a plain box: 100 between the jaws.
+#[test]
+fn a_box_at_an_angle_has_no_word_and_one_turned_a_quarter_has() {
+    for (deg, good) in [(30.0_f64, None), (0.01, None), (90.0, Some(100.0)), (180.0, Some(60.0))] {
+        let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
+        let to = Location { rot: quat_from_axis_angle(2, deg.to_radians()), ..Location::default() };
+        j.h.execute(&j.w, SetStock::new(&j.w, StockShape::Box { dx: 100.0, dy: 60.0, dz: 30.0 }, to).expect("a stock"));
+        let v = j.vise(&listed("125 mm"), VisePlacement::FitStock);
+        let f = j.fact(&v);
+        let wide = f.sound().and(f.wide);
+        assert!(wide.is_some() == good.is_some() && wide.zip(good).is_none_or(|(a, b)| (a - b).abs() < 1e-6), "{deg}: {f:?}");
+    }
+}
+
+/// A script makes the stock 10 mm higher, and the vise still touches it: nobody placed the
+/// vise on this stock. No word stands on it, and it does not go with the next one.
+#[test]
+fn a_vise_is_placed_on_the_stock_of_that_time_only() {
+    let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
+    let v = j.vise(&listed("125 mm"), VisePlacement::FitStock);
+    j.h.execute(&j.w, SetStock::new(&j.w, StockShape::Box { dx: 100.0, dy: 60.0, dz: 40.0 }, Location::default()).expect("a stock"));
+    let f = j.fact(&v);
+    assert!(f.seat.is_some() && f.found.is_empty(), "the input state: {f:?}");
+    assert!(f.sound().is_none(), "{f:?}");
+    assert!(j.follow(100.0, 80.0).moved.is_empty());
+    assert!((j.open(&v) - 60.0).abs() < 1e-9);
+}
+
+/// A rib 40 wide stands 2 mm out of the underside. On a pair at the jaws the part would hang
+/// 2 mm over it: the height is refused with the words of the seat check.
+#[test]
+fn a_raise_that_leaves_a_gap_is_refused() {
+    let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
+    let ring = [(-20.0, 0.0), (20.0, 0.0), (20.0, 2.0), (30.0, 2.0), (30.0, 30.0), (-30.0, 30.0), (-30.0, 2.0), (-20.0, 2.0)];
+    shaped(&mut j, &ring, &[(0, 1, 2), (0, 2, 7), (6, 7, 2), (6, 2, 3), (6, 3, 4), (6, 4, 5)]);
+    let v = j.vise(&listed("125 mm"), VisePlacement::FitStock);
+    let was = j.file();
+    let why = RaiseInVise::new(&j.w, j.setup, &v, 5.0).err().expect("refused").to_string();
+    assert!(why.contains("2.000 mm over the parallels"), "{why}");
+    assert_eq!(j.file(), was);
+}
+
+/// A rim 10 wide stands 5 mm over one end. Turned over, the part would stand on that rim
+/// alone and tip out of the vise.
+#[test]
+fn a_part_that_would_tip_after_the_turn_is_refused() {
+    let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
+    let ring = [(-30.0, 0.0), (30.0, 0.0), (30.0, 30.0), (20.0, 30.0), (20.0, 25.0), (-30.0, 25.0)];
+    shaped(&mut j, &ring, &[(2, 3, 4), (1, 2, 4), (0, 1, 4), (0, 4, 5)]);
+    // The jaws run along Y, at the two flat ends.
+    let v = j.vise(&listed("125 mm"), VisePlacement::FitStockTurned(90.0));
+    assert!(j.fact(&v).seat.is_some() && j.fact(&v).found.is_empty(), "the input state: {:?}", j.fact(&v));
+    let was = j.file();
+    let why = j.turn([180.0, 0.0, 0.0]).err().expect("refused");
+    assert!(why.contains(&v) && why.contains("does not lie flat"), "{why}");
+    assert_eq!(j.file(), was);
+}
+
+/// The stock set again as it was: the vise and its pair stay as they are, to the last bit,
+/// and are the ones of CamCraft as before.
+#[test]
+fn the_same_stock_again_moves_nothing() {
+    for turn in [0.0, 90.0] {
+        let made = || {
+            let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
+            let v = j.vise(&listed("125 mm"), VisePlacement::FitStockTurned(turn));
+            j.raise(&v, 20.0);
+            (j, v)
+        };
+        let (mut plain, _) = made();
+        let same = plain.block(100.0, 60.0);
+        plain.h.execute(&plain.w, same);
+        let (mut j, v) = made();
+        let said = j.follow(100.0, 60.0);
+        assert!(said.moved.is_empty() && said.stayed.is_empty(), "{turn}: {:?} {:?}", said.moved, said.stayed);
+        assert_eq!(j.file(), plain.file(), "{turn}: only the stock was written");
+        assert!(Fit::stands(&j.w, &v) && j.fact(&v).sound().is_some(), "{turn}");
+    }
+}
+
 /// Typed and typed back: the numbers are those of CamCraft, the will is the user's. Only
 /// an undo of all of it, or a new placement by CamCraft, makes the vise follow again.
 #[test]

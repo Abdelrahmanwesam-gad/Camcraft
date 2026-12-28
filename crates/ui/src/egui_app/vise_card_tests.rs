@@ -370,3 +370,23 @@ fn an_imported_shape_has_its_place_only() {
     }
     assert_eq!(h.query_all_by_label("Position").count(), 2, "their places");
 }
+
+/// A block 5 mm high that was imported over a pair of 15 mm, between the jaws: the page does
+/// not say how high the parallels in the vise are.
+#[test]
+fn an_imported_pair_in_the_vise_has_no_height() {
+    let mut st = job(true, (100.0, 60.0));
+    let v = place(&mut st, &listed("125 mm"), Some("Setup1"), VisePlacement::FitStock);
+    st.run(CommandKind::Holding(HoldingCmd::Raise { setup: Some("Setup1".into()), vise: v.clone(), above: 5.0 }));
+    put(&mut st, "Parallels", at(1.0, 0.0, -15.0));
+    let mut h = page_of(st, Some("Setup1"));
+    assert!(h.query_by_label("15.000 mm high").is_some(), "the pair of 15 mm, in a vise without a word on its hold");
+    let block = cube(Point3::new(-5.0, -5.0, 0.0), Point3::new(5.0, 5.0, 5.0));
+    let st = h.state_mut();
+    st.history.execute(&st.world, camcraft_app::commands::UpdateModel::new(&st.world, "Parallels", block).expect("imported"));
+    st.doc_version += 1;
+    h.run_steps(3);
+    let fact = super::vise_facts::of(h.state(), &v, Some("Setup1")).expect("a vise");
+    assert_eq!(fact.steel, ["Parallels"], "the input state");
+    assert!(h.query_by_label(PARALLELS).is_none() && h.query_by_label_contains("mm high").is_none());
+}
