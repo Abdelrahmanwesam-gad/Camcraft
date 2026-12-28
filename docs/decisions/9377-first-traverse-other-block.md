@@ -4,6 +4,7 @@
 
 - The places come from the list of #9280, #9299 and #9356 (`rest/others.rs`), so the two laws know the same blocks.
 - A place that is proved to be on the first block has no block of its own: one plate that holds each slot asks for no higher clearance. For a place that is not proved, the block counts.
+- A copy of the operation itself counts in the same way. That the operation cuts at a place is no proof that the place is on the first block. So each place past the first one needs a proof, whoever shows it (`rest::blocks_past_the_first`).
 - An operation in no folder cuts the first block only. After a cut in an earlier setup, a block of another folder thus has at least the height of the uncut stock that the chain of setups starts with. Where the shape of that stock is not known, the box round it counts.
 - A setup in the same hold can declare a stock of another size than the block that stands (#9445). The height of the block of another folder is then the higher of the two: the declared stock and the block that stands. Two places are one block only if the two agree. When the block that stands cannot be read, Generate refuses the operation with the reason.
 - A declared round bar of another folder is read at its true round, not at its mesh (#9400), also in a setup that takes the bar from the setup before. The bar of an earlier setup that still stands beside an own stock is read at its mesh plus the error of that mesh, so it is never read too low.
@@ -11,6 +12,7 @@
 - The post holds a start at the exact top of such a block too, or less than 0.002 mm over it, as #9272 and #9330 do for a stock that an earlier setup left. A block on the level of the setup's own stock does not add this step: that height is a choice of the user. Where the work turns, each block has the step.
 - Generate and the post read the same function. The post reads it again without a new Generate.
 - The places are in the stamp of each kind but a turning one. A copy of the other folder that goes on or off makes the operation out of date. An operation behind such a folder reads Stale one time.
+- A block that only a copy of the operation itself shows is in no stamp. Generate and the post read it live, so a saved project does not read Stale for it, and an old path under such a block does not post.
 - When the program ahead cannot be read, Generate refuses the operation with the reason.
 - Above 400 000 facets for all blocks together, and for a stock of unknown shape, the corners of the box of the stock stand for it. The box is never lower than the stock, so a clear start can be refused there.
 
@@ -19,11 +21,12 @@
 **Considered and dropped:**
 
 - To count each block only where the path of the operation goes near it. The first rapid can start at each X/Y, so the path does not say where it goes.
+- To leave out the places where the operation has a copy of its own, as the rapid law does. That law reads those copies one by one along the path. The first rapid has no path that is known, so a second block was not read there, and the program posted under it.
 - To count the box of the blocks always. A tilted block then reads higher than it is.
 
 **Limits:**
 
-- After an operation in an earlier setup, a setup with its own stock in the same hold does not say what was cut. No place has a proof there, so each copy of another folder counts as a block, also one on the box that the setup declares. A clear start can be refused there. Such a place on the declared box is in no stamp: the post reads it live.
+- After an operation in an earlier setup, a setup with its own stock in the same hold does not say what was cut. No place has a proof there, so each copy of another folder and each copy of the operation itself counts as a block, also one on the box that the setup declares. A clear start can be refused there. Such a place on the declared box is in no stamp: the post reads it live.
 - After an earlier setup, a copy that is higher along the tool has no proof that it is on the first block. It counts as a block, so a clear start can be refused there.
 - What was cut from such a block counts as standing.
 - An own stock that is declared larger than the block that stands makes each block of another folder as large as that stock. A clear start can be refused there.
