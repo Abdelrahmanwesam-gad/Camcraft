@@ -209,17 +209,17 @@ fn runs_at(s: &Scene, plan: &Plan, band: Range, range: Range, vs: &[f64]) -> Vec
         let lo = if i0 == 0 {
             range.0
         } else {
-            edge(s, plan, band, &vs, us[i0 - 1], us[i0])
+            edge(s, plan, band, vs, us[i0 - 1], us[i0])
         };
         let hi = if i == flags.len() {
             range.1
         } else {
-            edge(s, plan, band, &vs, us[i - 1], us[i])
+            edge(s, plan, band, vs, us[i - 1], us[i])
         };
         // #9489 pre-read: the merged samples of one run can hold air wider
         // than the lattice step. The run is read again at the film scale, and
         // the pieces of the material take the place of the merged run.
-        out.extend(verified(s, plan, band, &vs, lo, hi));
+        out.extend(verified(s, plan, band, vs, lo, hi));
     }
     out
 }
