@@ -1,4 +1,4 @@
-//! #9632: random commands over three setups, two tools and three materials.
+//! #9632: random commands over three setups, two tools (also with other edges) and three materials.
 //!
 //! The oracle, after each command, for the feed and the plunge feed of each operation:
 //! - no number is above the one that was typed, or above the one of `main`;
@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use camcraft_app::commands::turn_places::Places;
-use camcraft_app::commands::{PasteOperation, SetOperationSetup};
+use camcraft_app::commands::{ChangeTool, PasteOperation, SetOperationSetup};
 use camcraft_app::operation::OpParams;
 use camcraft_app::schema::Operation;
 use camcraft_app::cutting_rows;
@@ -71,13 +71,24 @@ fn tool(d: &Doc, name: &str) -> Tool {
     model::find_by_name(&d.w, name).and_then(|e| model::tool_of(&d.w, &e)).expect("tool")
 }
 
+/// The edges of the tool.
+fn edges(t: &Tool) -> f64 {
+    t.flutes.map_or(1.0, f64::from)
+}
+
+/// The edges that pass in a minute.
+fn teeth(d: &Doc, op: &Operation) -> f64 {
+    let t = tool(d, &op.tool);
+    posting::posted_rpm_in(&d.w, op, &t) * edges(&t)
+}
+
 /// The feed and the plunge feed.
 fn pair(p: &OpParams) -> [f64; 2] {
     let OpParams::Face { feed, plunge_feed, .. } = p else { panic!("a Face") };
     [*feed, *plunge_feed]
 }
 
-/// The bounds of an operation: the numbers, and the feeds per turn that the user typed.
+/// The bounds of an operation: the numbers, and the feeds per tooth that the user typed.
 #[derive(Clone, Default)]
 struct Typed {
     number: [Option<f64>; 2],
@@ -112,14 +123,14 @@ fn sequence(seed: u64) -> usize {
     let (mut said, mut lowered, mut made) = (Vec::new(), 0, 0);
     for _ in 0..40 {
         let (before, i) = (ops(&d), 1 + dice.roll(3));
-        let ran: BTreeMap<String, f64> = before.iter().map(|(n, op)| (n.clone(), posting::posted_rpm_in(&d.w, op, &tool(&d, &op.tool)))).collect();
+        let ran: BTreeMap<String, f64> = before.iter().map(|(n, op)| (n.clone(), teeth(&d, op))).collect();
         let some = before.keys().nth(dice.roll(before.len().max(1))).cloned();
         let m = materials[dice.roll(4)];
-        let mut states = None;
+        let (mut states, mut edited) = (None, false);
         // The operations of a pick for their own stock or document: it gives a seed the feed of
         // its row, as on `main`.
         let mut named: Vec<String> = Vec::new();
-        let what = match (dice.roll(11), some) {
+        let what = match (dice.roll(12), some) {
             (0 | 1, _) => {
                 d.on(i);
                 done += 1;
@@ -205,6 +216,24 @@ fn sequence(seed: u64) -> usize {
                 done += 1;
                 format!("{op} off: {off}")
             }
+            (11, _) => {
+                let key = ["T", "T2"][dice.roll(2)];
+                let t = tool(&d, key);
+                let flutes = if t.flutes == Some(4) { 2 } else { 4 };
+                let Ok(edit) = ChangeTool::new(&d.w, key, Tool { flutes: Some(flutes), ..t }) else { continue };
+                d.h.execute(&d.w, edit);
+                done += 1;
+                edited = true;
+                // The user stated it: what each operation has a tooth now is his. A copy has its own.
+                for (name, op) in ops(&d) {
+                    let teeth = teeth(&d, &op);
+                    let typed = typed.get_mut(&name).expect("an operation");
+                    for (turn, feed) in typed.turn.iter_mut().zip(pair(&op.params)) {
+                        *turn = turn.max(feed / teeth);
+                    }
+                }
+                format!("{key} with {flutes} edges")
+            }
             _ => {
                 d.on(i);
                 let t = ["T", "T2"][dice.roll(2)];
@@ -215,7 +244,7 @@ fn sequence(seed: u64) -> usize {
                 let Ok(new) = CreateOperation::new(&d.w, &key, t, SrcRef::Stock, p.clone()) else { continue };
                 d.h.execute(&d.w, new);
                 (made, done) = (made + 1, done + 1);
-                let rpm = posting::posted_rpm_in(&d.w, &ops(&d)[&key], &tool(&d, t));
+                let rpm = teeth(&d, &ops(&d)[&key]);
                 // The start numbers count as stated: the oracle is about what comes after.
                 typed.insert(key.clone(), Typed { number: [None; 2], turn: pair(&p).map(|f| f / rpm) });
                 main.params.insert(key.clone(), p);
@@ -225,19 +254,19 @@ fn sequence(seed: u64) -> usize {
         said.push(what);
         for (key, op) in ops(&d) {
             let t = tool(&d, &op.tool);
-            let (rpm, now) = (posting::posted_rpm_in(&d.w, &op, &t), pair(&op.params));
+            let (rpm, now) = (teeth(&d, &op), pair(&op.params));
             let setup = op.setup.clone().unwrap_or_else(|| "Setup1".to_owned());
             let row = cutting_rows::row_in(&t, d.reads(setup[5..].parse().expect("a number"))).expect("a row");
             let m = &main.params[&key];
-            let on_main = cutting_rows::row_in(&t, main.reads(&setup)).expect("a row").rpm;
+            let on_main = cutting_rows::row_in(&t, main.reads(&setup)).expect("a row").rpm * edges(&t);
             for (at, now) in now.into_iter().enumerate() {
-                let tell = || format!("seed {seed}, {key} {}: F{now} at S{rpm} after {said:#?}", ["feed", "plunge"][at]);
+                let tell = || format!("seed {seed}, {key} {}: F{now} at {rpm} edges a minute after {said:#?}", ["feed", "plunge"][at]);
                 assert!(typed[&key].number[at].is_none_or(|top| now <= top.max(pair(m)[at]) + TINY), "over the typed one: {}", tell());
-                let bound = (pair(m)[at] / on_main).max(typed[&key].turn[at]).max(if at == 0 { row.feed / row.rpm } else { 0.0 });
+                let bound = (pair(m)[at] / on_main).max(typed[&key].turn[at]).max(if at == 0 { row.feed / (row.rpm * edges(&t)) } else { 0.0 });
                 assert!(now / rpm <= bound + TINY, "over {bound}: {}", tell());
                 if let Some(was) = before.get(&key).filter(|_| states.as_ref() != Some(&key) && !named.contains(&key)) {
                     let was = pair(&was.params)[at];
-                    assert!(now <= was + TINY && now / rpm <= was / ran[&key] + TINY, "from F{was} at S{}: {}", ran[&key], tell());
+                    assert!(now <= was + TINY && (edited || now / rpm <= was / ran[&key] + TINY), "from F{was} at {} edges a minute: {}", ran[&key], tell());
                     lowered += usize::from(now < was);
                 }
             }

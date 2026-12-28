@@ -121,7 +121,9 @@ pub(crate) fn block_setup(world: &World, name: &str) -> String {
 }
 
 /// For each setup of `chain`, the first setups of the document: the one whose stock the block is
-/// that the program works on there (#9632). It is the simulation's own way, from cut to cut. A
+/// that the program works on there (#9632). A setup that starts from its own stock has that one,
+/// also where the simulation carries another block in: the page of the setup and the simulation
+/// must both name another block. It is the simulation's own way, from cut to cut. A
 /// carry keeps the block and a new block is another one. A clip keeps the piece, and the word of
 /// its stock counts where the setup starts from that stock. On each way to the first cut the
 /// block is the one that its carry starts on.
@@ -138,16 +140,16 @@ pub(crate) fn block_setups(world: &World, chain: &[(String, Option<StockSource>)
     };
     let mut out: Vec<usize> = Vec::with_capacity(chain.len());
     for to in 0..chain.len() {
-        out.push(if let Some(from) = (0..to).rev().find(|i| cut[*i]) {
+        out.push(if to == 0 || !takes(to) {
+            to
+        } else if let Some(from) = (0..to).rev().find(|i| cut[*i]) {
             let step = |name: &Option<String>| chain.iter().position(|(n, _)| Some(n) == name.as_ref());
             // From a setup to the next one there is nothing between, so `route` gives that one.
             let mut way = if from + 1 == to { vec![to] } else { route(world, Some(&chain[from].0), Some(&chain[to].0)).iter().filter_map(step).collect() };
             way.insert(0, from);
             way.windows(2).rev().find(|step| states(step[0], step[1])).map_or(out[from], |step| step[1])
-        } else if to > 0 && takes(to) {
-            out[to - 1]
         } else {
-            to
+            out[to - 1]
         });
     }
     out

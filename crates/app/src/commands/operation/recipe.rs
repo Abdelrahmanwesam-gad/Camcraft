@@ -10,7 +10,7 @@
 
 use flecs_ecs::prelude::World;
 
-use crate::commands::block_material::{Stood, lower};
+use crate::commands::block_material::{Stood, edges, lower};
 use crate::commands::{Command, CommandError};
 use crate::cut_recipe::CutRecipe;
 use crate::model;
@@ -69,7 +69,7 @@ impl ApplyCutRecipe {
 fn params_here(world: &World, recipe: &CutRecipe, wanted: Option<WorkMaterial>, here: Option<WorkMaterial>) -> OpParams {
     let params = recipe.params.clone();
     let Some(tool) = model::find_by_name(world, &recipe.tool).and_then(|e| model::tool_of(world, &e)) else { return params };
-    let at = |material| Stood { material, rpm: recipe.spindle_rpm.unwrap_or_else(|| crate::cutting_rows::rpm_for(&tool, material)) };
+    let at = |material| Stood { material, rpm: recipe.spindle_rpm.unwrap_or_else(|| crate::cutting_rows::rpm_for(&tool, material)), edges: edges(&params, &tool) };
     lower(&params, &params, &tool, (at(wanted), at(here)), crate::cutting::material_of(world)).unwrap_or(params)
 }
 

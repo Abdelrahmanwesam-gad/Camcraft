@@ -4,7 +4,8 @@
 //! with it. So the numbers only go down here ([`lower`]): each feed to the lowest of the one that
 //! stands, the one that the tool's row gives in its place (`reseeded_params`) and the one that
 //! keeps the feed per tooth at the new speed; each step to the lower of the first two. A number
-//! that somebody typed is never exceeded.
+//! that somebody typed is never exceeded, and where it lands on a start value of the new material
+//! it goes one step under it ([`under`]), so that no later pick takes it for one.
 //!
 //! The history asks this around each command ([`apply`]), whatever else that command does to the
 //! operation, in one undo step with it. The two picks of a material (`SetStockMaterial`,
@@ -24,16 +25,18 @@ use crate::schema::Operation;
 use crate::tools::{Tool, WorkMaterial};
 use crate::{cutting, cutting_rows, model, posting, stock_material};
 
-/// The material in force for an operation, and the speed that it runs there.
+/// The material in force for an operation, and the speed and the edges that it runs with there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Stood {
     pub material: Option<WorkMaterial>,
     pub rpm: f64,
+    /// The edges that share the feed; 1 for a drill and a tool that states none.
+    pub edges: f64,
 }
 
 impl Stood {
     pub(crate) fn at(op: &Operation, tool: &Tool, material: Option<WorkMaterial>) -> Self {
-        Self { material, rpm: posting::posted_rpm_at(op, tool, material) }
+        Self { material, rpm: posting::posted_rpm_at(op, tool, material), edges: edges(&op.params, tool) }
     }
 
     /// `None`: the operation has no tool.
@@ -52,6 +55,10 @@ impl Stood {
     }
 }
 
+pub(crate) fn edges(p: &OpParams, tool: &Tool) -> f64 {
+    tool.flutes.filter(|z| *z > 0 && !matches!(p, OpParams::Drill { .. })).map_or(1.0, f64::from)
+}
+
 fn tool(world: &World, name: &str) -> Option<Tool> {
     model::find_by_name(world, name).and_then(|e| model::tool_of(world, &e))
 }
@@ -62,24 +69,50 @@ pub(crate) fn lower(was: &OpParams, now: &OpParams, tool: &Tool, (from, to): (St
     let mut next = now.clone();
     let mut was = was.clone();
     let mut row = cutting_rows::reseeded_params(now, tool, from.material, to.material, document).unwrap_or_else(|| now.clone());
-    let slower = if from.rpm > 0.0 && to.rpm > 0.0 && to.rpm < from.rpm { to.rpm / from.rpm } else { 1.0 };
+    // The edges that pass in a minute.
+    let (ran, runs) = (from.rpm * from.edges, to.rpm * to.edges);
+    let slower = if ran > 0.0 && runs > 0.0 && runs < ran { runs / ran } else { 1.0 };
+    let mut start = crate::operation::KindInfo::ALL.iter().position(|k| k.ty == now.kind()).map_or_else(|| now.clone(), crate::operation::seed_params);
+    let start = numbers(&mut start);
     let (was, row) = (numbers(&mut was), numbers(&mut row));
     let mut moved = false;
     for (what, v) in numbers(&mut next) {
         let of = |all: &[(&str, &mut f64)]| all.iter().find(|(name, _)| *name == what).map(|(_, v)| **v);
         let stood = of(&was).unwrap_or(*v);
         let kept = if what.contains("feed") { share(stood, slower) } else { stood };
-        let to = v.min(kept).min(of(&row).unwrap_or(*v));
-        moved |= to < *v;
-        *v = to;
+        let mut lands = v.min(kept).min(of(&row).unwrap_or(*v));
+        let is_start = |v: f64, material| {
+            let row = cutting_rows::start_value(now, tool, material, what);
+            row.is_some_and(|row| [row, of(&start)].into_iter().flatten().any(|s| (s - v).abs() < 1e-9))
+        };
+        if !is_start(stood, from.material) && is_start(lands, to.material) {
+            lands = under(what, lands);
+        }
+        moved |= lands < *v;
+        *v = lands;
     }
     moved.then_some(next)
+}
+
+/// The number one step under `v`: 1 mm/min for a feed, and one of the last digit of a step, at most
+/// 0.1 mm. `v` where nothing is left.
+fn under(what: &str, v: f64) -> f64 {
+    if what.contains("feed") {
+        let to = (v - 1e-6).floor();
+        return if to >= 1.0 { to } else { v };
+    }
+    let digits = [10.0, 100.0, 1e3, 1e4, 1e5, 1e6];
+    digits.into_iter().find(|d| (v * d - (v * d).round()).abs() < 1e-6 && (v * d).round() > 1.0).map_or(v, |d| ((v * d).round() - 1.0) / d)
 }
 
 /// The numbers of `op` after a pick that gives it another material. `named`: the pick is for the
 /// stock of its own setup, or for the document where that stock states none. Somebody chose the
 /// material for this operation then, so its seeds go to the row (`reseeded_params`).
 pub(crate) fn after_pick(op: &Operation, tool: &Tool, (from, to): (Option<WorkMaterial>, Option<WorkMaterial>), document: Option<WorkMaterial>, named: bool) -> Option<OpParams> {
+    // The pick is not for the material that this one runs on.
+    if from == to {
+        return None;
+    }
     if named {
         return cutting_rows::reseeded_params(&op.params, tool, from, to, document);
     }
@@ -114,8 +147,16 @@ fn numbers(p: &mut OpParams) -> Vec<(&'static str, &mut f64)> {
             out.extend([("feed", feed), ("plunge feed", plunge_feed), ("stepover", stepover)]);
             out.extend(stepdown.as_mut().map(|v| ("stepdown", v)));
         }
+        OpParams::Adaptive2D { feed, plunge_feed, stepdown, stepover, links, troch, .. } => {
+            out.extend([("feed", feed), ("plunge feed", plunge_feed), ("stepdown", stepdown), ("stepover", stepover)]);
+            out.extend(troch.return_feed.as_mut().map(|v| ("return feed", v)));
+            out.extend(entry(links));
+        }
+        OpParams::Drill { feed, plunge_feed, deep_peck, .. } => {
+            out.extend([("feed", feed), ("plunge feed", plunge_feed)]);
+            out.extend(deep_peck.as_mut().and_then(|deep| deep.preposition_feed.as_mut()).map(|v| ("pre-position feed", v)));
+        }
         OpParams::Pocket { feed, plunge_feed, stepdown, stepover, links, .. }
-        | OpParams::Adaptive2D { feed, plunge_feed, stepdown, stepover, links, .. }
         | OpParams::Offset2D { feed, plunge_feed, stepdown, stepover, links, .. }
         | OpParams::Slot { feed, plunge_feed, stepdown, stepover, links, .. }
         | OpParams::Pocket3D { feed, plunge_feed, stepdown, stepover, links, .. }
@@ -133,7 +174,6 @@ fn numbers(p: &mut OpParams) -> Vec<(&'static str, &mut f64)> {
         | OpParams::VCarve { feed, plunge_feed, .. }
         | OpParams::Chamfer2D { feed, plunge_feed, .. }
         | OpParams::Trace { feed, plunge_feed, .. }
-        | OpParams::Drill { feed, plunge_feed, .. }
         | OpParams::Deburr { feed, plunge_feed, .. }
         | OpParams::MultiAxisDeburr { feed, plunge_feed, .. }
         | OpParams::Contour5D { feed, plunge_feed, .. }
@@ -175,7 +215,8 @@ fn numbers(p: &mut OpParams) -> Vec<(&'static str, &mut f64)> {
 
 fn entry(links: &mut crate::links::Links) -> impl Iterator<Item = (&'static str, &mut f64)> {
     let a = &mut links.approach;
-    [("ramp entry feed", &mut a.ramp_feed), ("entry plunge feed", &mut a.plunge_feed)].into_iter().filter(|(_, v)| **v > 0.0)
+    let up = a.retract_feed.as_mut().map(|v| ("retract feed", v));
+    [("ramp entry feed", &mut a.ramp_feed), ("entry plunge feed", &mut a.plunge_feed)].into_iter().filter(|(_, v)| **v > 0.0).chain(up)
 }
 
 /// The material in force for each operation.
