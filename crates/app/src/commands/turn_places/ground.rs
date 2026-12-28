@@ -34,7 +34,7 @@ pub(super) struct Ground(Vec<(String, Shape)>);
 type Outline<'a> = (&'a str, u64, Vec<Point2>);
 
 /// How far a place on an outline can lie beside it, mm.
-const ON: f64 = 0.02;
+pub(super) const ON: f64 = 0.02;
 
 impl Ground {
     pub(super) fn of(world: &World, op: &Operation) -> Self {

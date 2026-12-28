@@ -28,6 +28,7 @@ mod ground;
 pub use draft::PagePlaces;
 pub(crate) use body_moves::BodyMoves;
 mod block;
+mod block_side;
 pub(super) use block::{Link, Next};
 mod frame;
 use frame::{Frame, pose};

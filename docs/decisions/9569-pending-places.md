@@ -31,7 +31,14 @@ the user's own way back to the stored operation, so they leave no note.
 that its Source names (`turn_places/lays.rs`). When all of them made the same
 move, the places go along. When not, each place is tied to a body: the one with
 the nearest outline, and also each one that is round the point, seen from above;
-a hole to the plate that has it. A box round a body answers nothing. The places of a page are one, so they go along when their
+a hole to the plate that has it. A box round a body answers nothing. A body that
+is farther away than Generate takes a start does not count.
+
+With a stock as the Source, the side of the block counts too
+(`turn_places/block_side.rs`): a start, an exit or a tab beside the block alone
+stays while the block does. Beside the block and a body that moves, or beside
+nothing, it is lost. In a stock with one part, all places belong to that part, as
+the stored ones do (#8412). The places of a page are one, so they go along when their
 bodies made one move, and they are lost with a note when these went apart or a
 place is on two bodies.
 
@@ -46,6 +53,7 @@ Each kind of Source, and what its page does (tests in `op_draft_*.rs` and in
 | `Stock`, made from a model or round one part (`Part::One`) | that part | the part, the setup | `a_list_under_the_stock_as_source_goes_with_the_part` |
 | `Stock`, made from another model now | no part any more | lost, with the note | `a_stock_that_is_made_from_another_body_takes_no_pending_place_along` |
 | `Stock` with two parts (`Part::Unknown`, no name) | the part on which each place lies | each part by itself, the setup | `a_slot_in_a_stock_with_two_bodies` |
+| the same, a start on the side of the block | the block | the block | `a_start_on_the_side_of_the_stock_stays_with_the_stock`, `a_start_near_the_stock_and_a_block_is_lost` |
 | `Stock` with a tagged body only (`Part::Unknown` with names) | the tagged body on which each place lies | that body; a turn of the setup does not turn it | `a_tagged_body_in_the_stock_takes_its_places_along` |
 | `Stock` without a body (`Part::Unknown`, no name) | the setup | the setup | `a_stock_without_a_body_turns_with_its_setup` |
 | `Selection` on one body | that body | the body, the setup | `chains_of_sources_and_moves`, and the doors of `op_draft_turn_doors.rs` |
@@ -69,9 +77,19 @@ point that is far from the path.
 
 **The landing** (`turn_places/landing.rs`). An edit of a page says on which source
 its places were made. When the operation has another Source by then, and the edit
-does not give it, each place has to lie on that Source: a hole on a hole of it, a
-point inside a body of it or as near to an outline as Generate takes a start
-(`machining2d::pick_reach`). Else the stored places stay and the note comes. The
+does not give it, each place has to lie on that Source, by its meaning:
+
+| Place | It lies on the Source |
+|---|---|
+| a hole of a list | on a hole of it |
+| a start or an exit that Generate moves to a wall, an edge, a hole, an end or a corner | as near as Generate takes it (`machining2d::pick_reach`) |
+| a start or an exit where the tool enters (Adaptive, Offset, Circular, 3D Pocket), and the threading point of a wire | in the plan of a body of it, or on its outline |
+| slot ends, a round centre, tabs, action points, wire points, ends that an edge keeps | the same |
+| a probe target, an electrode position, an entry hole, a place in a tilted plane or of a lathe | never: nothing says where it lies there |
+
+A place beside the part on purpose, as an open slot end, is lost under another
+Source, because it is not certain that it was meant for it. Else the stored
+places stay and the note comes. The
 same function judges the other places when the page gets a new one under another
 Source: a new first hole does not make the list a list of that Source. A kind that
 the user did not touch is always the one of the document. So no door has to be known: an agent, an Undo and a pick that waits

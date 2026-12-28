@@ -337,6 +337,7 @@ mod new_version;
 #[path = "op_draft_other_source.rs"] mod other_source;
 #[path = "op_draft_subject.rs"] mod subject;
 #[path = "op_draft_gone_source.rs"] mod gone_source;
+#[path = "op_draft_where_it_stands.rs"] mod where_it_stands;
 #[path = "op_draft_two_bodies.rs"]
 mod two_bodies;
 #[path = "op_draft_turn_doors.rs"]

@@ -5,11 +5,13 @@
 
 use flecs_ecs::prelude::World;
 
+use super::block_side::Block;
 use super::bodies::{self, Part};
-use super::ground::Ground;
+use super::ground::{Ground, ON};
 use super::holes::{Recognised, on_its_source, onto_stored, owners};
 use super::lays::Lays;
-use super::lost::{Lost, points};
+use super::landing::{reach, stays_on_a_hole};
+use super::lost::{Lost, marks, points};
 use super::carry_points;
 use crate::operation::{JetTabsOp, OpParams, SinkerSideBurnOp, SrcRef, Tilt};
 use crate::project::params_to_json;
@@ -23,6 +25,7 @@ use crate::schema::{Location, Operation};
 pub struct PagePlaces {
     src: SrcRef,
     lays: Lays,
+    block: Block,
     part: Part,
     /// A new version of the part has the pose of the old one (#8811).
     ground: Ground,
@@ -32,12 +35,12 @@ impl PagePlaces {
     #[must_use]
     pub fn of(world: &World, op: &Operation) -> Self {
         let part = bodies::part_of(world, op, op.setup.as_deref());
-        Self { src: op.src.clone(), lays: Lays::of(world, op, &part), part, ground: Ground::of(world, op) }
+        Self { src: op.src.clone(), lays: Lays::of(world, op, &part), block: Block::of(world, op, &part), part, ground: Ground::of(world, op) }
     }
 
     fn now(&self, world: &World, op: &Operation) -> Self {
         let part = bodies::part_now(world, op, &self.part);
-        Self { src: op.src.clone(), lays: self.lays.now(world, op, &part), part, ground: Ground::of(world, op) }
+        Self { src: op.src.clone(), lays: self.lays.now(world, op, &part), block: Block::of(world, op, &part), part, ground: Ground::of(world, op) }
     }
 
     #[must_use]
@@ -99,23 +102,34 @@ impl PagePlaces {
         if let Some(step) = self.lays.together(&now.lays, &all, tilted) {
             return Some((all, step));
         }
-        let mut names = Vec::new();
-        for p in points(mine)? {
-            let under = self.ground.under(&self.lays, p);
-            if under.is_empty() {
+        let (mut names, mut on_block) = (Vec::new(), false);
+        let reach = reach(world, op);
+        for (k, p) in marks(mine)?.into_iter().enumerate().flat_map(|(k, all)| all.into_iter().map(move |p| (k, p))) {
+            // The first and the last hole of a list lie on a hole of it. A start, an
+            // exit or a tab beside the block can be on its side.
+            let of_a_hole = k < 2 && stays_on_a_hole(mine);
+            let block = !of_a_hole && self.block.near(p, if k < 3 { reach } else { ON });
+            let under = if of_a_hole || self.ground.takes(&self.lays, p, reach) { self.ground.under(&self.lays, p) } else { Vec::new() };
+            if under.is_empty() && !block {
                 return None;
             }
+            on_block |= block;
             names.extend(under.into_iter().map(str::to_owned));
         }
         let steps: Vec<_> = all.iter().filter_map(|n| Some((n.clone(), self.lays.step(&now.lays, n, tilted)?))).collect();
         names.extend(owners(world, op, mine, &steps)?);
         names.sort_unstable();
         names.dedup();
-        // The user took every place off the page: nothing has to go along.
+        // What is on the block stays while the block does.
+        if on_block && !(self.block.known() && self.block == now.block) {
+            return None;
+        }
+        // On the block alone, or the user took every place off the page.
         if names.is_empty() {
             return Some((all, Location::default()));
         }
-        self.lays.together(&now.lays, &names, tilted).map(|step| (names, step))
+        let step = self.lays.together(&now.lays, &names, tilted)?;
+        (!on_block || step == Location::default()).then_some((names, step))
     }
 
     /// THE QUESTION of each pending place: does it lie on its source as it is

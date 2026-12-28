@@ -7,6 +7,7 @@
 use camcraft_app::commands::turn_places::Lost;
 use camcraft_app::commands::{DeleteEntity, EditOperationLinks, SetStock};
 use camcraft_app::geo2d::Point2;
+use camcraft_app::geometry::Point3;
 use camcraft_app::operation::{OpParams, OpType, SrcRef};
 use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
@@ -14,8 +15,8 @@ use camcraft_app::stock::StockShape;
 use super::live;
 use super::new_source::{A, frames, job, note, places, plate, post};
 use super::turn_doors::agent;
-use super::two_bodies::{go, lay, two};
-use crate::state::State;
+use super::two_bodies::{at, go, lay, pick, posted, two};
+use crate::state::{CommandKind, State};
 
 fn holes(st: &mut State, at: &[(f64, f64)]) {
     let OpParams::Drill { holes, .. } = &mut st.op_ui.params else { panic!("a drill") };
@@ -138,4 +139,48 @@ fn a_slot_inside_a_block_lies_on_it() {
     apply(&mut st);
     assert_eq!(places(&live(&st, "Cut").params), [(-10.0, 0.0), (10.0, 0.0)], "{}", *st.status);
     assert!(!note(&st).iter().any(|n| Lost::NOTES.contains(&n.as_str())), "{:?}", note(&st));
+}
+
+/// The Source is the stock round two blocks, and the start is on the side of the
+/// stock, 90 mm from the nearest block. Block A turns or moves, and the stock stays:
+/// the start stays too.
+#[test]
+fn a_start_on_the_side_of_the_stock_stays_with_the_stock() {
+    for door in ["half turn", "undo", "12 mm"] {
+        let mut st = two(OpType::Contour);
+        let stock = StockShape::Box { dx: 240.0, dy: 240.0, dz: 10.0 };
+        st.execute_edit(SetStock::new(&st.world, stock, Location { pos: Point3::new(0.0, 0.0, -5.0), ..Default::default() }).unwrap());
+        frames(&mut st, 1);
+        if door == "undo" {
+            go(&mut st, "Plate", lay((0.0, 0.0), 2));
+        }
+        st.op_ui.set_src(&SrcRef::Stock);
+        frames(&mut st, 1);
+        pick(&mut st, &[(120.0, 7.0)], &[]);
+        match door {
+            "half turn" => go(&mut st, "Plate", lay((0.0, 0.0), 2)),
+            "undo" => st.run(CommandKind::Undo),
+            _ => go(&mut st, "Plate", lay((12.0, 0.0), 0)),
+        }
+        frames(&mut st, 1);
+        let nc = posted(&mut st);
+        assert!(at(&nc, (123.0, 7.0)) && !note(&st).iter().any(|n| Lost::NOTES.contains(&n.as_str())), "{door}: {nc:?} {:?}", note(&st));
+    }
+}
+
+/// The side of the stock is 2 mm beside block A. The start is near to both, and
+/// block A turns: nothing says with which one the start goes.
+#[test]
+fn a_start_near_the_stock_and_a_block_is_lost() {
+    let mut st = two(OpType::Contour);
+    let stock = StockShape::Box { dx: 64.0, dy: 240.0, dz: 10.0 };
+    st.execute_edit(SetStock::new(&st.world, stock, Location { pos: Point3::new(0.0, 0.0, -5.0), ..Default::default() }).unwrap());
+    frames(&mut st, 1);
+    st.op_ui.set_src(&SrcRef::Stock);
+    frames(&mut st, 1);
+    pick(&mut st, &[(32.0, 7.0)], &[]);
+    go(&mut st, "Plate", lay((0.0, 0.0), 2));
+    frames(&mut st, 1);
+    let nc = posted(&mut st);
+    assert!(nc.is_err() && note(&st).iter().any(|n| n == Lost::NOTES[1]), "{nc:?} {:?}", note(&st));
 }
