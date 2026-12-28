@@ -146,8 +146,11 @@ const ROUND: f64 = 0.2;
 /// The exact stock cannot be read.
 pub(crate) fn on_faces(h: &Held, plan: &Plan, z: Range, wide: Range) -> Result<bool, String> {
     let turned = Plan::through(plan.world(0.0, 0.0), plan.world(-1.0, 0.0)).unwrap_or(*plan);
-    let beside = BESIDE.max(2.0 * h.cell());
-    Ok(on_a_face(&h.outline(plan, z, wide)?, beside, h.tol) && on_a_face(&h.outline(&turned, z, (-wide.1, -wide.0))?, beside, h.tol))
+    let tol = h.outline_tol();
+    // Sides that are known to a grid cell only: long enough that 2 degrees show.
+    let known = if tol > TOL { tol / 2.0_f64.to_radians().tan() } else { 0.0 };
+    let beside = BESIDE.max(2.0 * h.cell()).max(known);
+    Ok(on_a_face(&h.outline(plan, z, wide)?, beside, tol) && on_a_face(&h.outline(&turned, z, (-wide.1, -wide.0))?, beside, tol))
 }
 
 /// `side`: the places along a jaw, and how far the stock reaches there.
