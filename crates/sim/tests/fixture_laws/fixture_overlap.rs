@@ -240,6 +240,31 @@ fn a_second_copy_with_other_facets_is_a_sheet() {
     assert!(!has(&cube([0.0, 0.0, 0.0], [20.0, 20.0, 0.05])), "a solid 0.05 mm thick");
 }
 
+/// #9146: one facet does not decide for its shell. The steel over the strip
+/// beside the sharp edge of this wedge is 0.0008 mm, less than the sample
+/// reaches; and a sheet that stands on a plate has steel under its foot.
+#[test]
+fn a_shell_is_a_sheet_by_most_of_its_area() {
+    let has = |t: &[Triangle]| FixtureMesh::build(t).expect("closed").has_sheet();
+    let ring = [(0.0, 0.0), (0.003, 0.0), (20.0, 0.0), (20.0, 10.0)];
+    let at = |i: usize, y: f64| p(ring[i % 4].0, y, ring[i % 4].1);
+    let mut wedge = Vec::new();
+    for i in 0..4 {
+        let (a, b, c, d) = (at(i, 0.0), at(i + 1, 0.0), at(i + 1, 30.0), at(i, 30.0));
+        wedge.extend([Triangle::new(a, c, b), Triangle::new(a, d, c)]);
+    }
+    for i in 0..2 {
+        wedge.push(Triangle::new(at(3, 0.0), at(i, 0.0), at(i + 1, 0.0)));
+        wedge.push(Triangle::new(at(3, 30.0), at(i + 1, 30.0), at(i, 30.0)));
+    }
+    assert!(!has(&wedge) && !has(&flipped(&wedge)), "a sound wedge");
+    let (lo, hi) = ([-7.0, -50.0, 5.0], [9.0, 50.0, 15.0]);
+    let sheet = [cube(lo, hi), flipped(&other_diagonal(lo, hi))].concat();
+    let plate = cube([-60.0, -60.0, -10.0], [60.0, 60.0, 5.0]);
+    assert!(!has(&plate), "a sound plate");
+    assert!(has(&[plate, sheet].concat()), "a sheet that stands on a plate");
+}
+
 #[test]
 fn a_depth_that_is_no_length_finds_nothing() {
     let (bar, block) = &pairs()[1];

@@ -12,6 +12,7 @@ use flecs_ecs::prelude::World;
 
 use camcraft_app::commands::{AddTool, CreateOperation, CreateSetup, GenerateOperation, History, ImportModel, SetStock, TagFixture};
 use camcraft_app::fixture_in_work::{FIXTURE_IN_WORK, InWork, NOT_JUDGED, judge};
+use camcraft_app::geometry::import::{Format, parse_model_graded};
 use camcraft_app::geometry::{Mesh, Point3, Triangle, cube};
 use camcraft_app::operation::{Height, OpParams, SrcRef};
 use camcraft_app::posting;
@@ -19,6 +20,7 @@ use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
 use camcraft_app::world::new_world;
+use camcraft_sim::fixture_mesh::FixtureMesh;
 
 const TOOL: &str = "EM-0600-4FL";
 
@@ -197,4 +199,18 @@ fn a_second_copy_with_other_facets_is_named_not_judged() {
     let d = 0.001;
     let smaller = body(p(lo.x + d, lo.y + d, lo.z + d), p(hi.x - d, hi.y - d, hi.z - d), false);
     named([strap, smaller].concat(), "0.001 mm smaller on each side");
+}
+
+/// #9146: two closed solids of our own test data have a few facets beside a
+/// sharp edge, with less steel under them than the sample reaches (13 of
+/// 117494 and 4 of 10260). The two are no sheets.
+#[test]
+fn a_closed_model_with_sharp_edges_is_no_sheet() {
+    for name in ["plate/interface_plate_y.step", "twisted_flank.step"] {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/models").join(name);
+        let data = std::fs::read(file).expect("model file");
+        let model = parse_model_graded(&data, Format::Step).expect("imports");
+        let mesh = FixtureMesh::build(&model.mesh.facets).expect("closed");
+        assert!(!mesh.has_sheet(), "{name}");
+    }
 }
