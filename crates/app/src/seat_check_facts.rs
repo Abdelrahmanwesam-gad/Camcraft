@@ -44,6 +44,8 @@ pub struct ViseFact {
     /// What of that steel stands in the steel of the vise too: in a jaw, or in its bed. No
     /// machine has it so, and the check does not judge a block there (#9674).
     pub sunk: Vec<String>,
+    /// A jaw meets an edge of the stock, and no flat face of it and no round.
+    pub on_edges: bool,
     /// How the vise has the stock; `None` when a jaw does not touch, or it lies on nothing.
     pub seat: Option<Seat>,
     /// It stands as CamCraft placed it, and nothing changed since (`vise_print`).
@@ -91,10 +93,10 @@ pub enum On {
 impl ViseFact {
     /// How the vise has the stock, for a good word on it: only of a plain box that
     /// CamCraft put into it, while nothing changed since, the check has nothing to say
-    /// against it, and nothing stands in the steel of the vise. Of each other hold nobody says that it is right.
+    /// against it, nothing stands in the steel of the vise, and its jaws meet faces. Of each other hold nobody says that it is right.
     #[must_use]
     pub fn sound(&self) -> Option<&Seat> {
-        self.seat.as_ref().filter(|_| self.placed && self.stock == Stock::Box && self.found.is_empty() && self.sunk.is_empty())
+        self.seat.as_ref().filter(|_| self.placed && self.stock == Stock::Box && self.found.is_empty() && self.sunk.is_empty() && !self.on_edges)
     }
 
     /// What holds the post here, a question to the eye of the user apart.
@@ -128,6 +130,7 @@ pub fn vise_facts(world: &World, declared: Option<&str>) -> Vec<ViseFact> {
             above: None,
             steel: within.into_iter().map(|(n, _)| n).collect(),
             sunk: Vec::new(),
+            on_edges: false,
             seat: None,
             placed: vise_print::Fit::stands(world, &s.name),
             stock: stock.clone(),
@@ -221,5 +224,6 @@ fn read(s: &Scene, f: &mut ViseFact) {
         On::Floor
     };
     let Some(tall) = s.held.heights(&plan, (wide, on)) else { return };
+    f.on_edges = !vise_grip::on_faces(&s.held, &plan, (floor, floor + reach), wide).unwrap_or(false);
     f.seat = Some(Seat { grip: (tall.1.min(floor + reach) - tall.0.max(floor)).max(0.0), on: on_what });
 }

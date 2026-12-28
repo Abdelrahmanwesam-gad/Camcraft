@@ -6,6 +6,8 @@ use egui::Vec2;
 use egui_kittest::kittest::Queryable;
 
 use camcraft_app::commands::VisePlacement;
+use camcraft_app::geometry::{Point3, quat_from_axis_angle};
+use camcraft_app::schema::Location;
 use crate::egui_app::test_harness::Harness;
 use crate::state::State;
 
@@ -94,4 +96,19 @@ fn a_block_in_a_jaw_takes_the_good_words_away() {
         let why = format!("The hold is not judged: {name} stands in a jaw or in the bed of the vise.");
         assert_eq!(h.query_by_label(&why).is_none(), good, "{y}");
     }
+}
+
+/// A vise at 37 degrees that "Put the part in the vise" closed on two edges of the block: the
+/// page has no good word and says why, and the line of that step does not say "seated".
+#[test]
+fn a_block_held_by_its_edges_has_no_good_word() {
+    let mut st = job(true, (100.0, 60.0));
+    let a = 37.0_f64.to_radians();
+    let to = Location { pos: Point3::new(-60.0 * a.sin(), 60.0 * a.cos(), 0.0), rot: quat_from_axis_angle(2, a) };
+    let v = place(&mut st, &listed("125 mm").with_opening(120.0), Some("Setup1"), VisePlacement::At(to));
+    st.seat_fixture(&v);
+    assert!(st.status.starts_with(&format!("{v} moved to the stock")), "{}", *st.status);
+    let h = super::page_of(st, Some("Setup1"));
+    assert!(super::good(&h).is_empty(), "{:?}", super::good(&h));
+    assert!(h.query_by_label("The hold is not judged: a jaw meets an edge of the stock and no flat face.").is_some());
 }

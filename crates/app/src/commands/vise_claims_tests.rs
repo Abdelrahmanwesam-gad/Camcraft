@@ -5,6 +5,8 @@ use super::*;
 
 #[path = "vise_blocks_tests.rs"]
 mod blocks;
+#[path = "vise_angle_tests.rs"]
+mod angle;
 
 /// Parallels beside the end of the stock carry nothing: no word on them.
 #[test]
