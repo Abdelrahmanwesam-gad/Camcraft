@@ -72,7 +72,7 @@ pub fn plan(root: &Path, diff: &Diff, heavy: bool) -> Result<Quick, String> {
 pub fn plan_with(root: &Path, diff: &Diff, heavy: bool, wide: bool) -> Result<Quick, String> {
     let manifest = re(r"(?i)^(Cargo\.(toml|lock)$|\.cargo/|rust-toolchain)")?;
     let shared_crate = re(&format!("(?i)^crates/({})/", SHARED.join("|")))?;
-    let shared_src = re(&format!("(?i)^crates/({})/(src|tests)/", SHARED.join("|")))?;
+    let shared_src = re(&format!("(?i)^crates/({})/src/", SHARED.join("|")))?;
     if let Some(f) = diff
         .changed
         .iter()

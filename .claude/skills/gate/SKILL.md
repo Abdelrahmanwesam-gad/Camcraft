@@ -165,8 +165,9 @@ Quick prints its selection before it runs:
   not exist. Correct the list.
 - A change below `crates/app/tests/` runs the step `xtask gate map pin`: a
   suite without a `Gate map` line is red there (#8427).
-- A changed source file of `geometry` or `cl` selects by Gate map, as each other crate (#3557). A changed
-  `Cargo.toml`, `Cargo.lock`, `.cargo/` or toolchain file falls back to batch.
+- A changed file below `src/` of `geometry` or `cl` selects by Gate map, as each other crate (#3557). Each other
+  file of these two crates, the `Cargo.toml` and `Cargo.lock` at the root, `.cargo/` and the toolchain file fall
+  back to batch. The `Cargo.toml` of a different crate selects each suite of that crate.
 - A change in `xtask/` runs the unit tests of xtask.
 - `camcraft-kernel` runs in quick only when kernel is touched.
 

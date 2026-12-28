@@ -49,16 +49,20 @@ tests are in `crates/ui/tests/`; they start the real app through
       `posting*` or `post_*` in `crates/app/src/`);
     - a changed data file below `crates/<crate>/tests/` selects each suite
       of a crate with more than 40 suites. The suites that name the folder
-      of the file run on the PR.
+      of the file run on the PR. Rust code (`.rs`) is no data file, also
+      in a fixture folder: it selects each suite.
   - The plan prints each group that it leaves, with the count, the reason
     and the names of the suites. A group is never left without that line.
   - These always run on the PR: the changed and new tests, the lib tests
     of the touched crates, clippy, the named UI readers, the example
     catalog suites where a post or a toolpath changed, and each
     `SLOW_BINARIES` suite that the wide plan selects.
-  - A changed source file of `geometry` or `cl` selects by Gate map. A
-    changed `Cargo.toml`, `Cargo.lock`, `.cargo/` or toolchain file gives
-    the batch plan.
+  - A changed file below `src/` of `geometry` or `cl` selects by Gate map.
+    These give the batch plan: each other file of these two crates (their
+    `tests/` and their `Cargo.toml` too), and the `Cargo.toml` and
+    `Cargo.lock` at the root, `.cargo/` and the toolchain file.
+  - The `Cargo.toml` of a different crate does not give the batch plan. It
+    selects each suite of that crate.
   - The wide plan runs before each merge to `main` (**Wide run**): one time
     for each train, on its head, and one time for each PR that merges
     outside a train, on its final head.

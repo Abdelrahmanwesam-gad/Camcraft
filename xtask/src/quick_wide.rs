@@ -75,11 +75,13 @@ pub(super) fn map_modules(root: &Path, p: &mut Picks, notes: &mut Vec<String>) -
 
 /// The changed inputs of a crate's suites select each suite of the crate. `read` has the data files that a
 /// suite reads by name (`fixture_inputs`, #2740): their readers have a step already, so the PR plan leaves
-/// the other suites when they are more than [`LIMIT`]. A file that no suite names runs each suite.
+/// the other suites when they are more than [`LIMIT`]. A file that no suite names runs each suite, and Rust code does
+/// too, also in a fixture folder: a suite can compile it without its name in a string.
 pub(super) fn map_inputs(root: &Path, p: &mut Picks, read: &BTreeSet<String>) {
     for (d, rest) in p.inputs.clone() {
         let suites: BTreeSet<String> = scan::binaries(root, &d).into_iter().map(|b| format!("{d}:{b}")).collect();
-        if !p.wide && suites.len() > LIMIT && read.contains(&format!("crates/{d}/{rest}")) {
+        let code = rest.to_ascii_lowercase().ends_with(".rs");
+        if !p.wide && !code && suites.len() > LIMIT && read.contains(&format!("crates/{d}/{rest}")) {
             // One line for each crate: the suites of the group are the same for each file.
             let rule = format!("a data file below crates/{d}/tests changed, and the suites that name its folder run");
             leave(p, Left { rule, suites, ui_lib: false });

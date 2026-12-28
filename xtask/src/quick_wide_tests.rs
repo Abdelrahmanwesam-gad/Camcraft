@@ -167,6 +167,34 @@ fn an_input_that_no_suite_names_runs_each_suite() {
     assert_eq!(wide_steps(&both), LIMIT + 5);
 }
 
+/// Rust code in a fixture folder is no data file: a suite can compile it, so each suite runs (#3557).
+#[test]
+fn rust_code_in_a_read_fixture_folder_runs_each_suite() {
+    let t = tree("code", LIMIT + 5);
+    t.write("crates/app/tests/fixtures/part.rs", "pub fn part() {}\n");
+    t.write("crates/app/tests/fixtures/part.json", "{}\n");
+    t.write("crates/app/tests/reads.rs", "//! Gate map: covers post::cnc.\nconst F: &str = \"tests/fixtures/part.json\";\n#[test]\nfn t() {}\n");
+    let code = planned(&t.0, &["crates/app/tests/fixtures/part.rs"], false);
+    assert_eq!(wide_steps(&code), LIMIT + 5);
+    assert!(not_run(&code).is_empty(), "{:?}", code.notes);
+    // The control: a data file of the same folder leaves them.
+    assert_eq!(wide_steps(&planned(&t.0, &["crates/app/tests/fixtures/part.json"], false)), 0);
+}
+
+/// Only the source files of the shared crates select by Gate map: their other files keep the batch plan.
+#[test]
+fn a_shared_crate_outside_its_sources_keeps_the_batch_plan() {
+    let t = tree("sharedtests", 1);
+    t.write("crates/cl/tests/origin.rs", "#[test]\nfn t() {}\n");
+    for file in ["crates/cl/tests/origin.rs", "crates/cl/Cargo.toml", "crates/geometry/tests/common/mod.rs"] {
+        let changed = ["crates/cl/src/cl/frame.rs".to_string(), file.to_string()];
+        let diff = Diff { changed: &changed, untracked: &[], hunks: &|_| Vec::new(), before: &|_| None };
+        for wide in [false, true] {
+            assert_eq!(quick::plan_with(&t.0, &diff, false, wide), Ok(Quick::Batch(file.into())), "wide {wide}");
+        }
+    }
+}
+
 /// The four pull requests of the issue, each with the kind of file that made its plan long: #3353 a source file of
 /// `geometry`, #3363 a manifest, #2515 a post with its golden programs, #3472 turning code with a golden program.
 #[test]
