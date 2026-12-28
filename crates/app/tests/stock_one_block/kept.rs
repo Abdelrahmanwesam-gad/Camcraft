@@ -83,6 +83,13 @@ fn a_setup_that_cuts_nothing_or_has_one_material_is_not_named() {
     file["material"] = json!("mild_steel");
     let (_, notes) = open(&file.to_string());
     assert!(notes.is_empty(), "{notes:?}");
+    // It keeps its own word, and that is the one of the block.
+    let (d, _) = open(&of_before(&[1, 2]).to_string());
+    let mut file: Value = serde_json::from_str(&project::save_text(&d.w).expect("save")).expect("json");
+    let stock = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == "Setup2/Stock").expect("its stock");
+    stock["stock_material"] = json!("mild_steel");
+    let (d, notes) = open(&file.to_string());
+    assert!(camcraft_app::stock_material::keeps_its_own(&d.w, Some("Setup2")) && notes.is_empty(), "{notes:?}");
 }
 
 /// One file for each operation: the one of Setup2 has the line.
