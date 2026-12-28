@@ -199,6 +199,21 @@ fn a_stock_that_is_made_from_another_body_takes_no_pending_place_along() {
     assert_eq!(page(&world, &places, &read, &read), (true, read.params.clone()));
 }
 
+/// The stored end is a hair beside the carried one: it is no edit of the user, so
+/// the read side keeps the numbers that the page has.
+#[test]
+fn a_hair_between_two_carries_is_no_edit() {
+    let (world, mut h, read) = job();
+    let places = PagePlaces::of(&world, &read);
+    h.execute(&world, MoveModel::new(&world, "a", shift(30.0)).expect("move"));
+    for (hair, want) in [(1e-9, slot(30.0, 40.0)), (1e-3, slot(30.001, 40.0))] {
+        let now = Operation { params: slot(30.0 + hair, 40.0), ..read.clone() };
+        let (mut base, mut mine) = (read.params.clone(), slot(0.0, 15.0));
+        assert!(!places.follow(&world, &now, false, &mut base, &mut mine));
+        assert_eq!((base, mine), (want, slot(30.0, 45.0)), "{hair}");
+    }
+}
+
 /// Another plane of the stored operation, also when the part stands still.
 #[test]
 fn a_page_takes_its_places_back_when_the_stored_plane_changes() {

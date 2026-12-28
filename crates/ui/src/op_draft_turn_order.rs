@@ -188,3 +188,21 @@ fn the_look_of_the_page_takes_a_missed_turn_along() {
     st.sync_ops_ui();
     one_hole(&st.op_ui.params, -15.0, -3.0, 137.0, "page");
 }
+
+/// The page is left with a place that cannot follow. "1 edit applied" comes later
+/// in the same frame, and the user still reads what was lost.
+#[test]
+fn a_loss_on_a_page_that_was_left_is_said_beside_what_was_applied() {
+    let mut st = drill(HOLES);
+    st.run(half_turn());
+    open(&mut st, "Cut");
+    let OpParams::Drill { holes, plunge_feed, .. } = &mut st.op_ui.params else { panic!("a drill") };
+    // No hole of the part is here.
+    holes[0].xy.x += 2.0;
+    *plunge_feed = 137.0;
+    crate::actions::target(&mut st, UiTarget::Setups);
+    st.park_left_page();
+    st.run(CommandKind::Undo);
+    st.drain_actions();
+    assert!(st.status.contains("could not follow") && st.status.contains("applied"), "{}", *st.status);
+}

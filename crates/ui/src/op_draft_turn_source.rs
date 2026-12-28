@@ -7,7 +7,7 @@
 use camcraft_app::commands::{AlignPartToSetup, Command, ImportDxf, ImportModel, MoveChainsToLayer, MoveModel, MoveSketch};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, cube};
-use camcraft_app::operation::{OpParams, OpType, SrcRef, Tilt};
+use camcraft_app::operation::{FeatureSel, GeoSel, OpParams, OpType, SrcRef, Tilt};
 use camcraft_app::schema::Location;
 use camcraft_app::setup_turn::TurnPivot;
 
@@ -166,6 +166,39 @@ fn another_outline_takes_the_pending_places_back() {
     command(&mut st, layer);
     assert!(st.status.contains("could not follow"), "{}", *st.status);
     near(ends(&st.op_ui.params), [5.0, 0.0, 20.0, 0.0], "page");
+}
+
+/// The Source is one outline of a profile that has two, beside a profile with the
+/// same layer. Only the outline that the Source reads counts.
+#[test]
+fn an_outline_that_the_source_does_not_read_changes_no_place() {
+    let square = |y: i32| format!("0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n10\n-30\n20\n{}\n10\n30\n20\n{}\n10\n30\n20\n{}\n10\n-30\n20\n{}\n", y - 15, y - 15, y + 15, y + 15);
+    let dxf = format!("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}{}0\nENDSEC\n0\nEOF\n", square(-20), square(20));
+    for by_layer in [false, true] {
+        let mut st = bench("P");
+        for name in ["Q", "R"] {
+            st.run(CommandKind::Select(None));
+            let c = ImportDxf::from_bytes(&st.world, Some("Setup1"), &format!("{name}.dxf"), dxf.as_bytes(), &Default::default()).unwrap();
+            st.execute_edit(c);
+        }
+        open(&mut st, "Cut");
+        let chains = |st: &State, name: &str| camcraft_app::sketch::find(&st.world, name).unwrap().1.data.chains().closed.iter().map(|c| c.id).collect::<Vec<_>>();
+        let (read, beside) = (chains(&st, "Q")[0], chains(&st, "Q")[1]);
+        let feature = if by_layer { FeatureSel::SketchLayer("0".into()) } else { FeatureSel::SketchChain(read) };
+        st.op_ui.set_src(&SrcRef::Selection(vec![GeoSel { entity: "Q".into(), feature }]));
+        put(&mut st.op_ui.params, [5.0, -20.0, 25.0, -20.0]);
+        st.page_to_the_part();
+        // By outline: the other one of the same profile. By layer: the same
+        // layer of the other profile.
+        let (name, id) = if by_layer { ("R", chains(&st, "R")[0]) } else { ("Q", beside) };
+        let other = MoveChainsToLayer::new(&st.world, name, &[id], "marks").unwrap();
+        command(&mut st, other);
+        assert!(!st.status.contains("could not follow"), "by layer {by_layer}: {}", *st.status);
+        near(ends(&st.op_ui.params), [5.0, -20.0, 25.0, -20.0], "page");
+        let own = MoveChainsToLayer::new(&st.world, "Q", &[read], "marks").unwrap();
+        command(&mut st, own);
+        assert!(st.status.contains("could not follow"), "by layer {by_layer}: {}", *st.status);
+    }
 }
 
 /// The page says "1 edit" for one end, also after turns that leave a hair in the
