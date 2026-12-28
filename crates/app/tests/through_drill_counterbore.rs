@@ -1,6 +1,9 @@
 //! #6545: the program sim's gouge refusal names the operations whose moves
 //! reach the convicted cell, and a Drill that breaks through a web into a
 //! counterbore the model already removes is no gouge at all.
+//! #6545 (SHOULD-FIX 1-3, NIT 7): the carried cell keeps only the judged
+//! range, the refusal says which setup its stated point belongs to, and the
+//! M8 tap-drill root case posts on the chord credit.
 //! #7091: a true-size drill in a through hole tessellated to the chord
 //! (the import's chords stand inside the true circle) is no gouge, in one
 //! setup and across a flipped second setup, and the credited columns are
