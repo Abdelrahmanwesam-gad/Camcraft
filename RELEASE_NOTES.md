@@ -232,23 +232,59 @@ also belong here.
 
 ## Known issues
 Each `P1` and `P2` issue that is open at the cut line (2026-12-27 18:16 UTC),
-and six `P1` issues that were found after it (#9499, #9505, #9536, #9539,
-#9556, #9569).
+and eleven issues that were found after it (#9499, #9505, #9536, #9539, #9556,
+#9569, #9574, #9580, #9581, #9585, #9589).
 Their fixes ship in a later minor.
 
 **Use only closed, clean meshes as stock, and look at the holder at each copy
 of a pattern folder** (#9342, #9433, #9477).
 
 Issues where a program can cut wrong, or where a check can pass a wrong
-program (all `P1`). A way round is given only where the issue has one. For the
+program (all `P1`, but #9589 is `P3`). A way round is given only where the issue has one. For the
 others, examine the program before you cut.
+- #9589 Web app in a browser that has only WebGL2: the simulation plays to the
+  end, but the stock stays an uncut transparent box, and the window gives no
+  message. A collision that shows only on the cut stock can be missed by eye.
+  Generate, playback and Post operate correctly. The picture with WebGPU was
+  not examined
+  - Way round: Use the desktop program to examine the cut stock.
+- #9585 A Drill with its Clearance set under the top of the stock: the first
+  rapid goes through the uncut stock, the check says ok, and the program posts.
+  The warning when the drill is added says that the post is held, but it is not
+  held (measured on `main`; not measured on 0.34.0)
+  - Way round: Leave the Clearance of a Drill at its default, or set it above
+    the top of the stock. Do not post when adding the drill gives the Clearance
+    warning.
+- #9581 Upright stock from a model, with a cut ahead in the same setup: a rapid
+  down beside the stock can go up to 0.25 mm into its uncut side (measured on
+  `main`), and the program posts with no finding
+  - Way round: Keep each rapid down at 0.5 mm or more from the sides of the
+    stock. If the stock is a plain block, declare it as a box: then the contact
+    is refused (measured).
+- #9580 Plasma Profile on a DXF with the holes on their own layer: when the
+  outline on another layer is broken, the holes are cut as outsides. Each hole
+  is too large by two times the kerf, and the program posts
+  - Way round: Set the side of each hole by itself (Inside), or repair the
+    outline in the drawing. After the import, read the count of open and
+    rejected pieces. If the note of the operation gives "0 inside" for a part
+    with holes, do not cut (by reading, not run).
+- #9574 2D Contour, Laser Profile and 2D Chamfer on a DXF with a broken outline
+  (a gap, very short pieces, a branch): the outline is cut on its line, or it
+  is left out, and the gate says ok. It is the fault of #9556 in three more
+  operations
+  - Way round: Read the summary after the DXF import. If it gives an open or a
+    rejected piece, do not cut: repair the outline in the drawing first. Then
+    check in the simulation that each outline is there, and that the tool runs
+    on the correct side of the line (by reading, not run).
 - #9569 With an operation page open and edits that are not applied, Undo, Redo
-  or a turn by an agent can leave old hole or start places in the page. Apply
-  writes them: the tool can drill the wrong hole, or go down at the wrong start
-  point, and the program posts with no message
+  or a turn by an agent can leave old hole, start or slot end places in the
+  page. Apply writes them: the tool can drill the wrong hole, go down at the
+  wrong start point, or cut a slot 10 to 14 mm outside its place, and the
+  program posts with no message
   - Way round: Click Apply or leave the operation page before you turn the
-    part, undo or redo. After it, look at the picked holes and the start point
-    before Generate and before Post, then simulate (by reading, not run).
+    part, undo or redo. After it, look at the picked holes, the start point and
+    the ends of a slot before Generate and before Post, then simulate (by
+    reading, not run).
 - #9556 Plasma Profile on a DXF with a broken outline (a gap, very short
   pieces, a branch, a side that two plates share) posts a wrong program: the
   outline is cut on its line, or it is left out, and the gate says ok
