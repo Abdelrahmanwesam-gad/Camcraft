@@ -261,20 +261,23 @@ fn each_door_lowers_the_feed_and_undo_gives_it_back() {
     }
 }
 
-/// The order of the setups cannot give a setup that takes over another block: that is refused.
+/// Another order of the setups. One that changes the setup before the one that takes over is
+/// refused. One further back is not: the last cut is in steel now.
 #[test]
-fn a_new_order_does_not_give_another_block() {
-    let mut d = blocks(&[BRASS, None, STEEL]);
-    d.source(2, StockSource::FromPrevious);
-    for setup in 1..=3 {
+fn another_order_of_the_setups_lowers_the_feed() {
+    let mut d = blocks(&[None, STEEL, BRASS, None, None]);
+    d.source(5, StockSource::FromPrevious);
+    for setup in [2, 3, 5] {
         d.on(setup);
         d.face(setup);
     }
-    assert_eq!(runs(&d, "Op2"), (4000.0, 240.0));
-    if let Ok(order) = ReorderSetup::new(&d.w, "Setup3", 1) {
-        d.h.execute(&d.w, order);
-        assert_eq!(runs(&d, "Op2"), (1500.0, 90.0));
-    }
+    let before = op(&d, "Op5");
+    assert_eq!((d.reads(5), runs(&d, "Op5")), (BRASS, (4000.0, 240.0)));
+    assert!(ReorderSetup::new(&d.w, "Setup3", 3).is_err());
+    d.h.execute(&d.w, ReorderSetup::new(&d.w, "Setup3", 1).expect("the order"));
+    assert_eq!((d.reads(5), runs(&d, "Op5")), (STEEL, (1500.0, 90.0)));
+    d.h.undo(&d.w);
+    assert_eq!(op(&d, "Op5"), before);
 }
 
 /// Setup2 kept its own material from a project of before. The file says so by itself, also when

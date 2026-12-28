@@ -40,7 +40,7 @@ setup read its own stock, a second word for one block, and nothing kept the two 
 | another stock source | the history, around each command |
 | a stock that is deleted, or made again | the history |
 | a setup that turns, also when that moves the places of the operation | the history |
-| another order of the setups | the history |
+| another order of the setups (refused where it changes the setup before one that takes over) | the history |
 | a cut in a setup between that is made, deleted, or switched off | the history |
 | an operation that moves to another setup | the history |
 | a paste, also when the setup changed after the copy | the paste, with the speed at the copy |
@@ -57,6 +57,8 @@ material is refused on another one, as before.
   without a stock has no place for it, and a stock that is made again has lost it.
 - To give each seed the feed of the new row at every door. A typed feed that equals a row is read
   as a seed, so it can go up.
+- To read the stock of a setup between with no cut, in the same hold and of the same size. For the
+  simulation that is the same block, also when somebody picked another material for it.
 - To scale the feeds when somebody edits the speed of the tool or of the operation. He states that
   speed himself, and the material is the same.
 
