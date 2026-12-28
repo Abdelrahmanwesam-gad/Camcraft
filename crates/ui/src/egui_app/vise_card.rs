@@ -221,22 +221,30 @@ fn quiet_word(ui: &mut Ui, field: Rect, word: &str, hover: &str) {
     ui.scope_builder(egui::UiBuilder::new().max_rect(room).layout(layout), |ui| ui.add(label).on_hover_text(hover));
 }
 
-/// The line of the grip, above the way to add more: how much of the stock the jaws hold, and
-/// when the top of the stock lies below the top of the jaws, what to type.
+/// The lines of the grip, above the way to add more: for each built-in vise with a sound hold
+/// (in the order of the cards), how much of the stock the jaws hold, and when the top of the
+/// stock lies below the top of the jaws, what to type. With more than one vise each line
+/// starts with the name of its vise.
 pub(super) fn grip_line(ui: &mut Ui, state: &State, setup: Option<&str>) {
-    let vise = camcraft_app::fixture::tagged(&state.world, setup)
+    let vises: Vec<String> = camcraft_app::fixture::tagged(&state.world, setup)
         .into_iter()
-        .find(|(_, e)| camcraft_app::fixture::def_of(&state.world, e).is_some_and(|d| d.vise.is_some()))
-        .map(|(n, _)| n);
-    let Some(fact) = vise.and_then(|n| vise_facts::of(state, &n, setup)) else { return };
-    let Some(seat) = fact.sound() else { return };
+        .filter(|(_, e)| camcraft_app::fixture::def_of(&state.world, e).is_some_and(|d| d.vise.is_some()))
+        .map(|(n, _)| n)
+        .collect();
+    // `tagged` is the order of the cards: the page sorts the vises first and keeps this order.
+    let many = vises.len() > 1;
     let u = state.units();
     let len = |v: f64| format!("{} {}", units::len(v, u, 3), u.suffix());
-    let line = match fact.above.filter(|a| *a < -vise_facts::SAME) {
-        Some(below) => format!("{GRIPS} {} of stock, but its top lies {} below the top of the jaws. Type a height above the jaws to raise it.", len(seat.grip), len(-below)),
-        None => format!("{GRIPS} {} of stock.", len(seat.grip)),
-    };
-    note(ui, line);
+    for name in vises {
+        let Some(fact) = vise_facts::of(state, &name, setup) else { continue };
+        let Some(seat) = fact.sound() else { continue };
+        let (lead, grips) = if many { (format!("{name}: "), "grips") } else { (String::new(), GRIPS) };
+        let line = match fact.above.filter(|a| *a < -vise_facts::SAME) {
+            Some(below) => format!("{lead}{grips} {} of stock, but its top lies {} below the top of the jaws. Type a height above the jaws to raise it.", len(seat.grip), len(-below)),
+            None => format!("{lead}{grips} {} of stock.", len(seat.grip)),
+        };
+        note(ui, line);
+    }
 }
 
 /// Queue the number that the page gave, once no pointer is pressed on the page: a
