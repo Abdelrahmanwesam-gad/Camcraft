@@ -12,9 +12,8 @@ use camcraft_app::commands::{AddTool, ApplyCutRecipe, ApplyCuttingData, ChangeTo
 use camcraft_app::cut_recipe::CutRecipe;
 use camcraft_app::cutting::feed_of;
 use camcraft_app::machine::{AxisLimits, Machine};
-use camcraft_app::operation::feed_hold::words;
 use camcraft_app::operation::origins::{Number, Origin};
-use camcraft_app::operation::{KindInfo, OpParams, SrcRef, seed_for_tool, seed_params};
+use camcraft_app::operation::{KindInfo, OpParams, SrcRef, recipe, seed_for_tool, seed_params};
 use camcraft_app::plunge_feed::plunge_or_drill_feed;
 use camcraft_app::schema::Operation;
 use camcraft_app::stock::StockShape;
@@ -26,7 +25,7 @@ use flecs_ecs::prelude::World;
 use serde_json::{Value, json};
 
 const STAINLESS: Option<WorkMaterial> = Some(WorkMaterial::Stainless304);
-const WORDS: &str = "from the suggestion for ";
+const WORDS: &str = ", suggested: the tool has no values for it";
 const GENERAL: (Option<f64>, f64, f64) = (None, 2320.0, 580.0);
 const SUGGESTED: (Option<f64>, f64, f64) = (Some(2865.0), 516.0, 129.0);
 
@@ -87,7 +86,7 @@ impl Doc {
     }
 
     fn words(&self) -> String {
-        words(&self.w, &self.op(), &self.tool()).unwrap_or_default()
+        recipe::line(&self.w, &self.op(), &self.tool()).unwrap_or_default()
     }
 
     fn patch(&mut self, patch: Value) {
@@ -104,7 +103,7 @@ fn numbers(op: &Operation) -> (Option<f64>, f64, f64) {
 fn a_new_operation_of_a_shipped_tool_starts_with_the_suggestion() {
     let mut d = Doc::pocket(shipped("EM-1000-4FL"), STAINLESS);
     assert_eq!(d.runs(), SUGGESTED);
-    assert_eq!(d.words(), "from the suggestion for Stainless 304: the tool has no values for it");
+    assert_eq!(d.words(), "Stainless 304, suggested: the tool has no values for it");
     assert_eq!(d.tool(), shipped("EM-1000-4FL"), "nothing goes into the tool");
     assert_eq!(posting::posted_rpm_in(&d.w, &d.op(), &d.tool()), 2865.0);
     let o = d.op().origins;
@@ -215,7 +214,7 @@ fn no_start_from_the_suggestion_is_over_the_chip_table() {
 fn the_words_go_with_the_numbers() {
     let mut d = Doc::pocket(shipped("EM-1000-4FL"), STAINLESS);
     d.patch(json!({ "feed": 300.0 }));
-    assert!(d.words().starts_with("speed from the suggestion for Stainless 304"), "{}", d.words());
+    assert_eq!(d.words(), "Stainless 304: the tool has no values for it");
     let mut d = Doc::pocket(shipped("EM-1000-4FL"), STAINLESS);
     let own = Tool { cutting: vec![CuttingRow::plain(STAINLESS, 3000.0, 600.0)], ..d.tool() };
     d.h.execute(&d.w, ChangeTool::new(&d.w, "T", own).expect("a row"));
@@ -231,5 +230,5 @@ fn an_agent_hears_where_the_numbers_come_from() {
     call("set_stock", json!({ "box": { "dx": 60.0, "dy": 60.0, "dz": 20.0 } }));
     call("set_stock_material", json!({ "material": "stainless_304" }));
     let made = call("add_operation", json!({ "kind": "2D Pocket", "tool": "EM-1000-4FL" }));
-    assert_eq!((&made["spindle_rpm"], &made["values_from"]), (&json!(2865.0), &json!("from the suggestion for Stainless 304: the tool has no values for it")), "{made}");
+    assert_eq!((&made["spindle_rpm"], &made["values_from"]), (&json!(2865.0), &json!("Stainless 304, suggested: the tool has no values for it")), "{made}");
 }

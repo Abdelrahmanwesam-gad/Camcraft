@@ -1,6 +1,6 @@
-//! Outside of the open page no number of an existing operation goes up by itself, whoever
-//! gave it: up only by a number that the call states, by a suggestion or by Undo. No mark
-//! of the file changes that. What a tool states is held to the machine of each setup that
+//! A number that nobody typed follows the tool, the material of the stock and the machine, up
+//! and down, S and F from one source. A typed one never goes up by itself, and any doubt who
+//! gave a number counts as typed: no mark, two marks, a mark of a file that somebody changed. What a tool states is held to the machine of each setup that
 //! uses it, and the maximum chip load is judged by the feed that runs.
 //!
 //! Gate map: covers app::operation (landing, numbers, origins_file, chip_limit, feed_hold),
@@ -8,7 +8,7 @@
 //! ApplyCutRecipe), app::chip_pair, app::post_preview, app::mcp (edit_tool).
 //! Provenance: our own tests; F = fz z n of any machining handbook.
 
-use camcraft_app::commands::{ActivateSetup, AddTool, ApplyCutRecipe, ApplyCuttingData, ChangeTool, CreateOperation, CreateSetup, EditOperationLinks, EditOperationParams, History, LoadMachine, PasteOperation, SetOperationSetup, SetSetupMachine, SetStock, SetStockMaterial, remember};
+use camcraft_app::commands::{ActivateSetup, AddTool, ApplyCutRecipe, ChangeTool, CreateOperation, CreateSetup, EditOperationLinks, EditOperationParams, History, LoadMachine, PasteOperation, SetOperationSetup, SetSetupMachine, SetStock, SetStockMaterial, remember};
 use camcraft_app::cut_recipe::CutRecipe;
 use camcraft_app::drilling::CycleChoice;
 use camcraft_app::machine::Machine;
@@ -115,91 +115,101 @@ fn slow(rpm: f64) -> Machine {
     Machine { model: format!("M{rpm}"), kind: Some("mill".into()), spindle_max: Some(rpm), ..Default::default() }
 }
 
-/// The tool gives more after each of these changes: a higher feed, a row that states more,
-/// another material, a row that goes, another tool, another setup and a copy. The operation
-/// keeps its speed and its feeds, and one that nobody typed does not follow up either.
+/// The tool, its row, the material, another tool, a move, a copy and the machine: the speed and
+/// the feeds that nobody typed are those of the source of now, up and down.
 #[test]
-fn no_change_beside_an_operation_raises_a_number() {
-    let slow_steel = Tool { cutting: vec![row(STEEL, 1500.0, 120.0)], ..mill(10.0, 4, 5800.0, 3000.0) };
+fn what_nobody_typed_follows_up_and_down() {
+    let t = Tool { cutting: vec![row(STEEL, 1500.0, 120.0)], ..mill(10.0, 4, 5800.0, 3000.0) };
     let start = || {
-        let mut d = Doc::new(&[("T", slow_steel.clone()), ("U", mill(10.0, 4, 9000.0, 6000.0))]);
+        let mut d = Doc::new(&[("T", t.clone()), ("U", mill(10.0, 4, 9000.0, 6000.0))]);
         d.material(STEEL);
         d.add("2D Pocket", "T");
-        assert_eq!((d.runs("Op"), d.named("Op").origins.of(Number::Feed)), ((1500.0, 120.0, 30.0), Origin::Given));
+        assert_eq!(d.runs("Op"), (1500.0, 120.0, 30.0));
         d
     };
     let mut d = start();
-    d.edit("T", |t| t.cutting[0].feed = 400.0);
-    assert_eq!(d.runs("Op"), (1500.0, 120.0, 30.0), "a higher feed of the row");
-    d.edit("T", |t| t.cutting[0] = row(STEEL, 3000.0, 800.0));
-    assert_eq!(d.runs("Op"), (3000.0, 120.0, 30.0), "the speed of the row is stated in the edit, and nothing else rises");
-    let mut d = start();
-    d.material(None);
-    assert_eq!(d.runs("Op"), (1500.0, 120.0, 30.0), "another material");
+    d.material(Some(WorkMaterial::Aluminium6061));
+    assert_eq!((d.runs("Op"), d.named("Op").spindle_rpm), ((5800.0, 3000.0, 750.0), None), "the general values, at their speed");
+    assert_eq!(d.h.followed(), ["Op S1500 F120 to S5800 F3000"]);
+    d.material(STEEL);
+    assert_eq!(d.runs("Op"), (1500.0, 120.0, 30.0));
     d.h.undo(&d.w);
-    assert_eq!((d.runs("Op"), d.named("Op").spindle_rpm), ((1500.0, 120.0, 30.0), None));
+    assert_eq!(d.runs("Op"), (5800.0, 3000.0, 750.0), "one undo step with the material");
+    d.h.undo(&d.w);
+    assert_eq!(d.runs("Op"), (1500.0, 120.0, 30.0));
+    d.h.redo(&d.w);
+    assert_eq!(d.runs("Op"), (5800.0, 3000.0, 750.0));
+    let mut d = start();
+    d.edit("T", |t| t.cutting[0] = row(STEEL, 3000.0, 800.0));
+    assert_eq!(d.runs("Op"), (3000.0, 800.0, 200.0), "the row");
     d.edit("T", |t| t.cutting.clear());
-    assert_eq!(d.runs("Op"), (1500.0, 120.0, 30.0), "the row goes");
+    assert_eq!(d.runs("Op"), (5800.0, 3000.0, 750.0), "the row goes");
     let mut d = start();
     d.h.execute(&d.w, EditOperationLinks::new(&d.w, "Op", Some("U"), None).expect("tool"));
-    assert_eq!(d.runs("Op"), (1500.0, 120.0, 30.0), "another tool");
+    assert_eq!(d.runs("Op"), (9000.0, 6000.0, 1500.0), "another tool");
     let mut d = start();
     let copy = remember(&d.w, &d.named("Op"));
     d.h.execute(&d.w, SetOperationSetup::new(&d.w, "Op", Some("Setup2")).expect("move"));
-    assert_eq!(d.runs("Op"), (1500.0, 120.0, 30.0), "a setup without a material");
+    assert_eq!(d.runs("Op"), (5800.0, 3000.0, 750.0), "a setup without a material");
     d.on("Setup2");
     d.h.execute(&d.w, PasteOperation::new(&d.w, "Copy", copy, Vec::new()).expect("paste"));
-    assert_eq!(d.runs("Copy"), (1500.0, 120.0, 30.0), "a copy there");
-    // Down it goes at once, and one step at a time.
-    let mut d = start();
-    d.edit("T", |t| t.cutting[0] = row(STEEL, 750.0, 60.0));
-    assert_eq!(d.runs("Op"), (750.0, 60.0, 15.0));
-    d.edit("T", |t| t.cutting[0] = row(STEEL, 1500.0, 120.0));
-    assert_eq!(d.runs("Op"), (1500.0, 60.0, 15.0), "the feeds do not come back by themselves");
+    assert_eq!(d.runs("Copy"), (5800.0, 3000.0, 750.0), "a copy there");
+    // The machine: S9000 F6000 at S4500 is F3000, and back.
+    let mut d = Doc::new(&[("U", mill(10.0, 4, 9000.0, 6000.0))]);
+    d.add("2D Pocket", "U");
+    d.h.execute(&d.w, LoadMachine::new(&d.w, "slow.mch".into(), Some(slow(4500.0))).expect("machine"));
+    assert_eq!((d.runs("Op").1, d.runs("Op").2), (3000.0, 750.0));
+    d.h.execute(&d.w, LoadMachine::new(&d.w, "fast.mch".into(), Some(slow(20_000.0))).expect("machine"));
+    assert_eq!((d.runs("Op").1, d.runs("Op").2), (6000.0, 1500.0));
 }
 
-/// The speed of a tool that stands as the operation's own, because the tool gives a higher one
-/// now, ends where the tool is slower again, and with a suggestion: then the operation runs its
-/// tool.
+/// The path is out of date where a number moved, and only there.
 #[test]
-fn a_speed_that_stands_for_a_tool_ends_with_a_slower_tool_and_with_a_suggestion() {
-    let start = || {
-        let mut d = Doc::new(&[("T", Tool { cutting: vec![row(STEEL, 1500.0, 120.0)], ..mill(10.0, 4, 5800.0, 3000.0) })]);
-        d.material(STEEL);
+fn a_number_that_moves_makes_the_path_out_of_date() {
+    let mut d = Doc::new(&[("T", Tool { cutting: vec![row(STEEL, 1500.0, 120.0)], ..mill(10.0, 4, 5800.0, 3000.0) })]);
+    d.add("2D Pocket", "T");
+    d.patch(json!({ "top_z": { "reference": "top_of_stock", "offset": 0.0 }, "bottom_z": { "reference": "top_of_stock", "offset": -3.0 } }));
+    let run = |d: &mut Doc| d.h.execute(&d.w, camcraft_app::commands::GenerateOperation::new(&d.w, "Op").expect("path"));
+    run(&mut d);
+    d.edit("T", |t| t.shank_len += 1.0);
+    assert!(d.named("Op").stamp.is_some());
+    d.material(STEEL);
+    assert_eq!((d.named("Op").stamp, d.runs("Op").1), (None, 120.0));
+}
+
+/// Typed numbers keep their surface speed and their feed per tooth, and never go up.
+#[test]
+fn a_typed_number_never_goes_up() {
+    let start = |patch: Value| {
+        let mut d = Doc::new(&[("T", Tool { cutting: vec![row(STEEL, 1500.0, 120.0)], ..mill(10.0, 4, 5800.0, 3000.0) }), ("SIX", mill(6.0, 4, 9500.0, 1800.0)), ("BIG", mill(20.0, 4, 2900.0, 1500.0))]);
         d.add("2D Pocket", "T");
-        d.material(None);
-        assert_eq!((d.named("Op").spindle_rpm, d.runs("Op")), (Some(1500.0), (1500.0, 120.0, 30.0)));
+        d.patch(patch);
         d
     };
-    let mut d = start();
-    d.edit("T", |t| (t.rpm, t.feed) = (1000.0, 40.0));
-    assert_eq!((d.named("Op").spindle_rpm, d.runs("Op")), (None, (1000.0, 40.0, 10.0)), "the tool is slower");
-    // The file knows whose speed it is.
-    let mut d = start().reopened(|_| {});
-    d.edit("T", |t| (t.rpm, t.feed) = (1000.0, 40.0));
-    assert_eq!(d.named("Op").spindle_rpm, None);
-    let mut d = start();
-    d.material(Some(WorkMaterial::Aluminium6061));
-    let suggest = ApplyCuttingData::new(&d.w, "Op").expect("suggestion");
-    let s = suggest.suggestion().clone();
-    d.h.execute(&d.w, suggest);
-    assert_eq!((d.named("Op").spindle_rpm, d.runs("Op").0, d.runs("Op").1), (None, s.rpm, s.feed), "the row of the tool has it, and the operation runs it");
-    assert!(ApplyCuttingData::new(&d.w, "Op").is_err(), "it runs the suggestion already");
-}
-
-/// A speed that a patch states raises no feed with it.
-#[test]
-fn a_stated_speed_takes_the_feeds_down_and_never_up() {
-    let mut d = Doc::new(&[("T", mill(10.0, 4, 4000.0, 1200.0))]);
-    d.add("2D Pocket", "T");
-    d.patch(json!({ "spindle_rpm": 8000.0 }));
-    assert_eq!(d.runs("Op"), (8000.0, 1200.0, 300.0));
-    d.patch(json!({ "spindle_rpm": 2000.0 }));
-    assert_eq!(d.runs("Op"), (2000.0, 600.0, 150.0));
-    d.patch(json!({ "spindle_rpm": 4000.0, "feed": 1000.0 }));
-    assert_eq!(d.runs("Op"), (4000.0, 1000.0, 150.0), "what the patch states, and nothing else");
-    d.patch(json!({ "spindle_rpm": null }));
-    assert_eq!(d.runs("Op"), (4000.0, 1000.0, 150.0));
+    let to = |d: &mut Doc, tool: &str| d.h.execute(&d.w, EditOperationLinks::new(&d.w, "Op", Some(tool), None).expect("tool"));
+    // F2900 at S5800 is 0.125 mm for each tooth: F750 at S1500, and it stays there.
+    let mut d = start(json!({ "feed": 2900.0 }));
+    d.material(STEEL);
+    assert_eq!(d.runs("Op"), (1500.0, 750.0, 30.0));
+    d.material(None);
+    assert_eq!(d.runs("Op"), (5800.0, 750.0, 187.0), "the speed is that of the tool; the typed feed stays");
+    // S4000 on 10 mm is S2000 on 20 mm, and it does not come back.
+    let mut d = start(json!({ "spindle_rpm": 4000.0 }));
+    to(&mut d, "BIG");
+    assert_eq!(d.runs("Op"), (2000.0, 1034.0, 258.0), "the feed per tooth of the new tool");
+    to(&mut d, "SIX");
+    assert_eq!(d.runs("Op").0, 2000.0);
+    d.patch(json!({ "spindle_rpm": 4000.0 }));
+    assert_eq!(d.runs("Op"), (4000.0, 757.0, 189.0), "stated: the feeds that nobody typed go with it");
+    d.patch(json!({ "spindle_rpm": 8000.0, "feed": 100.0 }));
+    d.patch(json!({ "spindle_rpm": 9000.0 }));
+    assert_eq!(d.runs("Op").1, 100.0);
+    // The machine does not raise one either.
+    let mut d = start(json!({ "spindle_rpm": 4000.0, "feed": 2000.0 }));
+    for top in [2000.0, 20_000.0] {
+        d.h.execute(&d.w, LoadMachine::new(&d.w, format!("{top}.mch"), Some(slow(top))).expect("machine"));
+        assert_eq!((d.runs("Op").0, d.runs("Op").1), (2000.0, 1000.0), "S{top}");
+    }
 }
 
 /// A stored `Unknown` row, and an edit of the running pair to S8000 F100 on two machines:
@@ -231,24 +241,52 @@ fn a_held_pair_counts_from_what_was_stated() {
     assert_eq!((d.tool("T").rpm, d.tool("T").feed), (6000.0, 1199.0));
 }
 
-/// A mark of the file raises nothing: `tool` beside a number that somebody changed, both
-/// words, none, and those of an earlier build.
+/// Any doubt who gave a number: it counts as typed. F300 stands in a file beside the mark of the
+/// tool, which gives F1200; beside both words, none, and those of an earlier build. A higher
+/// one, and a changed plunge feed and speed too.
 #[test]
-fn no_mark_of_a_file_raises_a_number() {
+fn a_doubtful_mark_of_a_file_raises_nothing() {
     let mut d = Doc::new(&[("T", mill(10.0, 4, 4000.0, 1200.0))]);
     d.add("2D Pocket", "T");
     let old = json!({ "typed": 4000.0, "per": 1.0, "top": 9000.0 });
-    for origins in [json!({ "tool": ["feed"] }), json!({ "tool": ["feed"], "typed": ["feed"] }), json!({}), json!({ "tool": ["feed", "speed"], "gave": { "feed": 300.0 }, "intent": { "speed": old, "feed": old } })] {
-        let mut e = d.reopened(|op| {
-            op["params"]["pocket"]["feed"] = json!(300.0);
-            op.insert("origins".into(), origins.clone());
-        });
-        assert_eq!(e.runs("Op"), (4000.0, 300.0, 300.0), "{origins}");
-        e.material(STEEL);
-        e.edit("T", |t| t.feed = 2000.0);
-        e.edit("T", |t| t.diameter = 5.0);
-        assert_eq!(e.runs("Op").1, 300.0, "{origins}");
+    let all = json!(["feed", "plunge_feed"]);
+    for origins in [json!({ "tool": all }), json!({ "tool": all, "typed": all }), json!({}), json!({ "tool": ["feed", "plunge_feed", "speed"], "gave": { "feed": 300.0 }, "intent": { "speed": old, "feed": old } })] {
+        for (what, value) in [("feed", 300.0), ("plunge_feed", 40.0)] {
+            let mut e = d.reopened(|op| {
+                op["params"]["pocket"][what] = json!(value);
+                op.insert("origins".into(), origins.clone());
+            });
+            let of = |e: &Doc| if what == "feed" { e.runs("Op").1 } else { e.runs("Op").2 };
+            assert_eq!(of(&e), value, "a file opens as it is: {origins}");
+            // Also where the tool gives just that number for a while.
+            e.edit("T", |t| t.feed = if what == "feed" { 300.0 } else { 160.0 });
+            e.material(STEEL);
+            e.edit("T", |t| t.feed = 2000.0);
+            e.edit("T", |t| t.diameter = 5.0);
+            assert_eq!(of(&e), value, "{what}, {origins}");
+        }
     }
+    // A speed of its own beside the word `speed`: no source gives it.
+    let mut e = d.reopened(|op| {
+        op.insert("spindle_rpm".into(), json!(900.0));
+        op.insert("origins".into(), json!({ "tool": ["feed", "plunge_feed", "speed"] }));
+    });
+    e.edit("T", |t| t.rpm = 8000.0);
+    e.material(STEEL);
+    assert_eq!(e.runs("Op").0, 900.0);
+}
+
+/// A file that nobody changed: the marks hold, so the numbers follow after it opens, and
+/// opening it changes none.
+#[test]
+fn a_file_keeps_who_gave_the_numbers() {
+    let mut d = Doc::new(&[("T", Tool { cutting: vec![row(STEEL, 1500.0, 120.0)], ..mill(10.0, 4, 5800.0, 3000.0) })]);
+    d.material(STEEL);
+    d.add("2D Pocket", "T");
+    let mut e = d.reopened(|_| {});
+    assert_eq!((e.runs("Op"), e.named("Op")), (d.runs("Op"), d.named("Op")));
+    e.material(None);
+    assert_eq!(e.runs("Op"), (5800.0, 3000.0, 750.0));
 }
 
 /// A maximum chip load that cannot be judged gives no more than the start values, and only
@@ -312,7 +350,7 @@ impl Client {
     }
 }
 
-/// An agent hears which operations stay under what the tool gives, gets no feed under
+/// An agent hears what moved and which operations stay under what the tool gives, gets no feed under
 /// 1 mm/min from a speed alone, and reads the warnings of the post in its preview.
 #[test]
 fn an_agent_gets_the_words_and_the_warnings() {

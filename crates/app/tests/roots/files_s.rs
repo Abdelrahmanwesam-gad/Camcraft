@@ -196,6 +196,8 @@ mod f0_stitch_cross;
 mod f0_stage_edit;
 #[path = "../stage_trace.rs"]
 mod f0_stage_trace;
+#[path = "../stock_one_material.rs"]
+mod f0_stock_one_material;
 #[path = "../stock_axis.rs"]
 mod f0_stock_axis;
 #[path = "../stock_copy_hole.rs"]

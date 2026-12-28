@@ -95,7 +95,8 @@ fn followed(was: &Stand, now: &Stand) -> Option<Operation> {
     let moves = changed.params != now.op.params || changed.spindle_rpm != now.op.spindle_rpm;
     let next = Operation { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, ..now.op.clone() };
     // A mark that its number does not bear out goes too, so a later change does not trust it.
-    (moves || next.origins != now.op.origins).then(|| if moves { Operation { stamp: None, ..next } } else { next })
+    let changed = moves || next.origins != now.op.origins;
+    changed.then_some(if moves { Operation { stamp: None, ..next } } else { next })
 }
 
 /// A command with what followed it.

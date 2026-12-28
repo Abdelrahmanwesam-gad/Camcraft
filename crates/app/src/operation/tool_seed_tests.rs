@@ -17,11 +17,11 @@ fn mill(d: f64, flute: f64, feed: f64) -> Tool {
 /// that remembers which numbers were typed. `true` when anything moved.
 fn follow_tool(p: &mut OpParams, old: &Tool, tool: &Tool, material: Option<WorkMaterial>) -> bool {
     let origins = crate::operation::origins::NumberOrigins::of_new(&crate::world::new_world(), p, Some(("OLD", old)), None, None);
-    follow_marked(p, origins, old, tool, material)
+    follow_marked(p, origins, tool, material)
 }
 
 /// The same with the marks `origins`; a file of before has none.
-fn follow_marked(p: &mut OpParams, origins: crate::operation::origins::NumberOrigins, old: &Tool, tool: &Tool, material: Option<WorkMaterial>) -> bool {
+fn follow_marked(p: &mut OpParams, origins: crate::operation::origins::NumberOrigins, tool: &Tool, material: Option<WorkMaterial>) -> bool {
     let op = crate::schema::Operation {
         tool: "OLD".into(),
         src: crate::operation::SrcRef::Stock,
@@ -180,6 +180,6 @@ fn a_tool_change_on_a_saved_operation_with_old_numbers_moves_nothing() {
     // The fixed seeds of every earlier file are no tool's proposal.
     let mut p = seed_params(OpType::Pocket as usize);
     let before = p.clone();
-    assert!(!follow_marked(&mut p, Default::default(), &mill(8.0, 22.0, 3000.0), &mill(12.0, 26.0, 2400.0), None));
+    assert!(!follow_marked(&mut p, Default::default(), &mill(12.0, 26.0, 2400.0), None));
     assert_eq!(p, before);
 }
