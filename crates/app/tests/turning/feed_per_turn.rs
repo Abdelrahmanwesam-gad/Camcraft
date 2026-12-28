@@ -128,6 +128,14 @@ pub(super) fn section_with(world: &World, cps: &str, machine: &Machine, feed_mod
     if let Some(mode) = feed_mode {
         options["feedMode"] = json!(mode);
     }
+    // What the Doosan post asks of its control; the other posts do not read these.
+    let (units, step) = if options["Units"] == json!("inch") { ("inch", "0.0001in") } else { ("mm", "0.001mm") };
+    for (key, value) in [
+        ("gcodeSystem", "A"), ("machineUnits", units), ("dpiMode", "0"), ("leastInputIncrement", step), ("tWordDigits", "4"),
+        ("spindlePWord", "none"), ("extendedOffsets", "0"), ("rigidTapOption", "disabled"), ("g76Format", "two-block"),
+    ] {
+        options[key] = json!(value);
+    }
     let out = engine::run_with(cps, &machine, &cnc::serialize(&records), &options).expect("posts");
     let at = out.program.rfind("G96 ").or_else(|| out.program.rfind("G97 S")).unwrap_or_else(|| panic!("{:?} {}", out.warnings, out.program));
     out.program[at..].to_owned()

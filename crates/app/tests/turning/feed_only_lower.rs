@@ -12,7 +12,7 @@ use flecs_ecs::prelude::World;
 use serde_json::json;
 
 use super::feed_per_turn::*;
-use camcraft_app::commands::{AddTool, EditOperationLinks, EditOperationParams, GenerateOperation, History, SetPostOptions, SetStockMaterial, SetUnits, SetWorkMaterial};
+use camcraft_app::commands::{AddTool, EditOperationLinks, EditOperationParams, GenerateOperation, History, SetPostOptions, SetSetupWorkholdingRpm, SetStockMaterial, SetUnits, SetWorkMaterial};
 use camcraft_app::cutting_turn;
 use camcraft_app::model;
 use camcraft_app::operation::OpParams;
@@ -46,13 +46,14 @@ fn generate(world: &World, h: &mut History) {
 #[test]
 fn a_feed_per_minute_under_a_capped_spindle_is_not_above_the_old_start_value() {
     // S6000 at 0.30 is 1800 mm/min; a chuck of 4000 turns that into 0.45 for one turn.
-    let (world, _h, _) = facing(&json!({}), |t| {
+    let (world, mut h, _) = facing(&json!({}), |t| {
         stated(6000.0, 0.30)(t);
         t.turning = Some(TurningData { vc: 200.0, feed_per_rev: 0.30, max_rpm: None });
     });
     assert_eq!(feeds(&world), (1200.0, 300.0));
+    h.execute(&world, SetSetupWorkholdingRpm::new(&world, "Turning", Some(4000.0)).expect("a chuck of 4000"));
     for (what, cps) in &LATHES[2..4] {
-        assert_eq!(f_words(&section_with(&world, cps, &machine(4000.0), Some("G98"))), [300.0, 1200.0], "{what}");
+        assert_eq!(f_words(&section_with(&world, cps, &machine(12000.0), Some("G98"))), [300.0, 1200.0], "{what}");
     }
 }
 
@@ -71,7 +72,10 @@ fn an_insert_there_and_back_does_not_raise_a_typed_feed() {
 
 #[test]
 fn another_material_does_not_raise_a_typed_plunge_feed() {
-    let (world, mut h, _) = facing(&json!({}), stated(6000.0, 0.15));
+    let (world, mut h, _) = facing(&json!({}), |t| {
+        stated(6000.0, 0.15)(t);
+        t.turning = Some(TurningData { vc: 150.0, feed_per_rev: 0.15, max_rpm: None });
+    });
     h.execute(&world, SetStockMaterial::new(&world, Some(WorkMaterial::MildSteel)).expect("steel"));
     set_feeds(&world, &mut h, 900.0, 300.0);
     h.execute(&world, SetWorkMaterial::new(&world, Some(WorkMaterial::Brass)).expect("brass"));
@@ -212,6 +216,7 @@ fn no_chain_of_changes_feeds_faster_than_the_fixed_start_values_or_writes_zero()
         // What the operation would have without this rule: the start values, and what is typed.
         let mut old = (1200.0, 300.0);
         let cap = dice.between(300.0, 12000.0).round();
+        h.execute(&world, SetSetupWorkholdingRpm::new(&world, "Turning", Some(cap)).expect("a chuck"));
         let mut said = format!("chain {chain}, inch {inch}, own {own:?}, {:?}", (base.rpm, base.feed, base.turning, &base.cutting));
         for step in 0..4 {
             if step > 0 {
@@ -243,7 +248,7 @@ fn no_chain_of_changes_feeds_faster_than_the_fixed_start_values_or_writes_zero()
             generate(&world, &mut h);
             let (name, cps) = LATHES[dice.of(6)];
             let mode = (matches!(name, "haas" | "doosan") && dice.of(2) == 0).then_some("G98");
-            let posted = |world: &World| f_words(&section_with(world, cps, &machine(cap), mode));
+            let posted = |world: &World| f_words(&section_with(world, cps, &machine(12000.0), mode));
             let ours = posted(&world);
             set_feeds(&world, &mut h, old.0, old.1);
             generate(&world, &mut h);
