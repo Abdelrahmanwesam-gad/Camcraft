@@ -232,9 +232,9 @@ also belong here.
 
 ## Known issues
 Each `P1` and `P2` issue that is open at the cut line (2026-12-27 18:16 UTC),
-and sixteen `P1` issues that were found after it (#9499, #9505, #9536, #9539,
+and seventeen `P1` issues that were found after it (#9499, #9505, #9536, #9539,
 #9556, #9569, #9574, #9580, #9581, #9585, #9590, #9592, #9631, #9632,
-#9636, #9642),
+#9636, #9642, #9661),
 and the `P3` issue #9589.
 Their fixes ship in a later minor.
 
@@ -280,6 +280,14 @@ others, examine the program before you cut.
   result).
   - Way round: Set the side of each hole by itself (Inside), or repair the
     outline in the drawing. Measure a hole in the simulation before you cut.
+- #9661 Haas Lathe and Doosan Puma lathe posts with the post option "Feed
+  mode" on G98 (feed per minute, not the default): with constant surface
+  speed (G96) the cut runs at more feed for each turn than stated, and the
+  program posts with no finding. Example: 0.42 mm for each turn where 0.15
+  is stated (the program lines are measured on `main`, the feed for each
+  turn is calculated; both post files are the same in 0.34.0).
+  - Way round: Leave "Feed mode" at its default G99. Before you cut, make
+    sure that no G98 is in a program that has G96.
 - #9589 Web app in a browser that has only WebGL2: the simulation plays to the
   end, but the stock stays an uncut transparent box, and the window gives no
   message. A collision that shows only on the cut stock can be missed by eye.
