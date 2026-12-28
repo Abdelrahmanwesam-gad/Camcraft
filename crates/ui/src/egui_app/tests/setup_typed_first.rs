@@ -24,7 +24,7 @@ const DOORS: [(&str, Role); 5] = [
     ("Close", Role::Button),
 ];
 
-fn door(h: &H, label: &str, role: Role) -> egui_kittest::Node<'_> {
+fn door<'a>(h: &'a H, label: &'a str, role: Role) -> egui_kittest::Node<'a> {
     h.query_all_by_role_and_label(role, label).next().unwrap_or_else(|| panic!("no {label}"))
 }
 
