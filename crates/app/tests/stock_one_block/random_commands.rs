@@ -124,7 +124,10 @@ fn sequence(seed: u64) -> usize {
                 d.on(i);
                 done += 1;
                 let Ok(pick) = SetStockMaterial::new(&d.w, m) else { continue };
-                main.pick(&d, |main| drop(main.own.insert(name(i), m)), Some(&name(i)));
+                let take = |main: &mut Main| {
+                    main.own.insert(name(i), m);
+                };
+                main.pick(&d, take, Some(&name(i)));
                 named = before.iter().filter(|(_, op)| setup::stock_entity_name(&d.w, op.setup.as_deref()) == pick.stock_name()).map(|(n, _)| n.clone()).collect();
                 d.h.execute(&d.w, pick);
                 done += 1;
