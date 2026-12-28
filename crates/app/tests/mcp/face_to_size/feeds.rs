@@ -81,7 +81,7 @@ fn posted(c: &mut Client, tag: &str, feeds: &Value) -> Vec<String> {
 
 #[test]
 fn face_to_size_without_feeds_posts_those_of_its_tool_for_the_material_of_the_stock() {
-    let cases: [(&str, Value, bool, &[&str]); 6] = [
+    let cases: [(&str, Value, bool, &[&str]); 8] = [
         ("none", json!({}), false, &["S4000", "F100.", "F400."]),
         ("steel", json!({}), true, &["S2000", "F37.", "F150."]),
         ("both", json!({ "feed": 900.0, "plunge_feed": 250.0 }), false, &["S4000", "F250.", "F900."]),
@@ -89,6 +89,9 @@ fn face_to_size_without_feeds_posts_those_of_its_tool_for_the_material_of_the_st
         // The plunge feed is a quarter of the lower one: that of the tool, or the one given.
         ("high", json!({ "feed": 900.0 }), false, &["S4000", "F100.", "F900."]),
         ("low", json!({ "feed": 40.0 }), false, &["S4000", "F10.", "F40."]),
+        // Never under 1 mm/min, which Fanuc writes as F0, and never above the feed that is given.
+        ("least", json!({ "feed": 1.0 }), false, &["S4000", "F1."]),
+        ("two", json!({ "feed": 2.0 }), false, &["S4000", "F1.", "F2."]),
     ];
     for (tag, feeds, steel, want) in cases {
         let mut c = Client::new();
@@ -111,6 +114,18 @@ fn a_faster_tool_does_not_raise_the_feeds_that_nobody_gave() {
     let mut c = Client::new();
     c.ok("add_tool", json!({ "catalog": CUTTER }));
     assert_eq!(posted(&mut c, "fast-given", &json!({ "feed": 2500.0 })), ["S5800", "F300.", "F2500."]);
+}
+
+#[test]
+fn a_plunge_feed_that_nobody_gave_is_never_above_a_given_feed_under_1() {
+    let mut c = Client::new();
+    mill(&mut c);
+    let mut stated = job();
+    stated["feed"] = json!(0.5);
+    stated.as_object_mut().expect("the job is an object").remove("plunge_feed");
+    c.ok("face_to_size", stated);
+    let f = face(&mut c);
+    assert_eq!((num(&f, "feed"), num(&f, "plunge_feed")), (0.5, 0.5));
 }
 
 #[test]

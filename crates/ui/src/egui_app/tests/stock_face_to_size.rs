@@ -131,39 +131,57 @@ fn field(h: &Harness<'static, ShellUi>, label: &str) -> String {
     h.get_by_role_and_label(egui::accesskit::Role::SpinButton, label).value().unwrap_or_default()
 }
 
-/// #9636: the group shows the feeds of the tool that it names. A feed that the user
-/// types stays with another tool, and the other one follows.
-#[test]
-fn a_typed_feed_stays_and_the_other_one_follows_the_tool() {
+type Page = Harness<'static, ShellUi>;
+
+fn pick(h: &mut Page, tool: &str) {
+    h.get_by_label("Facing tool").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(egui::accesskit::Role::Button, tool).click();
+    h.run_steps(2);
+}
+
+fn type_in(h: &mut Page, label: &str, text: &str) {
+    h.get_by_role_and_label(egui::accesskit::Role::SpinButton, label).click();
+    h.run();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::SpinButton, label).type_text(text);
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+}
+
+/// The page with the mill A-SLOW (S4000 F400) picked, and A-SLOWER (F200) beside it.
+fn page_with_two_mills() -> Page {
     let mut h = stock_page();
     let st = &mut h.state_mut().state;
     let slow = camcraft_app::tools::catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").map(|(_, t)| t).expect("catalog");
-    // By name it is the first tool of the list.
     let slow = camcraft_app::tools::Tool { rpm: 4000.0, feed: 400.0, cutting: Vec::new(), ..slow };
     st.pending.push_back(CommandKind::AddTool { name: "A-SLOW".into(), tool: slow.clone() });
     st.pending.push_back(CommandKind::AddTool { name: "A-SLOWER".into(), tool: camcraft_app::tools::Tool { feed: 200.0, ..slow } });
     h.run_steps(2);
     h.get_by_label("Facing tool").scroll_to_me();
     h.run();
-    let pick = |h: &mut Harness<'static, ShellUi>, tool: &str| {
-        h.get_by_label("Facing tool").click();
-        h.run_steps(2);
-        h.get_by_role_and_label(egui::accesskit::Role::Button, tool).click();
-        h.run_steps(2);
-    };
     pick(&mut h, "A-SLOW");
-    assert!(field(&h, "Feed").starts_with("400") && field(&h, "Plunge feed").starts_with("100"), "{} {}", field(&h, "Feed"), field(&h, "Plunge feed"));
-    h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Feed").click();
-    h.run();
-    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    h.run();
-    h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Feed").type_text("350");
-    h.run();
-    h.key_press(egui::Key::Enter);
-    h.run_steps(2);
-    assert!(field(&h, "Plunge feed").starts_with("87"), "{}", field(&h, "Plunge feed"));
+    assert_eq!(shown(&h), (400.0, 100.0));
+    h
+}
+
+/// The feed and the plunge feed that the group shows.
+fn shown(h: &Page) -> (f64, f64) {
+    let of = |label: &str| field(h, label).split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(f64::NAN);
+    (of("Feed"), of("Plunge feed"))
+}
+
+/// #9636: the group shows the feeds of the tool that it names. A feed that the user
+/// types stays with another tool, and the other one follows.
+#[test]
+fn a_typed_feed_stays_and_the_other_one_follows_the_tool() {
+    let mut h = page_with_two_mills();
+    type_in(&mut h, "Feed", "350");
+    assert_eq!(shown(&h), (350.0, 87.0));
     pick(&mut h, "A-SLOWER");
-    assert!(field(&h, "Feed").starts_with("350") && field(&h, "Plunge feed").starts_with("50"), "{} {}", field(&h, "Feed"), field(&h, "Plunge feed"));
+    assert_eq!(shown(&h), (350.0, 50.0));
     h.get_by_label(APPLY).scroll_to_me();
     h.run();
     h.get_by_label(APPLY).click();
@@ -173,4 +191,16 @@ fn a_typed_feed_stays_and_the_other_one_follows_the_tool() {
     let op = camcraft_app::model::operation_of(&st.world, &e).expect("an operation");
     let OpParams::Face { feed, plunge_feed, .. } = op.params else { panic!("a Face: {:?}", op.params) };
     assert_eq!((op.tool.as_str(), feed, plunge_feed), ("A-SLOWER", 350.0, 50.0), "what the group showed");
+}
+
+/// The number that is shown already is the word of the user when he types it.
+#[test]
+fn the_shown_number_that_is_typed_again_stays() {
+    for (label, text, after) in [("Feed", "400", (400.0, 50.0)), ("Plunge feed", "100", (200.0, 100.0))] {
+        let mut h = page_with_two_mills();
+        type_in(&mut h, label, text);
+        assert_eq!(shown(&h), (400.0, 100.0), "{label}");
+        pick(&mut h, "A-SLOWER");
+        assert_eq!(shown(&h), after, "{label}");
+    }
 }
