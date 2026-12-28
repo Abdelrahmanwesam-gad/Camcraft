@@ -1,7 +1,7 @@
 //! #9631: the feeds that a turning operation takes from its insert are never
 //! higher than the fixed ones that it had before, and no program writes one
 //! as zero. The numbers of the first tests are jobs in which another rule fed
-//! faster than before, or wrote F0. The last test makes random inserts, speeds,
+//! faster than before. The last test makes random inserts, speeds,
 //! changes, units and posts, and compares each F word with the one of the same
 //! operation under the fixed start values.
 //!
@@ -70,15 +70,18 @@ fn an_insert_there_and_back_does_not_raise_a_typed_feed() {
     }
 }
 
-/// The feeds of a slow insert, 4 and 2 mm/min, are F0 at S6000.
+/// 4 and 2 mm/min are also the start values of the slow insert between.
 #[test]
-fn a_start_value_that_would_be_f0_with_the_new_insert_becomes_its_own() {
-    let (world, mut h, _) = facing(&json!({}), stated(200.0, 0.02));
-    assert_eq!(feeds(&world), (4.0, 2.0));
-    let fast = Tool { rpm: 6000.0, feed: 600.0, turning: None, ..insert(&world) };
-    h.execute(&world, AddTool::new(&world, "FAST", fast).expect("second insert"));
-    swap(&world, &mut h, "FAST");
-    assert_eq!(feeds(&world), (600.0, 300.0));
+fn a_typed_feed_that_is_a_start_value_of_another_insert_does_not_go_up() {
+    let (world, mut h, _) = facing(&json!({}), stated(2000.0, 0.15));
+    let with = |rpm: f64, feed: f64| Tool { rpm, feed, turning: None, ..insert(&world) };
+    h.execute(&world, AddTool::new(&world, "SLOW", with(200.0, 4.0)).expect("slow"));
+    h.execute(&world, AddTool::new(&world, "FAST", with(6000.0, 600.0)).expect("fast"));
+    set_feeds(&world, &mut h, 4.0, 2.0);
+    for to in ["SLOW", "FAST"] {
+        swap(&world, &mut h, to);
+        assert_eq!(feeds(&world), (4.0, 2.0), "{to}");
+    }
 }
 
 #[test]
@@ -109,34 +112,30 @@ fn a_stated_feed_that_a_program_writes_as_zero_is_not_stated() {
     }
 }
 
-/// The limit from the decimals of the posts: at it no post writes a zero or no
-/// F at all, and just under it one of them does.
+/// The limit from the decimals of the posts: at it each program has its F, and
+/// just under it one of the posts refuses. No program has F0.
 #[test]
 fn the_least_feed_per_turn_is_a_number_in_each_lathe_program() {
-    let mut lost = 0;
+    let mut refused = 0;
     for unit in [Unit::Millimeters, Unit::Inches] {
         let (world, mut h, _) = facing(&json!({}), stated(1000.0, 0.15));
         if unit == Unit::Inches {
             h.execute(&world, SetUnits::new(&world, unit).expect("inch"));
         }
-        for share in [1.0, 0.7] {
+        for share in [1.0, 0.7, 0.01] {
             let least = share * LEAST_PER_TURN * 1000.0;
             set_feeds(&world, &mut h, 2.0 * least, least);
             generate(&world, &mut h);
             for (what, cps) in LATHES {
                 let f = f_words(&section(&world, cps, &machine(12000.0)));
-                if share < 1.0 {
-                    lost += usize::from(f.is_empty() || f.contains(&0.0));
-                } else {
-                    // The Sinumerik control takes no F below 0.001: its post refuses by name.
-                    let refused = f.is_empty() && what == "sinumerik";
-                    assert!(refused || !(f.is_empty() || f.contains(&0.0)), "{what}, {unit:?}: {f:?}");
-                }
+                assert!(!f.contains(&0.0), "{what}, {unit:?}, {share}: {f:?}");
+                // The Sinumerik control takes no F below 0.001.
+                assert!(share < 1.0 || !f.is_empty() || what == "sinumerik", "{what}, {unit:?}: no F");
+                refused += usize::from(share > 0.5 && share < 1.0 && f.is_empty() && what != "sinumerik");
             }
-            assert_eq!(notes(&world).iter().filter(|n| n.contains("can be F0")).count(), usize::from(share < 1.0));
         }
     }
-    assert!(lost > 0, "the limit is not too high");
+    assert!(refused > 0, "the limit is not too high");
 }
 
 #[test]
@@ -226,7 +225,7 @@ impl Dice {
 
 #[test]
 fn no_chain_of_changes_feeds_faster_than_the_fixed_start_values_or_writes_zero() {
-    let (mut dice, mut slowed) = (Dice(9631), 0);
+    let mut dice = Dice(9631);
     for chain in 0..24 {
         let (world, mut h, op) = example("cone-thread", "facing");
         let inch = dice.of(2) == 0;
@@ -277,19 +276,16 @@ fn no_chain_of_changes_feeds_faster_than_the_fixed_start_values_or_writes_zero()
             let (name, cps) = LATHES[dice.of(6)];
             let mode = (matches!(name, "haas" | "doosan") && dice.of(2) == 0).then_some("G98");
             let posted = |world: &World| f_words(&section_with(world, cps, &machine(12000.0), mode));
-            let (ours, noted) = (posted(&world), notes(&world));
+            let ours = posted(&world);
             set_feeds(&world, &mut h, old.0, old.1);
             generate(&world, &mut h);
             let before = posted(&world);
             assert!(h.undo(&world) && h.undo(&world), "back to {now:?}");
             assert_eq!(feeds(&world), now);
             let most = |f: &[f64]| f.iter().copied().fold(0.0, f64::max);
-            // An F0 has its note. The Sinumerik control takes no F below 0.001: its post refuses.
-            let slow = noted.iter().any(|n| n.contains("can be F0"));
-            slowed += usize::from(slow);
-            let refused = ours.is_empty() && name == "sinumerik";
-            assert!(slow || refused || !(ours.is_empty() || ours.contains(&0.0)), "{said}, {name}: F {ours:?}");
-            assert!(step > 0 || !slow, "{said}: a new operation is never that slow");
+            // A post refuses a feed that it can only write as F0, and then has no F here.
+            assert!(!ours.contains(&0.0), "{said}, {name}: F {ours:?}");
+            assert!(step > 0 || !ours.is_empty() || name == "sinumerik", "{said}, {name}: a new operation has its F");
             assert!(most(&ours) <= most(&before), "{said}, {name}: F {ours:?} above {before:?}");
             if step == 0 && mode.is_none() {
                 let material = None;
@@ -302,5 +298,4 @@ fn no_chain_of_changes_feeds_faster_than_the_fixed_start_values_or_writes_zero()
             }
         }
     }
-    assert!(slowed < 10, "{slowed} of 96 programs are too slow");
 }
