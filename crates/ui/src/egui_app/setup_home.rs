@@ -167,7 +167,8 @@ pub(super) fn page(ui: &mut Ui, state: &mut State, target: &UiTarget, pal: &Toke
         super::setup_home_fit::fold_to_fit(ui, state, &spans);
     });
     // A number in a window over the page is the window's: it ends it itself.
-    super::op_page::keys::register(ui, state, pane);
+    let typing = super::op_page::keys::typing(ui, pane);
+    state.op_page.typing = super::op_page::keys::register(ui, state, pane, typing);
 }
 
 /// Tests that draw the body of one group: its lines, as the page has them.
