@@ -336,7 +336,7 @@ fn gate(root: &Path, g: &GateArgs) -> Result<i32, String> {
             match quick::plan_with(root, &diff, g.heavy, g.wide)? {
                 quick::Quick::Plan(p) => p,
                 quick::Quick::Batch(f) => {
-                    println!("workspace manifest or shared crate manifest touched ({f}): quick falls back to batch");
+                    println!("a workspace manifest, or a file of a shared crate that selects no suite by Gate map, changed ({f}): quick falls back to batch");
                     run.lanes = true;
                     boundary::with(plan::batch(root))
                 }

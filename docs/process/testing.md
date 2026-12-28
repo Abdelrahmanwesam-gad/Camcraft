@@ -58,9 +58,11 @@ tests are in `crates/ui/tests/`; they start the real app through
     catalog suites where a post or a toolpath changed, and each
     `SLOW_BINARIES` suite that the wide plan selects.
   - A changed file below `src/` of `geometry` or `cl` selects by Gate map.
-    These give the batch plan: each other file of these two crates (their
-    `tests/` and their `Cargo.toml` too), and the `Cargo.toml` and
-    `Cargo.lock` at the root, `.cargo/` and the toolchain file.
+    These give the batch plan, also in the wide run: a source file of these
+    two crates that no Gate map names (a crate root too), each other file
+    of these two crates (their `tests/` and their `Cargo.toml` too), and
+    the `Cargo.toml` and `Cargo.lock` at the root, `.cargo/` and the
+    toolchain file.
   - The `Cargo.toml` of a different crate does not give the batch plan. It
     selects each suite of that crate.
   - The wide plan runs before each merge to `main` (**Wide run**): one time

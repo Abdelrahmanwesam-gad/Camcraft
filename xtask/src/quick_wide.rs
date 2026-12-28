@@ -8,8 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::{Picks, gate_maps, suites_naming};
-use crate::plan::{SLOW_BINARIES, ps_sorted};
+use super::{Picks, gate_maps, src_modules, suites_naming};
+use crate::plan::{SHARED, SLOW_BINARIES, ps_sorted};
 use crate::scan;
 
 /// A match by module name alone that selects more suites than this is a wide match.
@@ -39,6 +39,37 @@ pub(super) fn leave(p: &mut Picks, left: Left) {
     if !p.left.iter().any(|l| l.rule == left.rule) {
         p.left.push(left);
     }
+}
+
+/// The first changed source file of a crate of [`SHARED`] whose names select no suite: no Gate map names its
+/// modules, or it is a crate root, which has no module. Nothing says which suites read it, so it keeps the
+/// batch plan, also with `--wide` (review 6531676811 of the pull request for #3557).
+pub(super) fn without_suites(root: &Path, changed: &[String]) -> Result<Option<String>, String> {
+    if !changed.iter().any(|f| shared_file(f).is_some()) {
+        return Ok(None);
+    }
+    let maps = gate_maps(root)?;
+    for f in changed {
+        if shared_file(f).is_some() && named_by(root, &maps, f)?.is_empty() {
+            return Ok(Some(f.clone()));
+        }
+    }
+    Ok(None)
+}
+
+/// The crate of [`SHARED`] that has the file, and the path below the crate.
+fn shared_file(f: &str) -> Option<(&'static str, &str)> {
+    SHARED.iter().find_map(|d| Some((*d, f.strip_prefix("crates/")?.strip_prefix(d)?.strip_prefix('/')?)))
+}
+
+/// The suites that a source file of a shared crate selects by its names.
+fn named_by(root: &Path, maps: &[(String, String, String)], f: &str) -> Result<BTreeSet<String>, String> {
+    let Some((d, rest)) = shared_file(f) else { return Ok(BTreeSet::new()) };
+    let mut suites = BTreeSet::new();
+    for (md, m, sub) in src_modules(root, d, rest)? {
+        suites.extend(suites_naming(maps, &md, &m, &sub)?.0);
+    }
+    Ok(suites)
 }
 
 /// src modules -> the suites whose Gate map names them (own crate: `::mod` or `{..mod..}`; others:

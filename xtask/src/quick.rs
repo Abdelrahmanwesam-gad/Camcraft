@@ -73,12 +73,12 @@ pub fn plan_with(root: &Path, diff: &Diff, heavy: bool, wide: bool) -> Result<Qu
     let manifest = re(r"(?i)^(Cargo\.(toml|lock)$|\.cargo/|rust-toolchain)")?;
     let shared_crate = re(&format!("(?i)^crates/({})/", SHARED.join("|")))?;
     let shared_src = re(&format!("(?i)^crates/({})/src/", SHARED.join("|")))?;
-    if let Some(f) = diff
-        .changed
-        .iter()
-        .find(|f| manifest.is_match(f) || (shared_crate.is_match(f) && !shared_src.is_match(f)))
-    {
+    let batch = |f: &&String| manifest.is_match(f) || (shared_crate.is_match(f) && !shared_src.is_match(f));
+    if let Some(f) = diff.changed.iter().find(batch) {
         return Ok(Quick::Batch(f.clone()));
+    }
+    if let Some(f) = wide::without_suites(root, diff.changed)? {
+        return Ok(Quick::Batch(f));
     }
     let mut p = Picks { wide, shared: diff.changed.iter().any(|f| shared_src.is_match(f)), ..Picks::default() };
     let mut plan = Plan::default();

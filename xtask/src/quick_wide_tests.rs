@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{LEFT, LIMIT};
+use super::{LEFT, LIMIT, gate_maps, named_by, without_suites};
 use crate::parse_gate;
 use crate::plan::Plan;
 use crate::quick::{self, Diff, Quick};
@@ -195,12 +195,77 @@ fn a_shared_crate_outside_its_sources_keeps_the_batch_plan() {
     }
 }
 
+/// A source file of a shared crate that no Gate map names has no suite, so it keeps the batch plan, also with
+/// `--wide` and next to a file that has suites. A crate root has no module name (review 6531676811).
+#[test]
+fn a_shared_source_file_without_a_suite_keeps_the_batch_plan() {
+    let t = tree("nomap", LIMIT + 5);
+    for f in ["crates/geometry/src/lost.rs", "crates/geometry/src/lost/deep.rs", "crates/cl/src/lib.rs"] {
+        t.write(f, "pub fn a() {}\n");
+        for changed in [vec![f.to_string()], vec!["crates/cl/src/cl/frame.rs".to_string(), f.to_string()]] {
+            let diff = Diff { changed: &changed, untracked: &[], hunks: &|_| Vec::new(), before: &|_| None };
+            for wide in [false, true] {
+                assert_eq!(quick::plan_with(&t.0, &diff, false, wide), Ok(Quick::Batch(f.into())), "wide {wide}");
+            }
+        }
+    }
+    // The control: one suite that names the module is enough.
+    t.write("crates/geometry/tests/found.rs", "//! Gate map: covers geometry::lost.\n#[test]\nfn t() {}\n");
+    assert!(has(&planned(&t.0, &["crates/geometry/src/lost/deep.rs"], false), "geometry suites: found"));
+}
+
+fn files_below(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).expect("source directory").flatten() {
+        if e.path().is_dir() { files_below(&e.path(), out) } else { out.push(e.path()) }
+    }
+}
+
+/// Each source file of the shared crates on disk keeps its suites: one that a Gate map names has each of its
+/// suites as a step or by name as left, and each other one gives the batch plan. So a new module cannot fall out.
+#[test]
+fn each_shared_source_file_on_disk_has_suites_or_the_batch_plan() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace");
+    let maps = gate_maps(root).expect("gate maps");
+    let (mut mapped, mut bare, mut suites) = (Vec::new(), Vec::new(), std::collections::BTreeSet::new());
+    for d in crate::plan::SHARED {
+        let mut files = Vec::new();
+        files_below(&root.join("crates").join(d).join("src"), &mut files);
+        assert!(files.len() > 5, "{d}: {} files", files.len());
+        for f in files {
+            let rel = f.strip_prefix(root).expect("below the workspace").to_string_lossy().replace('\\', "/");
+            let named = named_by(root, &maps, &rel).expect("names");
+            if named.is_empty() { bare.push(rel) } else { mapped.push(rel) }
+            suites.extend(named);
+        }
+    }
+    assert!(!mapped.is_empty() && bare.contains(&"crates/geometry/src/lib.rs".to_string()), "{bare:?}");
+    assert_eq!(without_suites(root, &mapped), Ok(None));
+    let files: Vec<&str> = mapped.iter().map(String::as_str).collect();
+    for wide in [false, true] {
+        let p = planned(root, &files, wide);
+        let left = not_run(&p).into_iter().find(|n| n.contains("together")).cloned().unwrap_or_default();
+        let left: Vec<&str> = left.split_whitespace().collect();
+        assert!(!wide || left.is_empty(), "{left:?}");
+        let lost: Vec<_> =
+            suites.iter().filter(|k| !has(&p, &k.replacen(':', " suites: ", 1)) && !left.contains(&k.as_str())).collect();
+        assert!(lost.is_empty(), "wide {wide}: no step and no line for {lost:?}");
+    }
+    // One file without a suite gives the batch plan, also next to the others.
+    let mut both = mapped;
+    both.push(bare[0].clone());
+    let diff = Diff { changed: &both, untracked: &[], hunks: &|_| Vec::new(), before: &|_| None };
+    for wide in [false, true] {
+        assert_eq!(quick::plan_with(root, &diff, false, wide), Ok(Quick::Batch(bare[0].clone())), "wide {wide}");
+    }
+}
+
 /// The four pull requests of the issue, each with the kind of file that made its plan long: #3353 a source file of
 /// `geometry`, #3363 a manifest, #2515 a post with its golden programs, #3472 turning code with a golden program.
 #[test]
 fn the_four_cases_of_the_issue_plan_as_ordered() {
     let t = golden_tree("cases");
     t.write("crates/geometry/src/geo2d.rs", "pub fn a() {}\n");
+    t.write("crates/geometry/tests/planar.rs", "//! Gate map: covers geometry::geo2d.\n#[test]\nfn t() {}\n");
     t.write("crates/motion/src/turning/stock.rs", "pub fn a() {}\n");
     t.write("crates/app/tests/golden/nc/inch/fanuc-lathe/groove.nc", "%\n");
     t.write("crates/app/tests/lathe.rs", "//! Gate map: covers motion::turning (stock).\nconst D: &str = \"tests/golden/nc/inch\";\n#[test]\nfn t() {}\n");
