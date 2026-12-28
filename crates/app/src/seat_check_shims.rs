@@ -14,7 +14,8 @@ use crate::vise_grip::{self, Rails, around};
 pub(super) struct Shim<'a> {
     pub(super) steel: &'a Steel,
     pub(super) height: f64,
-    /// How far it stands over the vise floor.
+    /// How far its bottom stands over the vise floor: the origin of a pair of
+    /// parallels, the real Z span bottom of a block (#9669 review, BLOCKER 1).
     pub(super) over: f64,
     /// How far one of its bars stands in a jaw of the vise, mm; 0.0 when no
     /// bar does (#9447).
@@ -84,7 +85,12 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan) 
         .filter_map(|o| {
             let own = Plan::of(&o.at);
             let (along, across) = plan.local(o.at.pos.x, o.at.pos.y);
-            let (height, kind, jaw, inside) = match *o.def.accessory.as_ref()? {
+            // #9669 review, BLOCKER 1: the height reading comes from the real
+            // Z span of the accessory, not from its origin: an upside-down
+            // block has its origin over the part while its steel stands on
+            // the vise floor.
+            let over = o.at.pos.z - v.at.pos.z;
+            let (height, kind, jaw, inside, zsel) = match *o.def.accessory.as_ref()? {
                 Accessory::Parallels { height, thickness, length, spacing } => {
                     let rails = Rails { thickness, length, along };
                     // The outer faces of its bars, and how far they reach past
@@ -95,7 +101,7 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan) 
                     let jaw = if deep > TOL && lo < jaws.1 && hi > jaws.0 { deep } else { 0.0 };
                     let stands = lo < jaws.1 && hi > jaws.0;
                     let inside = along.abs() < 0.5 * (p.width + length);
-                    (height, Kind::Bars { rails, spacing, along: own.is_some_and(|q| q.parallel_to(plan)) }, jaw, stands && inside)
+                    (height, Kind::Bars { rails, spacing, along: own.is_some_and(|q| q.parallel_to(plan)) }, jaw, stands && inside, over)
                 }
                 Accessory::Block { length, width, height } => {
                     let foot = (around(0.0, length), around(0.0, width));
@@ -107,14 +113,15 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan) 
                     // are typed. BLOCKER 2: a tilted block stays in the reading
                     // with no plan of its own; nothing is dropped for a tilt.
                     let inside = stands && spans[0].0 < 0.5 * p.width && spans[0].1 > -0.5 * p.width;
-                    (height, Kind::Block { plan: own, foot }, 0.0, inside)
+                    // BLOCKER 1: the Z selection reads the bottom of the real
+                    // span, so an upside-down block on the floor stands at 0.
+                    (height, Kind::Block { plan: own, foot }, 0.0, inside, spans[2].0 - v.at.pos.z)
                 }
                 _ => return None,
             };
-            let over = o.at.pos.z - v.at.pos.z;
             // Under the vise, or over the part, they are not in it.
-            let level = over > -p.base_height && over < p.jaw_height + (s.all.max.z - s.all.min.z);
-            (inside && level).then_some(Shim { steel: o, height, over, jaw, kind })
+            let level = zsel > -p.base_height && zsel < p.jaw_height + (s.all.max.z - s.all.min.z);
+            (inside && level).then_some(Shim { steel: o, height, over: zsel, jaw, kind })
         })
         .collect()
 }

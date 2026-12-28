@@ -6,7 +6,8 @@
 //! jaws of the vise itself, and how far a bar of parallels stands in them
 //! (#9447); a block there is not read the same way. That path is
 //! `seat_check_vise`, and checking blocks against the jaws of a plain vise is
-//! other work, named here as the limit of this fix.
+//! other work, #9674. Until it lands, the plain vise keeps the centre rule of
+//! main for a block (#9669 review, BLOCKER 3), pinned below.
 //! Provenance: our own fixtures over plain vise practice.
 //! Gate map: covers app::seat_check, app::accessory, app::vise_grip,
 //! app::posting.
@@ -15,6 +16,7 @@ use flecs_ecs::prelude::World;
 
 use camcraft_app::accessory::Accessory;
 use camcraft_app::accessory::jaw::JawSpec;
+use camcraft_app::accessory::nest::{Nest, NestShape};
 use camcraft_app::commands::{
     AccessoryPlacement, AddTool, CreateOperation, GenerateOperation, History, InsertAccessory, InsertVise, SetStock, VisePlacement,
 };
@@ -48,12 +50,20 @@ struct Job {
 
 /// The stock between two soft jaws of `width`, on the floor of a vise.
 fn job(size: &str, width: f64, quarter: bool) -> Job {
+    job_parts(size, width, quarter, true, None)
+}
+
+/// The job of `job`. With `soft: false` the vise is plain: its opening is the
+/// stock and it carries no soft jaws (#9669 review, BLOCKER 3). `nest` gives
+/// the +y soft jaw a nest of that depth: an outline 20 wide at x -10 to 10,
+/// going 15 into the jaw from its clamping face (#9669 review, BLOCKER 2).
+fn job_parts(size: &str, width: f64, quarter: bool, soft: bool, nest: Option<f64>) -> Job {
     let world = new_world();
     let mut h = History::default();
     let (dx, dy) = if quarter { (2.0 * HALF, 60.0) } else { (60.0, 2.0 * HALF) };
     let at = Location { pos: Point3::ZERO, ..Default::default() };
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx, dy, dz: TALL }, at).expect("stock"));
-    let opening = 2.0 * (HALF + THICK);
+    let opening = if soft { 2.0 * (HALF + THICK) } else { 2.0 * HALF };
     let p = vise::size(size).expect(size).half_open().with_opening(opening);
     let mut j = Job { world, h, vise: String::new(), quarter };
     // The frame of a vise with a fixed jaw is at that jaw.
@@ -61,10 +71,25 @@ fn job(size: &str, width: f64, quarter: bool) -> Job {
     let cmd = InsertVise::new(&j.world, &p, None, VisePlacement::At(j.spot(0.0, y, 0.0, 0.0))).expect("vise");
     j.vise = cmd.name().to_owned();
     j.h.execute(&j.world, cmd);
-    for (side, deg) in [(1.0, 0.0), (-1.0, 180.0)] {
-        let soft = Accessory::SoftJaw { width, height: UNDER + 10.0, thickness: THICK, spec: JawSpec::default() };
-        let at = j.spot(0.0, side * HALF, 0.0, deg);
-        j.insert(&soft, at);
+    if soft {
+        for (side, deg) in [(1.0, 0.0), (-1.0, 180.0)] {
+            let spec = match (side > 0.0, nest) {
+                (true, Some(depth)) => JawSpec {
+                    nest: Some(Nest {
+                        shape: NestShape::Outline {
+                            loops: vec![vec![[-10.0, 0.0], [10.0, 0.0], [10.0, 15.0], [-10.0, 15.0]]],
+                        },
+                        depth,
+                        clearance: 0.0,
+                    }),
+                    ..JawSpec::default()
+                },
+                _ => JawSpec::default(),
+            };
+            let soft = Accessory::SoftJaw { width, height: UNDER + 10.0, thickness: THICK, spec };
+            let at = j.spot(0.0, side * HALF, 0.0, deg);
+            j.insert(&soft, at);
+        }
     }
     j
 }
@@ -248,5 +273,102 @@ fn a_block_on_top_of_a_soft_jaw_is_no_finding() {
         j.block(30.0, 8.0, j.spot(0.0, y, 25.0, 0.0));
         assert!(j.found().is_empty(), "at {y}: {:?}", j.found());
         assert!(j.hole(15.5).expect("the post was held").contains("M30"), "at {y}");
+    }
+}
+
+/// Review 9669, BLOCKER 1: the height of a block is read from its real Z span,
+/// not from its origin. An upside-down block has its origin on top and its
+/// steel on the vise floor: the post is held at every height, also at 40 and
+/// 60, where the origin stands over the limit.
+#[test]
+fn a_high_block_upside_down_in_the_soft_jaw_holds_the_post() {
+    for height in [15.0, 40.0, 60.0] {
+        let mut j = job(CENTRED, 100.0, false);
+        j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+        let at = Location { pos: Point3::new(0.0, 32.0, height - UNDER), rot: [1.0, 0.0, 0.0, 0.0] };
+        let block = j.insert(&Accessory::Block { length: 30.0, width: 8.0, height }, at);
+        let found = j.found();
+        assert!(found.iter().any(|(l, what)| *l == Level::Hold && what.contains(&block)), "at {height}: {found:?}");
+        assert!(j.hole(-15.5).is_err(), "at {height}: the post went through");
+    }
+}
+
+/// Review 9669, BLOCKER 2: a block that stands in the solid steel under a nest
+/// floor is held the same way whichever way it is turned: the nest gives no
+/// room below its floor. Both poses stand z -15 to 0 on the vise floor, in a
+/// 10-deep nest: both stand 10.000 mm in the soft jaw.
+#[test]
+fn an_upside_down_block_below_a_nest_floor_holds_the_post() {
+    for upside_down in [false, true] {
+        let mut j = job_parts(CENTRED, 100.0, false, true, Some(10.0));
+        j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+        let (up, rot) = if upside_down { (15.0, [1.0, 0.0, 0.0, 0.0]) } else { (0.0, [0.0, 0.0, 0.0, 1.0]) };
+        let at = Location { pos: Point3::new(0.0, 28.0, up - UNDER), rot };
+        let block = j.insert(&Accessory::Block { length: 10.0, width: 8.0, height: 15.0 }, at);
+        let case = if upside_down { "upside down" } else { "upright" };
+        let found = j.found();
+        assert!(
+            found.iter().any(|(l, what)| *l == Level::Hold && what.contains(&block) && what.contains("10.000 mm in the soft jaw")),
+            "{case}: {found:?}"
+        );
+        assert!(j.hole(-15.5).is_err(), "{case}: the post went through");
+    }
+}
+
+/// Review 9669, BLOCKER 2: the same steel in a cut-through nest, upright and
+/// turned 90 degrees about Y, stands x 0 to 15 through the wall of the nest at
+/// x = 10: both are held. An upright 10 x 8 block that is clear in the nest
+/// gives no finding and posts, as it must.
+#[test]
+fn a_turned_block_in_a_cut_through_nest_holds_the_post() {
+    // The nest is cut through the whole jaw: its floor is at no height.
+    let depth = UNDER + 10.0;
+    // Upright: 15 x 8 x 10 at x 7.5 — its steel stands x 0 to 15, z -15 to 0.
+    let mut j = job_parts(CENTRED, 100.0, false, true, Some(depth));
+    j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+    let at = Location { pos: Point3::new(7.5, 28.0, 10.0 - UNDER), rot: [0.0, 0.0, 0.0, 1.0] };
+    let block = j.insert(&Accessory::Block { length: 15.0, width: 8.0, height: 10.0 }, at);
+    let found = j.found();
+    assert!(
+        found.iter().any(|(l, what)| *l == Level::Hold && what.contains(&block) && what.contains("10.000 mm in the soft jaw")),
+        "upright: {found:?}"
+    );
+    assert!(j.hole(-15.5).is_err(), "upright: the post went through");
+    // The same steel turned: 10 x 8 x 15 at x 0, 90 degrees about Y.
+    let mut j = job_parts(CENTRED, 100.0, false, true, Some(depth));
+    j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+    let q = std::f64::consts::FRAC_PI_4;
+    let at = Location { pos: Point3::new(0.0, 28.0, 5.0 - UNDER), rot: [0.0, q.sin(), 0.0, q.cos()] };
+    let block = j.insert(&Accessory::Block { length: 10.0, width: 8.0, height: 15.0 }, at);
+    let found = j.found();
+    assert!(
+        found.iter().any(|(l, what)| *l == Level::Hold && what.contains(&block) && what.contains("10.000 mm in the soft jaw")),
+        "turned: {found:?}"
+    );
+    assert!(j.hole(-15.5).is_err(), "turned: the post went through");
+    // The control: an upright 10 x 8 block that is clear in the cut-through nest.
+    let mut j = job_parts(CENTRED, 100.0, false, true, Some(depth));
+    j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+    j.block(10.0, 8.0, j.spot(0.0, 28.0, 0.0, 0.0));
+    assert!(j.found().is_empty(), "clear: {:?}", j.found());
+    assert!(j.hole(15.5).expect("the post was held").contains("M30"), "clear");
+}
+
+/// Review 9669, BLOCKER 3: in a plain vise, a block whose footprint centre is
+/// past a jaw must not carry the part. Main's centre rule dropped it, and the
+/// vise held "the stock starts 15.000 mm over its floor". Until #9674 gives
+/// the plain vise its full answer, the four rows of the review keep main's
+/// hold.
+#[test]
+fn a_block_past_a_plain_vise_jaw_keeps_the_hold_of_main() {
+    for (size, y) in [(CENTRED, 45.0), (CENTRED, 55.0), (FIXED, 45.0), (FIXED, 55.0)] {
+        let mut j = job_parts(size, 100.0, false, false, None);
+        j.block(80.0, 8.0, j.spot(0.0, y, 0.0, 90.0));
+        let found = j.found();
+        assert!(
+            found.iter().any(|(l, what)| *l == Level::Hold && what.contains("starts 15.000 mm over its floor")),
+            "{size} at {y}: {found:?}"
+        );
+        assert!(j.hole(-15.5).is_err(), "{size} at {y}: the post went through");
     }
 }

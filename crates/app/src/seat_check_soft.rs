@@ -199,6 +199,17 @@ fn meet(a: Range, b: Range) -> bool {
     a.1.min(b.1) - a.0.max(b.0) > TOL
 }
 
+/// A span of the plan `plan` read in the frame of the jaw `own`, which is
+/// parallel to it: the two along axes differ by a sign and a shift, so the
+/// same steel is read in both frames (#9669 review, BLOCKER 2).
+fn into_jaw(span: Range, own: &Plan, plan: &Plan) -> Range {
+    let (o0, p0) = (own.local(0.0, 0.0).0, plan.local(0.0, 0.0).0);
+    let sign = (own.local(1.0, 0.0).0 - o0) * (plan.local(1.0, 0.0).0 - p0)
+        + (own.local(0.0, 1.0).0 - o0) * (plan.local(0.0, 1.0).0 - p0);
+    let (lo, hi) = (sign * span.0 + o0 - sign * p0, sign * span.1 + o0 - sign * p0);
+    (lo.min(hi), lo.max(hi))
+}
+
 impl Soft<'_> {
     /// Its steel (along, across, Z) with no nest in it, from the corners of the
     /// box: a plain jaw that faces the other way is the same steel.
@@ -217,22 +228,24 @@ impl Soft<'_> {
         out
     }
 
-    /// How far into this jaw it is open for a pair `t` that stands in it: to the
-    /// wall of a nest that has no floor at the height of the pair (cut through),
-    /// as it is cut, with its clearance.
-    /// 0 where steel can meet a bar: the jaw then counts as a full block.
-    fn open(&self, t: &Shim, length: f64, plan: &Plan) -> f64 {
-        let (at, foot) = (t.steel.at.pos, self.steel.at.pos.z);
+    /// How far into this jaw it is open for a pair or a block that stands in
+    /// it, read from the spans `along` and `z` of [`out_of_place`] and not from
+    /// the origin of the steel (#9669 review, BLOCKER 2): to the wall of a
+    /// nest that has no floor at its height (cut through), as it is cut, with
+    /// its clearance. 0 where steel can meet it: the jaw then counts as a full
+    /// block.
+    fn open(&self, along: Range, z: Range, plan: &Plan) -> f64 {
+        let foot = self.steel.at.pos.z;
         let Some(n) = self.nest else { return 0.0 };
         let Some(own) = Plan::of(&self.steel.at).filter(|q| q.parallel_to(plan)) else { return 0.0 };
         let floor = (foot, foot + self.height - n.depth);
         // The nest opens at y = 0 of the jaw, which must be the side of the part.
         let (a, b) = (own.world(0.0, 0.0), own.world(0.0, 1.0));
         let faces_part = (plan.local(b.0, b.1).1 > plan.local(a.0, a.1).1) == self.fixed_side;
-        if !faces_part || meet((at.z, at.z + t.height), floor) {
+        if !faces_part || meet(z, floor) {
             return 0.0;
         }
-        let (bar, jaw) = (around(own.local(at.x, at.y).0, length), around(0.0, self.width));
+        let (bar, jaw) = (into_jaw(along, &own, plan), around(0.0, self.width));
         n.cut().map_or(0.0, |cut| open_depth(&cut, (bar.0.max(jaw.0) + TOL, bar.1.min(jaw.1) - TOL)))
     }
 }
@@ -285,7 +298,7 @@ fn out_of_place(t: &Shim, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft])
         if !meet(along, jaw_along) || !meet(z, jz) {
             continue;
         }
-        let open = j.open(t, along.1 - along.0, plan);
+        let open = j.open(along, z, plan);
         if j.fixed_side {
             let face = jaw_across.0.min(own.1 - j.thickness) + open;
             if face < hi.0 {
