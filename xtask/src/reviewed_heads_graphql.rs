@@ -71,6 +71,18 @@ pub fn parse_pr_json(
     owner: &str,
     name: &str,
     num: u32,
+    gh: impl FnMut(&[&str]) -> Result<String, String>,
+) -> Result<Option<ReadyPr>, String> {
+    parse_pr(raw, owner, name, num, false, gh)
+}
+
+/// [`parse_pr_json`], and with `any_state` also a draft, a closed or a merged PR (`review-brief`, #9750).
+pub fn parse_pr(
+    raw: &str,
+    owner: &str,
+    name: &str,
+    num: u32,
+    any_state: bool,
     mut gh: impl FnMut(&[&str]) -> Result<String, String>,
 ) -> Result<Option<ReadyPr>, String> {
     let doc = json::parse(raw).ok_or_else(|| format!("bad graphql JSON for #{num}"))?;
@@ -79,7 +91,7 @@ pub fn parse_pr_json(
         .and_then(|d| d.get("repository"))
         .and_then(|r| r.get("pullRequest"))
         .ok_or_else(|| format!("missing pullRequest in graphql response for #{num}"))?;
-    if pr.get("isDraft").is_some_and(Json::is_true) || pr.text("state") != Some("OPEN") {
+    if !any_state && (pr.get("isDraft").is_some_and(Json::is_true) || pr.text("state") != Some("OPEN")) {
         return Ok(None);
     }
     let author = pr.get("author").and_then(|a| a.text("login")).unwrap_or_default().to_string();

@@ -1,0 +1,165 @@
+//! The whole picture of a pull request, for `cargo xtask review-brief` (#9750): what the issue asks for, the
+//! purpose of each changed file, the decisions and the area cards. At most 40 lines of the page.
+//! The cards come from the checkout that runs the tool; everything else is a quotation.
+//! Provenance: part B of the comment on issue #9750; our own code.
+
+use std::collections::BTreeSet;
+
+use regex::Regex;
+
+use crate::review_brief::cards::{Card, card_lines};
+use crate::review_brief::items::{FileDiff, test_file};
+use crate::review_brief::page::{Section, code, cut, plain, quote};
+
+/// Lines of this part without its heading and the blank line before it.
+const LINES: usize = 38;
+const PROMISE: usize = 10;
+/// The area cards leave this number of lines to the purposes, and more when the cards are short.
+const PURPOSE: usize = 6;
+const DECISIONS: usize = 5;
+
+/// An issue that the PR names.
+#[derive(Debug, Clone, Default)]
+pub struct Issue {
+    pub number: u32,
+    pub title: String,
+    pub body: String,
+}
+
+const ASKS: &[&str] = &["expected", "done means", "what should happen", "what the user expects", "acceptance", "wanted"];
+
+fn asks(heading: &str) -> bool {
+    let h = heading.to_lowercase();
+    ASKS.iter().any(|a| h.starts_with(a))
+}
+
+/// The heading that a line is, without its marks: `## Done means`, a line that starts bold, or a plain `Done means:`.
+fn heading(line: &str) -> Option<(String, String)> {
+    let t = line.trim();
+    if let Some((h, rest)) = t.split_once(':').filter(|(h, _)| asks(h) && h.len() < 40) {
+        return Some((h.to_string(), rest.trim().to_string()));
+    }
+    if let Some(h) = t.strip_prefix('#') {
+        return Some((h.trim_start_matches('#').trim().to_string(), String::new()));
+    }
+    let (h, rest) = t.strip_prefix("**")?.split_once("**")?;
+    let rest = rest.trim_start_matches([':', '.', ' ']);
+    Some((h.trim_end_matches([':', '.']).to_string(), rest.to_string()))
+}
+
+/// The lines of an issue below "Expected", "Done means" and their like; empty when it has no such part.
+pub fn promise(body: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut on = false;
+    // A heading with no text of its own stands on the line of the text below it.
+    let mut title = String::new();
+    for line in body.lines() {
+        if let Some((h, rest)) = heading(line) {
+            on = asks(&h);
+            title = if on { format!("{h}: ") } else { String::new() };
+            if on && !rest.is_empty() {
+                out.push(std::mem::take(&mut title) + &rest);
+            }
+        } else if line.starts_with("Agent:") {
+            on = false;
+        } else if on && !line.trim().is_empty() {
+            out.push(std::mem::take(&mut title) + line.trim());
+        }
+    }
+    out
+}
+
+/// The lines for the promise of the issues.
+pub fn promises(issues: &Result<Vec<Issue>, String>) -> Vec<String> {
+    let issues = match issues {
+        Ok(i) if i.is_empty() => return vec!["Promise: not known. The PR names no issue.".into()],
+        Ok(i) => i,
+        Err(e) => return vec![format!("Promise: not known. {}", plain(e))],
+    };
+    let mut out = Vec::new();
+    // Each issue gets its share of the lines, so the second one does not fall off.
+    let share = (PROMISE / issues.len()).max(3);
+    for i in issues {
+        let mut lines = vec![quote(&format!("#{} {}", i.number, i.title))];
+        let asks = promise(&i.body);
+        if asks.is_empty() {
+            lines.push("The brief finds no part \"Expected\" or \"Done means\" in it. Its first lines:".into());
+            lines.extend(i.body.lines().filter(|l| !l.trim().is_empty()).take(share.saturating_sub(2)).map(quote));
+        } else {
+            lines.extend(asks.iter().map(|l| quote(l)));
+        }
+        out.extend(cut(&lines, share));
+    }
+    out
+}
+
+/// The first paragraph of the `//!` comment of a source text.
+pub fn purpose(text: &str) -> Option<String> {
+    let doc: Vec<&str> = text
+        .lines()
+        .skip_while(|l| !l.starts_with("//!") && (l.trim().is_empty() || l.starts_with("//") || l.starts_with("#!")))
+        .map_while(|l| l.strip_prefix("//!"))
+        .map(str::trim)
+        .take_while(|l| !l.is_empty())
+        .collect();
+    (!doc.is_empty()).then(|| doc.join(" "))
+}
+
+/// One line for each changed source file that is no test.
+pub fn purposes(files: &[FileDiff], text: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let source = |f: &&FileDiff| f.path.ends_with(".rs") && !test_file(&f.path) && !f.deleted && !f.only_moved();
+    let mut out = Vec::new();
+    let mut without = 0;
+    for f in files.iter().filter(source) {
+        match text(&f.path).as_deref().and_then(purpose) {
+            Some(p) => out.push(quote(&format!("{} - {p}", code(&f.path)))),
+            None => without += 1,
+        }
+    }
+    if without > 0 {
+        out.push(format!("Purpose not known: {without} source files have no `//!` comment."));
+    }
+    out
+}
+
+/// The decisions that the diff changes or that `texts` (the PR and its issues) name, with their titles at the head.
+pub fn decisions(files: &[FileDiff], texts: &[&str], text: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let mut paths: BTreeSet<String> = files.iter().map(|f| &f.path).filter(|p| p.starts_with("docs/decisions/") && p.ends_with(".md")).cloned().collect();
+    if let Ok(re) = Regex::new(r"docs/decisions/[A-Za-z0-9._-]+\.md") {
+        paths.extend(texts.iter().flat_map(|t| re.find_iter(t)).map(|m| m.as_str().to_string()));
+    }
+    paths
+        .iter()
+        .map(|p| {
+            let title = text(p).and_then(|t| t.lines().find(|l| l.starts_with('#')).map(|l| l.trim_start_matches('#').trim().to_string()));
+            quote(&format!("{} - {}", code(p), title.unwrap_or_else(|| "title not known".into())))
+        })
+        .collect()
+}
+
+/// The part "The whole picture".
+pub fn section(promise: &[String], purpose: &[String], decisions: &[String], files: &[FileDiff], cards: &[Card]) -> Section {
+    let mut s = Section::new("The whole picture", LINES, 0);
+    let titled = |title: &str, lines: &[String], room: usize| -> Vec<String> {
+        if lines.is_empty() {
+            return Vec::new();
+        }
+        let mut v = vec![title.to_string()];
+        v.extend(cut(lines, room));
+        v
+    };
+    let mut rest = titled("Decisions that the diff, the PR or the issue names:", decisions, DECISIONS - 1);
+    if rest.is_empty() {
+        rest.push("Decisions: the diff, the PR and the issues name no file of `docs/decisions/`.".into());
+    }
+    let promise = cut(promise, PROMISE);
+    let used = promise.len() + rest.len();
+    let few = purpose.len().min(PURPOSE - 1) + usize::from(!purpose.is_empty());
+    let card = card_lines(files, cards, LINES - used - few);
+    // The lines that the cards leave free go to the purposes.
+    let purpose = titled("Purpose of the changed files:", purpose, (LINES - used - card.len()).saturating_sub(1));
+    for v in [promise, purpose, rest, card] {
+        s.lines.extend(v);
+    }
+    s
+}
