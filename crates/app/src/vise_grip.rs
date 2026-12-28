@@ -148,7 +148,7 @@ const ROUND: f64 = 0.3;
 /// The exact stock cannot be read.
 pub(crate) fn on_faces(h: &Held, plan: &Plan, z: Range, wide: Range) -> Result<bool, String> {
     let turned = Plan::through(plan.world(0.0, 0.0), plan.world(-1.0, 0.0)).unwrap_or(*plan);
-    let (beside, tol) = (BESIDE.max(2.0 * h.cell()), h.outline_tol());
+    let (beside, tol) = (BESIDE.max(2.0 * h.cell()), h.tol);
     Ok(on_a_face(&h.outline(plan, z, wide)?, beside, tol) && on_a_face(&h.outline(&turned, z, (-wide.1, -wide.0))?, beside, tol))
 }
 

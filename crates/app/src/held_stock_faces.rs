@@ -250,13 +250,6 @@ impl Held {
         rows.values().map(|&(x, y, c)| Ok((plan.local(x, y).0, ray.face(x, y, c, f64::NEG_INFINITY)?))).collect()
     }
 
-    /// How exact [`Self::outline`] is, mm: to the last contact, or to a grid cell where only
-    /// the grid knows the side faces.
-    #[must_use]
-    pub(crate) fn outline_tol(&self) -> f64 {
-        if self.exact() || self.kept.whole.is_some() { TOL } else { self.tol }
-    }
-
     /// Does the part lie flat at the height `seat` on the footprints
     /// `feet`: is its centre of mass over what touches there?
     #[must_use]
