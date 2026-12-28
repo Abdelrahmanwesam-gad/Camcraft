@@ -5,7 +5,7 @@
 //! the lifted path, and [`super::way_down`] reads each way down over the whole disc of the tool. When the lifted path does not post,
 //! has a finding that the plan does not have, or comes down on stock, the plan goes out as it is.
 //!
-//! A path is judged at its own place only, so an operation of a pattern folder is never lifted ([`at_a_copy`]).
+//! A path is judged at its own place only, so an operation that a pattern folder copies is never lifted ([`at_a_copy`]).
 //!
 //! Provenance: the clearance-plane link of [`super::fixture_route`]; no vendor material consulted.
 
@@ -19,7 +19,7 @@ use super::fixture_route::{rapid_runs, routable, splice, up_across_down};
 use super::way_down::all_open;
 use crate::cl::{Move, Toolpath, lattice};
 use crate::machining2d::GenError;
-use crate::pattern_folder::folder_of_member;
+use crate::pattern_folder::{enabled_offsets, folder_of_member};
 use crate::tools::{Tool, ToolKind};
 use crate::verify::{Warning, moves_named};
 
@@ -47,13 +47,18 @@ impl Lifts {
 pub(super) fn may_lift(world: &World, op_name: &str, params: &OpParams) -> bool {
     use OpParams as P;
     matches!(params, P::Pocket { .. } | P::Adaptive2D { .. } | P::Offset2D { .. } | P::Circular { .. } | P::Contour { .. })
-        && folder_of_member(world, op_name).is_none()
+        && !copied(world, op_name)
 }
 
-/// A lifted path that a pattern folder now holds: no law read its links at the copies, so it is not current.
+/// Whether a pattern folder cuts this operation at a second place.
+fn copied(world: &World, op_name: &str) -> bool {
+    folder_of_member(world, op_name).is_some_and(|(_, folder)| enabled_offsets(&folder).iter().any(|(_, shift)| *shift != [0.0; 3]))
+}
+
+/// A lifted path that a pattern folder now copies: no law read its links at the copies, so it is not current.
 pub(super) fn at_a_copy(world: &World, entity: &Entity, op_name: &str) -> bool {
     let lifted = |t: &crate::schema::Toolpath| t.path.notes.iter().any(|n| n == LIFTED_NOTE);
-    crate::model::with_toolpath(world, entity, lifted).unwrap_or(false) && folder_of_member(world, op_name).is_some()
+    crate::model::with_toolpath(world, entity, lifted).unwrap_or(false) && copied(world, op_name)
 }
 
 /// `path` as `judge` reads it, or with its links lifted where only that lets it post. A clearance plane under the top of the stock

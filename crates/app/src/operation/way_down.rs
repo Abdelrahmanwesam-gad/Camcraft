@@ -3,7 +3,8 @@
 //! The rapid law reads the disc of the tool at points, so a sliver of stock between two of them has no finding. This reads the
 //! whole disc: a square under the tool is clear where one cut before the way down took all of it, down to the end of the tool there,
 //! or where the program ahead surely did ([`super::drill_prior::PriorCell::sure`]). Else the square is split. One that is still not
-//! clear at [`LEAF`] closes the way: a hair of stock at the rim too.
+//! clear at [`LEAF`] closes the way. So a hair of stock at the rim closes it too, where the stock is a box. The stock of a model is
+//! read at the centres of the cells, so a rib between two centres is not seen here; the rapid law reads the faces of the model.
 //!
 //! Provenance: plane geometry of a flat end mill and a bull-nose; no vendor material consulted.
 

@@ -55,7 +55,7 @@ pub fn stale_reason(
         _ => {}
     }
     if super::super::lifted_links::at_a_copy(world, entity, &model::name_of(world, entity).unwrap_or_default()) {
-        return Some("its links were lifted for its own place only, and a pattern folder now holds it".into());
+        return Some("its links were lifted for its own place only, and a pattern folder now copies it".into());
     }
     if let OpParams::WireContour(w) = &op.params
         && let Err(why) = super::super::wire_op::condition_of(world, op.setup.as_deref(), &op.tool, w)

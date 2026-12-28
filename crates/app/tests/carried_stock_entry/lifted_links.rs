@@ -9,7 +9,8 @@
 
 use camcraft_app::cl::{Move, MoveKind};
 use camcraft_app::commands::{
-    AddTool, CreateOperation, CreatePatternFolder, DxfOptions, GenerateOperation, History, ImportDxf, LoadMachine, SetStock,
+    AddTool, CreateOperation, CreatePatternFolder, DxfOptions, EditPatternFolder, GenerateOperation, History, ImportDxf, LoadMachine,
+    PatternEdit, SetPatternInstanceEnabled, SetStock,
 };
 use camcraft_app::geometry::Point3;
 use camcraft_app::links::Link;
@@ -23,7 +24,7 @@ use camcraft_app::schema::{PatternKind, PatternOrder};
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
 use camcraft_app::verify::Warning;
-use camcraft_app::{model, posting, project};
+use camcraft_app::{model, pattern_folder, posting, project};
 use flecs_ecs::prelude::World;
 
 const TOOL: &str = "EM-0600-4FL";
@@ -93,8 +94,9 @@ fn create(world: &World, h: &mut History, p: OpParams) {
     h.execute(world, CreateOperation::new(world, "P1", TOOL, layer, p).expect("create"));
 }
 
-fn folder(world: &World, h: &mut History) {
-    let kind = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: 60.0 };
+/// A pattern folder with `P1` at `count` places.
+fn folder(world: &World, h: &mut History, count: u32) {
+    let kind = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count, spacing: 60.0 };
     h.execute(world, CreatePatternFolder::new(world, &kind, PatternOrder::ByTool, &["P1".to_owned()]).expect("folder"));
 }
 
@@ -127,7 +129,7 @@ fn read(world: &World) -> Made {
 fn plan(w: f64, d: f64, p: OpParams) -> Made {
     let (world, mut h) = world(w, d, STOCK);
     create(&world, &mut h, p);
-    folder(&world, &mut h);
+    folder(&world, &mut h, 2);
     generate(&world, &mut h)
 }
 
@@ -205,13 +207,35 @@ fn a_lifted_operation_in_a_pattern_folder_is_made_again_as_the_plan() {
     let e = model::find_by_name(&world, "P1").expect("op");
     assert_eq!((status_of(&world, &e), read(&world).post), (OpStatus::Ok, Ok(())));
     let mut h = History::default();
-    folder(&world, &mut h);
+    folder(&world, &mut h, 2);
     assert_eq!(status_of(&world, &e), OpStatus::Stale);
     let why = stale_reason(&world, &e).expect("a reason");
-    assert!(why.contains("a pattern folder now holds it"), "{why}");
+    assert!(why.contains("a pattern folder now copies it"), "{why}");
     assert!(posting::post_setup_unwritten(&world).is_err(), "a Stale operation does not post");
     assert_plan(&generate(&world, &mut h), &plan(17.29, 9.16, loops()), "in the folder");
     assert_eq!(status_of(&world, &e), OpStatus::Ok);
+}
+
+/// A pattern folder that cuts at the place of the operation only copies nothing.
+#[test]
+fn a_pattern_folder_with_one_place_keeps_the_lifted_links() {
+    let (world, mut h) = world(17.29, 9.16, STOCK);
+    create(&world, &mut h, loops());
+    assert!(generate(&world, &mut h).lifted);
+    folder(&world, &mut h, 1);
+    let e = model::find_by_name(&world, "P1").expect("op");
+    assert_eq!((status_of(&world, &e), read(&world).post), (OpStatus::Ok, Ok(())));
+    let again = generate(&world, &mut h);
+    assert_eq!((again.lifted, again.post), (true, Ok(())));
+    let (name, _) = pattern_folder::folders(&world).pop().expect("a folder");
+    let kind = Some(PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: 60.0 });
+    h.execute(&world, EditPatternFolder::new(&world, &name, &PatternEdit { kind, ..PatternEdit::default() }).expect("two places"));
+    assert_eq!(status_of(&world, &e), OpStatus::Stale);
+    let mut enable = |copy: u32, on: bool| {
+        h.execute(&world, SetPatternInstanceEnabled::new(&world, &name, copy, on).expect("copy"));
+        status_of(&world, &e)
+    };
+    assert_eq!([enable(2, false), enable(2, true), enable(1, false)], [OpStatus::Ok, OpStatus::Stale, OpStatus::Stale]);
 }
 
 fn assert_not_lifted(world: &World, h: &mut History, what: &str) {
@@ -280,7 +304,7 @@ fn a_link_through_a_sliver_is_lifted_with_the_others() {
         let (world, mut h) = drawn(&[rectangle(15.0, 13.5, 0.3)], STOCK);
         create(&world, &mut h, p.clone());
         if in_folder {
-            folder(&world, &mut h);
+            folder(&world, &mut h, 2);
         }
         generate(&world, &mut h)
     };
