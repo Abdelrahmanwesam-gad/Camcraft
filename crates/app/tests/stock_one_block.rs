@@ -303,6 +303,13 @@ fn only_a_file_that_reads_otherwise_before_has_the_new_version() {
     assert_eq!((counts(1, &mut d), counts(2, &mut d)), (2, 2), "an agent hears of both operations");
     d.material(1, STEEL);
     let text = project::save_text(&d.w).expect("save");
+    assert!(version(&text) == plain && !text.contains("block_material"), "the pick wrote both stocks, so an older build reads steel too");
+    assert_eq!(Doc::open(&text).reads(2), STEEL);
+    // The own stock of Setup2 gets brass, and then it takes the steel over.
+    d.source(2, StockSource::Own);
+    d.material(2, BRASS);
+    d.source(2, StockSource::FromPrevious);
+    let text = project::save_text(&d.w).expect("save");
     assert!(version(&text) == newest && text.contains("block_material"));
     assert_eq!(Doc::open(&text).reads(2), STEEL);
 }
@@ -315,3 +322,5 @@ mod seeds_and_holds;
 mod kept;
 #[path = "stock_one_block/random_commands.rs"]
 mod random_commands;
+#[path = "stock_one_block/second_word.rs"]
+mod second_word;

@@ -24,7 +24,9 @@ use crate::tools::WorkMaterial;
 pub struct SetStockMaterial {
     /// The stock entity that the active setup works on, at construction.
     stock_name: String,
-    prev: Option<WorkMaterial>,
+    /// Each stock of the piece with its word of before: that stock, and the own one of each setup
+    /// that takes it over. It is one piece of metal, so no old word can come back.
+    words: Vec<(String, Option<WorkMaterial>)>,
     /// The setups on this block that ran a material of their own since a project of before.
     own: Vec<String>,
     next: Option<WorkMaterial>,
@@ -42,8 +44,15 @@ impl SetStockMaterial {
             .ok_or_else(|| CommandError::Invalid(format!("no stock '{stock_name}' - set the stock first")))?;
         let prev = stock_material::of_entity(world, &entity);
         let mut own = setup::names(world);
-        own.retain(|name| stock_material::keeps_its_own(world, Some(name)) && stock_material::block_of(world, Some(name)) == stock_name);
-        if prev == next && own.is_empty() {
+        own.retain(|name| stock_material::block_of(world, Some(name)) == stock_name);
+        let mut words = vec![(stock_name.clone(), prev)];
+        for e in own.iter().filter_map(|name| setup::stock_entity(world, Some(name))) {
+            let Some(name) = model::name_of(world, &e).filter(|name| words.iter().all(|(n, _)| n != name)) else { continue };
+            words.push((name, stock_material::of_entity(world, &e)));
+        }
+        words.retain(|(_, word)| *word != next);
+        own.retain(|name| stock_material::keeps_its_own(world, Some(name)));
+        if words.is_empty() && own.is_empty() {
             return Err(CommandError::Invalid(format!("'{stock_name}' already states that workpiece material")));
         }
         let material = next.or_else(|| crate::cutting::material_of(world));
@@ -63,7 +72,7 @@ impl SetStockMaterial {
                 ops.push(EditOperationParams::new(world, &name, params)?);
             }
         }
-        Ok(Self { stock_name, prev, own, next, ops })
+        Ok(Self { stock_name, words, own, next, ops })
     }
 
     /// How many operations the material's rows re-seeded.
@@ -85,7 +94,7 @@ impl Command for SetStockMaterial {
     }
 
     fn apply(&self, world: &World) {
-        stock_material::land(world, &self.stock_name, self.next);
+        self.words.iter().for_each(|(stock, _)| stock_material::land(world, stock, self.next));
         self.own.iter().for_each(|name| stock_material::set_own(world, name, false));
         for o in &self.ops {
             o.apply(world);
@@ -97,6 +106,6 @@ impl Command for SetStockMaterial {
             o.invert(world);
         }
         self.own.iter().for_each(|name| stock_material::set_own(world, name, true));
-        stock_material::land(world, &self.stock_name, self.prev);
+        self.words.iter().for_each(|(stock, word)| stock_material::land(world, stock, *word));
     }
 }

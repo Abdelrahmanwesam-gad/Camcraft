@@ -64,7 +64,7 @@ impl SetWorkMaterial {
             };
             // #2015: a setup whose stock states its own material keeps
             // that material's row; the rest take the new document one.
-            let material = crate::stock_material::of_setup(world, op.setup.as_deref()).or(next);
+            let material = crate::stock_material::of_setup_beside(world, op.setup.as_deref(), next).or(next);
             let prev_in_force = crate::stock_material::in_force(world, op.setup.as_deref());
             let own = crate::setup::stock_entity(world, op.setup.as_deref()).and_then(|e| crate::stock_material::of_entity(world, &e));
             if let Some(params) = after_pick(&op, &tool, (prev_in_force, material), next, own.is_none()) {

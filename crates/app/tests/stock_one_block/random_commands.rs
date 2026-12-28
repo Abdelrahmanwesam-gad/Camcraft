@@ -23,10 +23,10 @@ use super::*;
 
 const TINY: f64 = 1e-6;
 
-struct Dice(u64);
+pub(super) struct Dice(pub(super) u64);
 
 impl Dice {
-    fn roll(&mut self, of: usize) -> usize {
+    pub(super) fn roll(&mut self, of: usize) -> usize {
         self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         usize::try_from(self.0 >> 33).expect("a small number") % of
     }
@@ -47,12 +47,12 @@ impl Main {
     }
 
     /// A pick moves the feeds of the operations whose material `then` changes.
-    fn pick(&mut self, d: &Doc, then: impl FnOnce(&mut Self), of: Option<&str>) {
+    fn pick(&mut self, d: &Doc, then: impl FnOnce(&mut Self), of: Option<&[String]>) {
         let before = self.clone();
         then(self);
         for (name, op) in ops(d) {
             let setup = op.setup.clone().unwrap_or_else(|| "Setup1".to_owned());
-            if of.is_some_and(|of| of != setup) {
+            if of.is_some_and(|of| !of.contains(&setup)) {
                 continue;
             }
             let (from, to) = (before.reads(&setup), self.reads(&setup));
@@ -135,11 +135,11 @@ fn sequence(seed: u64) -> usize {
                 d.on(i);
                 done += 1;
                 let Ok(pick) = SetStockMaterial::new(&d.w, m) else { continue };
-                // The pick is for the block, so `main` gets it in the setup of that stock.
-                let of = setup::names(&d.w).into_iter().find(|s| setup::stock_entity_name(&d.w, Some(s)) == pick.stock_name()).expect("its setup");
-                let take = |main: &mut Main| {
-                    main.own.insert(of.clone(), m);
-                };
+                // The pick is for the piece, so the model gets it in each setup on that block, as if
+                // the user of `main` picked it there one by one. This is the one rule that `main`
+                // does not have: there each setup has a word of its own for one piece of metal.
+                let of: Vec<String> = setup::names(&d.w).into_iter().filter(|s| stock_material::block_of(&d.w, Some(s)) == pick.stock_name()).collect();
+                let take = |main: &mut Main| of.iter().for_each(|s| drop(main.own.insert(s.clone(), m)));
                 main.pick(&d, take, Some(&of));
                 named = before.iter().filter(|(_, op)| setup::stock_entity_name(&d.w, op.setup.as_deref()) == pick.stock_name()).map(|(n, _)| n.clone()).collect();
                 d.h.execute(&d.w, pick);
@@ -171,6 +171,8 @@ fn sequence(seed: u64) -> usize {
                 } else {
                     d.on(i);
                     d.stock();
+                    // A piece that is made again keeps the word that was picked for it.
+                    main.own.insert(name(i), setup::stock_entity(&d.w, Some(&name(i))).and_then(|e| stock_material::of_entity(&d.w, &e)));
                     done += 2;
                     format!("a stock for Setup{i}")
                 }

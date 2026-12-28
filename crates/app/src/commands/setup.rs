@@ -251,7 +251,8 @@ impl CreateSetup {
                     file_tolerance: crate::model_fidelity::file_tolerance_of(world, &entity),
                     coarse_cause: crate::model_fidelity::cause_of(world, &entity),
                     hole: crate::mesh_open::hole_of(world, &entity),
-                    material: crate::stock_material::of_entity(world, &entity),
+                    // #9632: the piece that the setup cuts, also where it takes that over.
+                    material: crate::stock_material::of_setup(world, Some(from)),
                     proposed: crate::stock_proposal::is_proposed(world, &entity),
                 });
             }

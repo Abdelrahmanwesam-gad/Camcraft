@@ -3,7 +3,8 @@
 //! the one place an answer names the origins anchored on a stock point that
 //! its call carried (a stock change, a part move or alignment, a re-import,
 //! undo and redo alike) in `origins_moved`; no key when none moved. A
-//! refusal that still carried one says so in its text.
+//! refusal that still carried one says so in its text. Also `lowered_feeds` (#9632): the
+//! operations whose feeds went down beside the call, "1 operation: lower feeds for Mild steel".
 //! Provenance: our own code over our own WCS watch.
 
 use serde_json::{Value, json};
@@ -13,7 +14,14 @@ use crate::wcs_origin_watch::OriginWatch;
 
 /// Run one tool by name; its answer names the origins that it carried.
 pub(super) fn call(env: &mut Env, name: &str, args: &Value, headless: bool) -> Result<Value, String> {
-    watched(env, |env| super::tools::dispatch(env, name, args, headless))
+    let step = env.session.history().top_id();
+    let mut answer = watched(env, |env| super::tools::dispatch(env, name, args, headless));
+    // #9632: the feeds of operations that the call does not name.
+    let lowered = env.session.history().lowered().filter(|_| env.session.history().top_id() > step);
+    if let (Some(lowered), Ok(Value::Object(out))) = (lowered, &mut answer) {
+        out.insert("lowered_feeds".into(), json!(lowered));
+    }
+    answer
 }
 
 /// Run `call` on `env` and name in its answer the origins it carried.

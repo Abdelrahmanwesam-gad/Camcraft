@@ -26,11 +26,29 @@ pub fn of_entity(world: &World, e: &Entity) -> Option<WorkMaterial> {
 }
 
 /// The material that the block of the declared setup states, if any: its own stock's, or that
-/// of the stock that it takes over.
+/// of the stock that it takes over ([`word`]).
 #[must_use]
 pub fn of_setup(world: &World, setup: Option<&str>) -> Option<WorkMaterial> {
-    let own = crate::setup::stock_entity_name(world, setup);
-    model::find_by_name(world, &if keeps_its_own(world, setup) { own } else { block_of(world, setup) }).and_then(|e| of_entity(world, &e))
+    of_setup_beside(world, setup, crate::cutting::material_of(world))
+}
+
+/// [`of_setup`] where the document states `document`.
+pub(crate) fn of_setup_beside(world: &World, setup: Option<&str>, document: Option<WorkMaterial>) -> Option<WorkMaterial> {
+    let of = |name: &str| model::find_by_name(world, name).filter(|e| model::is_stock(world, e)).map(|e| of_entity(world, &e));
+    let own = of(&crate::setup::stock_entity_name(world, setup)).flatten();
+    if keeps_its_own(world, setup) { own } else { word(own, of(&block_of(world, setup)), document) }
+}
+
+/// The word that counts: `block`, that of the block (`None`: that stock is deleted). A block that
+/// states none reads the document. The `own` stock of the setup speaks where the block is gone,
+/// and where neither the block nor the document states anything: a pick wrote its word there too
+/// (`SetStockMaterial`).
+fn word(own: Option<WorkMaterial>, block: Option<Option<WorkMaterial>>, document: Option<WorkMaterial>) -> Option<WorkMaterial> {
+    match block {
+        Some(Some(word)) => Some(word),
+        Some(None) if document.is_some() => None,
+        _ => own,
+    }
 }
 
 /// Does `setup` run its own material on a block that it takes over (`SetupDef::own_material`)?
@@ -91,16 +109,20 @@ pub fn in_force(world: &World, setup: Option<&str>) -> Option<WorkMaterial> {
 pub(crate) fn in_force_each(world: &World) -> Vec<(String, Option<WorkMaterial>)> {
     use crate::stock_sim::route;
     let (chain, document) = (route::picks(world), crate::cutting::material_of(world));
-    let (mut stocks, mut words) = (vec![(String::new(), false); chain.len()], Vec::new());
+    let (mut stocks, mut blocks_there, mut words) = (vec![(String::new(), false); chain.len()], Vec::new(), Vec::new());
     world.each_entity::<(&crate::schema::Name, &crate::schema::SetupDef)>(|_, (n, d)| {
         if let Some(i) = chain.iter().position(|(name, _)| *name == n.0) {
             stocks[i] = (d.stock.clone(), d.own_material);
         }
     });
     world.each_entity::<(&crate::schema::Name, &StockMaterial)>(|_, (n, m)| words.push((n.0.clone(), m.0)));
-    let word = |stock: &str| words.iter().find(|(name, _)| name == stock).map(|(_, m)| *m);
+    world.each_entity::<(&crate::schema::Name, &crate::schema::StockDef)>(|_, (n, _)| blocks_there.push(n.0.clone()));
+    let states = |stock: &str| blocks_there.iter().any(|name| name == stock).then(|| words.iter().find(|(name, _)| name == stock).map(|(_, m)| *m));
     let blocks = route::block_setups(world, &chain);
-    let of = |i: usize| word(&stocks[if stocks[i].1 { i } else { blocks[i] }].0).or(document);
+    let of = |i: usize| {
+        let own = states(&stocks[i].0).flatten();
+        if stocks[i].1 { own } else { word(own, states(&stocks[blocks[i]].0), document) }.or(document)
+    };
     let each: Vec<_> = (0..chain.len()).map(of).collect();
     chain.into_iter().map(|(name, _)| name).zip(each).collect()
 }
@@ -111,7 +133,8 @@ pub(crate) fn in_force_each(world: &World) -> Vec<(String, Option<WorkMaterial>)
 #[must_use]
 pub fn in_force_line(world: &World, setup: Option<&str>) -> String {
     if let Some(m) = of_setup(world, setup) {
-        let block = source_setup(world, setup).filter(|_| !keeps_its_own(world, setup));
+        let states = |s: &String| crate::setup::stock_entity(world, Some(s)).is_some_and(|e| of_entity(world, &e).is_some());
+        let block = source_setup(world, setup).filter(|s| !keeps_its_own(world, setup) && states(s));
         let at = block.or_else(|| crate::setup::effective(world, setup)).map_or_else(String::new, |n| format!(" of {n}"));
         return format!("{} (stock{at})", m.label());
     }

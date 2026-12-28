@@ -234,30 +234,48 @@ fn materials(world: &World) -> HashMap<Entity, Option<WorkMaterial>> {
     out
 }
 
-/// A command with the operations whose numbers went down with it: the name, before, after.
+/// What stands beside the history of a document.
+#[derive(Default)]
+pub(super) struct Beside {
+    /// What the last command did to feeds beside it.
+    lowered: Option<String>,
+    pub(super) lost: super::block_word::Lost,
+}
+
+/// A command with the words of new stocks (`block_word`), and with the operations whose numbers
+/// went down with it: the name, before, after.
 struct WithNumbers {
     command: Box<dyn Command>,
+    words: Vec<(String, WorkMaterial)>,
     ops: Vec<(String, Operation, Operation)>,
 }
 
-/// Apply `command`; what is returned undoes and redoes it with the numbers of the operations. And
-/// the line on them, when some went down.
-pub(super) fn apply(world: &World, command: impl Command + 'static) -> (Box<dyn Command>, Option<String>) {
+/// Apply `command`; what is returned undoes and redoes it with the numbers of the operations.
+/// `beside` gets the line on them, when some went down.
+pub(super) fn apply(world: &World, command: impl Command + 'static, beside: &mut Beside) -> Box<dyn Command> {
+    beside.lowered = None;
+    let document = cutting::material_of(world);
     if command.settles_feeds() {
         command.apply(world);
-        return (Box::new(command), None);
+        if cutting::material_of(world) != document {
+            beside.lost.forget();
+        }
+        return Box::new(command);
     }
-    let before = materials(world);
+    let (before, stocks) = (materials(world), super::block_word::stocks(world));
     command.apply(world);
+    let same_ops = |now: &HashMap<Entity, Option<WorkMaterial>>| now.len() == before.len();
+    let words = beside.lost.words(world, &stocks, || same_ops(&materials(world)));
+    let command: Box<dyn Command> = Box::new(command);
+    let command: Box<dyn Command> = if words.is_empty() { command } else { Box::new(WithNumbers { command, words, ops: Vec::new() }) };
     let mut changed: Vec<String> = materials(world)
         .into_iter()
         .filter(|(e, now)| before.get(e).is_some_and(|was| was != now))
         .filter_map(|(e, _)| model::name_of(world, &e))
         .collect();
     changed.sort();
-    let command: Box<dyn Command> = Box::new(command);
     if changed.is_empty() {
-        return (command, None);
+        return command;
     }
     // Few commands get here, so only they pay for the numbers of before: back and again, as undo
     // and redo do.
@@ -279,12 +297,12 @@ pub(super) fn apply(world: &World, command: impl Command + 'static) -> (Box<dyn 
         }
     }
     if ops.is_empty() {
-        return (command, None);
+        return command;
     }
-    let said = said(world, &ops);
-    let command = WithNumbers { command, ops };
+    beside.lowered = Some(said(world, &ops));
+    let command = WithNumbers { command, words: Vec::new(), ops };
     command.land(world, true);
-    (Box::new(command), Some(said))
+    Box::new(command)
 }
 
 /// "3 operations: lower feeds for Mild steel"; no material where they have more than one.
@@ -301,7 +319,13 @@ fn said(world: &World, ops: &[(String, Operation, Operation)]) -> String {
 impl super::History {
     /// The line on the feeds that the last command lowered beside what it is for; one time.
     pub fn take_lowered(&mut self) -> Option<String> {
-        self.lowered.take()
+        self.beside.lowered.take()
+    }
+
+    /// The same line, for one that only reads it.
+    #[must_use]
+    pub fn lowered(&self) -> Option<&str> {
+        self.beside.lowered.as_deref()
     }
 }
 
@@ -318,11 +342,13 @@ impl WithNumbers {
 impl Command for WithNumbers {
     fn apply(&self, world: &World) {
         self.command.apply(world);
+        self.words.iter().for_each(|(stock, word)| stock_material::land(world, stock, Some(*word)));
         self.land(world, true);
     }
 
     fn invert(&self, world: &World) {
         self.land(world, false);
+        self.words.iter().for_each(|(stock, _)| stock_material::land(world, stock, None));
         self.command.invert(world);
     }
 

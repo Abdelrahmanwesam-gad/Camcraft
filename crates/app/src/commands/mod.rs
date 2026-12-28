@@ -208,7 +208,7 @@ pub use vouch_fidelity::VouchModelFidelity;
 pub use ribbon_pins::SetRibbonPins;
 pub use select_entity::SelectEntity;
 pub use set_stock::SetStock; pub use stock_source_only::SetStockSourceOnly;
-pub use stock_material::SetStockMaterial; pub(crate) mod block_material;
+pub use stock_material::SetStockMaterial; pub(crate) mod block_material; mod block_word;
 pub use setup::{ActivateSetup, CreateSetup, DeleteSetup, SetOperationSetup};
 pub use setup_align::AlignPartToSetup;
 pub use setup_wcs::SetSetupWorkOffset;
@@ -359,7 +359,7 @@ pub struct History {
     identity: u64,
     saved: Option<usize>,
     revision: Revision,
-    lowered: Option<String>, // what the last command did to feeds beside it (`block_material`)
+    beside: block_material::Beside, // what the last command did to feeds beside it
 }
 
 impl Default for History {
@@ -371,7 +371,7 @@ impl Default for History {
             saved: Some(0),
             identity: next_history_id(),
             revision: Revision::next(),
-            lowered: None,
+            beside: Default::default(),
         }
     }
 }
@@ -383,8 +383,7 @@ impl History {
         if self.saved.is_some_and(|depth| depth > self.done.len()) {
             self.saved = None;
         }
-        let (command, lowered) = block_material::apply(world, command);
-        self.lowered = lowered;
+        let command = block_material::apply(world, command, &mut self.beside);
         self.done.push(HistoryEntry { id: next_history_id(), label: None, command });
         self.redo.clear();
         self.bump_revision();
@@ -406,7 +405,7 @@ impl History {
         self.done.clear();
         self.redo.clear();
         self.groups.clear();
-        self.saved = Some(0);
+        (self.saved, self.beside) = (Some(0), Default::default());
         self.bump_revision();
     }
 
