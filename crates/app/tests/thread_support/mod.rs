@@ -188,18 +188,6 @@ pub fn drill_ahead(world: &World, history: &mut History, diameter: f64, floor: f
     history.execute(world, GenerateOperation::new(world, "Drill1").expect("generate drill"));
 }
 
-/// #8954: turn the work offset `deg` degrees about Z, with its origin at
-/// (7, 5). Call this before the drill or the roughing is generated.
-pub fn turn_wcs(world: &World, history: &mut History, deg: f64) {
-    use camcraft_app::commands::SetWcsOrigin;
-    use camcraft_app::geometry::quat_from_euler;
-    let placement = Location {
-        pos: Point3::new(7.0, 5.0, 0.0),
-        rot: quat_from_euler(0.0, 0.0, deg.to_radians()),
-    };
-    history.execute(world, SetWcsOrigin::new(world, placement).expect("turn the WCS about Z"));
-}
-
 /// [`bare_world`] with the hole already tap-drilled to `DRILL_FLOOR` by
 /// a Drill operation ahead (#992: a thread mill needs the hole open).
 pub fn world_with(model_radius: f64, tools: &[(&str, Tool)]) -> (World, History) {
