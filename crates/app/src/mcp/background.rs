@@ -118,6 +118,15 @@ impl Server {
                 return Some(answer(&id, tool_err(&why)).to_string());
             }
         }
+        // #9465: a judge or a post of the half-run program says to wait.
+        for tool in ["verify", "post"] {
+            if let Some(id) = tool_call_id(&msg, tool)
+                && let Some(name) = self.running_name()
+            {
+                let why = format!("{tool}: refused while generate runs ({name}) - wait for the answer of generate before {tool}; the program is not finished");
+                return Some(answer(&id, tool_err(&why)).to_string());
+            }
+        }
         // #7121: this call can remove the operation of the running generate.
         let reply = self.handle_line(line);
         self.with_stopped(reply)
