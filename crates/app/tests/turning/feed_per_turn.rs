@@ -303,6 +303,15 @@ fn another_material_keeps_the_feed_per_turn() {
         stated(2000.0, 0.15)(t);
         t.cutting = vec![CuttingRow::plain(None, 2000.0, 300.0), steel(1000.0, 200.0)];
     };
+    let low = |t: &mut Tool| {
+        rows(t);
+        t.cutting = vec![CuttingRow::plain(None, 2000.0, 300.0), steel(1000.0, 100.0)];
+    };
+    // At its own speed, 500, a row with 0.1 for one turn gives another number.
+    let (world, mut h, _) = facing(&json!({ "spindle_rpm": 500.0 }), low);
+    assert_eq!(feeds(&world), (75.0, 37.5));
+    h.execute(&world, SetWorkMaterial::new(&world, Some(WorkMaterial::MildSteel)).expect("steel"));
+    assert_eq!(feeds(&world), (50.0, 25.0));
     for (more, before, after) in [(json!({}), (300.0, 150.0), (150.0, 75.0)), (json!({ "feed": 40.0 }), (40.0, 150.0), (40.0, 75.0)), (json!({ "spindle_rpm": 2000.0 }), (300.0, 150.0), (300.0, 150.0))] {
         let (world, mut h, _) = facing(&more, rows);
         assert_eq!(feeds(&world), before, "{more}");
@@ -356,6 +365,10 @@ fn an_insert_without_a_feed_keeps_the_start_values_and_the_operation_says_so() {
     assert!(notes(&world)[0].contains("states no feed per turn, so the feed of this operation is a start value"), "{:?}", notes(&world));
     set_feeds(&world, &mut h, 100.0, 50.0);
     assert_eq!(notes(&world), Vec::<String>::new(), "typed feeds are no start values");
+    // Without a speed there is no feed per turn to judge.
+    let still = Tool { rpm: 0.0, turning: Some(TurningData { vc: 150.0, feed_per_rev: 0.15, max_rpm: None }), ..model::tool_of(&world, &e).expect("tool") };
+    e.entity_view(&world).set(camcraft_app::schema::ToolDef { tool: still, number: Some(1) });
+    assert_eq!(notes(&world), Vec::<String>::new());
 }
 
 #[test]
