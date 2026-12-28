@@ -18,7 +18,7 @@ setup read its own stock, a second word for one block, and nothing kept the two 
 - **The feeds only go down with the speed** (`commands/block_material.rs`, `lower`). The speed is
   read from the row of the material each time, and nobody states a feed with it. So each feed of
   the operation goes to the lowest of the one that stands, the one of the tool's row
-  (`reseeded_params`) and the one that keeps the feed per tooth at the new speed and with the
+  (`reseeded_params`; for a turning kind the feed of its insert, #9631) and the one that keeps the feed per tooth at the new speed and with the
   edges of now, as a whole number; each step to the lower of the first two. It is in the same
   undo step, and the status line says how many operations have lower feeds. A number that was no start value and lands on one of the new material goes one step
   under it (F99 for F100), so that no later pick takes it for one.

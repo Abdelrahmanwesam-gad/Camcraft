@@ -69,7 +69,7 @@ impl ApplyCutRecipe {
 fn params_here(world: &World, recipe: &CutRecipe, wanted: Option<WorkMaterial>, here: Option<WorkMaterial>) -> OpParams {
     let params = recipe.params.clone();
     let Some(tool) = model::find_by_name(world, &recipe.tool).and_then(|e| model::tool_of(world, &e)) else { return params };
-    let at = |material| Stood { material, rpm: recipe.spindle_rpm.unwrap_or_else(|| crate::cutting_rows::rpm_for(&tool, material)), edges: edges(&params, &tool) };
+    let at = |material| Stood { material, rpm: recipe.spindle_rpm.unwrap_or_else(|| crate::cutting_rows::rpm_for(&tool, material)), edges: edges(&params, &tool), own: recipe.spindle_rpm };
     lower(&params, &params, &tool, (at(wanted), at(here)), crate::cutting::material_of(world)).unwrap_or(params)
 }
 

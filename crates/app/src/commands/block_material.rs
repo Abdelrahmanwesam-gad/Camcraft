@@ -2,8 +2,8 @@
 //!
 //! The spindle speed is read from the row of that material each time, and nobody states a feed
 //! with it. So the numbers only go down here ([`lower`]): each feed to the lowest of the one that
-//! stands, the one that the tool's row gives in its place (`reseeded_params`) and the one that
-//! keeps the feed per tooth at the new speed; each step to the lower of the first two. A number
+//! stands, the one that the tool's row gives in its place (`reseeded_params`, and `turn_feed` for a
+//! turning kind) and the one that keeps the feed per tooth at the new speed; each step to the lower of the first two. A number
 //! that somebody typed is never exceeded, and where it lands on a start value of the new material
 //! it goes one step under it ([`under`]), so that no later pick takes it for one.
 //!
@@ -23,7 +23,7 @@ use super::Command;
 use crate::operation::OpParams;
 use crate::schema::Operation;
 use crate::tools::{Tool, WorkMaterial};
-use crate::{cutting, cutting_rows, model, posting, stock_material};
+use crate::{cutting, cutting_rows, model, posting, stock_material, turn_feed};
 
 /// The material in force for an operation, and the speed and the edges that it runs with there.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,11 +32,13 @@ pub(crate) struct Stood {
     pub rpm: f64,
     /// The edges that share the feed; 1 for a drill and a tool that states none.
     pub edges: f64,
+    /// The speed of the operation itself; `None`: it runs that of the tool.
+    pub own: Option<f64>,
 }
 
 impl Stood {
     pub(crate) fn at(op: &Operation, tool: &Tool, material: Option<WorkMaterial>) -> Self {
-        Self { material, rpm: posting::posted_rpm_at(op, tool, material), edges: edges(&op.params, tool) }
+        Self { material, rpm: posting::posted_rpm_at(op, tool, material), edges: edges(&op.params, tool), own: op.spindle_rpm }
     }
 
     /// `None`: the operation has no tool.
@@ -68,7 +70,9 @@ fn tool(world: &World, name: &str) -> Option<Tool> {
 pub(crate) fn lower(was: &OpParams, now: &OpParams, tool: &Tool, (from, to): (Stood, Stood), document: Option<WorkMaterial>) -> Option<OpParams> {
     let mut next = now.clone();
     let mut was = was.clone();
-    let mut row = cutting_rows::reseeded_params(now, tool, from.material, to.material, document).unwrap_or_else(|| now.clone());
+    let mut row = cutting_rows::reseeded_params(now, tool, from.material, to.material, document)
+        .or_else(|| turn_feed::on_change(now, tool, (from.material, from.own), (to.material, to.own)))
+        .unwrap_or_else(|| now.clone());
     // The edges that pass in a minute.
     let (ran, runs) = (from.rpm * from.edges, to.rpm * to.edges);
     let slower = if ran > 0.0 && runs > 0.0 && runs < ran { runs / ran } else { 1.0 };
@@ -114,7 +118,7 @@ pub(crate) fn after_pick(op: &Operation, tool: &Tool, (from, to): (Option<WorkMa
         return None;
     }
     if named {
-        return cutting_rows::reseeded_params(&op.params, tool, from, to, document);
+        return cutting_rows::reseeded_params(&op.params, tool, from, to, document).or_else(|| turn_feed::on_material_change(op, tool, from, to));
     }
     lower(&op.params, &op.params, tool, (Stood::at(op, tool, from), Stood::at(op, tool, to)), document)
 }
@@ -126,8 +130,7 @@ fn share(feed: f64, slower: f64) -> f64 {
 }
 
 /// The feeds (mm/min) and the steps that `p` states, by name. A 0 ("Auto") states nothing. Not
-/// here: a turned thread feeds by its lead, and a probe, a torch, a jet, a wire and an electrode
-/// turn no cutter.
+/// here: a probe, a torch, a jet, a wire and an electrode turn no cutter.
 fn numbers(p: &mut OpParams) -> Vec<(&'static str, &mut f64)> {
     let mut out: Vec<(&'static str, &mut f64)> = Vec::new();
     match p {
@@ -197,11 +200,11 @@ fn numbers(p: &mut OpParams) -> Vec<(&'static str, &mut f64)> {
         | OpParams::MultiPassTurning { feed, plunge_feed, .. }
         | OpParams::FormTurning { feed, plunge_feed, .. }
         | OpParams::BoringTurning { feed, plunge_feed, .. }
+        | OpParams::Threading { feed, plunge_feed, .. }
         | OpParams::Thread { feed, plunge_feed, .. } => out.extend([("feed", feed), ("plunge feed", plunge_feed)]),
         OpParams::SlotUndercut(op) => out.extend([("feed", &mut op.feed), ("plunge feed", &mut op.plunge_feed)]),
         // No other arm: a new kind does not compile until it states its feeds here.
-        OpParams::Threading { .. }
-        | OpParams::Probe { .. }
+        OpParams::Probe { .. }
         | OpParams::PlasmaProfile(_)
         | OpParams::WaterjetProfile(_)
         | OpParams::LaserProfile(_)
