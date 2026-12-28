@@ -140,19 +140,20 @@ pub(crate) fn block_setups(world: &World, chain: &[(String, Option<StockSource>)
     };
     let mut out: Vec<usize> = Vec::with_capacity(chain.len());
     for to in 0..chain.len() {
-        out.push(if to == 0 || !takes(to) {
-            to
-        } else if let Some(from) = (0..to).rev().find(|i| cut[*i]) {
+        out.push(if let Some(from) = (0..to).rev().find(|i| cut[*i]) {
             let step = |name: &Option<String>| chain.iter().position(|(n, _)| Some(n) == name.as_ref());
             // From a setup to the next one there is nothing between, so `route` gives that one.
             let mut way = if from + 1 == to { vec![to] } else { route(world, Some(&chain[from].0), Some(&chain[to].0)).iter().filter_map(step).collect() };
             way.insert(0, from);
             way.windows(2).rev().find(|step| states(step[0], step[1])).map_or(out[from], |step| step[1])
-        } else {
+        } else if to > 0 && takes(to) {
             out[to - 1]
+        } else {
+            to
         });
     }
-    out
+    // Both must name another block: the page of the setup and the simulation.
+    (0..chain.len()).map(|i| if i > 0 && takes(i) { out[i] } else { i }).collect()
 }
 
 /// The setups in the order of the program, each with the stock source that the user picked.

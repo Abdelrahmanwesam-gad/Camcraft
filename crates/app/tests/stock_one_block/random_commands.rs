@@ -259,6 +259,11 @@ fn sequence(seed: u64) -> usize {
             let row = cutting_rows::row_in(&t, d.reads(setup[5..].parse().expect("a number"))).expect("a row");
             let m = &main.params[&key];
             let on_main = cutting_rows::row_in(&t, main.reads(&setup)).expect("a row").rpm * edges(&t);
+            // A pick keeps a typed feed, as on `main`: what it gives a tooth then counts from here on.
+            if named.contains(&key) && op.setup == before.get(&key).and_then(|op| op.setup.clone()) {
+                let turn = &mut typed.get_mut(&key).expect("an operation").turn;
+                *turn = [0, 1].map(|at| turn[at].max(pair(m)[at] / on_main));
+            }
             for (at, now) in now.into_iter().enumerate() {
                 let tell = || format!("seed {seed}, {key} {}: F{now} at {rpm} edges a minute after {said:#?}", ["feed", "plunge"][at]);
                 assert!(typed[&key].number[at].is_none_or(|top| now <= top.max(pair(m)[at]) + TINY), "over the typed one: {}", tell());

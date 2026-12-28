@@ -45,7 +45,7 @@ fn a_typed_step_that_equals_the_new_row_is_no_start_value() {
     let mut d = Doc::empty((4000.0, 800.0), &[]);
     let t = model::find_by_name(&d.w, "T").and_then(|e| model::tool_of(&d.w, &e)).expect("tool");
     let row = |m, s, f, down, over| CuttingRow { stepdown: Some(down), stepover: Some(over), ..CuttingRow::plain(m, s, f) };
-    let t = Tool { cutting: vec![row(STEEL, 4000.0, 200.0, 0.5, 2.0), row(BRASS, 4000.0, 600.0, 3.0, 6.0)], ..t };
+    let t = Tool { cutting: vec![row(STEEL, 4000.0, 200.0, 0.7, 2.0), row(BRASS, 4000.0, 600.0, 3.0, 6.0)], ..t };
     d.h.execute(&d.w, ChangeTool::new(&d.w, "T", t).expect("rows"));
     d.h.execute(&d.w, SetWorkMaterial::new(&d.w, STEEL).expect("the document"));
     d.setup(None);
@@ -53,13 +53,13 @@ fn a_typed_step_that_equals_the_new_row_is_no_start_value() {
     d.stock();
     d.material(1, BRASS);
     d.face(1);
-    typed(&mut d, "Op1", json!({ "feed": 200.0, "stepdown": 0.5, "stepover": 2.0 }));
+    typed(&mut d, "Op1", json!({ "feed": 200.0, "stepdown": 0.7, "stepover": 2.0 }));
     d.delete_stock(1);
-    assert_eq!((runs(&d, "Op1").1, steps(&d, "Op1")), (199.0, (Some(0.4), 1.9)));
+    assert_eq!((runs(&d, "Op1").1, steps(&d, "Op1")), (199.0, (Some(0.6), 1.9)));
     d.on(1);
     d.stock();
     d.material(1, BRASS);
-    assert_eq!((runs(&d, "Op1").1, steps(&d, "Op1")), (199.0, (Some(0.4), 1.9)));
+    assert_eq!((runs(&d, "Op1").1, steps(&d, "Op1")), (199.0, (Some(0.6), 1.9)));
 }
 
 /// Setup2 takes over the brass of Setup1, and its own stock states nothing. The document gets
