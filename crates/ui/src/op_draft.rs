@@ -164,9 +164,8 @@ impl State {
         model::find_by_name(&self.world, name).map_or_else(|| name.to_owned(), |e| model::operation_label(&self.world, name, &e))
     }
 
-    /// Another tool on the open page. The page shows what the document will
-    /// have: the tool's own feeds, and no speed for a tool that does not spin
-    /// (`EditOperationLinks` seeds the same).
+    /// Another tool on the open page: its own feeds, and no speed for a tool that does
+    /// not spin, as the document will have them (`EditOperationLinks` seeds the same).
     pub(crate) fn put_tool_in_draft(&mut self, tool: &str) {
         let was = std::mem::replace(&mut self.op_ui.tool, tool.to_owned());
         let named = |name: &str| model::find_by_name(&self.world, name).and_then(|e| model::tool_of(&self.world, &e));
