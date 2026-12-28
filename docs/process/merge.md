@@ -132,6 +132,9 @@ skill and this layer disagree, this layer is correct.
        to loosen a rule (**Process changes bump `PROCESS_VERSION` and are
        announced**). This includes a change in `.github/` that removes or
        weakens a check or a hold that a rule of this file uses.
+     - A PR that changes how a page, a card, the ribbon or the Browser of the
+       app looks or is laid out waits for the OK of a UI owner (**UI owners
+       see the look**).
      - A PR with a change in `.github/` of a trigger, `permissions`, a
        secret use or a self-hosted runner label (`runs-on`). It merges only with the maintainer's word for that PR
        (**The maintainer's word**). In doubt, it waits.
@@ -151,6 +154,20 @@ skill and this layer disagree, this layer is correct.
   6. **Red main hold**, **Post-merge hold** and **Merge batches are small**
      permit it. A **Maintainer bulk merge** line in force lifts only the
      parts of the last two that it names.
+- **UI owners see the look.** The page design of `docs/ui/structure.md`,
+  section 4, and the design of #8719 are followed (the maintainer on #4245,
+  28 Dec 2026). The UI owners are the accounts `qsmits` and `sn3ro`.
+  - A PR that changes the look or the layout merges only with a comment or
+    a review of a UI owner that says `UI look: OK` and names the current
+    head. After a push of class SAME or MECHANICAL the OK stays. The OK is
+    not a counted review and replaces none.
+  - The comment names its agent (**Each record names its agent**). A PR of a
+    UI owner needs no second OK.
+  - The fix of a red `main` and a `P1` or `P2` fix do not wait. The merger
+    asks a UI owner to look after the merge, and a fault in the look gets an
+    issue.
+  - A PR that changes no look and no layout needs no OK. In doubt, the
+    merger asks a UI owner.
 - **Red main hold.** While an issue `main is red` is open, only the fix of
   it merges to `main`. The merger reads the open issues itself: `gh issue
   list --state open --search "main is red in:title"`. An answer of the

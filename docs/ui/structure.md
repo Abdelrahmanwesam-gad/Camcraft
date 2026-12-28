@@ -114,7 +114,25 @@ Rules for the Enter key on a decision prompt, as decided:
 - **Every UI change is a command.** Layout and hover are view state; a state
   change is an undoable command (`crates/ui/AGENTS.md`).
 
-## 4. Known gaps on `main` (c5aa918fb)
+## 4. The design of an operation page
+
+The design is the one of #5502, #7530 and #9320. A UI owner decides a change
+of it (`docs/process/merge.md`, **UI owners see the look**).
+
+- **One page form.** The page is one scrolling column between a fixed top
+  (the header with the more-menu, the status band) and a fixed bottom (Close,
+  Apply, Generate). A kind that has this form does not go back to tabs.
+- **Fold groups in program order.** Each group is a compact card with a title
+  in sentence case and one line of facts, which stays while the group is open.
+- **A new value goes into the group where it belongs.** It uses the form
+  helpers, with the narrow label column of its neighbours. Rows that most jobs
+  leave alone go under "Advanced" where the kind has it.
+- **One field for one value.** The field shows the value that the program
+  gets. A second field for the same value is a fault.
+- **An automatic value stands in the place of the field** ("Auto · by the
+  cycle"). A click makes it the user's; the small "Auto" gives it back.
+
+## 5. Known gaps on `main` (c5aa918fb)
 
 Each gap names its issue or open PR, or says none exists yet. This guide
 does not fix code.
@@ -158,7 +176,7 @@ does not fix code.
 12. **A raw button on a page banner.** The post offer in `pages.rs` uses `layout::status_banner`
     with a raw `ui.button` beside it, not the form seam ([#1122]).
 
-## 5. Checklist for a UI PR
+## 6. Checklist for a UI PR
 
 - [ ] Each new control or message is on the surface that section 1 gives it.
 - [ ] A state shows as ONE word; its reason is only in the Issues card
@@ -176,8 +194,10 @@ does not fix code.
       test (section 3).
 - [ ] The Settings window holds its draft until OK or Apply; Cancel writes nothing
       (section 3).
+- [ ] An operation page keeps the design of section 4. A change of look or
+      layout has the OK of a UI owner (`docs/process/merge.md`).
 - [ ] A state change is an undoable command (`crates/ui/AGENTS.md`).
-- [ ] The PR does not add a gap from section 4. If it closes one, it says so.
+- [ ] The PR does not add a gap from section 5. If it closes one, it says so.
 
 ## Sources
 
