@@ -15,6 +15,8 @@ mod refusals;
 mod indexable_mill;
 #[path = "face_to_size/feeds.rs"]
 mod feeds;
+#[path = "face_to_size/material_chains.rs"]
+mod material_chains;
 
 use camcraft_app::mcp::Server;
 
