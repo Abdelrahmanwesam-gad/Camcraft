@@ -88,7 +88,7 @@ fn as_read(world: &World, a: &Ahead, with_moves: bool) -> Ahead {
 }
 
 /// The signatures of the path of `name` and of its tool axes.
-fn path_of(world: &World, name: &str) -> (u64, u64) {
+pub(super) fn path_of(world: &World, name: &str) -> (u64, u64) {
     let sigs = crate::model::find_by_name(world, name).and_then(|e| e.entity_view(world).try_get::<&crate::schema::Toolpath>(|t| (t.path_sig(), t.pose_sig())));
     sigs.unwrap_or((0, 0))
 }
@@ -99,6 +99,10 @@ fn path_of(world: &World, name: &str) -> (u64, u64) {
 pub(crate) fn write_ahead(world: &World, name: &str, setup: Option<&str>, h: &mut std::hash::DefaultHasher) {
     if crate::operation::write_setup_stock(world, setup, h).is_none() {
         h.write(b"no stock to read");
+    }
+    let behind = super::BehindClip::of(world, name, setup);
+    if !behind.is_empty() {
+        behind.write(world, places(world, name).into_iter().chain(super::places_of_others(world, name, setup).unwrap_or_default()), h);
     }
     let Ok(chain) = chain_of(world, name, setup, false) else { return h.write(b"the program ahead is refused") };
     let placing = Placing::of_each(world, name);
