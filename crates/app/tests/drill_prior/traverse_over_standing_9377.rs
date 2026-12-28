@@ -89,11 +89,13 @@ fn a_lower_own_stock_does_not_hide_the_height_of_the_second_block() {
 }
 
 /// "Drill1" goes into a folder with the row of the slot: its copy 2 is off, and its copy 3 is where the second block stands.
-fn own_row(d: &mut Doc, dir: [f64; 3]) {
+fn own_row(d: &mut Doc) {
     let w = &d.world;
-    let kind = PatternKind::Linear { dir, count: 3, spacing: 20.001 };
+    let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: 20.001 };
     d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Drill1".to_owned()]).expect("folder"));
     switch_of(d, "Drill1", 2, false);
+    // The slot is beside a block more than before.
+    d.generate("Slot");
     d.generate("Drill1");
 }
 
@@ -104,7 +106,7 @@ fn a_copy_of_its_own_does_not_hide_the_second_block() {
     for (copy_3, clearance, hit) in [(true, 25.0, true), (false, 25.0, true), (true, 35.0, false), (false, 35.0, false)] {
         let mut d = doc([100.0, 40.0, 20.0], Own::Box, copy_3);
         drill_in_setup3(&mut d, 20.0, clearance);
-        own_row(&mut d, [0.0, -1.0, 0.0]);
+        own_row(&mut d);
         let what = format!("copy 3 of the slot {copy_3}, clearance {clearance}");
         if hit {
             held(&what, &d, "Drill1", 30.0);
@@ -115,29 +117,28 @@ fn a_copy_of_its_own_does_not_hide_the_second_block() {
     }
 }
 
-/// The same with the carried stock of a turned setup: the block at the copy of the drill stands 40.002 mm higher along the tool.
+/// The copies of the drill are 40 mm apart along the one block of 100. Setup3 does not say what Setup1 cut, so there is no proof that the
+/// place is on the first part, and the uncut height counts (the limit in the decision). Where no setup cut before, the plate is known.
 #[test]
-fn a_copy_of_its_own_in_a_turned_setup_does_not_hide_the_higher_block() {
-    for (copy_3, over) in [(true, 10.0), (false, 10.0), (true, 60.0)] {
-        let (mut d, top) = job(copy_3, -90.0, over, false);
-        own_row(&mut d, [0.0, 0.0, 1.0]);
-        let what = format!("copy 3 of the slot {copy_3}, {over} over the first block");
-        if over < 40.0 {
-            held(&what, &d, "Drill1", top + 40.002);
+fn a_copy_of_its_own_on_the_first_block_needs_a_proof_after_a_cut() {
+    let along_x = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: 40.0 };
+    for (cut_before, clearance, hit) in [(true, 25.0, true), (true, 35.0, false), (false, 25.0, false)] {
+        let mut d = doc([100.0, 40.0, 20.0], Own::Box, false);
+        if !cut_before {
+            let w = &d.world;
+            d.history.execute(w, DeleteEntity::new(w, "Slot").expect("delete"));
+        }
+        drill_in_setup3(&mut d, 20.0, clearance);
+        let w = &d.world;
+        d.history.execute(w, CreatePatternFolder::new(w, &along_x, Default::default(), &["Drill1".to_owned()]).expect("folder"));
+        d.generate("Drill1");
+        let what = format!("a cut before {cut_before}, clearance {clearance}");
+        if hit {
+            held(&what, &d, "Drill1", 30.0);
         } else {
-            assert_eq!(verdict(&d, "Drill1").0, None, "{what}");
+            posts(&what, &d, "Drill1");
         }
     }
-}
-
-/// The control: the copies of the drill are 20 mm apart along the tool, on one plate of 100. No block stands higher.
-#[test]
-fn a_copy_of_its_own_on_the_first_plate_asks_for_no_higher_clearance() {
-    let plate = Doc::carrying(None, StockShape::Box { dx: 100.0, dy: 100.0, dz: 30.0 }, Location::default());
-    let one = slot_on(plate, &PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 1, spacing: 20.0 });
-    let (mut d, _) = drilled(one, -90.0, 10.0, false);
-    own_row(&mut d, [0.0, 0.0, 1.0]);
-    assert_eq!(verdict(&d, "Drill1").0, None);
 }
 
 /// A higher block in Setup1 is another verdict in Setup3.
