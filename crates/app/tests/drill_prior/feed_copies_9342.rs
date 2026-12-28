@@ -233,6 +233,23 @@ fn a_feed_with_an_index_of_zero_degrees_is_read_too() {
     names_copy(&job("Setup1", "Short", p, (2, 60.0), &[]), 2, "A0 B0");
 }
 
+/// Copies 2 and 3 have the same block round them, so a scan of the one can answer for the other. The room is cut at copy 2 only.
+#[test]
+fn a_copy_with_the_same_neighbours_but_no_room_is_held() {
+    for (rooms, first) in [(&[][..], Some(2)), (&[20.0], Some(3)), (&[20.0, -80.0], None)] {
+        let mut d = block_in("Setup1");
+        let names = ["Room1", "Room2"];
+        names.iter().zip(rooms).for_each(|(name, y)| d.add(name, "Mill", SrcRef::Stock, room(*y, 26.0)));
+        d.add("Op", "Short", part(), run(145.0, 127.0));
+        put_in_folder(&mut d, &["Op"], (3, 100.0), PatternOrder::ByTool, &[]);
+        names[..rooms.len()].iter().chain(&["Op"]).for_each(|name| d.generate(name));
+        match first {
+            Some(n) => names_copy(&d, n, &format!("rooms {rooms:?}")),
+            None => assert_eq!(held(&d), None, "a room at each"),
+        }
+    }
+}
+
 /// More than 256 copies are not read one by one: a holder under the top proves nothing, and one over it is clear.
 #[test]
 fn more_than_256_copies_hold_only_a_stack_under_the_top() {

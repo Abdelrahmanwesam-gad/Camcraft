@@ -14,10 +14,13 @@
 
 use crate::cl::Toolpath;
 use crate::geometry::Triangle;
-use crate::stock_sim::Columns;
+use crate::stock_sim::{Columns, Dexel};
 use crate::verify::{self, FeedsThere, VerifyContext, Warning};
 
 use super::rapid_copies::{AtCopies, SHOWN, V, past_the_first, side, whose};
+
+/// The most scans whose grid is kept: a place inside a plate of parts, its four sides and its four corners are nine.
+const MOST_READ: usize = 9;
 
 /// How each note of this reading goes on after the name of its copy ([`whose`]).
 const SAID: &str = ": the shank or the holder goes into the stock there on a feed";
@@ -66,6 +69,8 @@ pub(super) fn judge(
     let exact = VerifyContext { model_excess: 0.0, stock_top_z: cx.stock_top_z + cx.model_excess, ..cx.clone() };
     let reader = FeedsThere::new(path, &exact, bodies);
     let mut said = None;
+    // The feeds and the grid of the last scans. In a row of parts each inner copy has the same neighbours.
+    let mut read: Vec<(Vec<usize>, Dexel)> = Vec::new();
     for ((n, at), mine) in places.iter().zip(&near.of) {
         let here = || mine.iter().filter(|k| !met[**k].is_empty());
         let mut struck: Vec<usize> = here().flat_map(|k| met[*k].iter().copied()).filter(|i| open.binary_search(i).is_ok()).collect();
@@ -83,7 +88,15 @@ pub(super) fn judge(
             Ok(Some(grid)) => grid,
             Err(_) => return unread(open, warns),
         };
+        // The same feeds over the same grid: the scan of that copy found them clear, or they are not open now.
+        if read.iter().any(|(feeds, seen)| *feeds == struck && same_grid(seen, &grid)) {
+            continue;
+        }
         let hit = reader.hits(&struck, &Columns::of_grid(&grid));
+        if read.len() == MOST_READ {
+            read.remove(0);
+        }
+        read.push((struck, grid));
         if !hit.is_empty() && said.is_none() {
             said = Some(format!("{}{SAID} - use a longer tool or a thinner holder, or cut that stock ahead at each copy", whose(places, *n, *at)));
         }
@@ -91,6 +104,12 @@ pub(super) fn judge(
         warns.extend(hit.into_iter().map(named));
     }
     said
+}
+
+/// Is each column of the two the same, to the last bit?
+fn same_grid(a: &Dexel, b: &Dexel) -> bool {
+    let of = |d: &Dexel| ([d.x0, d.y0, d.cell, d.stock_z].map(f64::to_bits), d.nx, d.ny);
+    of(a) == of(b) && (0..a.nx * a.ny).all(|k| a.top_at(k).to_bits() == b.top_at(k).to_bits())
 }
 
 fn named(at: usize) -> Warning {
