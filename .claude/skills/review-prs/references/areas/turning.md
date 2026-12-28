@@ -6,7 +6,8 @@
 **Overlap:** the lathe post scripts are also in the post card, so they get the two cards.
 **Promise:** the part turns about the machine spindle, the insert cuts the way it leads, and insert, holder and rapids stay out of part, stock and chuck.
 **Flow:** `spindle_law` checks the axis -> `motion::turning` rides the NOSE CENTER in the X-Z half-plane -> `verify` with `Mode::Revolve`,
-then `turning_rapids`, then `turning_holder` -> saved path -> `spindle_law` again in `posting::program_ops` -> the lathe post writes the CONTROL POINT of the insert.
+then `turning_rapids`, then `turning_holder` -> saved path -> `spindle_law` again in `posting::program_ops`
+-> the lathe post writes the CONTROL POINT of the insert.
 **Who reads its result:** the lathe posts, `lathe_stroke` (it reads the posted path, not the saved X), the field simulation, `fixture_struck`.
 **Came back more than once:**
 - The posted point was not the point that the operator sets: #630 (nose center), #641 (blade center), #3452 (part-off). Ask: which point is this X or Z?
