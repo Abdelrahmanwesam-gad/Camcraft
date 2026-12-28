@@ -205,7 +205,8 @@ fn a_posed_rapid_is_held_only_where_the_tool_meets_the_bar() {
 }
 
 /// The flank of a leaning tool cuts along X on the side of the bar, 0.3 mm deep, and
-/// the rapid leaves square to the bar. `deeper` moves the start of the rapid into the
+/// the rapid leaves along the tool. So its tip goes in over what an upright tool would leave:
+/// only the flank took that. `deeper` moves the start of the rapid into the
 /// bar, and `past` moves it along the bar from the end of the cut.
 fn leaves_a_flank_cut(cut: bool, deeper: f64, past: f64) -> bool {
     // Three degrees off the upright: the axis stays out of the outline up to its top. In the
@@ -222,7 +223,8 @@ fn leaves_a_flank_cut(cut: bool, deeper: f64, past: f64) -> bool {
     let off = if cut { 0.0 } else { far };
     moves.push(Move { axis: lean, ..Move::new(kind, tip(30.0, out + off), tip(80.0, out + off), cut.then_some(500.0)) });
     let start = tip(80.0 + past, out - deeper);
-    moves.push(Move { axis: lean, ..Move::new(MoveKind::Rapid, start, tip(80.0 + past, out + far), None) });
+    let end = Point3::new(start.x, start.y - far * c, start.z + far * s);
+    moves.push(Move { axis: lean, ..Move::new(MoveKind::Rapid, start, end, None) });
     held_at(bar(), moves, 2, true)
 }
 
