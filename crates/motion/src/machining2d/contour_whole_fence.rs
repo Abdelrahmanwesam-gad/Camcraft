@@ -31,6 +31,19 @@ const FENCE_HALF_WIDTH: f64 = 0.05;
 /// crossing, and a fence there would close the lead's own start.
 const OWN_GAP: f64 = 2.0 * FENCE_HALF_WIDTH;
 
+/// The gap (mm) around the rings of `me` that the fence of `other` keeps.
+/// It is [`OWN_GAP`], but two radial bands (#4303) can lie closer than that:
+/// the near side of the fence was then gone, and a lead crossed the ring of
+/// the other band (#9439). Their rings are offsets of one wall, as far apart
+/// as their allowances, so half of that distance keeps the other ring in its
+/// fence. Only a ring with the larger allowance is on the air side, where the
+/// leads of `me` run. Bands of one allowance (a spring pass) run on one
+/// ring: a touch.
+fn own_gap(me: &PreparedBand, other: &PreparedBand) -> f64 {
+    let step = other.leave - me.leave;
+    if step > SAME_LEVEL && step < OWN_GAP + FENCE_HALF_WIDTH { step * 0.5 } else { OWN_GAP }
+}
+
 /// One band, planned and not yet emitted.
 pub(super) struct Planned {
     pub band: PreparedBand,
@@ -59,23 +72,37 @@ fn shares(a: &[f64], b: &[f64]) -> bool {
 pub(super) fn room(planned: &[Planned], i: usize, inside: bool) -> Result<Option<Region>, GenError> {
     let Some(me) = planned.get(i) else { return Ok(None) };
     let mut fence = Region::empty();
+    let mut close = Region::empty();
     for (j, other) in planned.iter().enumerate() {
         if j == i {
             continue;
         }
+        let gap = own_gap(&me.band, &other.band);
+        let mut rings = Region::empty();
         for (k, l) in other.band.loops.iter().enumerate() {
             let levels = other.lad.per_ring.get(k).map_or(&[][..], |v| v.as_slice());
             if !shares(levels, &me.lad.zs) {
                 continue;
             }
             let ring = Region::new(vec![l.clone()])?;
-            fence = fence.union(&band_sweep(&ring, FENCE_HALF_WIDTH)?)?;
+            let sweep = band_sweep(&ring, FENCE_HALF_WIDTH)?;
+            if gap < OWN_GAP {
+                rings = rings.union(&sweep)?;
+            } else {
+                fence = fence.union(&sweep)?;
+            }
+        }
+        if !rings.is_empty() {
+            close = close.union(&rings.difference(&band_sweep(&me.band.center, gap)?)?)?;
         }
     }
-    if fence.is_empty() {
+    if fence.is_empty() && close.is_empty() {
         return Ok(None);
     }
-    let fence = fence.difference(&band_sweep(&me.band.center, OWN_GAP)?)?;
+    let mut fence = fence.difference(&band_sweep(&me.band.center, OWN_GAP)?)?;
+    if !close.is_empty() {
+        fence = fence.union(&close)?;
+    }
     if inside {
         return Ok(Some(me.band.center.difference(&fence)?));
     }
