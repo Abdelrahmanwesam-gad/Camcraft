@@ -231,7 +231,12 @@ fn each_door_moves_a_turning_and_a_milling_feed_by_its_own_rule() {
         mcp_allowed(&mut h, "add_tool", json!({ "catalog": catalog, "name": name }));
         let rows: Vec<Value> = rows.as_array().expect("rows").iter().map(|r| json!({ "material": r[0], "rpm": r[1], "feed": r[2] })).collect();
         let (rpm, feed) = (rows[0]["rpm"].clone(), rows[0]["feed"].clone());
-        mcp_allowed(&mut h, "edit_tool", json!({ "name": name, "patch": { "rpm": rpm, "feed": feed, "cutting_data": rows } }));
+        let mut patch = json!({ "rpm": rpm, "feed": feed });
+        // A table with the general row alone is no table: the numbers of the tool say the same.
+        if rows.len() > 1 {
+            patch["cutting_data"] = json!(rows);
+        }
+        mcp_allowed(&mut h, "edit_tool", json!({ "name": name, "patch": patch }));
     }
     mcp_add(&mut h, json!({ "kind": "Facing", "tool": "INSERT", "name": "TURN" }));
     mcp_allowed(&mut h, "face_to_size", json!({ "name": "FACE", "tool": "MILL", "top_z": 42.0, "final_z": 41.0, "stepdown": 0.5, "stepover": 6.0 }));
