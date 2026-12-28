@@ -208,7 +208,9 @@ fn a_posed_rapid_is_held_only_where_the_tool_meets_the_bar() {
 /// the rapid leaves square to the bar. `deeper` moves the start of the rapid into the
 /// bar, and `past` moves it along the bar from the end of the cut.
 fn leaves_a_flank_cut(cut: bool, deeper: f64, past: f64) -> bool {
-    let (s, c) = 45.0_f64.to_radians().sin_cos();
+    // Three degrees off the upright: the axis stays out of the outline up to its top. In the
+    // corner between the outline and the round, the older read of the axis holds the rapid.
+    let (s, c) = 87.0_f64.to_radians().sin_cos();
     let lean = Some([0.0, -c, s]);
     // The tip, 5 mm down the axis from the contact, with the axis `out` from that of the bar.
     let tip = |x: f64, out: f64| Point3::new(x, out * s + 5.0 * c, out * c - 5.0 * s);
