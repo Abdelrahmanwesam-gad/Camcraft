@@ -36,9 +36,11 @@ and not by the pages of `main`.
   field for it.
 - **A new value goes into the group where it belongs.** Rows that most jobs
   leave alone go under "Advanced".
-- **Warnings and refusals** are in the Issues card and in the status band. A
-  row has at most a short mark. The one exception is a tool without values for
-  the material of the stock: that line is under the feed, with its button.
+- **Warnings and refusals.** The status band shows the state word, with a way
+  to Issues. The reason is in the Issues card. A row has at most a short mark.
+  There is one exception: a tool without values for the material of the stock.
+  That line is under the feed, with its button, because the user answers it
+  there.
 - **Spacing.** Compact is the standard. "Comfortable rows" is a switch of the
   user.
 - **A number field shows that it can be dragged:** an up-down pointer, a small
