@@ -124,3 +124,33 @@ fn a_double_refusal_names_the_reason_of_the_drafted_values() {
     let why = EditOperationPage::new(&world, "F", &edit).err().expect("a flat mill leaves no stock").to_string();
     assert!(why.contains("stock to leave") && !why.contains("Parallel pattern"), "{why}");
 }
+
+/// #9203, the other order: a stored flat mill on Waterline and a page that
+/// picks the ball, the Parallel pattern and a source that is not there. The
+/// retry would judge Parallel against the stored flat mill, which the page
+/// has already left; the missing source is the reason that applies.
+#[test]
+fn a_double_refusal_keeps_the_first_reason_when_the_retry_stops_at_its_first_part() {
+    use crate::finishing3d::FinishPattern;
+    const BALL: &str = "BN-0600";
+    const FLAT: &str = "EM-0600-4FL";
+    let world = new_world();
+    let mut history = History::default();
+    history.execute(&world, ImportModel::from_mesh("part", crate::geometry::cube(crate::geometry::Point3::new(0.0, 0.0, 0.0), crate::geometry::Point3::new(20.0, 20.0, 8.0))));
+    for name in [BALL, FLAT] {
+        let tool = catalog().into_iter().find(|(n, _)| *n == name).map(|(_, t)| t).expect("catalog tool");
+        history.execute(&world, AddTool::new(&world, name, tool).expect("tool"));
+    }
+    let mut stored = seed_params(OpType::Finish3D.ordinal());
+    if let OpParams::Finish3D { pattern, stock_to_leave, stepdown, .. } = &mut stored {
+        (*pattern, *stock_to_leave, *stepdown) = (FinishPattern::Waterline, 0.0, Some(1.0));
+    }
+    history.execute(&world, CreateOperation::new(&world, "F", FLAT, SrcRef::Entity("part".into()), stored.clone()).expect("create"));
+    let mut drafted = stored;
+    if let OpParams::Finish3D { pattern, .. } = &mut drafted {
+        *pattern = FinishPattern::Parallel;
+    }
+    let edit = PageEdit { tool: Some(BALL.into()), src: Some(SrcRef::Entity("missing-part".into())), params: Some(drafted), ..PageEdit::default() };
+    let why = EditOperationPage::new(&world, "F", &edit).err().expect("the source is not there").to_string();
+    assert!(why.contains("missing-part") && !why.contains("flat end mill"), "{why}");
+}
