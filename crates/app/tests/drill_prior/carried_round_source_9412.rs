@@ -10,8 +10,10 @@
 //! Lane shape: all tests here run in seconds.
 
 use camcraft_app::commands::{ActivateSetup, AddTool, CreateOperation, CreateSetup, GenerateOperation, History, SetSetupStockSource, SetStock};
+use camcraft_app::cl::MoveKind;
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Point3, quat_from_axis_angle, quat_mul};
+use camcraft_app::model;
 use camcraft_app::operation::{Height, OpParams, SrcRef};
 use camcraft_app::posting;
 use camcraft_app::schema::Location;
@@ -115,5 +117,55 @@ fn a_flat_top_that_is_carried_keeps_its_verdicts() {
             let refusal = holes(&w, &mut h, &ON_TOP, 30.0 - under, 50.0);
             assert_eq!(refusal.is_some(), held, "{shape:?}, R {under} mm under the top: {refusal:?}");
         }
+    }
+}
+
+/// The limit that the decision file names (#9709): the box of the bar has one top, so a
+/// hole beside the crest is held at the true top too, also where it is clear. The metal
+/// under a 6 mm drill at X27 ends at Z298.07. A repair of #9709 changes this row.
+#[test]
+fn a_hole_beside_the_crest_is_held_at_the_true_top() {
+    for turn in TURNS {
+        for (r_plane, held) in [(299.5, true), (300.05, false)] {
+            let (shape, at) = lying(300.0, turn);
+            let (w, mut h) = bench(shape, at, None);
+            let refusal = holes(&w, &mut h, &[(27.0, 30.0)], r_plane, 320.0);
+            assert_eq!(refusal.is_some(), held, "turned {turn}, R {r_plane}: {refusal:?}");
+            assert!(!held || refusal.as_ref().is_some_and(|r| r.contains("stock top Z 300.000")), "turned {turn}: {refusal:?}");
+        }
+    }
+}
+
+/// The paths read the same box as the checks: a Face on the bar goes out past the true
+/// round and starts its levels at the true top, for each turn of the mesh.
+#[test]
+fn a_face_on_a_carried_bar_cuts_out_to_the_true_round() {
+    for turn in TURNS {
+        let (shape, at) = lying(100.0, turn);
+        let (w, mut h) = bench(shape, at, None);
+        let face = OpParams::Face {
+            floor_stock: 0.0,
+            holes: Default::default(),
+            blend_turns: false,
+            blend_radius: None,
+            tilt: None,
+            stepover: 3.0,
+            clearance_z: Height::fixed(120.0),
+            cut_z: Height::fixed(98.0),
+            top_z: None,
+            stepdown: Some(0.5),
+            feed: 1200.0,
+            plunge_feed: 300.0,
+            climb: true,
+            picks: Default::default(),
+        };
+        assert_eq!(add(&w, &mut h, "Face1", "Mill", face), None, "turned {turn}");
+        let tp = model::toolpath_of(&w, &model::find_by_name(&w, "Face1").expect("op")).expect("path");
+        let level = |m: &&camcraft_app::cl::Move| m.kind != MoveKind::Rapid && (m.to.z - m.from.z).abs() < 1e-9;
+        let first = tp.path.moves.iter().filter(level).map(|m| m.to.z).fold(f64::NEG_INFINITY, f64::max);
+        let out = tp.path.moves.iter().filter(level).map(|m| m.to.x.abs()).fold(0.0, f64::max);
+        // The mill is 6 mm wide: its center goes one radius past the round.
+        assert!((first - 99.5).abs() < 1e-6, "turned {turn}: the first level is at Z{first}");
+        assert!((out - 53.0).abs() < 1e-6, "turned {turn}: the rows end at X{out}");
     }
 }
