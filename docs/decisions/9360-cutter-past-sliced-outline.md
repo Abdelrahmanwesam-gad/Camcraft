@@ -17,8 +17,17 @@ from the tool's surface up to what the cuts before the move left.
 - One stamp word (`stamp_9360.rs`): a stored path on a stock that slices can
   miss reads Stale one time.
 
+- The read against the cuts ahead (`prior_reread.rs`) clears a rapid down only
+  where its grid can see the metal that this law names. A contact thinner than
+  a cell can have no column of the grid, and one cut anywhere on the stock then
+  cleared a rapid into uncut metal. Now the raw stock says first what the grid
+  can see: a column well under the tool, and the read is as before; a column
+  near the rim, and the read is wider by one cell diagonal; no column, and the
+  finding stands.
+
 **Why.** The metal on the line is exact for the facets. A hop over the widest
-line, or under it, stays clear, although the block is higher elsewhere.
+line stays clear, although the block is higher elsewhere. A hop under it is
+held: the body of the tool goes through the metal over its tip.
 
 **Dropped.**
 
@@ -37,6 +46,10 @@ change. #9358 has its own test for a stock with one section
 
 **Known limits.**
 
+- A rapid down at the edge of such a stock, into a channel that a cut ahead
+  opened there, can be refused when the channel is less than one cell diagonal
+  wider than the tool on each side. It is refused only where the contact with
+  the raw stock is about one cell or less. The refusal is on the safe side.
 - The distance between two samples of law (d) is as before.
 - This reading takes a lying round to its mesh. A declared bar is read to its true
   round by #9335, beside this reading: a rapid that one of the two holds is held.

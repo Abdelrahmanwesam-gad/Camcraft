@@ -15,8 +15,28 @@ const HOP: f64 = 24.0;
 
 fn standing(shape: StockShape, about_x: f64, pos: Point3, setup: &str) -> Doc {
     let (s, c) = (about_x.to_radians() * 0.5).sin_cos();
-    let mut d = Doc::carrying(None, shape, Location { pos, rot: [s, 0.0, 0.0, c] });
+    standing_at(shape, Location { pos, rot: [s, 0.0, 0.0, c] }, setup)
+}
+
+fn standing_at(shape: StockShape, at: Location, setup: &str) -> Doc {
+    let mut d = Doc::carrying(None, shape, at);
     d.activate(setup);
+    d
+}
+
+/// A round of 300 mm that lies along X, its axis at Z26.
+fn lying_round() -> Doc {
+    standing_at(StockShape::Cylinder { diameter: 300.0, height: 100.0 }, Location { pos: Point3::new(-50.0, 0.0, 26.0), rot: [0.5; 4] }, "Setup1")
+}
+
+/// The stock of `d` as a model that is the raw stock, and not the finished part.
+fn as_model(d: &Doc) -> Doc {
+    let facets = camcraft_app::setup_stock::effective_stock_facets(&d.world, Some("Setup1")).expect("stock");
+    let mesh = Mesh::from_facets(facets.to_vec());
+    let mut d = Doc::carrying(Some(mesh), StockShape::FromModel { source: "blank".into() }, Location::default());
+    d.activate("Setup1");
+    let w = &d.world;
+    d.history.execute(w, camcraft_app::commands::SetStockSourceOnly::new(w, true).expect("raw stock"));
     d
 }
 
@@ -114,23 +134,8 @@ fn a_block_in_a_turned_setup_stays_held() {
 /// The same mesh as a model has no true round, so only the reading of #9360 holds it.
 #[test]
 fn a_cutter_in_a_round_that_lies_holds_the_post() {
-    let declared = || {
-        let at = Location { pos: Point3::new(-50.0, 0.0, 26.0), rot: [0.5; 4] };
-        let mut d = Doc::carrying(None, StockShape::Cylinder { diameter: 300.0, height: 100.0 }, at);
-        d.activate("Setup1");
-        d
-    };
-    let facets = camcraft_app::setup_stock::effective_stock_facets(&declared().world, Some("Setup1")).expect("stock");
-    let model = || {
-        let mesh = Mesh::from_facets(facets.to_vec());
-        let mut d = Doc::carrying(Some(mesh), StockShape::FromModel { source: "blank".into() }, Location::default());
-        d.activate("Setup1");
-        // The model is the raw stock, and not the finished part.
-        let w = &d.world;
-        d.history.execute(w, camcraft_app::commands::SetStockSourceOnly::new(w, true).expect("raw stock"));
-        d
-    };
-    for (what, lying) in [("declared", &declared as &dyn Fn() -> Doc), ("a model", &model)] {
+    let model = || as_model(&lying_round());
+    for (what, lying) in [("declared", &lying_round as &dyn Fn() -> Doc), ("a model", &model)] {
         for deep in [0.1, 0.25, 1.0] {
             held(&format!("{what}, {deep}"), hop(&mut lying(), (150.0, HOP, deep), true));
         }
@@ -170,6 +175,74 @@ fn a_rapid_down_in_a_leaning_plane_is_read_against_the_block() {
     };
     assert!(named(2.0), "the cutter goes down into the edge");
     assert!(!named(-3.3), "the whole disc is clear of the block");
+}
+
+/// One pass of a mill of `dia` mm along X at Y`y`, `width` mm wide, from Z`top` down to Z`floor`. The rapid down ends at Z`rapid`.
+fn pass(d: &mut Doc, name: &str, dia: f64, (y, width): (f64, f64), (rapid, top, floor): (f64, f64, f64)) {
+    let w = &d.world;
+    let mill = format!("{name} mill");
+    let slim = Tool { diameter: dia, flute_len: 200.0, shank_d: dia, shank_len: 30.0, holder_d: dia, holder_len: 25.0, ..catalog_tool("EM-0600-4FL") };
+    d.history.execute(w, AddTool::new(w, &mill, slim).expect("tool"));
+    let mut params = crate::low_hop_beside_9001::slot(0.0, width);
+    if let OpParams::Slot { a, b, clearance_z, retract_z, top_z, bottom_z, stepdown, stepover, .. } = &mut params {
+        // A cut ahead goes through both ends of the stock.
+        let half = if name == "Ahead" { 70.0 } else { 20.0 };
+        (*a, *b) = (Point2::new(-half, y), Point2::new(half, y));
+        (*clearance_z, *retract_z) = (Height::fixed(OVER), Some(Height::fixed(rapid)));
+        (*top_z, *bottom_z, *stepdown, *stepover) = (Height::fixed(top), Height::fixed(floor), top - floor, dia * 0.4);
+    }
+    d.add(name, &mill, SrcRef::Entity("part".into()), params);
+}
+
+/// Whether a rapid of the operation "Disc" is named, and whether the post is refused.
+fn down(d: &Doc) -> (bool, bool) {
+    let (_, warns, posted) = d.verdict();
+    (warns.iter().any(|w| matches!(w, Warning::RapidInStock { .. })), posted.is_err())
+}
+
+/// The block on its edge and the round that lies, each as a model, with the Y of its widest line and its top.
+fn models() -> [(Doc, f64, f64); 2] {
+    [(as_model(&on_edge("Setup1")), EDGE, 26.0 + EDGE), (as_model(&lying_round()), 150.0, 176.0)]
+}
+
+/// A rapid down along the widest line of each model, `deep` mm in it, with a cut of a mill of `ahead` mm at the top of the stock.
+fn beside(k: usize, dia: f64, ahead: Option<f64>, deep: f64) -> (bool, bool) {
+    let (mut d, edge, top) = models().into_iter().nth(k).expect("a model");
+    if let Some(a) = ahead {
+        pass(&mut d, "Ahead", a, (0.0, a), (top + 5.0, top, top - 3.0));
+    }
+    pass(&mut d, "Disc", dia, (edge + dia * 0.5 - deep, dia), (HOP, HOP - 1.0, HOP - 2.0));
+    down(&d)
+}
+
+/// A rapid down in a channel of `width` mm that a cut ahead opened in the block, its middle at Y`y`.
+fn in_channel(y: f64, width: f64) -> (bool, bool) {
+    let mut d = as_model(&on_edge("Setup1"));
+    pass(&mut d, "Ahead", 6.0, (y, width), (45.0, 40.0, 20.0));
+    pass(&mut d, "Disc", 6.0, (y, 6.0), (HOP, HOP - 1.0, HOP - 2.0));
+    down(&d)
+}
+
+/// The grid of a cut ahead has no column in a contact thinner than its cell. That metal is uncut, so the cut does not clear the
+/// rapid down into it: not with a small mill, not with a large one, ahead or after.
+#[test]
+fn a_cut_ahead_does_not_clear_a_rapid_down_into_uncut_metal() {
+    for (k, model) in ["block", "round"].into_iter().enumerate() {
+        for (dia, ahead) in [6.0, 20.0].into_iter().flat_map(|dia| [None, Some(6.0), Some(20.0)].map(|a| (dia, a))) {
+            for deep in [0.05, 0.15, 0.4, 0.6] {
+                assert_eq!(beside(k, dia, ahead, deep), (true, true), "{model}, mill {dia}, ahead {ahead:?}, {deep} mm in it");
+            }
+            assert_eq!(beside(k, dia, ahead, -0.05), (false, false), "{model}, mill {dia}, ahead {ahead:?}, clear");
+        }
+    }
+}
+
+/// A channel that a cut ahead opened stays clear, 0.2 mm wider than the tool on each side in the middle of the block, and at its
+/// widest line. So the wider read is for the thin contact only.
+#[test]
+fn a_rapid_down_an_open_channel_still_posts() {
+    assert_eq!(in_channel(30.0, 6.4), (false, false), "in the middle of the slope");
+    assert_eq!(in_channel(EDGE + 2.7, 12.0), (false, false), "at the widest line");
 }
 
 /// The path of a document that was saved before is out of date when the stock is made to lean.
