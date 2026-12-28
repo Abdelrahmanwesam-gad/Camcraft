@@ -20,7 +20,7 @@ use super::rehearsal::{Rehearsal, placed_in};
 use super::vise_refit::{Closed, Holding, close, holdings};
 use crate::commands::{BatchCommand, Command};
 use crate::held_stock;
-use crate::vise_print::{Fit, stock_print};
+use crate::vise_print::Fit;
 
 /// See the module.
 pub struct StockInVise {
@@ -66,10 +66,6 @@ impl StockInVise {
         while !held.is_empty() {
             let mut r = Rehearsal::of(world, setup);
             stock.apply(r.world());
-            // Set again as it was: nothing goes anywhere.
-            if stock_print(r.world(), setup) == stock_print(world, setup) {
-                break;
-            }
             match close(&mut r, setup, &held) {
                 Ok(closed) => {
                     let moved = r.moved();

@@ -56,11 +56,11 @@ pub struct ViseFact {
 pub enum Stock {
     /// A box of its own that stands along the axes.
     Box,
-    /// Another stock of its own: a bar, a model, a box at an angle.
+    /// Another stock of its own: a bar, a model.
     Other,
     /// What this setup leaves; `cut` when an operation cut it.
     From { setup: String, cut: bool },
-    /// There is none, or it is not known.
+    /// There is none, or it is not known: a box at an angle too.
     Unknown,
 }
 
@@ -148,9 +148,9 @@ fn stock_of(world: &World, declared: Option<&str>, held: &held_stock::Held) -> S
         return Stock::From { setup: held.from.clone(), cut: held.cut() };
     }
     let Some(e) = setup::stock_entity(world, declared) else { return Stock::Unknown };
-    let square = model::transform_of(world, &e).is_none_or(|l| l.rot == crate::geometry::IDENTITY_Q);
+    // A box off the axes of the machine is not read at all (`stock_follow::sim_frame`).
     let a_box = matches!(model::stock_def_of(world, &e), Some(crate::stock::StockShape::Box { .. }));
-    if square && a_box { Stock::Box } else { Stock::Other }
+    if a_box { Stock::Box } else { Stock::Other }
 }
 
 fn read(s: &Scene, f: &mut ViseFact) {
@@ -183,8 +183,8 @@ fn read(s: &Scene, f: &mut ViseFact) {
     }
     let Some(on) = s.held.faces(&plan, (floor, floor + reach), wide).ok().flatten() else { return };
     f.wide = Some(on.1 - on.0);
-    let loose = shims.iter().any(|t| t.over.abs() > TOL || t.across());
-    if loose || !touches(gaps(jaws, on), s.held.tol) || !soft::in_the_jaws(s, v, p, &plan).is_empty() {
+    // Parallels off the floor of the vise, or across its jaws, have a finding of the check.
+    if !touches(gaps(jaws, on), s.held.tol) || !soft::in_the_jaws(s, v, p, &plan).is_empty() {
         return;
     }
     let on_top = shims::highest(&shims);
