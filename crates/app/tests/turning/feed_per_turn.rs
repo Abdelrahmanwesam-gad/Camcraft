@@ -351,7 +351,7 @@ fn an_insert_without_a_feed_keeps_the_start_values_and_the_operation_says_so() {
     let mut p = seed_params(op_named(&world, "NEW").params.kind().ordinal());
     seed_for_tool(&world, &mut p, &none);
     assert_eq!(cutting_turn::turn_feeds_mut(&mut p).map(|(f, d)| (*f, *d)), Some((1200.0, 300.0)), "no feed is made up");
-    e.entity_view(&world).set(none);
+    e.entity_view(&world).set(camcraft_app::schema::ToolDef { tool: none, number: Some(1) });
     set_feeds(&world, &mut h, 1200.0, 300.0);
     assert!(notes(&world)[0].contains("states no feed per turn, so the feed of this operation is a start value"), "{:?}", notes(&world));
     set_feeds(&world, &mut h, 100.0, 50.0);
