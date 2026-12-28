@@ -17,6 +17,15 @@ fn trim(d: &mut Doc, y: f64, width: f64, bottom: f64) {
     d.add("Trim", "Mill", SrcRef::Stock, slot);
 }
 
+/// The model "part" is narrower, so the cut of [`turned`] leaves it whole.
+fn narrow_part(d: &mut Doc) {
+    d.activate("Setup2");
+    let w = &d.world;
+    d.history.execute(w, DeleteEntity::new(w, "part").expect("the part"));
+    let part = camcraft_app::geometry::cube(Point3::new(-50.0, -9.0, 0.0), Point3::new(50.0, 20.0, 6.0));
+    d.history.execute(w, ImportModel::from_mesh("part", part));
+}
+
 /// The live read and Generate give the same top for `op`, to 0.001 mm.
 fn both_read(what: &str, d: &Doc, op: &str, top: Option<f64>) {
     let round = |z: Option<f64>| z.map(|z| (z * 1e3).round() / 1e3);
@@ -28,6 +37,7 @@ fn both_read(what: &str, d: &Doc, op: &str, top: Option<f64>) {
 fn turned(cut: bool, copy_3: bool, over: f64, in_folder: bool) -> (Doc, f64) {
     let mut d = row_with(copy_3);
     if cut {
+        narrow_part(&mut d);
         trim(&mut d, -17.5, 15.0, 0.0);
     }
     drilled(d, -90.0, over, in_folder)
@@ -51,17 +61,21 @@ fn a_clearance_over_the_uncut_second_block_posts_after_a_cut_of_the_first() {
     }
 }
 
-/// Setup2 is as Setup1. Copy 3 stands 36 mm higher and 48 mm along Y-. The cut takes 10 mm off the top of the first block, so the second
-/// one was read with its top at 56.
+/// Setup2 is as Setup1. The cut takes 10 mm off the top of the first block, and the second one, 60 mm along Y-, stands at 30.
 #[test]
 fn a_cut_from_above_makes_the_second_block_no_lower() {
-    for (over, want) in [(30.0, Some(66.0)), (40.0, None)] {
-        let mut d = slot_on(Doc::new(30.0, None), &PatternKind::Linear { dir: [0.0, -0.8, 0.6], count: 3, spacing: 30.0 });
-        slot_copy(&mut d, 2, false);
-        trim(&mut d, 0.0, 40.0, 20.0);
-        let (d, top) = drilled(d, 0.0, over, false);
-        assert!((top - 30.0).abs() < 1e-9, "{top}");
-        both_read(&format!("{over} over the top"), &d, "Drill1", want);
+    for (copy_2, clearance, want) in [(true, 25.0, Some(30.0)), (true, 35.0, None), (false, 25.0, None)] {
+        let mut d = slot_on(Doc::new(30.0, None), &PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 2, spacing: 60.0 });
+        slot_copy(&mut d, 2, copy_2);
+        trim(&mut d, 0.0, 50.0, 20.0);
+        d.activate("Setup2");
+        let mut params = drill(20.0, 18.0, 22.0);
+        if let OpParams::Drill { clearance_z, holes, .. } = &mut params {
+            *clearance_z = Height::fixed(clearance);
+            holes[0].xy.x = 70.0;
+        }
+        d.add("Drill1", "Short", SrcRef::Stock, params);
+        both_read(&format!("copy 2: {copy_2}, clearance {clearance}"), &d, "Drill1", want);
     }
 }
 

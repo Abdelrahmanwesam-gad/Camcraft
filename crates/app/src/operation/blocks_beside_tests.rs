@@ -2,9 +2,10 @@
 //! it is higher than it is. Provenance: our own synthetic fixtures, specced from the reviews of the PR of the issue.
 
 use super::*;
-use crate::commands::{ActivateSetup, AddTool, CreateOperation, CreatePatternFolder, CreateSetup, GenerateOperation, History, ImportModel, SetStock};
+use crate::commands::{ActivateSetup, AddTool, CreateOperation, CreatePatternFolder, CreateSetup, GenerateOperation, History, ImportModel, SetSetupStockSource, SetStock};
 use crate::operation::{Height, OpParams, OpType, seed_params};
 use crate::schema::{Location, PatternKind};
+use crate::setup_stock::StockSource;
 use crate::stock::StockShape;
 
 const R: f64 = 25.0;
@@ -25,8 +26,16 @@ fn prism(n: usize) -> Vec<Triangle> {
 
 /// "Out" is in no folder. "In" has a second copy `apart` along X. The stock is the model "blank", a prism of 36 corners.
 fn world(apart: f64) -> World {
+    world_in(apart, None)
+}
+
+/// [`world`], in a setup of this name.
+fn world_in(apart: f64, setup: Option<&str>) -> World {
     let w = crate::world::new_world();
     let mut h = History::default();
+    if setup.is_some() {
+        h.execute(&w, CreateSetup::new(&w, setup, None).expect("setup"));
+    }
     let mill = crate::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0800-4FL").map(|(_, t)| t).expect("end mill");
     h.execute(&w, AddTool::new(&w, "EM8", mill).expect("tool"));
     h.execute(&w, ImportModel::from_mesh("blank", crate::geometry::Mesh { facets: prism(36).into(), ..crate::geometry::Mesh::new() }));
@@ -94,9 +103,10 @@ fn a_stock_of_unknown_fidelity_is_its_box_and_proves_no_plate() {
 /// the error of the mesh is not known.
 #[test]
 fn a_block_beside_a_cut_one_is_the_uncut_stock() {
-    let w = world(90.0);
+    let w = world_in(90.0, Some("First"));
     let mut h = History::default();
-    h.execute(&w, CreateSetup::new(&w, Some("Second"), None).expect("setup"));
+    h.execute(&w, CreateSetup::new(&w, Some("Second"), Some("First")).expect("setup"));
+    h.execute(&w, SetSetupStockSource::new(&w, "Second", StockSource::FromPrevious).expect("carry"));
     h.execute(&w, ActivateSetup::new(&w, Some("Second")).expect("activate"));
     let mut face = seed_params(OpType::Face.ordinal());
     if let OpParams::Face { cut_z, clearance_z, .. } = &mut face {
