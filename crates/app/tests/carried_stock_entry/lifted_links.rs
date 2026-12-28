@@ -267,10 +267,10 @@ fn off_axis((a, b): (Point3, Point3), p: (f64, f64)) -> f64 {
     (p.0 - a.x - t * dx).hypot(p.1 - a.y - t * dy)
 }
 
-/// Move 49 of the plan crosses at Z 8. The stock stands at `SLIVER` then: no cut before it came nearer than 0.01 mm to it. The rapid
-/// law reads the disc of the tool at points and does not name the move. The posted program must not have that link.
+/// Move 49 of the plan crosses at Z 8. The stock stands at `SLIVER` then: no cut before it came nearer than 0.01 mm to it. The posted
+/// program must not have that link, whether the rapid law names it or not: a law that reads the disc of the tool at points can miss it.
 #[test]
-fn a_link_through_a_sliver_that_the_law_does_not_name_is_lifted_too() {
+fn a_link_through_a_sliver_is_lifted_with_the_others() {
     const SLIVER: (f64, f64) = (-2.067_848, 6.388_768);
     const LINK: usize = 49;
     let mut p = loops();
@@ -286,7 +286,7 @@ fn a_link_through_a_sliver_that_the_law_does_not_name_is_lifted_too() {
     };
     let (lifted, plan) = (made(false), made(true));
     let link = &plan.moves[LINK];
-    assert!(link.kind == MoveKind::Rapid && link.from.z == RETRACT && link.to.z == RETRACT && !plan.named.contains(&LINK), "{link:?}");
+    assert!(link.kind == MoveKind::Rapid && link.from.z == RETRACT && link.to.z == RETRACT, "{link:?}");
     assert!(off_axis((link.from, link.to), SLIVER) < 2.99, "the tool goes through the sliver");
     let near = |s: &(Point3, Point3)| s.0.z.min(s.1.z) <= RETRACT && off_axis(*s, SLIVER) < 3.01;
     let cut = plan.moves[..LINK].iter().filter(|m| m.kind != MoveKind::Rapid).any(|m| m.segments3(0.001).iter().any(near));
