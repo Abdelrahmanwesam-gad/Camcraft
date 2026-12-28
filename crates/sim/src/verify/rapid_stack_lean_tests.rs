@@ -52,7 +52,7 @@ fn findings(moves: Vec<Move>, tool: &ToolGeom, mode: Mode, prior: Option<&Dexel>
     let path = Toolpath::new(moves);
     let cx = VerifyContext { stock: Some(&outline), region: &outline, tool, mode, stock_top_z: 30.0, clearance_z: 50.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
     let columns = prior.map(Columns::of_grid);
-    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), prior: columns.as_ref() };
+    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: columns.as_ref() };
     let mut w = if after_verify { verify(&path, &cx) } else { Vec::new() };
     w.retain(|w| matches!(w, Warning::RapidInStock { .. } | Warning::ShankHit { .. }));
     leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
@@ -112,13 +112,35 @@ fn without_a_solid_the_outline_bounds_the_block() {
     let named = |toward: f64| {
         let path = Toolpath::new(vec![go(MoveKind::Rapid, (-20.0, -60.0, 10.0), (20.0, -60.0, 10.0), lean(toward))]);
         let cx = VerifyContext { region: &outline, tool: &t, mode: Mode::Boundary, stock_top_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
-        let stock = StandingStock { solid: None, outline: Some(&outline), prior: None };
+        let stock = StandingStock { solid: None, outline: Some(&outline), facets: None, prior: None };
         let mut w = Vec::new();
         leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
         w
     };
     assert_eq!(named(45.0), hit(0), "leaning over the block");
     assert_eq!(named(-45.0), vec![], "leaning away from it");
+}
+
+/// #9350: an outline from slices can end inside the metal. Without a solid the
+/// shadow of the facets is stock too. This outline ends 30 mm inside the block.
+#[test]
+fn metal_past_the_outline_is_read_from_the_facets() {
+    let (solid, _) = block();
+    let corner = |x: f64, y: f64| Point2::new(x, y);
+    let ring = Loop::new(vec![corner(-50.0, -20.0), corner(50.0, -20.0), corner(50.0, 50.0), corner(-50.0, 50.0)]).expect("loop");
+    let short = Region::new(vec![ring]).expect("region");
+    let t = tool(50.0);
+    let named = |y: f64, facets: Option<&[Triangle]>| {
+        let path = Toolpath::new(vec![go(MoveKind::Rapid, (-20.0, y, 10.0), (20.0, y, 10.0), lean(45.0))]);
+        let cx = VerifyContext { region: &short, tool: &t, mode: Mode::Boundary, stock_top_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
+        let stock = StandingStock { solid: None, outline: Some(&short), facets, prior: None };
+        let mut w = Vec::new();
+        leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
+        w
+    };
+    assert_eq!(named(-75.0, Some(&solid.facets)), hit(0), "the holder is in the block");
+    assert_eq!(named(-75.0, None), vec![], "the outline alone does not reach it");
+    assert_eq!(named(-105.0, Some(&solid.facets)), vec![], "the holder stops short of the block");
 }
 
 #[test]
@@ -211,12 +233,15 @@ fn a_run_up_the_own_axis_into_a_wall_this_path_left_is_named() {
         moves.extend((0..30).rev().map(|k| go(MoveKind::Feed, up(f64::from(k + 1)), up(f64::from(k)), lean(60.0))));
         moves.push(go(MoveKind::Feed, up(0.0), (0.0, -20.0, 15.0), lean(60.0)));
         moves.push(lift((0.0, -20.0, 15.0), 60.0, 40.0));
-        (moves.len() - 1, judged(moves, &t, mode, None))
+        moves
     };
     for mode in [Mode::Boundary, Mode::Envelope] {
-        let (at, named) = run(44.0, mode);
-        assert_eq!(named, hit(at), "{mode:?}: 6.9 mm under the top of the wall");
-        assert_eq!(run(50.0, mode).1, vec![], "{mode:?}: no wall is left");
+        // This law alone: law (c) reads the holder of a leaning feed as the upright
+        // column round it (#9000), and that column meets the wall on the approach.
+        let to_the_wall = run(44.0, mode);
+        let last = to_the_wall.len() - 1;
+        assert_eq!(alone(to_the_wall, &t, mode, None), hit(last), "{mode:?}: 6.9 mm under the top of the wall");
+        assert_eq!(judged(run(50.0, mode), &t, mode, None), vec![], "{mode:?}: no wall is left");
     }
 }
 
@@ -227,7 +252,7 @@ fn a_run_up_the_own_axis_that_starts_in_stock_is_read_past_the_far_end() {
     let (solid, outline) = block();
     let t = tool(50.0);
     let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, mode: Mode::Boundary, stock_top_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
-    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), prior: None };
+    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
     let path = Toolpath::new(vec![lift((0.0, -30.0, 12.0), 60.0, 10.0)]);
     let mut w = Vec::new();
     leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
@@ -253,7 +278,7 @@ fn air_under_an_overhang_of_the_part_is_not_stock() {
     let path = Toolpath::new(vec![go(MoveKind::Rapid, (-5.0, 0.0, 2.0), (5.0, 0.0, 2.0), lean(45.0))]);
     let named = |model: Option<&[Triangle]>| {
         let cx = VerifyContext { stock: Some(&outline), region: &outline, model, tool: &slim, mode: Mode::Envelope, stock_top_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
-        let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), prior: None };
+        let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
         let mut w = Vec::new();
         leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
         w

@@ -9,7 +9,10 @@
 - The band is the exact capped cylinder (`tilt_band::line_meets`). It is read on
   a lattice, and the lowest point of its rim is read at its own place.
 - The stock that stands is the reading of law (d6) (#9001): what the program
-  ahead left, else the raw solid, less what this path cut before the rapid.
+  ahead left, else the raw solid, less what this path cut before the rapid. After
+  the merge of `main` this law also takes the later corrections of that reading:
+  the true circle of a round stock (#9258), the shadow of the facets beside the
+  outline (#9350), and a block that is declared over the grid of the setup (#9049).
 - Each leaning rapid is read, not the lateral ones alone. A rapid straight up its
   own axis goes back through the place where the stack stood, but the far end of
   the holder goes into new space. There the law reads that new space alone: each
@@ -43,7 +46,13 @@ path is read as a vertical disc about its tip, also where the feed leaned, as la
 (c) reads it. A sliver of stock thinner than half a cell (0.25 mm at most on raw
 stock) can pass between the points of the lattice. Raw stock under an overhang of the
 part is read as air, also where nothing cut it. Law (d) has the same limit
-(`rapids_posed`), so no law names a holder in that stock.
+(`rapids_posed`), so no law names a holder in that stock. A path that a pattern
+folder posts at more than one place is read at the first place only: the reading at
+each copy (#9212, #9281) skips a leaning rapid, as it did before this change.
+
+**Known limit on the safe side.** A stock that is carried from an earlier setup is
+read as the box round it where no grid of the program ahead is there. A leaning
+rapid through an empty corner of that box is refused.
 
 **Measured.** A Multi-Axis Contour from an edge to the opposite one was refused
 before this change, with a clear link too: law (c3) reads the whole turn of the
