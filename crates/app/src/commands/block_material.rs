@@ -93,7 +93,8 @@ fn share(feed: f64, slower: f64) -> f64 {
 }
 
 /// The feeds (mm/min) and the steps that `p` states, by name. A 0 ("Auto") states nothing. Not
-/// here: a turned thread feeds by its lead, and a probe cuts nothing.
+/// here: a turned thread feeds by its lead, and a probe, a torch, a jet, a wire and an electrode
+/// turn no cutter.
 fn numbers(p: &mut OpParams) -> Vec<(&'static str, &mut f64)> {
     let mut out: Vec<(&'static str, &mut f64)> = Vec::new();
     match p {
@@ -157,7 +158,17 @@ fn numbers(p: &mut OpParams) -> Vec<(&'static str, &mut f64)> {
         | OpParams::FormTurning { feed, plunge_feed, .. }
         | OpParams::BoringTurning { feed, plunge_feed, .. }
         | OpParams::Thread { feed, plunge_feed, .. } => out.extend([("feed", feed), ("plunge feed", plunge_feed)]),
-        _ => {}
+        OpParams::SlotUndercut(op) => out.extend([("feed", &mut op.feed), ("plunge feed", &mut op.plunge_feed)]),
+        // No other arm: a new kind does not compile until it states its feeds here.
+        OpParams::Threading { .. }
+        | OpParams::Probe { .. }
+        | OpParams::PlasmaProfile(_)
+        | OpParams::WaterjetProfile(_)
+        | OpParams::LaserProfile(_)
+        | OpParams::CenterPunch(_)
+        | OpParams::WireContour(_)
+        | OpParams::SinkerBurn(_)
+        | OpParams::SinkerSideBurn(_) => {}
     }
     out
 }

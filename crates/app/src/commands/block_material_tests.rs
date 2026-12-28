@@ -25,7 +25,7 @@ fn written(p: &OpParams) -> Vec<(String, f64)> {
 fn each_feed_of_each_kind_goes_down_with_the_speed() {
     let tool = crate::tools::catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").map(|(_, t)| t).expect("tool");
     let at = |rpm| Stood { material: None, rpm };
-    let mut checked = 0;
+    let (mut checked, mut none) = (0, Vec::new());
     for (i, kind) in KindInfo::ALL.iter().enumerate() {
         let mut p = seed_params(i);
         if let OpParams::Contour { finish_feed, .. } = &mut p {
@@ -37,10 +37,9 @@ fn each_feed_of_each_kind_goes_down_with_the_speed() {
         if let Some(links) = p.links_mut() {
             (links.approach.ramp_feed, links.approach.plunge_feed) = (400.0, 200.0);
         }
-        // A turned thread feeds by its lead, and a probe cuts nothing.
-        // The feed of a torch, a jet or a wire goes with no spindle speed.
-        let spins = !["Plasma", "Waterjet", "Laser", "Wire", "Agie", "Sinker"].iter().any(|word| kind.label.contains(word));
-        if !spins || matches!(p, OpParams::Threading { .. } | OpParams::Probe { .. }) {
+        // The kinds that state no feed that goes with a speed, by the list of `numbers`.
+        if numbers(&mut p).is_empty() {
+            none.push(kind.label);
             continue;
         }
         let half = lower(&p, &p, &tool, (at(4000.0), at(2000.0)), None).unwrap_or_else(|| p.clone());
@@ -50,7 +49,7 @@ fn each_feed_of_each_kind_goes_down_with_the_speed() {
         }
         assert_eq!(lower(&p, &p, &tool, (at(2000.0), at(4000.0)), None), None, "{}: nothing goes up", kind.label);
     }
-    assert!(checked > 80, "{checked}");
+    assert!(checked > 80 && none.len() == 9, "{checked} {none:?}");
 }
 
 #[test]
