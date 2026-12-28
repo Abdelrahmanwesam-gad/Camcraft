@@ -114,37 +114,35 @@ fn between(world: &World, from: &str, name: &str) -> Option<Vec<String>> {
 }
 
 /// The setup whose stock the block is that the program works on in `name` (#9632): the
-/// simulation's own way, from cut to cut, up to `name`. A carry keeps the block and a new
+/// simulation's own way, from cut to cut, back from `name`. A carry keeps the block and a new
 /// block is another one. A clip keeps the piece, and the word of its stock counts where the
-/// setup starts from that stock.
+/// setup starts from that stock. On each way to the first cut the block is the one that its
+/// carry starts on.
 pub(crate) fn block_setup(world: &World, name: &str) -> String {
-    let own = |s: &str| setup_stock::effective(world, s) != Some(StockSource::FromPrevious);
-    if setup_stock::stored(world, name) == Some(StockSource::Own) || setup_stock::previous(world, name).is_none() {
-        return name.to_owned();
-    }
-    let mut steps = cutting_before(world, name);
-    steps.push(name.to_owned());
-    let (mut at, mut on): (Option<String>, String) = (None, name.to_owned());
-    for to in steps {
-        for s in route(world, at.as_deref(), Some(&to)).into_iter().flatten() {
-            match &at {
-                None => on = crate::setup_stock_copy::stands_on(world, &s),
-                Some(from) => match kind(world, from, &s) {
-                    Kind::NewBlock => on.clone_from(&s),
-                    Kind::Clip if own(&s) => on.clone_from(&s),
-                    Kind::Clip | Kind::Carry => {}
-                },
-            }
-            at = Some(s);
-        }
-    }
-    on
-}
-
-/// The setups before `name` in which the program cuts, in its order.
-fn cutting_before(world: &World, name: &str) -> Vec<String> {
     let mut before = crate::setup::names(world);
     before.truncate(before.iter().position(|n| n == name).unwrap_or(0));
+    if before.is_empty() || setup_stock::stored(world, name) == Some(StockSource::Own) {
+        return name.to_owned();
+    }
+    let mut to = name.to_owned();
+    for from in cut_in(world, before).into_iter().rev() {
+        let mut way: Vec<String> = route(world, Some(&from), Some(&to)).into_iter().flatten().collect();
+        way.insert(0, from);
+        let states = |step: &[String]| match kind(world, &step[0], &step[1]) {
+            Kind::NewBlock => true,
+            Kind::Clip => setup_stock::effective(world, &step[1]) == Some(StockSource::Own),
+            Kind::Carry => false,
+        };
+        if let Some(step) = way.windows(2).rev().find(|step| states(step)) {
+            return step[1].clone();
+        }
+        to = way.swap_remove(0);
+    }
+    crate::setup_stock_copy::stands_on(world, &to)
+}
+
+/// The ones of `setups`, the first setups of the document, in which the program cuts.
+fn cut_in(world: &World, mut setups: Vec<String>) -> Vec<String> {
     let mut tools = HashMap::new();
     world.each_entity::<(&Name, &ToolDef)>(|_, (n, t)| {
         tools.insert(n.0.clone(), t.tool.kind);
@@ -152,13 +150,13 @@ fn cutting_before(world: &World, name: &str) -> Vec<String> {
     let mut cut: HashSet<String> = HashSet::new();
     world.each_entity::<&Operation>(|_, op| {
         // No setup is the first one.
-        let Some(at) = op.setup.as_ref().or(before.first()).filter(|_| !op.suppressed) else { return };
+        let Some(at) = op.setup.as_ref().or(setups.first()).filter(|_| !op.suppressed) else { return };
         if !cut.contains(at) && super::cut_by(op, tools.get(&op.tool).copied()) == super::Cut::Counted {
             cut.insert(at.clone());
         }
     });
-    before.retain(|n| cut.contains(n));
-    before
+    setups.retain(|n| cut.contains(n));
+    setups
 }
 
 #[cfg(test)]
