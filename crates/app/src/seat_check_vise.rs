@@ -216,11 +216,10 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
         // The flanks slope away from a lip: that can be its grip, or a floor.
         let thin = on_an_edge(s, &plan, (to, to + reach), wide, on).map(|what| if lip { format!("{what}. {DOVETAIL}") } else { what });
         let mut found: Vec<Finding> = thin.and_then(|what| super::unless_seen(s.unchecked(&v.name, what), s.word.as_ref(), v)).into_iter().collect();
-        // #8587: the length of the stock that is still between the jaws.
-        if let Some((x, y)) = s.held.section((to, to + reach)).ok().flatten() {
-            let corners = [(x.0, y.0), (x.0, y.1), (x.1, y.0), (x.1, y.1)].map(|(cx, cy)| plan.local(cx, cy).0);
-            let (lo, hi) = corners.into_iter().fold((f64::INFINITY, f64::NEG_INFINITY), |o, w| (o.0.min(w), o.1.max(w)));
-            found.extend(super::grip_small(s, &v.name, hi.min(wide.1) - lo.max(wide.0), "between its jaws"));
+        // #8587: the length of the stock that is still between the jaws, read from
+        // the stock's own faces within the jaws' band (#9489 review, Class A).
+        if let Some((lo, hi)) = super::grip::jaw_span(s, &plan, (to, to + reach), jaws) {
+            found.extend(super::grip::small(s, &v.name, hi.min(wide.1) - lo.max(wide.0), "between its jaws"));
         }
         return seen(found, false);
     }

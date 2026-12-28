@@ -205,10 +205,10 @@ pub(super) fn chuck(s: &Scene, c: &Steel, a: &Accessory) -> Vec<Finding> {
         }
     }
     if what.is_empty() {
-        // #8587: a grip that is still in the stock but very small says its length.
-        if let Some(deep) = chuck::hold_length(a) {
-            let left = (s.all.max.z.min(low + deep) - s.all.min.z.max(low)).max(0.0);
-            out.extend(super::grip_small(s, &c.name, left, "in its jaws"));
+        // #8587: a grip that is still in the stock but very small says its length,
+        // read from the stock's own heights at the jaws (#9489 review, Class A).
+        if let Some(left) = super::grip::chuck_span(s, a, &c.at, low) {
+            out.extend(super::grip::small(s, &c.name, left, "in its jaws"));
         }
         return out;
     }
@@ -226,7 +226,17 @@ pub(super) fn chuck(s: &Scene, c: &Steel, a: &Accessory) -> Vec<Finding> {
         let measured: Vec<f64> = std::iter::once(up).chain(gap).chain([grip_of(a), chuck::seat_over_frame(a)]).collect();
         f.hang = Some(s.hang(measured, &[c]));
     }
-    out.extend(s.unless_said(f, c));
+    let said = s.unless_said(f, c);
+    let quiet = said.is_none();
+    out.extend(said);
+    // #8587: a small grip is said even where the user's word holds the post back
+    // (#9489 review, SHOULD-FIX 3): the jaws still touch the stock.
+    if quiet && holds_it() {
+        let now = c.at.pos.z + chuck::seat_over_frame(a);
+        if let Some(left) = super::grip::chuck_span(s, a, &c.at, now) {
+            out.extend(super::grip::small(s, &c.name, left, "in its jaws"));
+        }
+    }
     out
 }
 

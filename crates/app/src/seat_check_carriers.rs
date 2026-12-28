@@ -242,9 +242,10 @@ pub(super) fn judge(s: &Scene, holders: &[&Steel], said: &[String]) -> Vec<Findi
             f.steps.push(Step::Move(t.name.clone(), to));
             f
         });
-        // #8587: a top that carries the part on a small overlap says its length.
-        let small = c.tops.iter().filter(|(_, gap)| (*gap).abs() <= s.held.tol)
-            .filter_map(|(t, _)| top_of(t).and_then(|top| super::grip_small(s, &t.name, on_its_top(s, &top), "on it")));
+        // #8587: a top that carries the part on a small overlap says its length; a
+        // holder carries the part first, so the overlap says nothing then (#9489).
+        let small = holders.is_empty().then(|| c.tops.iter().filter(|(_, gap)| (*gap).abs() <= s.held.tol)
+            .filter_map(|(t, _)| top_of(t).and_then(|top| super::grip::small(s, &t.name, on_its_top(s, &top), "on it")))).into_iter().flatten();
         let line = small.chain(sunk).chain(on_a_line(s, &c, holders)).collect::<Vec<_>>();
         if low.is_empty() {
             return line;
@@ -347,14 +348,11 @@ fn lower(s: &Scene, t: &Steel, what: String) -> Finding {
     f
 }
 
-/// How much of the piece still lies on `top`, mm: the largest overlap of one of its feet.
+/// How much of the piece still lies on `top`, mm: the largest overlap of one of
+/// its feet, read from the stock's own faces in the band of the contact (#9489
+/// review, Class A).
 fn on_its_top(s: &Scene, top: &Top) -> f64 {
-    let (mut ax, mut bx, mut ay, mut by) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
-    for (x, y) in [(s.all.min.x, s.all.min.y), (s.all.min.x, s.all.max.y), (s.all.max.x, s.all.min.y), (s.all.max.x, s.all.max.y)] {
-        let (u, v) = top.plan.local(x, y);
-        (ax, bx, ay, by) = (ax.min(u), bx.max(u), ay.min(v), by.max(v));
-    }
-    top.feet.iter().map(|f| (bx.min(f.0.1) - ax.max(f.0.0)).min(by.min(f.1.1) - ay.max(f.1.0))).fold(0.0, f64::max)
+    super::grip::on_feet(s, &top.plan, top.z, &top.feet)
 }
 
 /// Is `a` between the jaws of the vise `b`, inside its box?

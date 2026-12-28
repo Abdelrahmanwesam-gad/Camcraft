@@ -7,9 +7,22 @@
   It does not hold the post. The three probes of the issue (0.5 mm in the jaws
   of a chuck, 0.05 mm between the jaws of a vise, 0.8 mm of a block under the
   stock) each get their word, and each was proven silent before the fix.
+- Every length is measured from the stock's own geometry in the fixture's own
+  frame and its contact Z band, never from world AABB corners or whole-stock
+  bounds (#9489 review, Class A). The law is in `crates/app/src/seat_check_grip.rs`:
+  a vise reads the stock faces within the jaws' band; a chuck reads the stock
+  heights per jaw in a strip at the wall of the bore, and takes the smallest
+  per-jaw grip; a top reads the largest single-foot overlap.
 - The limit is an absolute 1.0 mm, the same for all fixtures. The lower bound
-  is one film (`TOL`, 0.02 mm): a rest that is at or below one film reads as
-  no stock at all, and the existing refusals and holds already speak for it.
+  is any positive length that reaches the warning, and no positive grip
+  length falls into a silent dead band (#9489 review, Class B). At a chuck a
+  rest below one film is not read at all: the film law of the section
+  (`held_stock` shrinks its Z band by one TOL per side) lets the sliver drop
+  out, and the document then refuses it visibly ("no stock stands in its
+  jaws"), so the warning never meets a silent case. At a carrier the older
+  touch law of the footprints (`held_stock::overlap` takes one TOL or less of
+  overlap as a touch, not a support) says whether an overlap stands at all;
+  every overlap that stands as a support says its length up to 1.0 mm.
 - **Named limit.** In a **cut** stock world the body is the discretized grid,
   and the grid drops a sliver below one cell: a sub-cell rest between vise
   jaws is not seen, and the vise judge refuses by "holds nothing" instead of
@@ -21,7 +34,15 @@
   warning is for a grip the document does not otherwise speak about.
 - The carriers check says the length of the largest foot overlap that still
   lies on the piece, per top, only for tops that carry it (a gap within one
-  film). A tilted or lower top keeps its own line: one word, one cause.
+  film) and only where no holder exists: a holder carries the piece first, so
+  the overlap says nothing then (#9489 review, SHOULD-FIX 2). A foot that
+  lies wholly within the stock across reports the overlap along; a stock that
+  lies wholly within a foot along reports the overlap across; else the
+  smaller of the two (#9489 review, SHOULD-FIX 1). A tilted or lower top keeps
+  its own line: one word, one cause.
+- A small grip is said even where the user's word holds the post back
+  (#9489 review, SHOULD-FIX 3): the jaws still touch the stock, so the chuck
+  says its length at the tail of its own findings, after the word.
 - The own-stock pass of `seat_check` keeps only exact unchecked words
   (`seat_check_own.rs`): the small-grip warning joins the two kinds already on
   its list. It names a measured length and holds nothing, so it is said at a
@@ -34,6 +55,7 @@ speak over the 1.5 mm stop case above. `Level::Hold`: the issue asks for a
 warning, not a refusal, and a hold would change the post result of setups
 that run today.
 
-**Cost to change later.** Small: `SMALL_GRIP` and `grip_small` are in
-`crates/app/src/seat_check.rs`; the three call sites are one line each
-(`seat_check_other.rs`, `seat_check_vise.rs`, `seat_check_carriers.rs`).
+**Cost to change later.** Small: `SMALL_GRIP`, the `small` warning and the
+three measurement laws are in `crates/app/src/seat_check_grip.rs`; the call
+sites are one line each (`seat_check_other.rs` twice, `seat_check_vise.rs`,
+`seat_check_carriers.rs`).
