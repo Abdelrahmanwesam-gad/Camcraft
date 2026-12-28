@@ -157,3 +157,23 @@ fn a_second_round_bar_is_read_at_its_true_round() {
         assert!(!copy_3 || posted.is_err(), "{setup}");
     }
 }
+
+/// The mesh of the block that stands is lost. Its height is then not known, so Generate gives the reason, and the old path does not post.
+#[test]
+fn a_standing_block_that_cannot_be_read_is_refused_by_name() {
+    for copy_3 in [true, false] {
+        let mut d = doc([100.0, 40.0, 20.0], Own::Box, copy_3);
+        drill_in_setup3(&mut d, 20.0, 35.0);
+        posts("before", &d, "Drill1");
+        let stock = camcraft_app::setup::stock_entity(&d.world, Some("Setup1")).expect("the stock of Setup1");
+        model::set_facets(&d.world, &stock, Vec::new().into());
+        let said = GenerateOperation::new(&d.world, "Drill1").map(|_| ()).map_err(|e| format!("{e:?}"));
+        if copy_3 {
+            let why = said.expect_err("no height");
+            assert!(why.contains("the stock of an earlier setup in the same hold cannot be read"), "{why}");
+            assert!(verdict(&d, "Drill1").1.is_err());
+        } else {
+            said.expect("no block of another folder");
+        }
+    }
+}

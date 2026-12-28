@@ -216,10 +216,10 @@ fn a_path_from_before_thin_stock_was_read_is_out_of_date() {
     h.execute(&w, GenerateOperation::new(&w, "In").expect("path"));
     let (own, others) = (crate::rest::places(&w, "In"), crate::rest::places_of_others(&w, "Out", None).expect("places"));
     assert_eq!(others.len(), 1, "copy 2 of the folder");
-    // #9377 changed the word beside a block of another folder, and wrote behind each place if its block is uncut.
+    // #9377 changed the word beside a block of another folder, and wrote the proof behind each place.
     let words: [(_, &[u8], &[u8], _, &[u8]); 2] = [
         ("In", b"each-rapid-at-each-copy-9281", b"each-rapid-at-each-copy-9281", own, &[]),
-        ("Out", b"blocks-of-other-folders-9280", b"blocks-of-other-folders-9377", others, &[1]),
+        ("Out", b"blocks-of-other-folders-9280", b"blocks-of-other-folders-9377", others, &[crate::rest::Proof::Uncut as u8]),
     ];
     for (name, before, word, read, proof) in words {
         let by_hand = |salts: &[&[u8]], proof: &[u8]| {
@@ -232,7 +232,7 @@ fn a_path_from_before_thin_stock_was_read_is_out_of_date() {
         };
         let mut now = std::hash::DefaultHasher::new();
         let copies = write_copies(&w, name, None, &crate::rest::places(&w, name), &mut now);
-        write_shown(&w, name, None, (&face(11.0, None), &crate::rest::blocks_of_others_at(&w, name, None)), copies, &mut now);
+        write_shown(&w, name, None, (&face(11.0, None), &shown(&w, name, None)), copies, &mut now);
         assert_ne!(now.finish(), by_hand(&[before], &[]), "{name}: as before");
         assert_ne!(now.finish(), by_hand(&[before, b"thin-stock-at-a-copy-9331"], &[]), "{name}: as on main");
         assert_eq!(now.finish(), by_hand(&[word, b"thin-stock-at-a-copy-9331"], proof), "{name}: nothing else moved");

@@ -17,7 +17,7 @@ pub(super) fn merged(world: &World, op_name: &str, op: &Operation, path: &Toolpa
     let mut first = crate::rest::as_alone(read);
     let setup = op.setup.as_deref();
     // Blocks that cannot be read are no proof that there is none.
-    if !crate::rest::same_as_alone(world, op_name, setup) || crate::rest::places_of_others(world, op_name, setup) != Ok(Vec::new()) {
+    if !crate::rest::same_as_alone(world, op_name, setup) || crate::rest::blocks_of_others_at(world, op_name, setup) != Ok(Vec::new()) {
         let more = read();
         let new: Vec<Warning> = more.warnings.into_iter().filter(|w| !first.warnings.contains(w)).collect();
         first.warnings.extend(new);

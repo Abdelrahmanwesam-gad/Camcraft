@@ -106,3 +106,36 @@ fn an_operation_of_the_second_setup_reads_the_block_of_the_third() {
     ["Slot", "Drill1", "Later"].into_iter().for_each(|op| d.generate(op));
     held("the block of Setup3", &d, "Drill1", top + 40.002);
 }
+
+/// Setup1 can have cut the part, and Setup2 has its own stock in the same hold. Copy 2 is a part of the uncut block, and also of the box
+/// that Setup2 declares. That says nothing of the part that is left, so the block of copy 2 counts. With no cut in Setup1 the blocks are
+/// uncut, and copy 2 is on the first one.
+#[test]
+fn a_cut_before_an_own_stock_in_the_same_hold_leaves_no_proof_of_one_plate() {
+    for (cut, wide, want) in [(false, 40.0, None), (true, 40.0, Some(40.001)), (true, 19.0, Some(40.001))] {
+        let what = format!("a cut in Setup1: {cut}, own stock {wide} wide");
+        let mut d = Doc::new(30.0, None);
+        if cut {
+            d.activate("Setup1");
+            d.add("Trim", "Mill", SrcRef::Stock, super::super::super::super::super::super::declared_over_9073::channel());
+        }
+        if effective(&d.world, "Setup2") != Some(StockSource::Own) {
+            let w = &d.world;
+            d.history.execute(w, SetSetupStockSource::new(w, "Setup2", StockSource::Own).expect("own stock"));
+        }
+        d.activate("Setup2");
+        d.declare(StockShape::Box { dx: 100.0, dy: wide, dz: 30.0 });
+        tilted_disc(&mut d, 30.0);
+        slot_later(&mut d, "Setup2", StockSource::Own, 0.0, [0.0, -1.0, 0.0]);
+        d.generate("Disc");
+        assert_eq!(verdict(&d, "Disc").0, None, "{what}: one copy");
+        switch_of(&mut d, "Later", 2, true);
+        let read = |z: Option<f64>| z.map(|z| (z * 1e3).round() / 1e3);
+        assert_eq!(read(live(&d, "Disc")), want, "{what}: the old path");
+        ["Disc", "Later"].into_iter().for_each(|op| d.generate(op));
+        match want {
+            Some(top) => held(&what, &d, "Disc", top),
+            None => assert_eq!(verdict(&d, "Disc").0, None, "{what}"),
+        }
+    }
+}

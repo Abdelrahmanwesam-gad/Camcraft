@@ -22,7 +22,7 @@
 
 **Limits:**
 
-- A block that only a setup before a new own stock in the same hold shows has no proof that it is uncut. It counts, unless the parts are proved to be one.
+- After an operation in an earlier setup, a setup with its own stock in the same hold does not say what was cut. No place has a proof there, so each copy of another folder counts as a block, also one on the box that the setup declares. A clear start can be refused there. Such a place on the declared box is in no stamp: the post reads it live.
 - After an earlier setup, a copy that is higher along the tool has no proof that it is on the first block. It counts as a block, so a clear start can be refused there.
 - What was cut from such a block counts as standing.
 - An own stock that is declared larger than the block that stands makes each block of another folder as large as that stock. A clear start can be refused there.

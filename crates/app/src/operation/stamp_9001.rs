@@ -92,8 +92,15 @@ fn write_copies(world: &World, op_name: &str, setup: Option<&str>, places: &[[f6
     copies
 }
 
-/// What `rest::blocks_of_others_at` gives: each place, and whether its block is uncut; or why the program ahead is refused.
-type Shown = Result<Vec<([f64; 3], bool)>, String>;
+/// What `rest::blocks_of_others_at` gives: each place, and what proves that it is on the first part; or why the program ahead is refused.
+type Shown = Result<Vec<([f64; 3], crate::rest::Proof)>, String>;
+
+/// A place on the box of the setup's own is in no stamp (#9431): the first traverse reads it live.
+fn shown(world: &World, op_name: &str, setup: Option<&str>) -> Shown {
+    let mut others = crate::rest::blocks_of_others_at(world, op_name, setup)?;
+    others.retain(|(_, proof)| *proof != crate::rest::Proof::OwnBox);
+    Ok(others)
+}
 
 /// #9280: the blocks that only another folder shows. An operation in no folder is read beside them too, so it takes the program
 /// ahead into its stamp as a member does (`copies`: [`write_copies`] did it). #9377: the first traverse of each milling kind goes over
@@ -104,9 +111,9 @@ fn write_shown(world: &World, op_name: &str, setup: Option<&str>, (params, other
     }
     h.write(b"blocks-of-other-folders-9377");
     h.write(b"thin-stock-at-a-copy-9331"); // Thin stock of such a block is read too.
-    for (v, uncut) in others.iter().flatten() {
+    for (v, proof) in others.iter().flatten() {
         v.iter().for_each(|v| h.write_u64(v.to_bits()));
-        h.write_u8(u8::from(*uncut));
+        h.write_u8(*proof as u8);
     }
     if !copies {
         crate::rest::write_ahead(world, op_name, setup, h);
@@ -124,7 +131,7 @@ pub(in crate::operation) fn write(
 ) {
     let places = crate::rest::places(world, op_name);
     let copies = write_copies(world, op_name, setup, &places, h);
-    let others = crate::rest::blocks_of_others_at(world, op_name, setup);
+    let others = shown(world, op_name, setup);
     write_shown(world, op_name, setup, (params, &others), copies, h);
     // #9347: a feed straight down of a tool that does not cut at its centre. It is read at each copy, and beside a block of another folder.
     let beside = copies || others != Ok(Vec::new());

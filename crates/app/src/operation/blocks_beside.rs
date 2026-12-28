@@ -5,7 +5,8 @@
 //!
 //! - A place counts, unless it is proved to be on the part of the first place. No proof is no credit.
 //! - Where the blocks are uncut the proof is a point that is in the uncut stock and in its copy there: two blocks cannot be in one
-//!   place. After an earlier setup the parts can be narrower, so the proof is `OnePart::holds`.
+//!   place. After an earlier setup the parts can be narrower, so the proof is `OnePart::holds`. A setup with its own
+//!   stock in the same hold does not say what the setups before it cut, so there no place has a proof.
 //! - A setup in the same hold can declare a stock of another size than the block that stands (#9445). The block of another folder has
 //!   the size of the one that stands, and that one must agree with the proof ([`super::rapid_clip::ClippedBlocks`]).
 //!
@@ -15,7 +16,7 @@ use flecs_ecs::prelude::World;
 
 use crate::geometry::{Point3, Triangle};
 use crate::operation::SrcRef;
-use crate::rest::{OnePart, blocks_of_others_at};
+use crate::rest::{OnePart, Proof, blocks_of_others_at};
 
 /// The most facets, over all the places, that are read one by one. Over it each block is the box round it, and no place has a proof.
 const MOST_FACETS: usize = 400_000;
@@ -78,8 +79,12 @@ pub(super) fn points(world: &World, op_name: &str, setup: Option<&str>, carried:
     // Read only where a place needs it: it sweeps the program ahead.
     let mut part = None;
     let mut out = Vec::new();
-    for (v, uncut_there) in places {
-        let one_part = meets(v) && (uncut_there || part.get_or_insert_with(|| OnePart::of(world, op_name, setup)).holds(v, || true));
+    for (v, proof) in places {
+        let one_part = match proof {
+            Proof::OwnBox | Proof::None => false,
+            Proof::Part => meets(v) && part.get_or_insert_with(|| OnePart::of(world, op_name, setup)).holds(v, || true),
+            Proof::Uncut => meets(v),
+        };
         if !one_part {
             out.extend(block.iter().map(|p| Point3::new(p.x + v[0], p.y + v[1], p.z + v[2])));
         }
@@ -91,3 +96,7 @@ pub(super) fn points(world: &World, op_name: &str, setup: Option<&str>, carried:
 pub(super) fn top(points: &[Point3], frame: Option<&crate::cl::TiltedFrame>) -> f64 {
     points.iter().map(|&p| frame.map_or(p.z, |f| f.z_local(p))).fold(f64::NEG_INFINITY, f64::max)
 }
+
+#[cfg(test)]
+#[path = "blocks_beside_tests.rs"]
+mod tests;
