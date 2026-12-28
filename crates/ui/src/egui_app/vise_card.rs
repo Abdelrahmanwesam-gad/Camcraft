@@ -233,13 +233,11 @@ pub(super) fn grip_line(ui: &mut Ui, state: &State, setup: Option<&str>) {
     let Some(seat) = fact.sound() else { return };
     let u = state.units();
     let len = |v: f64| format!("{} {}", units::len(v, u, 3), u.suffix());
-    match fact.above.filter(|a| *a < -vise_facts::SAME) {
-        Some(below) => note(
-            ui,
-            format!("{GRIPS} {} of stock, but its top lies {} below the top of the jaws. Type a height above the jaws to raise it.", len(seat.grip), len(-below)),
-        ),
-        None => note(ui, format!("{GRIPS} {} of stock.", len(seat.grip))),
-    }
+    let line = match fact.above.filter(|a| *a < -vise_facts::SAME) {
+        Some(below) => format!("{GRIPS} {} of stock, but its top lies {} below the top of the jaws. Type a height above the jaws to raise it.", len(seat.grip), len(-below)),
+        None => format!("{GRIPS} {} of stock.", len(seat.grip)),
+    };
+    note(ui, line);
 }
 
 /// Queue the number that the page gave, once no pointer is pressed on the page: a
