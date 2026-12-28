@@ -265,3 +265,28 @@ fn an_imported_shape_supports_nothing() {
     j.h.execute(&j.w, UpdateModel::new(&j.w, &v, block()).expect("imported"));
     assert_eq!(feet(&j), 0);
 }
+
+/// The bars of the user are mounted on a plate and stand right; only the vise is 3 mm too
+/// high. "Put the part in the vise" moves the vise, and the bars keep their mount: they go
+/// with the plate as before.
+#[test]
+fn a_seat_keeps_the_mount_of_bars_that_stand_right() {
+    let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
+    let v = j.vise(&listed("125 mm").with_opening(60.0), VisePlacement::At(at(0.0, 30.0, -12.0)));
+    let bars = pair(&mut j, at(0.0, 0.0, -15.0), 54.0);
+    let plate = crate::plate::preset("400 x 300 mm").expect("listed").params();
+    let cmd = InsertPlate::new(&j.w, &plate, j.setup, PlatePlacement::At(at(-125.0, -125.0, -15.0))).expect("a plate");
+    let plate = cmd.name().to_owned();
+    j.h.execute(&j.w, cmd);
+    j.h.execute(&j.w, PlaceOnPlate::new(&j.w, &bars, &plate, MountAt::Hole("C3".into()), 0.0).expect("a mount"));
+    assert!(near(j.pos(&bars), [0.0, 0.0, -15.0]), "the input state: {:?}", j.pos(&bars));
+    let mount = def(&j, &bars).plate.mount;
+    assert!(mount.is_some());
+    let seat = SeatFixture::new(&j.w, &v).expect("seats");
+    assert_eq!(seat.moved(), std::slice::from_ref(&v));
+    j.h.execute(&j.w, seat);
+    assert!(near(j.pos(&v), [0.0, 30.0, -15.0]) && def(&j, &bars).plate.mount == mount, "{:?}", j.pos(&v));
+    let to = stands(&j, &plate);
+    j.place(&plate, shifted(to, [10.0, 0.0, 0.0]));
+    assert!(near(j.pos(&bars), [10.0, 0.0, -15.0]), "{:?}", j.pos(&bars));
+}

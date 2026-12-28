@@ -44,7 +44,7 @@ pub(super) struct Placed {
 
 impl Placed {
     fn same(&self, o: &Self) -> bool {
-        self.at == o.at && self.def.vise == o.def.vise && self.def.accessory == o.def.accessory && self.mesh[..] == o.mesh[..]
+        self.at == o.at && self.def.plate.mount == o.def.plate.mount && self.def.vise == o.def.vise && self.def.accessory == o.def.accessory && self.mesh[..] == o.mesh[..]
     }
 
     fn body(&self) -> Vec<Triangle> {

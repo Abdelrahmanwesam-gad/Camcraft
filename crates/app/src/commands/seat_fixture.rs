@@ -10,6 +10,7 @@
 use flecs_ecs::prelude::World;
 
 use super::rehearsal::Rehearsal;
+use super::vise_refit::settled;
 use crate::commands::{BatchCommand, Command, CommandError, MoveFixture, RefitModVise, SetAccessory, SetVise};
 use crate::schema::FixtureDef;
 use crate::seat_check::{self, Finding, Level, Step};
@@ -98,7 +99,11 @@ fn run(r: &mut Rehearsal, step: &Step) -> Result<(), CommandError> {
         }
         Step::Move(n, at) => {
             r.keeps_its_shape(n)?;
-            r.run(MoveFixture::locating(r.world(), n, *at)?);
+            // What stands there already is not moved: it keeps its mount on a plate.
+            let was = crate::model::find_by_name(r.world(), n).and_then(|e| crate::model::transform_of(r.world(), &e));
+            if was.is_none_or(|was| settled(*at, was) != was) {
+                r.run(MoveFixture::locating(r.world(), n, *at)?);
+            }
         }
         Step::Refit(n) => r.run(RefitModVise::to_partner(r.world(), n)?),
     }

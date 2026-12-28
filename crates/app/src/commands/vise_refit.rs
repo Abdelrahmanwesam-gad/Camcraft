@@ -318,7 +318,8 @@ fn plain(e: &CommandError) -> String {
 
 /// Less than this is the rounding of a sum, mm.
 const DUST: f64 = 1e-9;
-fn settled(to: Location, was: Location) -> Location {
+/// `to`, or `was` when only the rounding of a sum is between them.
+pub(super) fn settled(to: Location, was: Location) -> Location {
     let same = to.rot == was.rot && [to.pos.x - was.pos.x, to.pos.y - was.pos.y, to.pos.z - was.pos.z].iter().all(|d| d.abs() <= DUST);
     if same { was } else { to }
 }
