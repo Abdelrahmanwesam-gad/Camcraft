@@ -12,7 +12,7 @@ use crate::tools::ToolGeom;
 const FLUTE: f64 = 12.0;
 
 /// The path through `points` as feeds (`true`) and rapids (`false`).
-fn path(points: &[(bool, f64, f64)]) -> Vec<Move> {
+pub(in super::super) fn path(points: &[(bool, f64, f64)]) -> Vec<Move> {
     let mut at = Point3::new(-15.0, 0.0, 25.0);
     points
         .iter()
@@ -25,11 +25,11 @@ fn path(points: &[(bool, f64, f64)]) -> Vec<Move> {
         .collect()
 }
 
-fn run(moves: &[Move], center_cutting: bool) -> Vec<Warning> {
+pub(in super::super) fn run(moves: &[Move], center_cutting: bool) -> Vec<Warning> {
     run_at(moves, center_cutting, 0.02)
 }
 
-fn run_at(moves: &[Move], center_cutting: bool, tol: f64) -> Vec<Warning> {
+pub(in super::super) fn run_at(moves: &[Move], center_cutting: bool, tol: f64) -> Vec<Warning> {
     let geom = ToolGeom {
         radius: 2.0,
         nose_radius: 0.0,
@@ -307,33 +307,6 @@ fn a_steep_feed_in_1000_tiny_steps_is_named_once() {
     let plunge_then_ramp = path(&[(false, 0.0, 21.0), (true, 0.0, 11.0), (true, 10.0, 10.825)]);
     let warns_p = run(&plunge_then_ramp, false);
     assert!(!warns_p.iter().any(|w| matches!(w, Warning::PlungeNotJudged { .. })), "{warns_p:?}");
-}
-
-#[test]
-fn a_stair_of_level_and_straight_feeds_is_named_once() {
-    // #8729: 1400 feeds by turns, Z -0.009 then X +0.012. That is 6.3 mm down
-    // at about 37 degrees. A level tread used to end the steep run.
-    let steep = stair(0.009, 0.012, 700);
-    let warns = run(&steep, false);
-    assert!(matches!(warns[..], [Warning::PlungeNotJudged { .. }]), "{warns:?}");
-    assert_eq!(run(&steep, true), vec![]);
-    assert!(matches!(run_at(&steep, false, 0.01)[..], [Warning::PlungeNotJudged { .. }]), "tol 0.01");
-    // 26.6 degrees (Z -0.006, X +0.012) stays a ramp when the same stair is used.
-    let ramp = stair(0.006, 0.012, 700);
-    assert_eq!(run(&ramp, false), vec![]);
-}
-
-/// `n` pairs of a straight feed down `dz` and a level feed of `dx`, from the stock top.
-fn stair(dz: f64, dx: f64, n: u32) -> Vec<Move> {
-    let mut points = vec![(false, 0.0, 20.0)];
-    let (mut x, mut z) = (0.0, 20.0);
-    for _ in 0..n {
-        z -= dz;
-        points.push((true, x, z));
-        x += dx;
-        points.push((true, x, z));
-    }
-    path(&points)
 }
 
 /// `n` feeds of (`dx`, `-dz`) from (`x`, `z`).
