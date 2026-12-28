@@ -158,7 +158,6 @@ pub(super) fn page(ui: &mut Ui, state: &mut State, target: &UiTarget, pal: &Toke
                 state.setup_groups.set_open(group.id, !open);
             }
             let open = state.setup_groups.is_open(group.id);
-            says::draw(ui, state, &lines, |place| place == Place::Header || !open);
             if open {
                 ui.push_id(group.title, |ui| body(ui, state, ctx, group, lines));
                 ui.add_space(6.0);
@@ -192,6 +191,9 @@ fn body(ui: &mut Ui, state: &mut State, ctx: Option<&str>, group: &Group, lines:
 }
 
 fn rows(ui: &mut Ui, state: &mut State, ctx: Option<&str>, group: &Group, lines: Vec<says::Line>) {
+    // The reason of the mark stays in the group; under a closed header the mark and the
+    // row in Issues say it.
+    says::draw(ui, state, &lines, |place| place == Place::Header);
     (group.body)(ui, state, ctx);
     let Some(more) = group.more else { return };
     let open = state.setup_groups.more_open(group.id);
