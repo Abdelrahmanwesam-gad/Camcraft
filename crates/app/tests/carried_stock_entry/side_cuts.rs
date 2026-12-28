@@ -6,7 +6,8 @@
 //! or leaves a place lower, the plan is the one of before. Three programs
 //! that the post holds, found by the sixth check of this change, each read
 //! at the place where it cut more. And a fourth from that check: a pass
-//! start whose raised arm came down an unproved column by a rapid.
+//! start whose raised arm came down an unproved column by a rapid. A fifth
+//! posts: its cuts are read on the stock that the program ahead left.
 //!
 //! Provenance: our own outlines and settings. No vendor material.
 
@@ -207,7 +208,7 @@ fn lowest_link(made: &Made) -> f64 {
     made.moves.iter().filter(sideways).map(|m| m.from.z.min(m.to.z)).fold(f64::INFINITY, f64::min)
 }
 
-/// What each of the three programs keeps: the links of before, on the
+/// What each of the four programs keeps: the links of before, on the
 /// retract plane `retract`, and the hold of the post for its rapids in
 /// the stock.
 fn keeps_the_plan_of_before(made: &Made, retract: f64) {
@@ -314,9 +315,12 @@ fn a_helix_from_over_the_stock_drops_no_more_in_a_turn_than_the_helix_of_before(
 /// the arm from the retract plane, but it comes down by a rapid, under the
 /// top of the stock, in a column that the path has not opened for the full
 /// disc of the tool. The plan of before has a rapid at that place, so the
-/// comparison of the two plans does not see it: the link itself gives way
-/// to the link of before. Without that the program posted with the rapid;
-/// it is held, as before.
+/// comparison of the rapids of the two plans does not see it: the link
+/// itself gives way to the link of before. Without that the program posted
+/// with the rapid. Read with the corner of its bull-nose, the plan over the
+/// stock also cuts deeper sideways than the plan of before; read as a flat
+/// end it would not. The plan is the one of before, its links at Z 10.5,
+/// and the post holds it, as before.
 #[test]
 fn a_pass_start_with_a_rapid_down_an_unproved_column_keeps_the_link_of_before() {
     let case = Case {
@@ -336,5 +340,36 @@ fn a_pass_start_with_a_rapid_down_an_unproved_column_keeps_the_link_of_before() 
         cuts: (PocketStrategy::Zigzag, false, 0.301),
     };
     let made = run(&case);
-    assert!(made.held.iter().any(|w| w.contains("travels through stock")), "the post holds the rapid in the stock, as before: {:?}", made.held);
+    keeps_the_plan_of_before(&made, 10.5);
+    let under = |m: &&Move| m.kind == MoveKind::Rapid && (m.from.x != m.to.x || m.from.y != m.to.y) && m.from.z.min(m.to.z) < 20.0;
+    let highest = made.moves.iter().filter(under).map(|m| m.from.z.min(m.to.z)).fold(f64::NEG_INFINITY, f64::max);
+    assert_eq!(highest, 10.5, "no link under the clearance plane is on the plane over the stock (Z 12.092)");
+}
+
+/// The stock that the two plans are read on is the block lowered by the
+/// program ahead. A 2D Pocket with a bull-nose under 2 mm of stock, faced
+/// to Z 11.105: read on the faced stock the plan over the stock cuts no
+/// more than the plan of before, and the program posts. Read on the uncut
+/// block it would be given up, and the program held for its rapids.
+#[test]
+fn the_cuts_of_the_two_plans_are_read_on_the_stock_that_the_program_ahead_left() {
+    let case = Case {
+        kind: OpType::Pocket,
+        stock: 12.0,
+        ahead: Ahead::Faced(11.105),
+        tool: ("EM-0600-4FL", 6.0),
+        corner: 1.5,
+        center_cutting: false,
+        outlines: &[&[(-5.111, -16.131), (16.911, 0.609), (10.042, 9.645), (1.09, 2.84), (-3.841, 9.326), (-16.911, -0.609)]],
+        heights: [20.0, 11.0, 10.0, 2.0],
+        stepdown: 1.5,
+        stepover: 1.28,
+        links: (Link::KeepDown, Link::Retract),
+        entry: (Entry3D::Plunge, None),
+        height: 2.0,
+        cuts: (PocketStrategy::Waterline, false, 0.319),
+    };
+    let made = run(&case);
+    assert!(lowest_link(&made) > case.stock, "the links are over the stock");
+    assert!(made.held.is_empty(), "the program posts: {:?}", made.held);
 }
