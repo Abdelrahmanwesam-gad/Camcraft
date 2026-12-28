@@ -27,6 +27,9 @@ pub struct PageEdit {
     pub coolant: Option<CoolantMode>,
     /// `Some(None)` takes the operation's own speed away.
     pub spindle_rpm: Option<Option<f64>>,
+    /// A place of the page did not lie on the part any more, and the stored ones
+    /// are back: the operation waits for a look at them.
+    pub lost: bool,
 }
 
 impl PageEdit {
@@ -89,13 +92,13 @@ impl EditOperationPage {
             }
             other => other?,
         };
-        let review = crate::commands::turn_places::Review::edit(world, name, &prev, &next);
+        let review = crate::commands::turn_places::Review::edit(world, name, &prev, &next, edit.lost);
         Ok(Self { name: name.to_owned(), prev, next, review })
     }
 
-    /// The new source does not have the holes of the list: the post waits.
+    /// The review note that this edit adds: the post waits.
     #[must_use]
-    pub fn asks_for_holes(&self) -> bool {
+    pub fn asks(&self) -> Option<&str> {
         self.review.asks()
     }
 

@@ -354,6 +354,6 @@ fn a_slot_keeps_its_typed_end_on_the_part() {
 }
 
 /// The XY of each move under the top of the plate.
-fn nc_points(nc: &str) -> Vec<XY> {
+pub(super) fn nc_points(nc: &str) -> Vec<XY> {
     blocks(nc).into_iter().filter(|(_, z, _)| *z < 4.999).map(|(at, ..)| at).collect()
 }

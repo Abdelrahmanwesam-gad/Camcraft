@@ -4,14 +4,15 @@
 //! Provenance: our own page law; the places are worked out by hand beside the
 //! program, in whole millimetres.
 
-use camcraft_app::commands::{AlignPartToSetup, Command, ImportDxf, ImportModel, MoveChainsToLayer, MoveModel, MoveSketch};
+use camcraft_app::commands::turn_places::DROPPED;
+use camcraft_app::commands::{AlignPartToSetup, Command, ImportDxf, ImportModel, MoveChainsToLayer, MoveModel, MoveSketch, UpdateModel};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, cube};
-use camcraft_app::operation::{FeatureSel, GeoSel, OpParams, OpType, SrcRef, Tilt};
+use camcraft_app::operation::{OpParams, OpType, SrcRef, Tilt};
 use camcraft_app::schema::Location;
 use camcraft_app::setup_turn::TurnPivot;
 
-use super::turn_doors::{ask, milled};
+use super::turn_doors::{ask, milled, nc_points};
 use super::{live, open};
 use crate::state::{CommandKind, State};
 
@@ -23,7 +24,7 @@ fn src(name: &str) -> SrcRef {
 }
 
 /// A slot from X5 to X20 on `source`; two plates and a profile at the origin.
-fn bench(source: &str) -> State {
+pub(super) fn bench(source: &str) -> State {
     let mut st = milled(OpType::Slot);
     st.execute_edit(ImportModel::from_mesh("B", Mesh::from_facets(cube(Point3::new(-30.0, -15.0, -5.0), Point3::new(30.0, 15.0, 2.0)).facets.to_vec())));
     st.execute_edit(ImportDxf::from_bytes(&st.world, Some("Setup1"), "P.dxf", DXF.as_bytes(), &Default::default()).unwrap());
@@ -40,12 +41,12 @@ fn bench(source: &str) -> State {
     st
 }
 
-fn put(params: &mut OpParams, to: [f64; 4]) {
+pub(super) fn put(params: &mut OpParams, to: [f64; 4]) {
     let OpParams::Slot { a, b, .. } = params else { panic!("a slot") };
     (*a, *b) = (Point2::new(to[0], to[1]), Point2::new(to[2], to[3]));
 }
 
-fn ends(params: &OpParams) -> [f64; 4] {
+pub(super) fn ends(params: &OpParams) -> [f64; 4] {
     let OpParams::Slot { a, b, .. } = params else { panic!("a slot") };
     [a.x, a.y, b.x, b.y]
 }
@@ -90,6 +91,7 @@ fn a_page_follows_the_source_that_it_shows() {
     place(&mut st, "B", (10.0, 0.0));
     st.sync_ops_ui();
     st.op_ui.set_src(&src("B"));
+    st.drain_actions();
     put(&mut st.op_ui.params, [5.0, 0.0, 15.0, 0.0]);
     st.pending.push_back(CommandKind::Undo);
     st.drain_actions();
@@ -155,50 +157,57 @@ fn a_layer_without_an_outline_changes_no_place() {
     near(ends(&st.op_ui.params), [5.0, 0.0, 25.0, 0.0], "page");
 }
 
-/// An outline that goes to another layer is another outline for the program: the
-/// places that were typed on it go back.
-#[test]
-fn another_outline_takes_the_pending_places_back() {
-    let mut st = bench("P");
-    put(&mut st.op_ui.params, [5.0, 0.0, 25.0, 0.0]);
-    let id = camcraft_app::sketch::find(&st.world, "P").unwrap().1.data.chains().closed[0].id;
-    let layer = MoveChainsToLayer::new(&st.world, "P", &[id], "marks").unwrap();
-    command(&mut st, layer);
-    assert!(st.status.contains("could not follow"), "{}", *st.status);
-    near(ends(&st.op_ui.params), [5.0, 0.0, 20.0, 0.0], "page");
+/// Another drawing in the place of a profile: two outlines, the lower one from
+/// X-30 to `right`, and the upper one from X-30 to `beside`.
+fn redraw(st: &mut State, right: i32, beside: i32) {
+    let square = |x: i32, y: i32| format!("0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n10\n-30\n20\n{}\n10\n{x}\n20\n{}\n10\n{x}\n20\n{}\n10\n-30\n20\n{}\n", y - 15, y - 15, y + 15, y + 15);
+    let dxf = format!("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}{}0\nENDSEC\n0\nEOF\n", square(right, 0), square(beside, 40));
+    let mut other = milled(OpType::Slot);
+    other.execute_edit(ImportDxf::from_bytes(&other.world, Some("Setup1"), "N.dxf", dxf.as_bytes(), &Default::default()).unwrap());
+    let data = camcraft_app::sketch::find(&other.world, "N").unwrap().1.data;
+    st.page_before_commands();
+    let (e, sketch) = camcraft_app::sketch::find(&st.world, "P").unwrap();
+    e.entity_view(&st.world).set(camcraft_app::schema::Sketch { data, ..sketch });
+    st.doc_version += 1;
+    st.page_to_the_part();
 }
 
-/// The Source is one outline of a profile that has two, beside a profile with the
-/// same layer. Only the outline that the Source reads counts.
+/// Only the outline that a place lies on counts, by its lines: not its layer, and
+/// not another outline of the same drawing.
 #[test]
-fn an_outline_that_the_source_does_not_read_changes_no_place() {
-    let square = |y: i32| format!("0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n10\n-30\n20\n{}\n10\n30\n20\n{}\n10\n30\n20\n{}\n10\n-30\n20\n{}\n", y - 15, y - 15, y + 15, y + 15);
-    let dxf = format!("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}{}0\nENDSEC\n0\nEOF\n", square(-20), square(20));
-    for by_layer in [false, true] {
-        let mut st = bench("P");
-        for name in ["Q", "R"] {
-            st.run(CommandKind::Select(None));
-            let c = ImportDxf::from_bytes(&st.world, Some("Setup1"), &format!("{name}.dxf"), dxf.as_bytes(), &Default::default()).unwrap();
-            st.execute_edit(c);
-        }
-        open(&mut st, "Cut");
-        let chains = |st: &State, name: &str| camcraft_app::sketch::find(&st.world, name).unwrap().1.data.chains().closed.iter().map(|c| c.id).collect::<Vec<_>>();
-        let (read, beside) = (chains(&st, "Q")[0], chains(&st, "Q")[1]);
-        let feature = if by_layer { FeatureSel::SketchLayer("0".into()) } else { FeatureSel::SketchChain(read) };
-        st.op_ui.set_src(&SrcRef::Selection(vec![GeoSel { entity: "Q".into(), feature }]));
-        put(&mut st.op_ui.params, [5.0, -20.0, 25.0, -20.0]);
-        st.page_to_the_part();
-        // By outline: the other one of the same profile. By layer: the same
-        // layer of the other profile.
-        let (name, id) = if by_layer { ("R", chains(&st, "R")[0]) } else { ("Q", beside) };
-        let other = MoveChainsToLayer::new(&st.world, name, &[id], "marks").unwrap();
-        command(&mut st, other);
-        assert!(!st.status.contains("could not follow"), "by layer {by_layer}: {}", *st.status);
-        near(ends(&st.op_ui.params), [5.0, -20.0, 25.0, -20.0], "page");
-        let own = MoveChainsToLayer::new(&st.world, "Q", &[read], "marks").unwrap();
-        command(&mut st, own);
-        assert!(st.status.contains("could not follow"), "by layer {by_layer}: {}", *st.status);
+fn an_outline_counts_by_its_lines_and_only_where_the_place_is() {
+    let mut st = bench("P");
+    redraw(&mut st, 30, 30);
+    st.sync_ops_ui();
+    put(&mut st.op_ui.params, [5.0, 0.0, 25.0, 0.0]);
+    let stays = |st: &State, what: &str| {
+        assert!(!st.status.contains("could not follow"), "{what}: {}", *st.status);
+        near(ends(&st.op_ui.params), [5.0, 0.0, 25.0, 0.0], what);
+    };
+    for n in [1, 0] {
+        let id = camcraft_app::sketch::find(&st.world, "P").unwrap().1.data.chains().closed[n].id;
+        let layer = MoveChainsToLayer::new(&st.world, "P", &[id], "marks").unwrap();
+        command(&mut st, layer);
+        stays(&st, "another layer");
     }
+    redraw(&mut st, 30, 50);
+    stays(&st, "another outline beside it");
+    // The outline of the slot is 5 mm shorter: the stored ends are back, and the
+    // post waits for a look at them.
+    redraw(&mut st, 25, 50);
+    assert!(st.status.contains("could not follow"), "{}", *st.status);
+    near(ends(&st.op_ui.params), [5.0, 0.0, 20.0, 0.0], "page");
+    assert!(st.has_page_edits(), "the loss is an edit, so no way out goes past it");
+    st.generate_operation("Cut");
+    st.settle();
+    let notes = |st: &State| camcraft_app::model::operation_meta_of(&st.world, &camcraft_app::model::find_by_name(&st.world, "Cut").unwrap()).needs_review;
+    assert_eq!(notes(&st), [DROPPED]);
+    assert!(camcraft_app::posting::post_setup_unwritten(&st.world).is_err());
+    // New ends are the answer.
+    put(&mut st.op_ui.params, [5.0, 0.0, 22.0, 0.0]);
+    st.apply_operation_params("Cut");
+    st.drain_actions();
+    assert!(notes(&st).is_empty() && !st.has_page_edits(), "{:?}", notes(&st));
 }
 
 /// The page says "1 edit" for one end, also after turns that leave a hair in the
@@ -240,11 +249,27 @@ fn moved(e: [f64; 4], (x, y): (f64, f64)) -> [f64; 4] {
     [e[0] + x, e[1] + y, e[2] + x, e[3] + y]
 }
 
-/// Random moves of the two plates and the profile, a source and ends that are
-/// chosen and not applied, Apply, undo and redo.
+/// The slot that is posted: the tool of 6 mm goes 2 mm beside the line between
+/// the two ends in the slot of 10 mm. Or nothing is posted.
+fn posts_or_waits(st: &mut State, e: [f64; 4], what: &str) -> bool {
+    st.generate_operation("Cut");
+    st.settle();
+    let posted = camcraft_app::posting::post_setup_unwritten(&st.world);
+    if let Ok(p) = &posted {
+        let at = nc_points(&p.program);
+        let reach = |f: fn(f64, f64) -> f64, i: usize| at.iter().map(|p| if i == 0 { p.0 } else { p.1 }).reduce(f).unwrap();
+        near([reach(f64::min, 0), reach(f64::min, 1), reach(f64::max, 0), reach(f64::max, 1)], [e[0].min(e[2]) - 2.0, e[1] - 2.0, e[0].max(e[2]) + 2.0, e[1] + 2.0], what);
+    }
+    posted.is_ok()
+}
+
+/// Random moves of the two plates and the profile, new versions of the plates,
+/// another layer for the outline, a source and ends that are chosen and not
+/// applied, Apply, undo and redo. What is posted is what the page showed.
 #[test]
 fn chains_of_sources_and_moves() {
-    let mut pending_moves = [0; 3];
+    let (mut pending_moves, mut programs) = ([0; 3], 0);
+    let mut layer = 0;
     for seed in 0..60_u32 {
         let mut x = 0x37a5_efe2 ^ seed.wrapping_mul(0x9e37_79b9);
         let mut roll = |n: usize| {
@@ -255,12 +280,13 @@ fn chains_of_sources_and_moves() {
         };
         let mut doc = Doc { at: [(0.0, 0.0); 3], src: roll(3), ends: [5.0, 0.0, 20.0, 0.0] };
         let mut st = bench(SOURCES[doc.src]);
-        let (mut page_src, mut page_ends): (Option<usize>, Option<[f64; 4]>) = (None, None);
+        // `owner`: the source on which the ends of the page were typed.
+        let (mut page_src, mut page_ends, mut owner): (Option<usize>, Option<[f64; 4]>, usize) = (None, None, doc.src);
         let (mut done, mut undone): (Vec<Doc>, Vec<Doc>) = (Vec::new(), Vec::new());
         let (mut applied, mut said) = (false, Vec::new());
         for step in 0..16 {
             let before = doc;
-            match roll(8) {
+            match roll(10) {
                 0..=2 => {
                     let (n, to) = (roll(3), (roll(9) as f64 - 4.0, roll(9) as f64 - 4.0));
                     if to == doc.at[n] {
@@ -288,6 +314,7 @@ fn chains_of_sources_and_moves() {
                     said.push(format!("ends {new:?}"));
                     put(&mut st.op_ui.params, new);
                     page_ends = Some(new);
+                    owner = page_src.unwrap_or(doc.src);
                 }
                 5 if page_src.is_some_and(|n| n != doc.src) || page_ends.is_some() => {
                     said.push("apply".into());
@@ -296,6 +323,28 @@ fn chains_of_sources_and_moves() {
                     doc.src = page_src.take().unwrap_or(doc.src);
                     doc.ends = page_ends.take().unwrap_or(doc.ends);
                     applied = true;
+                    done.push(before);
+                    undone.clear();
+                }
+                8 => {
+                    said.push("another layer".into());
+                    layer += 1;
+                    let id = camcraft_app::sketch::find(&st.world, "P").unwrap().1.data.chains().closed[0].id;
+                    let c = MoveChainsToLayer::new(&st.world, "P", &[id], &format!("L{layer}")).unwrap();
+                    command(&mut st, c);
+                    done.push(before);
+                    undone.clear();
+                }
+                // A pad far from the slot, of another height each time.
+                9 => {
+                    let n = roll(2);
+                    said.push(format!("new version of {}", SOURCES[n]));
+                    layer += 1;
+                    let pad = cube(Point3::new(-28.0, -13.0, -6.0 - f64::from(layer) * 0.01), Point3::new(-26.0, -11.0, -5.0));
+                    let plate = cube(Point3::new(-30.0, -15.0, -5.0), Point3::new(30.0, 15.0, 2.0));
+                    let mesh = Mesh::from_facets([plate.facets.to_vec(), pad.facets.to_vec()].concat());
+                    let c = UpdateModel::new(&st.world, SOURCES[n], mesh).unwrap();
+                    command(&mut st, c);
                     done.push(before);
                     undone.clear();
                 }
@@ -313,15 +362,15 @@ fn chains_of_sources_and_moves() {
                 }
                 _ => continue,
             }
-            // The page's own ends go with the source that the page showed.
-            let shown = page_src.unwrap_or(before.src);
+            // The page's own ends go with the source on which they were typed.
             if let Some(e) = &mut page_ends {
-                let by = (doc.at[shown].0 - before.at[shown].0, doc.at[shown].1 - before.at[shown].1);
+                let by = (doc.at[owner].0 - before.at[owner].0, doc.at[owner].1 - before.at[owner].1);
                 *e = moved(*e, by);
-                pending_moves[shown] += usize::from(by != (0.0, 0.0));
+                pending_moves[owner] += usize::from(by != (0.0, 0.0));
             }
             // What the document has now is no edit any more.
             page_src = page_src.filter(|n| *n != doc.src);
+            st.page_before_commands();
             st.sync_ops_ui();
             let what = format!("seed {seed}: {said:?}: {}", *st.status);
             assert_eq!(st.history.done_len(), done.len(), "{what}");
@@ -329,7 +378,13 @@ fn chains_of_sources_and_moves() {
             assert_eq!((stored.src, st.op_ui.src()), (src(SOURCES[doc.src]), src(SOURCES[page_src.unwrap_or(doc.src)])), "{what}");
             near(ends(&stored.params), doc.ends, &format!("stored, {what}"));
             near(ends(&st.op_ui.params), page_ends.unwrap_or(doc.ends), &format!("page, {what}"));
+            if said.last().is_some_and(|s| s == "apply") {
+                programs += usize::from(posts_or_waits(&mut st, doc.ends, &what));
+                st.run(CommandKind::Undo);
+                st.sync_ops_ui();
+                assert_eq!(st.history.done_len(), done.len(), "{what}");
+            }
         }
     }
-    assert!(pending_moves.iter().all(|n| *n > 5), "each source moves under pending ends: {pending_moves:?}");
+    assert!(pending_moves.iter().all(|n| *n > 5) && programs > 5, "each source moves under pending ends: {pending_moves:?}, {programs}");
 }

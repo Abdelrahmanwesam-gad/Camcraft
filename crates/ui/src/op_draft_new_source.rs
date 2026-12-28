@@ -196,18 +196,32 @@ struct End {
     said: bool,
 }
 
-const TURNS: [&str; 9] = ["none", "A before", "B before", "A between", "B between", "A after", "B after", "turn before", "turn between"];
+const TURNS: [&str; 12] = [
+    "none", "A before", "B before", "A between", "B between", "A after", "B after", "turn before", "turn between",
+    "undo of an earlier move of B between", "B and its undo between", "turn and its undo between",
+];
 
 /// Edit the page on plate A, take plate B as the Source, wait `n` frames, Apply
-/// and post; an agent moves a plate by 10 mm, or turns the part, at `turn`.
+/// and post; an agent moves a plate by 10 mm, or turns the part, at `turn`. An
+/// earlier move of plate B by 40 mm in Y can go back there too.
 fn case(kind: OpType, b: Mesh, pending: bool, turn: &str, n: usize) -> End {
     let mut st = job(kind, b);
+    if turn.starts_with("undo") {
+        assert!(agent(&mut st, "move_model", serde_json::json!({ "name": "B", "position": [0.0, 40.0, 0.0] })));
+        st.sync_ops_ui();
+    }
     let go = |st: &mut State| {
+        if turn.starts_with("undo") {
+            return st.run(CommandKind::Undo);
+        }
         let ok = match &turn[..1] {
             "t" => agent(st, "turn_part", serde_json::json!({ "setup": "Setup1", "deg": [0.0, 0.0, 180.0] })),
             body => agent(st, "move_model", serde_json::json!({ "name": body, "position": [10.0, 0.0, 0.0] })),
         };
         assert!(ok, "{turn}");
+        if turn.contains("its undo") {
+            assert!(agent(st, "undo", serde_json::json!({})));
+        }
     };
     if pending {
         edit(kind, &mut st.op_ui.params);
@@ -244,9 +258,8 @@ fn each_frame(kind: OpType, b: &dyn Fn() -> Mesh, pending: bool, turn: &str) -> 
 }
 
 /// Plate B lies 40 mm on in Y and has no hole where the list has one. The hole
-/// that the user took off (X-15 Y-3) never comes back, and nothing is posted. If
-/// plate B moves under the list, nothing says where a hole goes: the list is
-/// empty, and the line says so.
+/// that the user took off (X-15 Y-3) never comes back, and nothing is posted. The
+/// list is of plate A, so it goes along with plate A alone.
 #[test]
 fn a_list_that_is_not_on_the_new_source_waits() {
     let away = || plate(A, (0.0, 40.0));
@@ -254,15 +267,13 @@ fn a_list_that_is_not_on_the_new_source_waits() {
         let end = each_frame(OpType::Drill, &away, true, turn);
         // Plate A took the list along before the Source changed.
         let want = match turn {
-            "A before" => vec![(25.0, 3.0)],
-            "turn before" => vec![(-15.0, -3.0)],
-            "B between" | "turn between" => Vec::new(),
-            _ => vec![(15.0, 3.0)],
+            "A before" | "A between" => (25.0, 3.0),
+            "turn before" | "turn between" => (-15.0, -3.0),
+            _ => (15.0, 3.0),
         };
         assert!(end.program.starts_with("STOP"), "{turn}: {end:?}");
-        assert_eq!((end.waits, end.at.is_empty()), (!want.is_empty(), want.is_empty()), "{turn}: {end:?}");
-        assert_eq!(end.at, want, "{turn}");
-        assert!(end.said || end.at.is_empty() || turn.ends_with("after"), "{turn}: {end:?}");
+        assert_eq!(end.at, [want], "{turn}");
+        assert!(end.waits && (end.said || turn.ends_with("after")), "{turn}: {end:?}");
     }
     // The stored list of plate A is not on plate B either.
     let end = each_frame(OpType::Drill, &away, false, "none");
@@ -305,13 +316,13 @@ fn holes_that_are_picked_on_the_new_source_stay() {
     }
 }
 
-/// The ends of a slot are numbers that the user typed: they stay, and what the
-/// page shows is posted. The tool of 6 mm in the slot of 10 mm goes 2 mm beside
+/// The ends of a slot were typed on plate A: they go along with it, and not with
+/// plate B before Apply. What the page shows is posted. The tool of 6 mm in the slot of 10 mm goes 2 mm beside
 /// the line.
 #[test]
 fn the_ends_of_a_slot_stay_as_the_page_shows_them() {
     let away = || plate(A, (0.0, 40.0));
-    for (turn, x) in [("none", 0.0), ("A before", 10.0), ("B before", 0.0), ("A between", 0.0), ("B between", 10.0), ("A after", 0.0), ("B after", 10.0)] {
+    for (turn, x) in [("none", 0.0), ("A before", 10.0), ("B before", 0.0), ("A between", 10.0), ("B between", 0.0), ("undo of an earlier move of B between", 0.0), ("B and its undo between", 0.0), ("A after", 0.0), ("B after", 10.0)] {
         let end = each_frame(OpType::Slot, &away, true, turn);
         assert_eq!((end.at, end.waits), (vec![(x - 10.0, 6.0), (x + 20.0, 6.0)], false), "{turn}");
         assert_eq!(end.program, format!("POST [({:?}, 4.0)]", x - 10.0), "{turn}");

@@ -103,7 +103,7 @@ impl EditOperationLinks {
             }
             next.src = src;
         }
-        let review = crate::commands::turn_places::Review::edit(world, name, &prev, &next);
+        let review = crate::commands::turn_places::Review::edit(world, name, &prev, &next, false);
         Ok(EditOperationLinks { name: name.to_string(), prev, next, review })
     }
 }

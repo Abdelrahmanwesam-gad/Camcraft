@@ -331,6 +331,8 @@ mod reads;
 pub(super) mod new_source;
 #[path = "op_draft_new_source_doors.rs"]
 mod new_source_doors;
+#[path = "op_draft_new_version.rs"]
+mod new_version;
 #[path = "op_draft_turn_doors.rs"]
 pub(crate) mod turn_doors;
 #[path = "op_draft_turn_chains.rs"]

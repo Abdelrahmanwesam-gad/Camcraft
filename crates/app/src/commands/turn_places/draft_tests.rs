@@ -6,7 +6,7 @@
 use flecs_ecs::prelude::World;
 
 use super::super::carry_points;
-use super::{PagePlaces, take_places};
+use super::{PagePlaces, points, take_places};
 use crate::commands::{AlignPartToSetup, CreateSetup, History, ImportModel, MoveModel, SetStock};
 use crate::drilling::{CrossHole, Hole};
 use crate::geo2d::Point2;
@@ -46,6 +46,7 @@ fn every_place_that_a_turn_carries_is_a_place_of_the_page() {
             (Ok(()), false, false) if moved != p => {
                 take_places(&mut moved, &p);
                 assert_eq!(moved, p, "{kind:?}: a place that the page does not know");
+                assert!(points(&p).is_some_and(|at| !at.is_empty()), "{kind:?}: a new version of the part does not ask for its places");
             }
             // The refusal names the place; the page takes the stored one.
             (Err(_), true, false) => {
@@ -81,7 +82,7 @@ fn a_lost_wire_pair_or_tab_leaves_the_numbers_beside_it() {
     (tabs.width, tabs.cutoff_condition, tabs.at) = (Some(4.5), "cut-off 7".into(), vec![[3.0, 4.0]]);
     (four.tolerance, four.sync) = (0.02, vec![WireSyncPair { upper: Some([1.0, 2.0]), lower: Some([1.0, 2.0]) }]);
     h.execute(&world, MoveModel::new(&world, "a", shift(10.0)).expect("move"));
-    assert!(places.follow(&world, &op, false, &mut base, &mut mine));
+    assert!(places.follow(&world, &op, &mut base, &mut mine));
     let OpParams::WireContour(w) = &mine else { panic!("a wire cut") };
     let (tabs, four) = (w.tabs.as_ref().unwrap(), w.four_axis.as_ref().unwrap());
     assert_eq!((tabs.width, tabs.cutoff_condition.as_str(), tabs.at.len()), (Some(4.5), "cut-off 7", 0));
@@ -168,7 +169,7 @@ fn slot(from: f64, to: f64) -> OpParams {
 /// stored operation is `now`, and whether that end was lost.
 fn page(world: &World, places: &PagePlaces, read: &Operation, now: &Operation) -> (bool, OpParams) {
     let (mut base, mut params) = (read.params.clone(), slot(0.0, 15.0));
-    let lost = places.follow(world, now, false, &mut base, &mut params);
+    let lost = places.follow(world, now, &mut base, &mut params);
     assert_eq!((base.tilt(), &base), (now.params.tilt(), &now.params), "the read side is the stored operation");
     (lost, params)
 }
@@ -209,7 +210,7 @@ fn a_hair_between_two_carries_is_no_edit() {
     for (hair, want) in [(1e-9, slot(30.0, 40.0)), (1e-3, slot(30.001, 40.0))] {
         let now = Operation { params: slot(30.0 + hair, 40.0), ..read.clone() };
         let (mut base, mut mine) = (read.params.clone(), slot(0.0, 15.0));
-        assert!(!places.follow(&world, &now, false, &mut base, &mut mine));
+        assert!(!places.follow(&world, &now, &mut base, &mut mine));
         assert_eq!((base, mine), (want, slot(30.0, 45.0)), "{hair}");
     }
 }
@@ -242,7 +243,7 @@ fn a_page_in_a_tilted_plane_goes_with_the_part_alone() {
     let now = Operation { params: at(30.0, 10.0), ..read.clone() };
     assert!(places.moved(&world, &now, &now.params));
     let (mut base, mut mine) = (read.params.clone(), at(0.0, 15.0));
-    let lost = places.follow(&world, &now, false, &mut base, &mut mine);
+    let lost = places.follow(&world, &now, &mut base, &mut mine);
     assert_eq!((lost, base, mine), (false, now.params, at(30.0, 15.0)));
 }
 
@@ -278,7 +279,7 @@ fn a_pending_radial_hole_follows_its_part() {
     let (mut base, mut mine) = (op.params.clone(), op.params.clone());
     let OpParams::Drill { cross, .. } = &mut mine else { panic!("a drill") };
     cross[0].floor_d += 3.0;
-    assert!(!places.follow(&world, &op, false, &mut base, &mut mine), "it follows");
+    assert!(!places.follow(&world, &op, &mut base, &mut mine), "it follows");
     let OpParams::Drill { cross, .. } = mine else { panic!("a drill") };
     let a = crate::setup_align::stored(&world, "Setup1").expect("turned");
     let want = crate::geometry::transform_point(found[0].origin, a.pos, a.rot);

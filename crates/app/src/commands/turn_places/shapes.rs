@@ -8,8 +8,6 @@ use std::hash::Hasher;
 use flecs_ecs::prelude::{Entity, World};
 
 use super::bodies::{Part, can_cut};
-use crate::geometry::sketch_chains::ChainId;
-use crate::operation::{FeatureSel, SrcRef};
 use crate::schema::Operation;
 use crate::{model, sketch};
 
@@ -19,7 +17,7 @@ pub const SHAPE: &str = "the part has another shape than the one that this opera
 /// The bodies that an operation can cut, each with its shape. A stock stands
 /// for the bodies in it: a turn of the part can fit a new box around the same
 /// part, and that is not another shape.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(super) struct Shapes(Vec<(String, Option<u64>)>);
 
 impl Shapes {
@@ -29,39 +27,6 @@ impl Shapes {
             (body, shape)
         };
         Self(can_cut(world, op).into_iter().map(shaped).collect())
-    }
-
-    /// The geometry that the source of a page reads. An outline counts by itself,
-    /// so an empty layer, or a chain that is not picked, changes nothing.
-    pub(super) fn read_by(world: &World, op: &Operation) -> Self {
-        let shaped = |body: String| {
-            let shape = model::find_by_name(world, &body).and_then(|e| {
-                let Some(sketch) = sketch::sketch_of(world, &e) else { return model::geometry_signature(world, &e) };
-                let picked = |id: ChainId, layer: &str| match &op.src {
-                    SrcRef::Selection(items) => items.iter().any(|g| g.entity == body && match &g.feature {
-                        FeatureSel::SketchChain(one) => *one == id,
-                        FeatureSel::SketchLayer(one) => one == layer,
-                        _ => false,
-                    }),
-                    _ => true,
-                };
-                let chains = sketch.data.chains();
-                let mut h = std::hash::DefaultHasher::new();
-                for (id, layer) in chains.closed.iter().map(|c| (c.id, &c.layer)).chain(chains.open.iter().map(|c| (c.id, &c.layer))) {
-                    if picked(id, layer) {
-                        h.write_u128(id.0);
-                    }
-                }
-                Some(h.finish())
-            });
-            (body, shape)
-        };
-        Self(can_cut(world, op).into_iter().map(shaped).collect())
-    }
-
-    /// Whether a body that is in both has another shape.
-    pub(super) fn differ(&self, now: &Self) -> bool {
-        self.0.iter().any(|(body, shape)| now.0.iter().any(|(b, s)| b == body && s != shape))
     }
 
     /// Ask for a review when a body of the copy has another shape here, or is

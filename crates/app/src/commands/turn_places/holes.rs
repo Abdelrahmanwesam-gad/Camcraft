@@ -4,6 +4,7 @@
 use flecs_ecs::prelude::World;
 
 use super::bodies;
+use super::draft::PagePlaces;
 use super::{Location, OpParams, Operation, Point2, Point3, transform_point, vertical};
 use crate::drilling::{CrossHole, Hole};
 use crate::{model, operation, setup, setup_align};
@@ -15,6 +16,9 @@ pub const CHECK: &str = "an older version saved this file, and it did not turn t
 
 /// An operation got another source, and its list is of the one before.
 pub const ELSEWHERE: &str = "the holes of this operation are not on its new Source: use \"Detect holes\" or pick them there, or check them and confirm the review";
+
+/// Places that were on the page and not applied, and that are not there any more.
+pub const DROPPED: &str = "places on the page did not lie on the part any more and were dropped: pick them again, or check the stored ones and confirm the review";
 
 pub(crate) fn held(notes: &[String]) -> bool {
     notes.iter().any(|s| s == REPICK)
@@ -217,7 +221,7 @@ fn on_its_holes(world: &World, op: &Operation) -> bool {
 
 /// Whether each hole of the operation is on a body that its source names. A list
 /// on a DXF profile, or on a stock without a body, is not judged.
-fn on_its_source(world: &World, op: &Operation) -> bool {
+pub(super) fn on_its_source(world: &World, op: &Operation) -> bool {
     let parts = bodies::can_cut(world, op);
     if !stated(&op.params) || parts.is_empty() || !super::source_profiles(world, &op.src).is_empty() {
         return true;
@@ -258,7 +262,7 @@ pub(crate) fn check_loaded(world: &World, followed: &std::collections::HashSet<S
 pub(crate) struct Review(Option<(Vec<String>, Vec<String>)>);
 
 impl Review {
-    pub(crate) fn edit(world: &World, name: &str, prev: &Operation, next: &Operation) -> Self {
+    pub(crate) fn edit(world: &World, name: &str, prev: &Operation, next: &Operation, lost: bool) -> Self {
         let Some(e) = model::find_by_name(world, name) else { return Self::default() };
         let before = model::operation_meta_of(world, &e).needs_review;
         let mut after = before.clone();
@@ -275,6 +279,12 @@ impl Review {
             } else if !waits {
                 after.insert(0, ELSEWHERE.to_owned());
             }
+        }
+        if PagePlaces::pending(&prev.params, &next.params) && on_its_source(world, next) {
+            after.retain(|s| s != DROPPED);
+        }
+        if lost && !after.iter().any(|s| s == DROPPED) {
+            after.insert(0, DROPPED.to_owned());
         }
         Self((after != before).then_some((before, after)))
     }
@@ -295,10 +305,10 @@ impl Review {
                     || directed(&next.params).iter().any(|n| directed(&prev.params).iter().any(|o| on_axis(n, o)))))
     }
 
-    /// Whether the edit asks for a look at the holes.
-    pub(crate) fn asks(&self) -> bool {
-        let has = |notes: &[String]| notes.iter().any(|s| s == ELSEWHERE);
-        self.0.as_ref().is_some_and(|(before, after)| has(after) && !has(before))
+    /// The note that the edit adds, if it adds one.
+    pub(crate) fn asks(&self) -> Option<&str> {
+        let (before, after) = self.0.as_ref()?;
+        after.iter().find(|s| !before.contains(s)).map(String::as_str)
     }
 
     pub(crate) fn write(&self, world: &World, e: &flecs_ecs::prelude::Entity, forward: bool) {

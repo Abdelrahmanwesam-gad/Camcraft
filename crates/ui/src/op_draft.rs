@@ -12,7 +12,7 @@
 //!
 //! Provenance: our own page law; the three-way merge is the textbook one.
 
-use camcraft_app::commands::{CommandError, EditOperationPage, PageEdit};
+use camcraft_app::commands::{CommandError, EditOperationPage, PageEdit, turn_places::PagePlaces};
 use camcraft_app::operation::{AreaControls, CoolantMode, OpParams, SrcRef};
 use camcraft_app::schema::Operation;
 use camcraft_app::model;
@@ -50,6 +50,8 @@ pub struct Fields {
     pub area: AreaControls,
     pub coolant: CoolantMode,
     pub spindle_rpm: Option<f64>,
+    /// A pending place was dropped: an edit too, so no way out goes past it.
+    pub lost: bool,
 }
 
 impl Fields {
@@ -61,7 +63,7 @@ impl Fields {
             params: op.params.clone(),
             area: op.area.clone(),
             coolant: op.coolant,
-            spindle_rpm: op.spindle_rpm,
+            spindle_rpm: op.spindle_rpm, lost: false,
         }
     }
 
@@ -73,7 +75,7 @@ impl Fields {
             params: ui.params.clone(),
             area: ui.area.clone(),
             coolant: ui.coolant,
-            spindle_rpm: ui.spindle_rpm,
+            spindle_rpm: ui.spindle_rpm, lost: ui.lost,
         }
     }
 
@@ -87,6 +89,8 @@ impl Fields {
             area: (self.area != from.area).then(|| self.area.clone()),
             coolant: (self.coolant != from.coolant).then_some(self.coolant),
             spindle_rpm: (self.spindle_rpm != from.spindle_rpm).then_some(self.spindle_rpm),
+            // New places are the answer to the lost ones.
+            lost: self.lost && !PagePlaces::pending(&from.params, &self.params),
             tool,
         }
     }
@@ -200,12 +204,14 @@ impl State {
         if same && !edited && self.op_ui.base.is_some() && self.has_page_edits_over(&now) {
             *self.status = format!("the edits of {} are dropped: its kind changed", self.op_label(name));
         }
-        self.op_ui = OpUi::from_op(name, op);
+        let old = std::mem::replace(&mut self.op_ui, OpUi::from_op(name, op));
         self.op_ui.picks = armed;
         if let Some(kept) = kept {
             self.op_ui.take_fields(kept);
+            (self.op_ui.places, self.op_ui.stood) = (old.places, old.stood);
+        } else {
+            self.op_ui.read_places(&self.world, op);
         }
-        self.op_ui.read_places(&self.world, op);
         // A start or exit pick writes into the draft only, so it goes on while
         // the draft does.
         self.op_ui.start_exit_pick = role.filter(|_| edited);
@@ -294,8 +300,8 @@ impl State {
     /// Land a checked page edit as one undo step.
     fn land_page_edit(&mut self, name: &str, command: EditOperationPage, edit: &PageEdit, n: usize) {
         let before = op_of(self, name).map(|op| Fields::of(&op));
-        if command.asks_for_holes() {
-            self.op_page.dropped_places = Some(format!("{}: {}", self.op_label(name), camcraft_app::commands::turn_places::ELSEWHERE));
+        if let Some(note) = command.asks() {
+            self.op_page.dropped_places = Some(format!("{}: {note}", self.op_label(name)));
         }
         self.execute_edit(command);
         // What the draft holds is in the document now: nothing to apply twice,

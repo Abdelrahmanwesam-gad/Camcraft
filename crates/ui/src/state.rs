@@ -1951,9 +1951,7 @@ impl State {
         // #8281: every command names the anchored origins it moved, also
         // when the open page refuses its edits and the command does not run.
         let watch = camcraft_app::wcs_origin_watch::OriginWatch::take(&self.world);
-        self.page_before_commands();
         self.run_queued(action);
-        self.page_to_the_part();
         self.tell_moved_origins(&watch);
     }
 

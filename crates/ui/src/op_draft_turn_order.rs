@@ -204,5 +204,5 @@ fn a_loss_on_a_page_that_was_left_is_said_beside_what_was_applied() {
     st.park_left_page();
     st.run(CommandKind::Undo);
     st.drain_actions();
-    assert!(st.status.contains("could not follow") && st.status.contains("applied"), "{}", *st.status);
+    assert!(st.status.contains("were dropped") && st.status.contains("applied"), "{}", *st.status);
 }

@@ -13,42 +13,47 @@ use super::{Fields, op_of};
 use crate::state::{ErrorScope, OpUi, State, World};
 
 impl OpUi {
-    /// The operation with the source that the page shows.
-    fn on_its_source(&self, op: &Operation) -> Operation {
-        Operation { src: self.src(), ..op.clone() }
-    }
-
-    /// The page stands on its source as it lies now.
+    /// The places of the page are those of `op`.
     pub(super) fn read_places(&mut self, world: &World, op: &Operation) {
-        self.places = Some(PagePlaces::of(world, &self.on_its_source(op)));
+        self.places = Some(PagePlaces::of(world, &Operation { src: self.src(), ..op.clone() }));
+        self.stood = Some((self.src(), self.params.clone()));
     }
 
     fn moved(&self, world: &World, op: &Operation) -> bool {
         let (Some(base), Some(places)) = (&self.base, &self.places) else { return false };
-        places.moved(world, &self.on_its_source(op), &base.params)
+        places.moved(world, &Operation { src: places.src().clone(), ..op.clone() }, &base.params)
     }
 
-    /// Take the page to where its source lies now. True when a pending place
-    /// could not go along.
+    /// Take the page to where the source of its places lies now. True when a
+    /// pending place does not lie there any more.
     fn follow(&mut self, world: &World, op: &Operation) -> bool {
-        let op = self.on_its_source(op);
+        let moved = self.moved(world, op);
+        let src = self.src();
         let (Some(base), Some(places)) = (self.base.as_deref_mut(), &self.places) else { return false };
-        // A source that was chosen since the last step: its places start here.
-        let another = base.src != op.src;
-        let lost = if places.of_another(&op) {
-            false
-        } else if another || places.moved(world, &op, &base.params) {
-            places.follow(world, &op, another, &mut base.params, &mut self.params)
-        } else {
+        // A place that the user made after the new Source was on the page is
+        // of the new Source.
+        let looked = self.stood.as_ref().is_some_and(|(stood, _)| *stood == src);
+        let made = self.stood.as_ref().is_some_and(|(_, params)| *params != self.params);
+        let again = looked && self.stood.as_ref().is_some_and(|(_, params)| PagePlaces::pending(params, &self.params));
+        if !moved && looked && !made && *places.src() == base.src {
             return false;
-        };
-        self.read_places(world, &op);
+        }
+        let of = Operation { src: places.src().clone(), ..op.clone() };
+        let lost = (moved || of.src != base.src) && places.follow(world, &of, &mut base.params, &mut self.params);
+        self.lost |= lost;
+        // A place belongs to the source on which it was made. It goes over to
+        // the Source of the page when it lies there too.
+        let page = Operation { src: src.clone(), params: self.params.clone(), ..op.clone() };
+        let own = src == of.src || again || !PagePlaces::pending(&base.params, &self.params)
+            || ((moved || made || !looked) && places.owns(world, &page));
+        self.places = Some(PagePlaces::of(world, if own { &page } else { &of }));
+        self.stood = Some((src, self.params.clone()));
         lost
     }
 }
 
 impl State {
-    /// THE RULE: the page stands on its source when the window takes a click or
+    /// THE RULE: the page stands on the source of its places when the window takes a click or
     /// a key. The document changes while commands run (`run`, and the drain of
     /// a frame), and this is their last step. So each place is made where the
     /// source lies at that moment, and each move takes it along once, in any
@@ -86,7 +91,7 @@ impl State {
 
     /// A later line of the same frame does not hide it (`say_applied_edits`).
     fn places_dropped(&mut self, name: &str) {
-        let line = format!("{}: the part moved or changed, and places that were not applied could not follow it: pick them again", self.op_label(name));
+        let line = format!("{}: the part moved or changed, and places that were not applied could not follow it. They are dropped: pick them again", self.op_label(name));
         *self.status = line.clone();
         self.op_page.dropped_places = Some(line);
     }
@@ -119,7 +124,7 @@ impl State {
         if self.op_ui.name != name {
             return op;
         }
-        let Fields { tool, src, params, area, coolant, spindle_rpm } = Fields::of_draft(&self.op_ui);
+        let Fields { tool, src, params, area, coolant, spindle_rpm, .. } = Fields::of_draft(&self.op_ui);
         Operation { tool, src, params, area, coolant, spindle_rpm, ..op }
     }
 

@@ -231,6 +231,10 @@ pub struct OpUi {
     pub base: Option<Box<crate::op_draft::Fields>>,
     /// How the part lay when `base` was read: a pending place belongs to it.
     pub places: Option<camcraft_app::commands::turn_places::PagePlaces>,
+    /// The Source and the parameters at the last look at the document.
+    pub stood: Option<(SrcRef, OpParams)>,
+    /// A pending place did not lie on its source any more, and went.
+    pub lost: bool,
     /// The entity that the draft was read from.
     pub entity: Option<camcraft_app::world::Entity>,
     /// #1448 / #1473 item 2: armed Contour start/exit viewport pick role.
@@ -252,6 +256,8 @@ impl Default for OpUi {
             spindle_rpm: None,
             base: None,
             places: None,
+            stood: None,
+            lost: false,
             entity: None,
             start_exit_pick: None,
             picks: Default::default(),
@@ -293,6 +299,8 @@ impl OpUi {
             spindle_rpm: op.spindle_rpm,
             base: Some(Box::new(crate::op_draft::Fields::of(op))),
             places: None,
+            stood: None,
+            lost: false,
             entity: None,
             start_exit_pick: None,
             picks: Default::default(),
@@ -316,10 +324,10 @@ impl OpUi {
 
     /// Take the edited fields; `base` stays the operation as it stands.
     pub(crate) fn take_fields(&mut self, fields: crate::op_draft::Fields) {
-        let crate::op_draft::Fields { tool, src, params, area, coolant, spindle_rpm } = fields;
+        let crate::op_draft::Fields { tool, src, params, area, coolant, spindle_rpm, lost } = fields;
         self.tool = tool;
         self.set_src(&src);
-        (self.params, self.area, self.coolant, self.spindle_rpm) = (params, area, coolant, spindle_rpm);
+        (self.params, self.area, self.coolant, self.spindle_rpm, self.lost) = (params, area, coolant, spindle_rpm, lost);
     }
 
     pub(crate) fn set_src(&mut self, src: &SrcRef) {

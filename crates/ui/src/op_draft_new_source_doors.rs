@@ -62,8 +62,27 @@ fn no_hold_where_the_holes_are_on_the_source() {
             frames(&mut st, 1);
             assert_eq!(live(&st, "Cut").src, src, "{to}");
             assert!(!waits(&st) && !st.status.contains(ELSEWHERE), "{to}, pending {pending}: {}", *st.status);
-            assert_eq!(places(&live(&st, "Cut").params).len(), if pending { 1 } else { 2 }, "{to}");
+            let want = if pending { "POST [(15.0, 3.0)]" } else { "POST [(-15.0, -3.0), (15.0, 3.0)]" };
+            assert_eq!(post(&mut st), want, "{to}, pending {pending}");
         }
+    }
+}
+
+/// A drawing with the same two circles, and one with none: the holes of a drawing
+/// are not recognised, so no list is judged on it, and it posts as before.
+#[test]
+fn a_drawing_as_the_source_is_not_judged() {
+    let circle = |x: i32, y: i32| format!("0\nCIRCLE\n8\n0\n10\n{x}\n20\n{y}\n40\n4\n");
+    for body in [format!("{}{}", circle(-15, -3), circle(15, 3)), circle(0, 0)] {
+        let dxf = format!("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{body}0\nENDSEC\n0\nEOF\n");
+        let mut st = away();
+        let drawing = camcraft_app::commands::ImportDxf::from_bytes(&st.world, Some("Setup1"), "H.dxf", dxf.as_bytes(), &Default::default()).unwrap();
+        st.history.execute(&st.world, drawing);
+        frames(&mut st, 1);
+        st.op_ui.set_src(&entity("H"));
+        st.apply_operation_params("Cut");
+        frames(&mut st, 1);
+        assert!(note(&st).is_empty(), "{:?}: {}", note(&st), *st.status);
     }
 }
 

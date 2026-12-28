@@ -6,18 +6,21 @@
 use flecs_ecs::prelude::World;
 
 use super::bodies::{self, Part};
-use super::carry_points;
 use super::frame::{plane_pose, upright_pose};
-use super::holes::{Recognised, onto_stored};
-use super::shapes::Shapes;
+use super::ground::Ground;
+use super::holes::{Recognised, on_its_source, onto_stored, stated};
+use super::carry_points;
+use crate::geo2d::Point2;
+use crate::model;
 use crate::operation::{JetTabsOp, OpParams, SinkerSideBurnOp, SrcRef, Tilt};
 use crate::project::params_to_json;
 use crate::schema::{Location, Operation};
 use crate::setup_align::{compose, inverse};
 
-/// How the source of a page lies, in the two frames that a place can be in: the
-/// page can switch the tilted plane on or off before it is applied. Each `op`
-/// here is the stored operation with the source that the page shows.
+/// The source on which the places of a page were made, and how it lies, in the
+/// two frames that a place can be in: the page can switch the tilted plane on or
+/// off before it is applied. Each `op` here is the stored operation with that
+/// source, but for [`Self::of`] and [`Self::owns`].
 #[derive(Clone, Debug)]
 pub struct PagePlaces {
     src: SrcRef,
@@ -25,9 +28,8 @@ pub struct PagePlaces {
     upright: Option<Location>,
     plane: Location,
     part: Part,
-    /// A new version of the part has the pose of the old one, and nothing says
-    /// where a place went in it (#8811).
-    shapes: Shapes,
+    /// A new version of the part has the pose of the old one (#8811).
+    ground: Ground,
 }
 
 impl PagePlaces {
@@ -37,42 +39,63 @@ impl PagePlaces {
     }
 
     fn with(world: &World, op: &Operation, part: Part) -> Self {
-        Self { src: op.src.clone(), upright: upright_pose(world, op, &part), plane: plane_pose(world, &part), part, shapes: Shapes::read_by(world, op) }
-    }
-
-    /// The page shows another source than the one that was read here.
-    #[must_use]
-    pub fn of_another(&self, op: &Operation) -> bool {
-        self.src != op.src
+        Self { src: op.src.clone(), upright: upright_pose(world, op, &part), plane: plane_pose(world, &part), part, ground: Ground::of(world, op) }
     }
 
     fn now(&self, world: &World, op: &Operation) -> Self {
         Self::with(world, op, bodies::part_now(world, op, &self.part))
     }
 
+    #[must_use]
+    pub fn src(&self) -> &SrcRef {
+        &self.src
+    }
+
+    /// Whether the places, made on this source, are on the source of `op` too:
+    /// it is the same part, or it has each hole of the list.
+    #[must_use]
+    pub fn owns(&self, world: &World, op: &Operation) -> bool {
+        let one = matches!(self.part, Part::One(_)) && bodies::part_of(world, op, op.setup.as_deref()) == self.part;
+        one || (stated(&op.params) && on_its_source(world, op))
+    }
+
     /// Whether the page has a place that `base` does not have, or has not.
-    fn pending(base: &OpParams, mine: &OpParams) -> bool {
+    #[must_use]
+    pub fn pending(base: &OpParams, mine: &OpParams) -> bool {
         let mut same = mine.clone();
         take_places(&mut same, base);
         same != *mine
     }
 
-    /// Whether the source lies in another way now, or has another shape, or the
+    /// Whether the source lies in another way now, or has other outlines, or the
     /// tilted plane of the stored operation is not the one of `base`.
     #[must_use]
     pub fn moved(&self, world: &World, op: &Operation, base: &OpParams) -> bool {
         let now = self.now(world, op);
-        self.upright != now.upright || self.plane != now.plane || self.shapes.differ(&now.shapes) || base.tilt() != op.params.tilt()
+        self.upright != now.upright || self.plane != now.plane || self.ground.differs(&now.ground) || base.tilt() != op.params.tilt()
+    }
+
+    /// THE QUESTION of each pending place: does it lie on its source as it is
+    /// now? `there` has the places after the carry. A body or a drawing that did
+    /// not change answers yes; else each hole has to be a hole of it, and the
+    /// outline nearest to each point has to be the one that was there.
+    fn lies(&self, now: &Self, world: &World, op: &Operation, there: &OpParams) -> bool {
+        let Part::One(name) = &now.part else { return !self.ground.differs(&now.ground) };
+        if now.part != self.part || model::find_by_name(world, name).is_none() {
+            return false;
+        }
+        !self.ground.differs(&now.ground)
+            || on_its_source(world, &Operation { params: there.clone(), ..op.clone() })
+                && points(there).zip(now.upright).is_some_and(|(at, pose)| self.ground.holds(&now.ground, pose, &at))
     }
 
     /// Move the page (`mine`) to where its source lies now. The places of a page
     /// are one: when one of them is pending, all of them are the page's, and
     /// `base`, the operation that the page was read from, says so to the merge.
-    /// True when a pending place cannot follow: the page has the stored ones. Under
-    /// `another` source than the stored one a hole list is empty then: the stored
-    /// list is not of that source, and can have a hole that the user took off.
+    /// True when a pending place does not lie on its source any more: the page
+    /// has the stored ones, and its edit makes the post wait ([`super::DROPPED`]).
     #[must_use]
-    pub fn follow(&self, world: &World, op: &Operation, another: bool, base: &mut OpParams, mine: &mut OpParams) -> bool {
+    pub fn follow(&self, world: &World, op: &Operation, base: &mut OpParams, mine: &mut OpParams) -> bool {
         let stored = &op.params;
         // Another kind of operation: the merge drops the edits by itself.
         if mine.kind() != stored.kind() || base.kind() != stored.kind() {
@@ -96,11 +119,10 @@ impl PagePlaces {
                 Some(p)
             };
             let read = carried(base);
-            // Another plane, another body or another shape: nothing says how
-            // the places get there. A plane that went along is the same one.
+            // In another plane a number is another place. A plane that went along
+            // with its part is the same one.
             let same_plane = base.tilt() == stored.tilt() || read.as_ref().is_some_and(|r| near_tilt(r.tilt(), stored.tilt()));
-            let sure = same_plane && now.part == self.part && !self.shapes.differ(&now.shapes);
-            if let Some(there) = sure.then(|| carried(mine)).flatten() {
+            if let Some(there) = same_plane.then(|| carried(mine)).flatten().filter(|there| self.lies(&now, world, op, there)) {
                 *mine = there;
                 // The stored places went the same way: each one that the user
                 // did not touch is no edit.
@@ -114,20 +136,57 @@ impl PagePlaces {
         }
         take_places(mine, stored);
         take_places(base, stored);
-        if lost && another {
-            clear_holes(mine);
-        }
         lost
     }
 }
 
-fn clear_holes(p: &mut OpParams) {
-    if let OpParams::Drill { holes, .. } | OpParams::Bore { holes, .. } | OpParams::Thread { holes, .. } = p {
-        holes.clear();
+/// The points that lie on an outline, or beside one. `None`: a place that is no
+/// point of the upright plane.
+fn points(p: &OpParams) -> Option<Vec<Point2>> {
+    let picks = p.path_picks();
+    let mut at: Vec<Point2> = picks.start.iter().chain(&picks.exit).chain(&picks.tabs).map(|pick| pick.xy).collect();
+    let mut add = |more: &[[f64; 2]]| at.extend(more.iter().map(|p| Point2::new(p[0], p[1])));
+    let sheet = match p {
+        OpParams::Circular { center, .. } => {
+            add(&[[center.x, center.y]]);
+            None
+        }
+        OpParams::Slot { a, b, .. } | OpParams::TrochoidalSlot { a, b, .. } => {
+            add(&[[a.x, a.y], [b.x, b.y]]);
+            None
+        }
+        OpParams::SlotUndercut(s) => {
+            add(&[[s.a.x, s.a.y], [s.b.x, s.b.y]]);
+            None
+        }
+        OpParams::Trace { edge: Some(e), .. } => {
+            add(e.keep.as_ref().map_or(&[], |k| k.as_slice()));
+            None
+        }
+        OpParams::WireContour(w) => {
+            add(w.tabs.as_ref().map_or(&[], |t| t.at.as_slice()));
+            let pairs = w.four_axis.iter().flat_map(|f| &f.sync).flat_map(|s| [s.upper, s.lower]).flatten();
+            add(&pairs.collect::<Vec<_>>());
+            None
+        }
+        OpParams::PlasmaProfile(o) => Some((&o.tabs, &o.rules.actions)),
+        OpParams::LaserProfile(o) => Some((&o.tabs, &o.rules.actions)),
+        OpParams::WaterjetProfile(o) => Some((&o.tabs, &o.rules.actions)),
+        OpParams::Probe { .. } | OpParams::SinkerBurn(_) | OpParams::SinkerSideBurn(_) | OpParams::RotaryGuided { axial_window: Some(_), .. } => return None,
+        OpParams::Pocket { corner_relief, .. } | OpParams::Offset2D { corner_relief, .. } | OpParams::Adaptive2D { corner_relief, .. }
+            if !corner_relief.overrides.is_empty() => return None,
+        _ => None,
+    };
+    if let Some((tabs, actions)) = sheet {
+        add(&actions.iter().map(|a| [a.at.x, a.at.y]).collect::<Vec<_>>());
+        if let Some(t) = tabs {
+            add(&t.at);
+            add(&t.suppress);
+            add(&t.overrides.iter().map(|o| o.near).collect::<Vec<_>>());
+        }
     }
-    if let OpParams::Drill { cross, .. } = p {
-        cross.clear();
-    }
+    let typed = p.links().is_some_and(|l| l.approach.typed_hole.is_some());
+    (p.tilt().is_none() && !typed).then_some(at)
 }
 
 fn near_tilt(a: Option<Tilt>, b: Option<Tilt>) -> bool {
