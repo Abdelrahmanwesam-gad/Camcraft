@@ -38,7 +38,7 @@ fn the_tool_comes_down_where_it_stood_at_that_height_or_lower() {
     assert!(!open(&[cut((-9.0, 0.0), (9.0, 0.0), 8.01)], &TOOL, None), "0.01 mm over it");
     let beside = cut((9.0, 0.0), (9.0, 9.0), 8.0);
     let over = mv(true, (-9.0, 0.0, 8.0), (9.0, 0.0, 8.0));
-    assert!(!open(&[beside.clone(), over, beside], &TOOL, None), "a rapid cuts nothing");
+    assert!(!open(&[beside, over, beside], &TOOL, None), "a rapid cuts nothing");
     assert!(!open(&[mv(false, (-9.0, 0.0, 7.0), (9.0, 0.0, 9.0))], &TOOL, None), "a ramp is read at its higher end");
     assert!(!open(&[], &TOOL, None));
 }
@@ -75,7 +75,7 @@ fn two_passes_open_the_disc_only_together_and_a_hair_closes_it() {
 fn a_sliver_inside_the_disc_closes_the_way() {
     let round = |r: f64| -> Vec<Move> {
         let at = |k: i32| (f64::from(k) * std::f64::consts::TAU / 3.0).sin_cos();
-        (0..3).map(|k| at(k)).map(|(s, c)| cut((r * c - 9.0 * s, r * s + 9.0 * c), (r * c + 9.0 * s, r * s - 9.0 * c), 8.0)).collect()
+        (0..3).map(at).map(|(s, c)| cut((r * c - 9.0 * s, r * s + 9.0 * c), (r * c + 9.0 * s, r * s - 9.0 * c), 8.0)).collect()
     };
     assert!(open(&round(2.95), &TOOL, None));
     assert!(!open(&round(3.05), &TOOL, None));
