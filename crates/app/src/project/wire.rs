@@ -222,6 +222,7 @@ pub fn collect(world: &World) -> ProjectFile {
                     .then(|| crate::stock_material::of_entity(world, &entity))
                     .flatten()
                     .map(super::StockMaterialWord),
+                stock_proposed: model::is_stock(world, &entity) && crate::stock_proposal::is_proposed(world, &entity),
                 stock,
                 tool,
                 operation,
@@ -236,6 +237,7 @@ pub fn collect(world: &World) -> ProjectFile {
                     .then(|| crate::setup_wcs_flip::of_entity(world, &entity))
                     .filter(|f| f.iter().any(|v| *v))
                     .map(|[x, y, z]| super::WcsFlipDto { x, y, z }),
+                stock_anchor: super::wcs_stock_anchor_dto::collect(world, &entity, kind),
             }
         })
         .collect();
