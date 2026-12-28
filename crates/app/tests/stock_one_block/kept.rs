@@ -50,6 +50,9 @@ fn a_setup_that_keeps_another_material_is_named_at_the_open_and_at_the_post() {
     let (program, warnings) = posts(&mut d);
     assert!(program.contains("S1500") && program.contains("S4000"), "the program of before: {program}");
     assert!(notes.len() == 1 && names_all(&notes[0]), "{notes:?}");
+    let gate = posting::verification_report(&d.w);
+    let of_gate: Vec<_> = gate.warnings.iter().filter(|w| w.kind == camcraft_app::stock_material_kept::KEPT_STOCK_MATERIAL).collect();
+    assert!(of_gate.len() == 1 && of_gate[0].op == "Op2" && names_all(&of_gate[0].message), "{:?}", gate.warnings);
     let named: Vec<&String> = warnings.iter().filter(|w| names_all(w)).collect();
     assert_eq!(named.len(), 1, "{warnings:?}");
     // The file says it by itself after a save, and both lines come again.

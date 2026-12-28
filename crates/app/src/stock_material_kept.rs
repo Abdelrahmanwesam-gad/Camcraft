@@ -7,7 +7,7 @@
 //!
 //! Provenance: our own rule.
 
-use flecs_ecs::prelude::World;
+use flecs_ecs::prelude::{Entity, World};
 
 use crate::posting::GateWarning;
 use crate::stock_material::{in_force, keeps_its_own, source_setup};
@@ -33,7 +33,7 @@ fn kept(world: &World) -> Vec<Kept> {
         if its == block {
             continue;
         }
-        let cuts = |e| model::operation_of(world, e).is_some_and(|op| !op.suppressed && setup::effective(world, op.setup.as_deref()).as_ref() == Some(&name) && cut_of(world, &op) == Cut::Counted);
+        let cuts = |e: &Entity| model::operation_of(world, e).is_some_and(|op| !op.suppressed && setup::effective(world, op.setup.as_deref()).as_ref() == Some(&name) && cut_of(world, &op) == Cut::Counted);
         let ops: Vec<String> = setup::operation_order(world).into_iter().filter(|(_, e)| cuts(e)).map(|(op, _)| op).collect();
         if !ops.is_empty() {
             let words = format!(
