@@ -163,6 +163,20 @@ fn a_thin_wall_is_held_beside_a_wide_top_that_a_flat_mill_took_away() {
     }
 }
 
+/// #9460: the two rows of the issue. A large top that a bull mill took away is proved to be
+/// air too: in the flat of the cutter, and beside it over the rise of the corner.
+#[test]
+fn a_thin_wall_is_held_beside_a_wide_top_that_a_bull_mill_took_away() {
+    for (gone, width) in [([16.0, 24.0, -28.0, 30.0, 32.0], CUTTER), ([11.0, 29.0, -28.0, 30.0, 32.0], 24.0)] {
+        for step in 0..10 {
+            let x = 0.19 * f64::from(step);
+            let left = |wall: f64| Job { bull: 1, ..job(&[[x - 4.3 + 0.7 * x, x + 5.0, -30.25, -29.75, 30.0], gone], &[(20.0, width, LAND), up_to(x), from(x + wall)]) };
+            assert_eq!(left(0.05).across(29.0), HELD, "the wall at {x} beside {gone:?}");
+            assert_eq!(left(0.0).across(29.0), POSTS, "no wall at {x} beside {gone:?}");
+        }
+    }
+}
+
 /// A wall so thin that no corner of a part is in it, but the middle of one is.
 #[test]
 fn a_wall_that_only_the_middle_of_a_part_meets_is_held() {

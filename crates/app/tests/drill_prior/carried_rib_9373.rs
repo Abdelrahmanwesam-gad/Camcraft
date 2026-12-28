@@ -104,7 +104,7 @@ pub(super) struct Job {
     /// Setup2 cuts the boss at X15 to X25, Y0 to Y20 away, and the drill is in a Setup3
     /// that takes that stock.
     pub(super) third: bool,
-    /// So many of the first `cuts` run with a bull mill: no cut of it is a proof of air.
+    /// So many of the first `cuts` run with a bull mill.
     pub(super) bull: usize,
     /// The same for a ball mill, before the ones of the bull mill.
     pub(super) ball: usize,
