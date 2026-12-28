@@ -232,8 +232,8 @@ also belong here.
 
 ## Known issues
 Each `P1` and `P2` issue that is open at the cut line (2026-12-27 18:16 UTC),
-and seven `P1` issues that were found after it (#9499, #9505, #9536, #9539,
-#9540, #9556, #9569).
+and six `P1` issues that were found after it (#9499, #9505, #9536, #9539,
+#9556, #9569).
 Their fixes ship in a later minor.
 
 **Use only closed, clean meshes as stock, and look at the holder at each copy
@@ -256,13 +256,10 @@ others, examine the program before you cut.
     rejected piece, do not cut: repair the outline in the drawing first. Then
     check in the simulation that the outline is there, and that the torch runs
     beside the line and not on it (by reading, not run).
-- #9540 A rapid to the side goes through metal that an earlier setup left on a
-  stock model, and the program posts: the axis of the tool is off the block,
-  and the cutter reaches over its edge
-  - Way round: Retract over the top of the stock that stands (by reading, not
-    run).
-- #9539 Pattern folder: the same at copy 3, through a 2 mm wall, when the first
-  place of the path is off the block
+- #9539 A low rapid to the side can go through the edge of a wall that an
+  earlier setup left on a stock model, and the program posts: at a later copy
+  of a pattern folder (walls of 0.5 to 3 mm), and with no folder at a wall of
+  0.5 mm
   - Way round: Retract over the top of the stock that stands, at each copy (by
     reading, not run).
 - #9536 A higher spare pair of parallels in the vise gives a false finding, and
