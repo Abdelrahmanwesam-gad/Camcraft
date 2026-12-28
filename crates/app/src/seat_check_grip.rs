@@ -177,6 +177,19 @@ fn verified(s: &Scene, plan: &Plan, band: Range, vs: &[f64], a: f64, b: f64) -> 
 /// pieces of the material, each with its exact ends.
 fn runs(s: &Scene, plan: &Plan, band: Range, range: Range, across: Range) -> Vec<(f64, f64)> {
     let vs = across_samples(across);
+    runs_at(s, plan, band, range, &vs)
+}
+
+/// #9489 point C: the same scan with the across samples at the lattice step of
+/// [`STEP`] instead of the eighths. A slice thinner than one eighth of the foot
+/// can fall between two across samples and read 0; the lattice hits any slice
+/// at least [`STEP`] wide. The miss path of [`on_feet`] reads with it.
+fn runs_dense(s: &Scene, plan: &Plan, band: Range, range: Range, across: Range) -> Vec<(f64, f64)> {
+    let vs = along_samples(across);
+    runs_at(s, plan, band, range, &vs)
+}
+
+fn runs_at(s: &Scene, plan: &Plan, band: Range, range: Range, vs: &[f64]) -> Vec<(f64, f64)> {
     let us = along_samples(range);
     let flags: Vec<bool> = us
         .iter()
@@ -211,12 +224,12 @@ fn runs(s: &Scene, plan: &Plan, band: Range, range: Range, across: Range) -> Vec
     out
 }
 
-/// The extent of the runs: from the first start to the last end, 0 when none.
-fn extent(runs: &[(f64, f64)]) -> f64 {
-    match (runs.first(), runs.last()) {
-        (Some(first), Some(last)) => last.1 - first.0,
-        _ => 0.0,
-    }
+/// The sum of the runs: the length of the material, the air between the runs
+/// left out (#9489 point A, the class of review 2 BLOCKER 2, as [`jaw_span`]):
+/// the extent from the first start to the last end counts the air between two
+/// runs on one foot as held stock.
+fn summed(runs: &[(f64, f64)]) -> f64 {
+    runs.iter().map(|r| r.1 - r.0).sum()
 }
 
 /// The length of the stock between the jaws of the frame `plan`: the sum of the
@@ -240,11 +253,14 @@ pub(super) fn spans_at(s: &Scene, plan: &Plan, z: f64) -> Option<(Range, Range)>
 
 /// How much of the piece still lies on the feet of a top at the height `top_z`,
 /// mm: the largest overlap of one foot, read from the material inside each foot
-/// in the band of the contact (#9489 review 2, BLOCKER 1): the extents of the
-/// covered material along and across the foot, then the branch of the older read
-/// on those extents. A foot that lies wholly within the stock across reports the
-/// overlap along; a stock that lies wholly within a foot along reports the
-/// overlap across; else the smaller of the two (#9489 review, SHOULD-FIX 1).
+/// in the band of the contact (#9489 review 2, BLOCKER 1): the sums of the runs
+/// of the covered material along and across the foot, then the branch of the
+/// older read on those sums. A foot that lies wholly within the stock across
+/// reports the overlap along; a stock that lies wholly within a foot along
+/// reports the overlap across; else the smaller of the two (#9489 review,
+/// SHOULD-FIX 1). The air between two runs on one foot is no hold (#9489 point
+/// A, as [`jaw_span`]), and a scan that reads 0 while the other sees material is
+/// read again at the lattice step (#9489 point C).
 pub(super) fn on_feet(s: &Scene, plan: &Plan, top_z: f64, feet: &[Foot]) -> f64 {
     let Some((su, _)) = spans_at(s, plan, top_z) else {
         return 0.0;
@@ -259,12 +275,24 @@ pub(super) fn on_feet(s: &Scene, plan: &Plan, top_z: f64, feet: &[Foot]) -> f64 
             // this plan's across, and its across is this plan's along the other
             // way. The foot then reads (f.1, -f.0) in that frame, and the runs
             // it finds lie along the foot's own across (#9489 review 2: both
-            // extents read the material inside the foot in their own
+            // reads take the material inside the foot in their own
             // direction).
             let (ou, ov) = (
-                extent(&runs(s, plan, band, f.0, f.1)),
-                extent(&runs(s, &turned, band, f.1, (-f.0.1, -f.0.0))),
+                summed(&runs(s, plan, band, f.0, f.1)),
+                summed(&runs(s, &turned, band, f.1, (-f.0.1, -f.0.0))),
             );
+            // #9489 point C: one scan reads 0 when its across samples fall
+            // between a slice thinner than one eighth of the foot. When the
+            // other scan sees material, the zero is a miss, not an empty foot:
+            // the missed scan is read again with the across samples at the
+            // lattice step ([`runs_dense`]).
+            let (ou, ov) = if ou == 0.0 && ov > 0.0 {
+                (summed(&runs_dense(s, plan, band, f.0, f.1)), ov)
+            } else if ov == 0.0 && ou > 0.0 {
+                (ou, summed(&runs_dense(s, &turned, band, f.1, (-f.0.1, -f.0.0))))
+            } else {
+                (ou, ov)
+            };
             if ov >= f.1.1 - f.1.0 - s.held.tol {
                 ou
             } else if ou >= su.1 - su.0 - s.held.tol {

@@ -14,8 +14,11 @@
   is in `crates/app/src/seat_check_grip.rs`: a vise sums the runs of the
   material that stands inside the jaws' band; a chuck sums, per jaw, the
   pieces of the material that stand in the window of the jaws at the wall of
-  the bore, and takes the smallest per-jaw grip; a top reads the extents of
-  the material inside each foot and reports the largest single-foot overlap.
+  the bore, and takes the smallest per-jaw grip; a top sums the runs of the
+  material inside each foot - the air between two runs on one foot is no hold,
+  as the vise (#9489 point A of comment 8151541691, pin
+  `two_rails_over_each_edge_of_a_block_sum_their_grip`) - and reports the
+  largest single-foot overlap.
   Each scan reads exact point rays on a lattice of 0.25 mm, with one sample
   within one film at each end of the footprint, and each transition is
   bisected to its exact end.
@@ -37,8 +40,14 @@
   finer limit without a finer grid.
 - **Named limit (review 2).** A scan reads the material on its lattice: a run
   of material narrower than one 0.25 mm step that does not touch an end of the
-  footprint is not read, and material that stands in a slice thinner than one
-  eighth of the foot, away from its ends, is not read. Where an exact point
+  footprint is not read. When one of the two scans of a foot reads 0 and the
+  other scan sees material, the zero is a miss, not an empty foot: the missed
+  scan is read again with the across samples at the 0.25 mm lattice (#9489
+  point C of comment 8151541691), and a slice thinner than one eighth of the
+  foot is read when the other scan stands on it (pin
+  `a_tongue_between_two_across_samples_says_its_length`). Material that both
+  scans miss, in a slice thinner than one lattice step away from its ends, is
+  still not read. Where an exact point
   ray cannot be read, a chuck falls back to the older heights read, and the
   scans of a vise and a top read no material. Each of these states nothing
   rather than a wrong length.

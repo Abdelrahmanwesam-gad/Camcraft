@@ -228,3 +228,44 @@ fn a_comb_of_ribs_reads_the_ribs_and_not_the_air_between_them() {
     assert!(said.len() == 1 && said[0].fixture == VISE && said[0].what.contains("only 0.900 mm") && said[0].what.contains("between its jaws"), "{:?}", seat_check::findings(&j.0));
     assert!(of(&j.0, Level::Hold).is_empty(), "a warning, not a hold: {:?}", seat_check::findings(&j.0));
 }
+
+#[test]
+fn two_rails_over_each_edge_of_a_block_sum_their_grip() {
+    // #9489 point A of the pre-read of 3b419788 (comment 8151541691): two rails
+    // with a web above the contact band, each 0.3 mm over an edge of one 20 mm
+    // block. The rails end at y = -9.7 and start at y = 9.7, the block is at
+    // y = 0. The true contact is 0.6 mm (2 x 0.3), but `on_feet` read the
+    // extent from the first start to the last end: the air between the two
+    // runs on the one foot counted as held stock, and no finding came. The runs
+    // are summed now, as `jaw_span` sums them.
+    let mut j = own(false);
+    let p = Point3::new;
+    mesh_stock(&mut j, "rails", &[
+        (p(-32.0, -26.0, 0.0), p(32.0, -9.7, 29.0)),
+        (p(-32.0, 9.7, 0.0), p(32.0, 26.0, 29.0)),
+        (p(-32.0, -10.2, 28.0), p(32.0, 10.2, 29.0)),
+    ]);
+    let name = placed_block(&mut j, at(0.0, 0.0, -20.0));
+    let said = of(&j.0, Level::Unchecked);
+    assert!(said.len() == 1 && said[0].fixture == name && said[0].what.contains("only 0.600 mm") && said[0].what.contains("on it"), "{:?}", seat_check::findings(&j.0));
+    assert!(of(&j.0, Level::Hold).is_empty(), "a warning, not a hold: {:?}", seat_check::findings(&j.0));
+}
+
+#[test]
+fn a_tongue_between_two_across_samples_says_its_length() {
+    // #9489 point C of the pre-read of 3b419788 (comment 8151541691): a tongue
+    // 2 mm wide (y 0.2 to 2.2) that goes 0.5 mm over the edge of a 20 mm block.
+    // The along scan reads 9 across samples, 2.5 mm apart on this block: the
+    // tongue falls between two of them, the along extent reads 0, the smaller
+    // of the two reads is 0, and `small` says nothing for 0. The same tongue at
+    // y -1 to 1 says 0.500 mm. When one scan reads 0 and the other sees
+    // material, the missed scan is read again with the across samples at the
+    // lattice step, and the length is said.
+    let mut j = own(false);
+    let p = Point3::new;
+    mesh_stock(&mut j, "tongue", &[(p(9.5, 0.2, 0.0), p(10.5, 2.2, 29.0))]);
+    let name = placed_block(&mut j, at(0.0, 0.0, -20.0));
+    let said = of(&j.0, Level::Unchecked);
+    assert!(said.len() == 1 && said[0].fixture == name && said[0].what.contains("only 0.500 mm") && said[0].what.contains("on it"), "{:?}", seat_check::findings(&j.0));
+    assert!(of(&j.0, Level::Hold).is_empty(), "a warning, not a hold: {:?}", seat_check::findings(&j.0));
+}
