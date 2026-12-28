@@ -66,6 +66,19 @@ fn a_stock_too_wide_both_ways_names_the_smallest_vise_that_holds_it() {
     assert!(TurnAndPlace::new(&world, "Setup1", &one_twenty_five(), 0.0).is_err(), "turning does not help: refused by name");
 }
 
+/// The user picked a self-centering vise, and 140 x 150 is too wide for it both ways. The
+/// 4 in vise with a fixed jaw opens 152.4 and is the smallest one: the self-centering one
+/// that opens 208 is named, as the user wants that kind.
+#[test]
+fn the_vise_that_is_named_is_of_the_kind_that_the_user_picked() {
+    let (world, _h) = job(140.0, 150.0);
+    for (picked, named) in [("80 mm self-centering", "125 mm self-centering"), ("100 mm", "4 in")] {
+        let got = advice(&world, &vise::size(picked).expect("listed").half_open(), Some("Setup1"), 0.0);
+        let Some(TurnAdvice::FitsNeither { other: Some(o), .. }) = got else { panic!("{picked}: {got:?}") };
+        assert_eq!(vise::preset(o.size).map(|s| s.label), Some(named), "{picked}");
+    }
+}
+
 #[test]
 fn a_stock_that_fits_gets_no_advice() {
     let (world, _h) = job(180.0, 100.0);
