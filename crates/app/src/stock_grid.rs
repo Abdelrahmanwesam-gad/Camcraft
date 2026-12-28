@@ -8,22 +8,23 @@ use crate::stock_sim::{Dexel, auto_cell};
 /// A setup that takes its stock from the one before it, when that carry is
 /// refused, fails closed with the refusal: it does not fall through to the
 /// old copy. An old copy reads the block it takes over, turned into this
-/// setup. One [`crate::stock_follow::sim_frame`] call, shared by every reader.
+/// setup. A box turned off the machine axes is the axis-square box that
+/// holds that block. One [`crate::stock_follow::sim_frame`] call, shared by
+/// every reader, names each other stock that is not square to the axes.
 pub(crate) fn resolved_stock(
     world: &flecs_ecs::prelude::World,
     setup: Option<&str>,
 ) -> Result<(flecs_ecs::prelude::Entity, crate::stock::StockShape, crate::schema::Location), String> {
     use crate::geometry::transform_point;
     use crate::model;
+    use crate::stock::StockShape;
     let carried = crate::setup_stock::carried_origin_stock(world, setup);
     if crate::setup_stock::uses_carried_stock(world, setup) && carried.is_none() {
-        return Err(crate::setup_stock::carry_refusal_for(world, setup).unwrap_or_else(|| {
-            "the setup takes its stock from the one before it, and that carry is refused".into()
-        }));
+        return Err(carry_gap(world, setup));
     }
-    let (stock_e, placed) = if super::route::copy_is_old(world, setup)
-        && let Some((origin, _, turn)) = carried
-        && let Some(e) = crate::setup::stock_entity(world, Some(&origin))
+    let (stock_e, placed) = if let Some((origin, _, turn)) = carried.as_ref()
+        && super::route::carried_copy_is_old(world, setup, origin, *turn)
+        && let Some(e) = crate::setup::stock_entity(world, Some(origin))
     {
         let at = model::transform_of(world, &e).unwrap_or_default();
         let placed = crate::schema::Location {
@@ -39,8 +40,54 @@ pub(crate) fn resolved_stock(
         (stock_e, model::transform_of(world, &stock_e).unwrap_or_default())
     };
     let shape = model::stock_def_of(world, &stock_e).ok_or("the stock entity lost its shape")?;
-    let (shape, loc) = crate::stock_follow::sim_frame(&shape, placed)?;
+    // Copy the bounds before the match. A guard that moves `carried` cannot
+    // fail and still leave the value for the next arm.
+    let box_aabb = carried.as_ref().map(|(_, aabb, _)| *aabb);
+    let (shape, loc) = match crate::stock_follow::sim_frame(&shape, placed) {
+        Ok(pair) => pair,
+        Err(err)
+            if err == crate::stock_follow::OBLIQUE_STOCK
+                && matches!(shape, StockShape::Box { .. })
+                && let Some(aabb) = box_aabb =>
+        {
+            // The turn rewrites nothing the analytic grid can cut. The box
+            // that holds the turned block is what `carried_origin_stock`
+            // already returns, and what the check read before this resolver.
+            holding_box(aabb)
+        }
+        Err(err) => return Err(err),
+    };
     Ok((stock_e, shape, loc))
+}
+
+/// Why a carried stock has no placed block: the named carry refusal, a
+/// source with no stock, or a placement that is not finite.
+fn carry_gap(world: &flecs_ecs::prelude::World, setup: Option<&str>) -> String {
+    if let Some(why) = crate::setup_stock::carry_refusal_for(world, setup) {
+        return why;
+    }
+    if !crate::setup_stock::carried_origin_has_stock(world, setup) {
+        return "the setup before this one has no stock; set a stock on it, or give this setup its own stock".into();
+    }
+    "the setup takes its stock from the one before it, and that stock cannot be placed in this setup".into()
+}
+
+/// An axis-square box on the floor of `aabb`. The grid and the bounds
+/// read a box from the centre of its floor.
+fn holding_box(aabb: crate::geometry::Aabb) -> (crate::stock::StockShape, crate::schema::Location) {
+    use crate::geometry::Point3;
+    use crate::schema::Location;
+    use crate::stock::StockShape;
+    let dx = aabb.max.x - aabb.min.x;
+    let dy = aabb.max.y - aabb.min.y;
+    let dz = aabb.max.z - aabb.min.z;
+    (
+        StockShape::Box { dx, dy, dz },
+        Location {
+            pos: Point3::new((aabb.min.x + aabb.max.x) * 0.5, (aabb.min.y + aabb.max.y) * 0.5, aabb.min.z),
+            rot: crate::geometry::IDENTITY_Q,
+        },
+    )
 }
 
 /// Facets of `stock_e` placed by `loc`, the frame [`resolved_stock`] returns.
@@ -159,7 +206,8 @@ pub fn stock_bounds(
 ) -> Option<(crate::geometry::Point3, crate::geometry::Point3)> {
     use crate::geometry::{Point3, transform_point};
     use crate::stock::StockShape;
-    // The same block `stock_grid` builds (#8681): refused and oblique are none.
+    // The same block `stock_grid` builds (#8681): a refused carry and a bar
+    // off the axes are none. A turned box is the box that holds it.
     let (stock_e, shape, loc) = resolved_stock(world, setup).ok()?;
     let p = loc.pos;
     let (lo, hi) = match &shape {

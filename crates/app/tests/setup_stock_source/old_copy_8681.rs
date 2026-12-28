@@ -4,7 +4,7 @@
 
 use camcraft_app::commands::{ActivateSetup, AddTool, SetSetupMachine};
 use camcraft_app::geometry::{quat_mul, transform_point, Mesh, Point3, Triangle};
-use camcraft_app::nc_sim::{simulate_nc_text, NcSimError, NcSimOptions};
+use camcraft_app::nc_sim::{simulate_nc_text, NcFindingKind, NcSimError, NcSimOptions, NcSimReport};
 use camcraft_app::schema::Location;
 use camcraft_app::setup_stock::{self, StockSource};
 use camcraft_app::stock::StockShape;
@@ -112,13 +112,66 @@ fn quat_from_z(deg: f64) -> [f64; 4] {
     camcraft_app::geometry::quat_from_euler(0.0, 0.0, deg.to_radians())
 }
 
-/// A 30° lean is not a square stock. The bound is none, as the grid refuses.
+/// A taken-over box turned 30° about X or Z is the axis-square box that
+/// holds it. The NC check reads that box: a rapid in the box is in stock,
+/// and a rapid above the box is clear. The program is not refused.
 #[test]
-fn old_copy_8681_lean_has_no_bound() {
-    let (world, _) = two([30.0, 0.0, 0.0]);
-    let err = stock_grid(&world, Some("Setup2"), 2.0).expect_err("oblique");
-    assert!(err.contains(OBLIQUE_STOCK), "{err}");
-    assert!(stock_bounds(&world, Some("Setup2")).is_none(), "a refused stock has no bound");
+fn old_copy_8681_oblique_box_is_the_holding_box() {
+    for deg in [[30.0, 0.0, 0.0], [0.0, 0.0, 30.0]] {
+        let (world, mut h) = two(deg);
+        let aabb = setup_stock::effective_stock_aabb(&world, Some("Setup2")).expect("holding box");
+        let (lo, hi) = stock_bounds(&world, Some("Setup2")).expect("the bound is the holding box");
+        assert!(
+            same3([lo.x, lo.y, lo.z], [aabb.min.x, aabb.min.y, aabb.min.z])
+                && same3([hi.x, hi.y, hi.z], [aabb.max.x, aabb.max.y, aabb.max.z]),
+            "deg {deg:?} bound {lo:?}..{hi:?} box {aabb:?}"
+        );
+        stock_grid(&world, Some("Setup2"), 2.0).expect("the grid is the holding box");
+        let tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("tool");
+        h.execute(&world, AddTool::new(&world, TOOL, tool).expect("tool"));
+        let cx = (aabb.min.x + aabb.max.x) * 0.5;
+        let cy = (aabb.min.y + aabb.max.y) * 0.5;
+        let clear = aabb.max.z + 2.0;
+        let above = nc_between(&world, cx, cy, clear, clear + 5.0);
+        assert!(
+            above.findings.iter().all(|f| f.kind != NcFindingKind::RapidInStock),
+            "deg {deg:?} air {:?}",
+            above.findings
+        );
+        let into = nc_between(&world, cx, cy, clear, (aabb.min.z + aabb.max.z) * 0.5);
+        assert!(
+            into.findings.iter().any(|f| f.kind == NcFindingKind::RapidInStock),
+            "deg {deg:?} centre {:?}",
+            into.findings
+        );
+        // A corner of the holding box is outside the turned block. The check
+        // still names it, so the box is the stock the reader cut.
+        let corner = nc_between(&world, aabb.min.x + 0.5, aabb.min.y + 0.5, clear, (aabb.min.z + aabb.max.z) * 0.5);
+        assert!(
+            corner.findings.iter().any(|f| f.kind == NcFindingKind::RapidInStock),
+            "deg {deg:?} corner {:?}",
+            corner.findings
+        );
+    }
+}
+
+fn nc_between(world: &World, x: f64, y: f64, z0: f64, z1: f64) -> NcSimReport {
+    let text = format!(
+        "%\nO0100 (RAPID)\nG21 G17 G90 G94 G54\nT1 M6\nG0 X{x:.3} Y{y:.3} Z{z0:.3}\nG0 X{x:.3} Y{y:.3} Z{z1:.3}\nM5\nM30\n%"
+    );
+    let mut parse = ParseOptions::default();
+    parse.dialect.initial_position = Point3::new(x, y, z0);
+    let opts = NcSimOptions {
+        setup: Some("Setup2".into()),
+        initial_position_known: true,
+        target: Some(Vec::new()),
+        fixtures: Some(Vec::new()),
+        ..NcSimOptions::default()
+    };
+    match simulate_nc_text(world, &text, &parse, &opts) {
+        Ok(report) => report,
+        Err(err) => panic!("an oblique taken-over box is not a refusal: {err}"),
+    }
 }
 
 /// A bar turned 45° about Z is not square to the axes.
