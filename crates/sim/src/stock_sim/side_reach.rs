@@ -13,7 +13,8 @@
 //! The cuts alone also limit what can stand between two places ([`Caps`]). No read goes
 //! where that limit is not past a read that is done. So a face that a tool with a corner
 //! radius cut level needs one read, whatever the form of its passes, and it keeps its
-//! exact place. All work on one side has a limit (`side_search::WORK`). After it, all that is not
+//! exact place. The ridges of a finish along the side are the same at each place of it, so wide
+//! strips are asked for that limit first. All work on one side has a limit (`side_search::WORK`). After it, all that is not
 //! read counts as metal, up to the limit that the cuts give there.
 //!
 //! Metal can also stand further out behind a pocket or a slot. Where a cut is not
@@ -194,15 +195,25 @@ impl Side<'_> {
 }
 
 impl Body {
-    /// The metal on the line at (`x`, `y`), for a line whose exact read is refused
-    /// ([`Body::continuous_spans_at`]). It holds all the metal: a piece that it cannot
-    /// settle stays in it.
+    /// The metal on the line at (`x`, `y`): the exact read, and where that is refused the
+    /// coarse one. The coarse read holds all the metal: a piece that it cannot settle stays
+    /// in it. `left`: the work that the caller can still spend on refused lines, as pieces of
+    /// rays. The two reads of a refused line are taken from it, and the line that comes to its
+    /// end is finished. After that, a refused line gets no second read.
     ///
     /// # Errors
-    /// No exact record of the cuts, or a ray that spends its budget here too.
-    pub fn coarse_spans_at(&self, x: f64, y: f64) -> Result<Vec<(f64, f64)>, String> {
-        let history = self.dex.history.as_ref().filter(|h| h.record).ok_or("no exact record of the cuts")?;
-        history.coarse_spans(x, y, SHORT, &Cell::new(0))
+    /// A line that both reads refuse, or that the exact read refuses with no work left: it
+    /// counts as metal.
+    pub fn settled_spans_at(&self, x: f64, y: f64, left: &Cell<usize>) -> Result<Vec<(f64, f64)>, String> {
+        let Some(history) = self.dex.history.as_ref().filter(|h| h.record) else { return self.continuous_spans_at(x, y) };
+        let work = Cell::new(0);
+        let exact = history.coarse_spans(x, y, 0.0, &work);
+        if exact.is_ok() || left.get() == 0 {
+            return exact;
+        }
+        let read = history.coarse_spans(x, y, SHORT, &work);
+        left.set(left.get().saturating_sub(work.get()));
+        read
     }
 
     /// The box that holds the metal in X and Y, also where it stands between two grid

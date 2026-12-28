@@ -25,6 +25,11 @@ const WORK: usize = 4_000_000;
 /// A gap with more places beside walls than this is halved first: the cuts can show that
 /// no metal stands out in a half.
 const PLACED: usize = 8;
+/// The narrowest strip that the cuts alone are asked about before the reads, in cells.
+const STRIP_CELLS: f64 = 8.0;
+/// What the cuts can leave past the read in such a strip, mm: a read ends up to 0.001 mm
+/// past the metal, and the two together stay under [`CLOSE`].
+const STRIP_CLOSE: f64 = 0.0025;
 /// A gap that is not wider than this is not halved for its walls, mm.
 const NARROW: f64 = 0.01;
 
@@ -143,6 +148,25 @@ impl Side<'_> {
         out
     }
 
+    /// The strips of the side where the cuts alone leave no more than [`STRIP_CLOSE`] past
+    /// `best`, each with the limit there: the widest first. No place in them needs a read. A ray
+    /// across the ridges of a finish meets each pass, so one read there can cost as much as
+    /// all these strips.
+    fn strips(&self, whole: (f64, f64), best: f64) -> Vec<((f64, f64), f64)> {
+        let (mut done, mut open) = (Vec::new(), vec![whole]);
+        while let Some(at) = open.pop() {
+            let cap = self.caps.wide(at, best + STRIP_CLOSE);
+            if cap <= best + STRIP_CLOSE {
+                done.push((at, cap));
+            } else if at.1 - at.0 >= 2.0 * STRIP_CELLS * 2.0 * self.half
+                && let Some(mid) = middle(at.0, at.1)
+            {
+                open.extend([(at.0, mid), (mid, at.1)]);
+            }
+        }
+        done
+    }
+
     /// The side that holds the metal between the places `from` and `to`.
     pub(super) fn reach(&self, (from, to): (f64, f64)) -> f64 {
         let cell = 2.0 * self.half;
@@ -153,7 +177,19 @@ impl Side<'_> {
         // What can stand in the gaps that need no closer read.
         let (mut best, mut left) = (self.inner, f64::NEG_INFINITY);
         let mut open: Vec<Gap> = Vec::new();
+        // What stands in the middle says what limit is worth a search: one read, and what the
+        // cuts leave there, because a ray across many ridges can spend its budget. It is no
+        // part of the answer: a read can end a little past the metal.
+        let strips = middle(from, to).map_or_else(Vec::new, |at| {
+            let section = self.caps.cap((at, at), best);
+            let stands = self.read(at, section).min(section);
+            if stands < self.rim { self.strips((from, to), stands.max(best)) } else { Vec::new() }
+        });
+        left = strips.iter().map(|s| s.1).fold(left, f64::max);
         for at in places.windows(2).map(|w| (w[0], w[1])) {
+            if strips.iter().any(|(s, _)| s.0 <= at.0 && s.1 >= at.1) {
+                continue;
+            }
             let cap = self.caps.cap(at, best);
             if cap <= best {
                 left = left.max(cap);

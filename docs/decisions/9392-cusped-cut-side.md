@@ -34,6 +34,15 @@ a cusp, a ridge or a slope can stand between two lines, so the box still ended u
   for straight level passes only. A side that a 2D Adaptive with a corner radius cut was
   then read to the last 0.0025 mm: Generate of one drill did not end in 12 minutes. The
   same job (8,851 moves) takes 2 seconds now, in a release build.
+- Before the reads, the same limit is asked for wide strips of the side: the full side, then
+  its halves, down to eight cells (third review of #9408). A ray across the passes of a ball
+  finish meets each ridge, so each read was slow, the work came to its limit, and a clear hop
+  beside a face of 40 x 40 mm was refused. The ridges are the same at each place of such a
+  side, so one strip shows them all. A strip counts where the cuts leave no more than 0.0025
+  mm past what stands in its middle. The side is then the limit that the cuts give, which is
+  never under the metal. Moves in line that go on without a gap are one pass for this limit:
+  the numbers of a real finish differ in the last digit, so 0.000000001 mm counts as in line,
+  and that much is added to the limit.
 - The work on one side has a limit: 4,000,000 pieces of rays, where a piece beside a
   cone, a helix or a slope with a corner radius counts 16 or 48 times, because its
   distance is searched. The read that comes to the limit is finished. After it, no ray is
@@ -57,9 +66,15 @@ a cusp, a ridge or a slope can stand between two lines, so the box still ended u
   An exact line that misses a groove by less than 0.001 mm can spend its budget, also in
   the air that the next groove made. It counted as metal, and a clear rapid 1.9 mm from
   there was refused. Such a line is now read again with the coarse read
-  (`Body::coarse_spans_at`). That read removes only what a cut surely took, so it holds all
+  (`Body::settled_spans_at`). That read removes only what a cut surely took, so it holds all
   the metal: a line is air only where nothing at all is left of it. A line that both reads
   refuse still counts as metal.
+- The refused lines of one such read share a limit of work (`REFUSED` in `rest/unseen.rs`,
+  review of #9408). A line that is air proves nothing about the part of the stock around it,
+  so the part was halved again, up to 20,000 times, and each half asked up to five more
+  refused lines. Generate of one drill did not end in 8 minutes on a stock from a model that
+  a 2D Adaptive cut. After the limit a refused line counts as metal at once, as before this
+  change: the box grows over it, and a clear rapid can be refused there.
 - Each search that halves an interval ends where no number stands between its two ends, on
   the outer side (review of #9408). Two numbers at 1e12 mm are 0.0001 mm apart: a search to
   0.000001 mm did not end there.
@@ -96,8 +111,10 @@ a cusp, a ridge or a slope can stand between two lines, so the box still ended u
   of a cell is not held where a turn by another angle leans the walls, or where slanted
   or round cuts cross and leave it between them.
 - A read beside a level round pass ends up to 0.004 mm past the metal. A long side with
-  ridges all over it can come to the limit of the work: a rapid that is clear can be
-  refused there.
+  ridges all over it that are not in line with the side can come to the limit of the work: a
+  rapid that is clear can be refused there.
+- A stock from a model that an Adaptive cut: a hop near the face, but clear of it, can be
+  refused, as before this change. The limit of the refused lines is spent there.
 - A piece of metal shorter than a film (0.02 mm) along the ray, as in each other read of
   a body. Where the rays cross a sharp ridge, the side is short by 0.01 mm times the
   slope at the most.

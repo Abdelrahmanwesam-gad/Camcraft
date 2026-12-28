@@ -3,6 +3,8 @@
 //! `tests/stock_carry/side_reach.rs`.
 //! Provenance: plain geometry of round passes; no vendor material consulted.
 
+use std::cell::Cell;
+
 use super::super::{Body, CarriedStock, CarryTurn, Dexel, SimOp};
 use super::WORK;
 use crate::cl::{ArcMove, ArcPlane, Move, MoveKind};
@@ -11,6 +13,8 @@ use crate::geometry::Point3;
 
 /// `(x, y, z) -> (x, z, -y)`: the old top is the side at +Y.
 const X_M90: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]];
+/// `(x, y, z) -> (z, y, -x)`: the old top is the side at +X.
+const Y_90: [[f64; 3]; 3] = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]];
 const FLOOR: f64 = 8.0;
 
 /// A block of 24 mm that round passes with a cutter of 12 mm cut to [`FLOOR`], on its edge:
@@ -101,7 +105,7 @@ fn a_line_that_the_exact_read_refuses_is_read_coarsely() {
     let beside = (0..7).flat_map(|i| (-29..=29).map(move |j| (i, 0.2 * f64::from(j)))).map(|(i, dx)| (at(i) + dx, tip + r - ((r + 0.0002).powi(2) - dx * dx).sqrt()));
     let (mut air, mut metal) = (0, 0);
     for (x, y) in spread.filter(|(x, y)| (y - top(*x)).abs() >= 0.01).chain(beside).filter(|(x, y)| x.abs() < 11.99 && *y < 8.99) {
-        let read = body.coarse_spans_at(x, y).expect("each line is settled");
+        let read = body.settled_spans_at(x, y, &Cell::new(usize::MAX)).expect("each line is settled");
         let long: f64 = read.iter().map(|(lo, hi)| hi - lo).sum();
         let stands = y < top(x);
         assert!((long - if stands { 40.0 } else { 0.0 }).abs() < 0.01, "({x}, {y}), top {}: {read:?}", top(x));
@@ -127,4 +131,54 @@ fn the_work_on_a_side_of_ridges_has_a_limit() {
     let at = |i: i32| -12.0 + 0.25 * f64::from(i);
     let metal = (0..=96).flat_map(|i| (0..=96).map(move |j| left(at(i), at(j)))).fold(f64::NEG_INFINITY, f64::max);
     assert!(metal > FLOOR + 0.01 && hi.y >= metal - 1e-9 && hi.y <= metal + 0.1, "side {}, metal to {metal}", hi.y);
+}
+
+/// A block of 80 x 40 mm that a 12 mm ball finished to [`FLOOR`] in passes along X, `pitch` apart
+/// and in moves of 1 mm that are in line but for the last digits, turned by `turn`. `keep`: is the move at this pass and place made?
+fn ball_finish(pitch: f64, turn: [[f64; 3]; 3], keep: impl Fn(i32, i32) -> bool) -> Body {
+    let block = Dexel::block(-40.0, -20.0, 40.0, 20.0, 9.0, 0.75).expect("block");
+    let mut stock = CarriedStock::Column(Body::on_floor(block, 0.0));
+    let passes = (0..=(40.0 / pitch) as i32 + 1).flat_map(|i| (-40..40).map(move |j| (i, j)));
+    let moves: Vec<Move> = passes.filter(|(i, j)| keep(*i, *j)).map(|(i, j)| {
+        let at = |x: i32| Point3::new(f64::from(x), -20.0 + pitch * f64::from(i) + 1e-14 * f64::from(x % 3), FLOOR);
+        Move::new(MoveKind::Feed, at(j), at(j + 1), Some(600.0))
+    }).collect();
+    stock.simulate(&[SimOp { moves: &moves, radius: 6.0, ball: true, cone: None, corner: None }]).expect("cuts");
+    let turn = CarryTurn::from_matrix(turn, [0.0; 3]).expect("on its edge");
+    stock.carry_through(&turn).expect("turned").into_body().expect("body")
+}
+
+/// #9408, review: a ball finish of a level face. Seen across the passes, a ray meets each
+/// ridge. The reads came to their limit and the side was the uncut stock, so a clear rapid
+/// was refused. The ridges are the same at each place of the side: one strip shows them all.
+#[test]
+fn a_ball_finish_across_the_side_needs_few_reads() {
+    for pitch in [0.3_f64, 0.5, 1.0] {
+        let ridge = FLOOR + 6.0 - (36.0 - 0.25 * pitch * pitch).sqrt();
+        let ((_, hi), (work, floors)) = ball_finish(pitch, X_M90, |_, _| true).side_reach_counted().expect("a body with its record");
+        assert!(hi.y >= ridge && hi.y <= ridge + 0.005, "pitch {pitch}: side {}, ridge {ridge}", hi.y);
+        assert!(work < 1_000_000 && floors < 200_000, "pitch {pitch}: {work} steps, {floors} floors");
+        let ((_, hi), _) = ball_finish(pitch, Y_90, |_, _| true).side_reach_counted().expect("a body with its record");
+        assert!(hi.x >= ridge && hi.x <= ridge + 0.007, "pitch {pitch}, along the passes: side {}, ridge {ridge}", hi.x);
+    }
+}
+
+/// Moves that are not made leave a bump on the face. A pass is joined only where the tool goes
+/// on without a gap, so no strip hides the bump: the side holds it at each place and size.
+#[test]
+fn a_gap_in_a_ball_finish_is_held() {
+    for (n, (from, passes, long)) in [(-3, 1..40, 14), (-20, 0..30, 9), (11, 20..90, 9), (2, 10..60, 13)].into_iter().enumerate() {
+        for turn in [X_M90, Y_90] {
+            let body = ball_finish(0.5, turn, |i, j| !(passes.contains(&i) && (from..from + long).contains(&j)));
+            let ((_, hi), _) = body.side_reach_counted().expect("a body with its record");
+            let side = if turn == X_M90 { hi.y } else { hi.x };
+            let cuts = &body.dex.history.as_ref().expect("a record").cuts;
+            let left = |x: f64, y: f64| cuts.iter().map(|c| c.profile.floor(x, y)).fold(9.0, f64::min);
+            // The bump is where the moves are missing.
+            let near = |i: i32| (f64::from(from) + 0.5 * f64::from(i), -20.0 + 0.5 * f64::from(i));
+            let metal = (0..=2 * long).flat_map(|i| (0..=80).map(move |j| (near(i).0, near(j).1))).map(|(x, y)| left(x, y)).fold(f64::NEG_INFINITY, f64::max);
+            assert!(metal > FLOOR + 0.02, "gap {n} must leave a bump: {metal}");
+            assert!(side >= metal - 1e-9, "gap {n}, {turn:?}: side {side}, metal to {metal}");
+        }
+    }
 }

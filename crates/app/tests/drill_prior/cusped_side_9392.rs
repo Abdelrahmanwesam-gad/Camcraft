@@ -17,6 +17,7 @@
 use camcraft_app::commands::{
     ActivateSetup, AddTool, AlignPartToSetup, CreateOperation, CreateSetup, EditOperationParams, GenerateOperation, History, ImportModel, SetStock, SetStockSourceOnly,
 };
+use camcraft_app::finishing3d::FinishPattern;
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Point3, cube};
 use camcraft_app::machining2d::AdaptiveMethod;
@@ -34,12 +35,19 @@ const WIDE: f64 = 24.0;
 
 /// A stock, and what Setup1 cuts from it with one tool. Setup2 stands it on its edge.
 fn on_edge(stock: StockShape, mill: Tool, cuts: Vec<OpParams>) -> (World, History) {
+    on_edge_with([0.5 * WIDE, 40.0], [10.0, 6.0], stock, mill, cuts)
+}
+
+/// The same. `blank`: half the size in X and Y of the model that a stock from a model has.
+/// `part`: half the width of the part, and its height.
+fn on_edge_with(blank: [f64; 2], part: [f64; 2], stock: StockShape, mill: Tool, cuts: Vec<OpParams>) -> (World, History) {
     let w = camcraft_app::world::new_world();
     let mut h = History::default();
     h.execute(&w, CreateSetup::new(&w, Some("Setup1"), None).expect("Setup1"));
     let from_model = matches!(stock, StockShape::FromModel { .. });
     if from_model {
-        h.execute(&w, ImportModel::from_mesh("blank", cube(Point3::new(-0.5 * WIDE, -40.0, 0.0), Point3::new(0.5 * WIDE, 40.0, 30.0))));
+        let [x, y] = blank;
+        h.execute(&w, ImportModel::from_mesh("blank", cube(Point3::new(-x, -y, 0.0), Point3::new(x, y, 30.0))));
     }
     h.execute(&w, SetStock::new(&w, stock, Default::default()).expect("stock"));
     if from_model {
@@ -49,11 +57,12 @@ fn on_edge(stock: StockShape, mill: Tool, cuts: Vec<OpParams>) -> (World, Histor
     for (name, tool) in [("Drill", thin), ("Mill", mill)] {
         h.execute(&w, AddTool::new(&w, name, tool).expect("tool"));
     }
-    h.execute(&w, ImportModel::from_mesh("part", cube(Point3::new(-10.0, -20.0, 0.0), Point3::new(10.0, 20.0, 6.0))));
+    h.execute(&w, ImportModel::from_mesh("part", cube(Point3::new(-part[0], -20.0, 0.0), Point3::new(part[0], 20.0, part[1]))));
     for (i, p) in cuts.into_iter().enumerate() {
         let name = format!("Cut{i}");
         let past = matches!(p, OpParams::Adaptive2D { .. });
-        h.execute(&w, CreateOperation::new(&w, &name, "Mill", SrcRef::Stock, p.clone()).expect("cut"));
+        let src = if matches!(p, OpParams::Finish3D { .. }) { SrcRef::Entity("part".into()) } else { SrcRef::Stock };
+        h.execute(&w, CreateOperation::new(&w, &name, "Mill", src, p.clone()).expect("cut"));
         if past {
             // Past the stock on each side: no corner of it stays.
             let area = AreaControls { extension: 8.0, ..Default::default() };
@@ -173,4 +182,34 @@ fn a_side_that_an_adaptive_with_a_corner_radius_cut_is_held() {
 fn cusps_in_a_stock_from_a_model_are_held() {
     let stock = StockShape::FromModel { source: "blank".into() };
     Cusps { step: 6.0, shift: 0.625, top: 28.0 }.row_in(stock, &[0.05], &[0.05]);
+}
+
+/// The job of the third review of #9408: a stock from a model that a 2D Adaptive with a corner
+/// radius cut. Each read of an uncut face spent the budget of its rays, and what was in the
+/// air proved nothing: Generate of the drill did not end, also after these 41 moves. The limit
+/// of that work has its own pin in `rest/unseen_tests.rs`. A clear hop near the face can be
+/// refused here, as before.
+#[test]
+fn an_adaptive_in_a_stock_from_a_model_ends() {
+    let bull = Tool { kind: ToolKind::BullNose, diameter: 12.0, corner_r: 1.0, shank_d: 12.0, ..long_mill() };
+    let mut p = operation::retype_params(&slot(0.0, 12.0), OpType::Adaptive2D.ordinal());
+    let OpParams::Adaptive2D { top_z, bottom_z, stepdown, .. } = &mut p else { panic!("an adaptive") };
+    (*top_z, *bottom_z, *stepdown) = (Height::fixed(30.0), Height::fixed(28.0), 4.0);
+    let (w, h) = on_edge_with([10.0, 10.0], [10.0, 6.0], StockShape::FromModel { source: "blank".into() }, bull, vec![p]);
+    hops((w, h), (28.0, 15.0), &[0.2], &[], "adaptive in a model");
+}
+
+/// The same review: a ball finish of the top, in passes along the side. A ray across the
+/// passes meets each ridge, so the side read as uncut stock from 40 x 40 mm on, and a clear hop
+/// was refused. `camcraft_sim` has the pins of the side itself, in the two directions.
+#[test]
+fn a_hop_beside_a_ball_finish_posts() {
+    let ball = Tool { kind: ToolKind::BallNose, diameter: 12.0, corner_r: 6.0, shank_d: 12.0, ..long_mill() };
+    let mut p = operation::seed_params(OpType::Finish3D.ordinal());
+    let OpParams::Finish3D { pattern, direction_angle, stepover, clearance_z, top_z, bottom_z, .. } = &mut p else { panic!("a finish") };
+    (*pattern, *direction_angle, *stepover) = (FinishPattern::Parallel, 0.0, Some(0.5));
+    (*clearance_z, *top_z, *bottom_z) = (Height::fixed(50.0), Height::fixed(30.0), Height::fixed(27.0));
+    let (w, h) = on_edge_with([0.0; 2], [20.0, 28.0], StockShape::Box { dx: 40.0, dy: 40.0, dz: 30.0 }, ball, vec![p]);
+    // The ridges stand 0.0052 mm over the face.
+    hops((w, h), (28.0052, 14.0), &[0.05], &[0.05], "ball finish");
 }

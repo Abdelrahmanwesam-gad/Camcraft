@@ -39,6 +39,12 @@ const SHORTEST: f64 = 0.005;
 /// of straight passes give a limit.
 const STRIP: usize = 200_000;
 const FLOORS: usize = 20_000_000;
+/// The part of [`FLOORS`] that the wide strips can read ([`Caps::wide`]).
+const WIDE_FLOORS: usize = FLOORS / 4;
+
+/// Moves that are in line to this are one pass, mm: the numbers of one row can differ in the
+/// last digit.
+const IN_LINE: f64 = 1e-9;
 
 /// The path of the tool in its own plane.
 enum Path {
@@ -61,6 +67,10 @@ struct Pass {
     shift: f64,
     /// The furthest in that its tip comes, along the outward direction.
     lowest: f64,
+    /// Where the tool stops, for a pass on one level.
+    tip: Option<Point3>,
+    /// The tool can be this far from `path`, in the plane and in its height.
+    slack: f64,
 }
 
 /// A part of a strip: its ends along the side and along the rays.
@@ -130,8 +140,39 @@ impl Pass {
             ray = (ray.0.min(p.z - r), ray.1.max(p.z + r));
         }
         let shift = sign * if along_x { frame.t.x } else { frame.t.y };
+        let tip = if let Path::Level(_, to) = path { Some(to) } else { None };
         let finite = [at.0, at.1, ray.0, ray.1, shift].iter().all(|v| v.is_finite());
-        finite.then(|| Self { profile: profile.clone(), frame, path, at, ray, shift, lowest: m.from.z.min(m.to.z) + shift })
+        finite.then(|| Self { profile: profile.clone(), frame, path, at, ray, shift, lowest: m.from.z.min(m.to.z) + shift, tip, slack: 0.0 })
+    }
+
+    /// Take `next` into this pass where the same tool goes on along the same axis on the same
+    /// level: the two sweeps are one then. A finish is often cut in many such moves. What the
+    /// two are not in line goes to `slack`, so the limit is never under the metal.
+    fn goes_on(&mut self, next: &Self) -> bool {
+        let (Path::Level(a, b), Path::Level(c, d)) = (&self.path, &next.path) else { return false };
+        let (a, b, c, d) = (*a, *b, *c, *d);
+        let shape = |p: &Self| (p.profile.radius, p.profile.ball, p.profile.corner, p.profile.cone, p.frame.q, p.frame.t);
+        let same = |u: f64, v: f64| (u - v).abs() <= IN_LINE;
+        let row = |f: fn(&Point3) -> f64| [b, c, d].iter().all(|p| same(f(p), f(&a)));
+        let meets = self.tip.is_some_and(|t| same(t.x, c.x) && same(t.y, c.y) && same(t.z, c.z));
+        let (on_x, on_y) = (row(|p| p.y), row(|p| p.x));
+        if !meets || shape(self) != shape(next) || !row(|p| p.z) || !(on_x || on_y) {
+            return false;
+        }
+        let ends = |f: fn(&Point3) -> f64| (f(&a).min(f(&b)).min(f(&d)), f(&a).max(f(&b)).max(f(&d)));
+        self.path = if on_x {
+            let (from, to) = ends(|p| p.x);
+            Path::Level(Point3 { x: from, ..a }, Point3 { x: to, ..a })
+        } else {
+            let (from, to) = ends(|p| p.y);
+            Path::Level(Point3 { y: from, ..a }, Point3 { y: to, ..a })
+        };
+        self.slack = 2.0 * IN_LINE;
+        self.tip = next.tip;
+        self.at = (self.at.0.min(next.at.0), self.at.1.max(next.at.1));
+        self.ray = (self.ray.0.min(next.ray.0), self.ray.1.max(next.ray.1));
+        self.lowest = self.lowest.min(next.lowest);
+        true
     }
 
     /// Where the tool stands over this place of the side, in its own plane.
@@ -158,7 +199,7 @@ impl Pass {
                     let t = nearest(*a, *b, x, y);
                     (x - a.x - (b.x - a.x) * t).hypot(y - a.y - (b.y - a.y) * t)
                 });
-                a.z + lift(&self.profile, far)
+                a.z + self.slack + lift(&self.profile, far + self.slack)
             }
             // The record of a cone has a sharp tip, and `Profile::floor` can have a flat one.
             Path::Sloped if self.profile.cone.is_some() => {
@@ -214,7 +255,10 @@ impl Caps {
                 continue;
             }
             last = Some(&cut.profile);
-            passes.extend(Pass::of(&cut.profile, cut.frame, along_x, sign));
+            let Some(pass) = Pass::of(&cut.profile, cut.frame, along_x, sign) else { continue };
+            if !passes.last_mut().is_some_and(|before| before.goes_on(&pass)) {
+                passes.push(pass);
+            }
         }
         Self { along_x, passes, floors, ends, ray, read: Cell::new(0) }
     }
@@ -227,9 +271,21 @@ impl Caps {
     /// How far out metal can stand between the two places at the most. A limit under
     /// `enough` is not made closer.
     pub(super) fn cap(&self, at: (f64, f64), enough: f64) -> f64 {
-        let at = (if at.0 - self.ends.0 < EDGE { self.ends.0 } else { at.0 }, if self.ends.1 - at.1 < EDGE { self.ends.1 } else { at.1 });
+        let at = self.to_ends(at);
         let level = self.level(at);
-        if level <= enough || self.read.get() >= FLOORS { level } else { level.min(self.divided(at, enough)) }
+        if level <= enough || self.read.get() >= FLOORS { level } else { level.min(self.divided(at, enough, false)) }
+    }
+
+    /// The limit of a strip many cells wide, where it is not more than `enough`; infinite in
+    /// each other case. The ridges between passes along the side are the same at each place.
+    pub(super) fn wide(&self, at: (f64, f64), enough: f64) -> f64 {
+        let at = self.to_ends(at);
+        let level = self.level(at);
+        if level <= enough || self.read.get() >= WIDE_FLOORS { level } else { self.divided(at, enough, true) }
+    }
+
+    fn to_ends(&self, (from, to): (f64, f64)) -> (f64, f64) {
+        (if from - self.ends.0 < EDGE { self.ends.0 } else { from }, if self.ends.1 - to < EDGE { self.ends.1 } else { to })
     }
 
     /// The limit from the level floors that cover the strip over the full length of the
@@ -253,10 +309,11 @@ impl Caps {
         over[full - 1].out
     }
 
-    /// The limit from all passes, cell by cell along the rays.
-    fn divided(&self, at: (f64, f64), enough: f64) -> f64 {
+    /// The limit from all passes, cell by cell along the rays. `wide`: see [`Caps::wide`].
+    fn divided(&self, at: (f64, f64), enough: f64, wide: bool) -> f64 {
         let first: Vec<&Pass> = self.passes.iter().filter(|p| p.at.0 <= at.0 && p.at.1 >= at.1).collect();
-        let shortest = (0.5 * (at.1 - at.0)).max(SHORTEST);
+        let shortest = if wide { SHORTEST } else { (0.5 * (at.1 - at.0)).max(SHORTEST) };
+        let limit = if wide { WIDE_FLOORS } else { STRIP };
         let (mut most, mut read) = (f64::NEG_INFINITY, 0);
         let mut open = vec![(self.ray, first)];
         while let Some((ray, near)) = open.pop() {
@@ -283,8 +340,9 @@ impl Caps {
                     real = real.min(pass.over(self.along_x, point));
                 }
             }
-            // Nothing cut the middle: no smaller cell gives a limit there.
-            if real == f64::INFINITY || read >= STRIP {
+            // Nothing cut the middle: no smaller cell gives a limit there. A wide strip is of no
+            // use where the cuts leave more than `enough`.
+            if real == f64::INFINITY || read >= limit || wide && real > enough {
                 most = f64::INFINITY;
                 break;
             }
