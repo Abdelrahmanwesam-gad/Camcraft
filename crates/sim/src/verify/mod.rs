@@ -272,7 +272,7 @@ mod probe_meridian_tests;
 mod rapids;
 mod rapids_capsule;
 // #9001: the shank and the holder on a lateral rapid.
-mod rapid_shadow; mod rapid_stack;
+mod rapid_shadow; mod rapid_stack; mod sliced_stock; pub use sliced_stock::{SlicedStock, outline_is_exact}; // #9360: metal that the outline misses
 mod rapids_posed;
 mod rapids_radial;
 // #9289: the true circle of a round stock.
@@ -320,6 +320,7 @@ mod rotary_geom;
 pub(crate) mod seat;
 mod shaped_rest;
 mod section;
+mod same_metal;
 mod solid;
 mod solid_index;
 mod stack_span;
@@ -420,6 +421,7 @@ pub use turning_chain::{ChainLink, ChainSpan, TurningChain};
 pub use chain_steel::{chain_work_hits, WorkHit, STEP_MM};
 pub use hole_wall::{HoleAxis, WALL_SAG, hole_is_round};
 pub use seat::{seat_skin, undersides, MARK_FLOOR};
+pub use same_metal::SameMetal;
 pub use solid::{SolidLaw, solid_hits, solid_hits_relieved, solid_hits_threaded, solid_hits_walled, stack_hits};
 pub use mesh_steel::{mesh_refined, steel_stack, MeshSteel, SteelBand};
 #[doc(hidden)]
