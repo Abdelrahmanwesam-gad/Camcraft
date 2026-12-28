@@ -63,6 +63,9 @@ a cusp, a ridge or a slope can stand between two lines, so the box still ended u
 - Each search that halves an interval ends where no number stands between its two ends, on
   the outer side (review of #9408). Two numbers at 1e12 mm are 0.0001 mm apart: a search to
   0.000001 mm did not end there.
+- The box of a carried body is kept with that body (`rest::carried_cache::side_reach`),
+  so it is read one time and not two times for each operation of the setup. It is kept
+  for the body itself and not for the key of its cuts: a new body is always read again.
 - Without a record of the cuts, the side moves by half a cell, as before.
 
 **What was dropped.**

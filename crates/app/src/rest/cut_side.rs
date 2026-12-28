@@ -16,6 +16,8 @@
 //! Provenance: our own design notes (a cell-centre sample is no proof of air,
 //! #6260); no vendor material consulted.
 
+use std::sync::Arc;
+
 use super::super::{Bounds, Chain};
 use crate::geometry::Point3;
 use crate::stock_sim::{Body, CarryTurn};
@@ -30,9 +32,10 @@ pub(in crate::rest) fn applies(chain: &Chain) -> bool {
 }
 
 /// The box that holds the metal of `body`; without a limit where only films stand.
-pub(in crate::rest) fn held(body: &Body) -> Bounds {
+/// Each operation of a setup asks for the same body, so its box is kept with it.
+pub(in crate::rest) fn held(body: &Arc<Body>) -> Bounds {
     let far = Point3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY);
-    body.side_reach().unwrap_or((Point3::new(-far.x, -far.y, -far.z), far))
+    crate::rest::carried_cache::side_reach(body).unwrap_or((Point3::new(-far.x, -far.y, -far.z), far))
 }
 
 /// The box that holds two boxes.

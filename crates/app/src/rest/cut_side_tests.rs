@@ -124,6 +124,35 @@ fn the_faced_side_is_read_after_a_later_turn_about_z() {
     }
 }
 
+/// The read of the sides takes seconds on a body with many cuts (#9408). All operations of
+/// a setup, and the post, ask for the same body: its sides are read one time. A new cut
+/// ahead makes a new body, and that one is read again.
+#[test]
+fn the_sides_of_a_body_are_read_one_time() {
+    let reads = || crate::rest::carried_cache::SIDE_READS.with(std::cell::Cell::get);
+    let (w, last) = faced(plate(), 12.0, Some(28.0), &[EDGE]);
+    let mut h = History::default();
+    let start = reads();
+    for i in 0..4 {
+        let name = format!("Reader{i}");
+        h.execute(&w, CreateOperation::new(&w, &name, "Mill", SrcRef::Stock, reader()).expect("reader"));
+        h.execute(&w, GenerateOperation::new(&w, &name).expect("path"));
+        let _ = crate::posting::post_setup_unwritten(&w);
+        let _ = read(&w, &last, 12.0);
+    }
+    assert_eq!(reads() - start, 1, "one body, one read of its sides");
+    let before = read(&w, &last, 12.0).0;
+    h.execute(&w, ActivateSetup::new(&w, Some("Setup1")).expect("Setup1"));
+    h.execute(&w, CreateOperation::new(&w, "Face2", "Mill", SrcRef::Stock, face(28.0, 25.0)).expect("face"));
+    h.execute(&w, GenerateOperation::new(&w, "Face2").expect("face path"));
+    h.execute(&w, ActivateSetup::new(&w, Some(&last)).expect("Setup2"));
+    let after = read(&w, &last, 12.0).0;
+    assert_eq!(reads() - start, 2, "a new cut, a new body");
+    let real = real(&w, 2, 40.0, 25.0);
+    let (short, past) = short_and_past(after, real);
+    assert!(short < 1e-9 && past < 2e-6 && before != after, "{before:?}, {after:?}, real {real:?}");
+}
+
 /// A round of 80 mm lies on its side in Setup2.
 #[test]
 fn the_faced_side_of_a_round_is_read() {
