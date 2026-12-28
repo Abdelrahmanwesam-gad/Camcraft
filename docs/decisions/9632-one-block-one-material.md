@@ -19,7 +19,7 @@ setup read its own stock, a second word for one block, and nothing kept the two 
 - **A project of before** in which such a setup ran another material opens with that material,
   posts the same program and keeps its version (`SetupDef::own_material`). The stock page says
   it, and the next pick, also of the same material, gives both one.
-- **Project version 115, in one case:** a setup takes over a stock, and the material there is
+- **Project version 116, in one case:** a setup takes over a stock, and the material there is
   not the one that an older build reads for the setup. The setup has the key `block_material`
   then. An older build would post another speed, so it must refuse the file.
 
