@@ -87,23 +87,29 @@ fn a_cut_from_above_makes_the_second_block_no_lower() {
     }
 }
 
-/// The tool of the disc is along Y-, and the cut takes 10 mm off that side: the second block was read with its front at 50.002.
+/// The tool of the disc leans by 45 degrees to Y-, and the cut takes 10 mm off the top of the first block. The second one was read as that
+/// low, so its far edge was at 56.570 and not at 63.641.
 #[test]
 fn a_cut_makes_the_second_block_no_lower_along_a_tilted_tool() {
-    for (clearance, want) in [(55.0, Some(60.002)), (65.0, None)] {
+    for (clearance, want) in [(60.0, Some((60.002 + 30.0) * std::f64::consts::FRAC_1_SQRT_2)), (70.0, None)] {
         let mut d = row_with(true);
-        trim(&mut d, -17.5, 15.0, 0.0);
+        trim(&mut d, 0.0, 50.0, 20.0);
         d.activate("Setup2");
-        tilted_disc(&mut d, clearance);
+        let mut disc = disc_at(75.0, 0.0);
+        if let OpParams::Circular { tilt, clearance_z, retract_z, top_z, bottom_z, .. } = &mut disc {
+            (*tilt, *clearance_z) = (Some(Tilt { basis_version: 1, a_deg: 45.0, b_deg: 0.0, origin: [0.0; 3] }), Height::fixed(clearance));
+            (*retract_z, *top_z, *bottom_z) = (Some(Height::fixed(45.0)), Height::fixed(44.0), Height::fixed(41.0));
+        }
+        d.add("Disc", "Short", SrcRef::Stock, disc);
         both_read(&format!("clearance {clearance}"), &d, "Disc", want);
     }
 }
 
-/// The table can stand at each angle. The far edge of copy 3 comes up to the length of (60.002, 30), and the cut took 10 mm off that side
-/// of the first block: the second one was read up to the length of (50.002, 30).
+/// The table can stand at each angle. The far edge of copy 3 comes up to the length of (60.002, 30), and the cut takes 10 mm off the
+/// top of the first block: the second one was read up to the length of (60.002, 20).
 #[test]
 fn a_cut_makes_the_second_block_no_smaller_on_a_tilting_table() {
-    for (clearance, want) in [(62.0, Some(60.002_f64.hypot(30.0))), (80.0, None)] {
+    for (clearance, want) in [(65.0, Some(60.002_f64.hypot(30.0))), (80.0, None)] {
         let mut d = Doc::new(30.0, None);
         let w = &d.world;
         let machine = camcraft_app::machine::parse_mch(TILTING_TABLE).expect("machine");
@@ -115,7 +121,7 @@ fn a_cut_makes_the_second_block_no_smaller_on_a_tilting_table() {
         }
         let mut d = slot_on(d, &PatternKind::Linear { dir: [0.0, 1.0, 0.0], count: 3, spacing: 20.001 });
         slot_copy(&mut d, 2, false);
-        trim(&mut d, 17.5, 15.0, 0.0);
+        trim(&mut d, 0.0, 50.0, 20.0);
         d.activate("Setup2");
         tilted_disc(&mut d, clearance);
         both_read(&format!("clearance {clearance}"), &d, "Disc", want);

@@ -127,8 +127,8 @@ fn a_copy_of_its_own_does_not_hide_the_second_block() {
     }
 }
 
-/// The copies of the drill are 40 mm apart along the one block of 100. Setup3 is in the hold of Setup1, so nothing moved: the two places
-/// are on that block, whatever Setup1 cut. Two parts that stand 110 apart are not.
+/// The copies of the drill are 40 mm apart along the one block of 100. What Setup1 leaves of it goes over the two places. Two parts
+/// that stand 110 apart are not one.
 #[test]
 fn a_copy_of_its_own_on_the_first_block_shows_no_block_after_a_cut() {
     for (cut_before, spacing, clearance, hit) in [(true, 40.0, 25.0, false), (false, 40.0, 25.0, false), (true, 110.0, 25.0, true), (true, 110.0, 35.0, false)] {

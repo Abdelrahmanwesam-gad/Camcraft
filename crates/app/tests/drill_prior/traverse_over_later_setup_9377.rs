@@ -107,8 +107,8 @@ fn an_operation_of_the_second_setup_reads_the_block_of_the_third() {
     held("the block of Setup3", &d, "Drill1", top + 40.002);
 }
 
-/// Setup1 cuts the part, and Setup2 has its own stock in the same hold. Copy 2 is on the uncut block, and nothing moved since, so it shows
-/// no second one. It does where Setup2 declares a stock that does not reach it.
+/// Setup1 cuts the part, and Setup2 has its own stock in the same hold. The cut goes down to Z10 only, so the part that
+/// is left goes over copy 2, which shows no second one. It does where Setup2 declares a stock that does not reach it.
 #[test]
 fn a_cut_before_an_own_stock_in_the_same_hold_leaves_one_plate() {
     for (cut, wide, want) in [(false, 40.0, None), (true, 40.0, None), (true, 19.0, Some(40.001))] {

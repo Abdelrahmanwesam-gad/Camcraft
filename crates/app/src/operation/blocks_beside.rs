@@ -6,8 +6,8 @@
 //! - A place counts, unless it is proved to be on the part of the first place. No proof is no credit. That holds for a copy of the
 //!   operation itself too: that it cuts there does not say on which block.
 //! - Where the blocks are uncut the proof is a point that is in the uncut stock and in its copy there: two blocks cannot be in one
-//!   place. After an earlier setup the parts can be narrower, so the proof is `OnePart::holds`. A setup with its own
-//!   stock in the same hold does not say what the setups before it cut, so there it is the part that is really on the table.
+//!   place. After an earlier setup the parts can be narrower, so the proof is the part that they left
+//!   ([`OnTheTable`]), also where a setup with its own stock in the same hold starts a chain without their cuts.
 //! - A setup in the same hold can declare a stock of another size than the block that stands (#9445). The block of another folder has
 //!   the size of the one that stands, and that one must agree with the proof ([`super::rapid_clip::ClippedBlocks`]).
 //! - An operation in no folder cuts the first block only. So a block at another place is never read smaller than the uncut stock that the
@@ -19,7 +19,7 @@ use flecs_ecs::prelude::World;
 
 use crate::geometry::{Point3, Triangle};
 use crate::operation::SrcRef;
-use crate::rest::{OnePart, Proof, blocks_past_the_first};
+use crate::rest::{OnTheTable, blocks_past_the_first};
 
 /// The most facets, over all the places, that are read one by one. Over it each block is the box round it, and no place has a proof.
 const MOST_FACETS: usize = 400_000;
@@ -87,14 +87,11 @@ pub(super) fn points(world: &World, op_name: &str, setup: Option<&str>, carried:
         None => exact.cloned(),
     };
     let meets = |v| behind.shared(v) && uncut.as_ref().is_some_and(|f| super::rapid_stack::share_a_point(f, f, v));
-    // Read only where a place needs it: it sweeps the program ahead.
-    let mut part = None;
+    // It sweeps the program ahead only where a place needs that.
+    let mut table = OnTheTable::of(world, op_name, setup);
     let mut out = Vec::new();
     for (v, proof) in places {
-        let one_part = match proof {
-            Proof::OwnBox | Proof::Part => meets(v) && part.get_or_insert_with(|| OnePart::on_the_table(world, op_name, setup)).holds(v, || true),
-            Proof::Uncut => meets(v),
-        };
+        let one_part = meets(v) && table.holds(v, proof);
         if !one_part {
             out.extend(block.iter().map(|p| Point3::new(p.x + v[0], p.y + v[1], p.z + v[2])));
         }

@@ -89,19 +89,22 @@ enum Cut {
 }
 
 /// The block is 100 x 40 x 30, and the slot of the last setup has a copy 20.001 beside it. The part of 30 mm goes over the two places. Two
-/// parts of 20 mm can stand there after a carry. In one hold they cannot: they were 40 wide when they were put there.
+/// parts of 20 mm can stand there.
 #[test]
 fn a_part_that_was_cut_is_one_part_where_it_reaches_the_copy() {
     use StockSource::{FromPrevious, Own};
     let second = Some(40.001);
-    for (cut, two, three, want) in [
-        (Cut::Narrow, Own, Own, None),
-        (Cut::OneSide, Own, FromPrevious, None),
-        (Cut::Narrow, Own, FromPrevious, second),
-        (Cut::OneSide, FromPrevious, Own, None),
-        (Cut::Narrow, FromPrevious, Own, second),
+    for (cut, two, three, turned, want) in [
+        (Cut::OneSide, Own, Own, false, None),
+        (Cut::Narrow, Own, Own, false, second),
+        (Cut::OneSide, Own, FromPrevious, false, None),
+        (Cut::Narrow, Own, FromPrevious, false, second),
+        (Cut::OneSide, FromPrevious, Own, false, None),
+        (Cut::Narrow, FromPrevious, Own, false, second),
+        // Setup2 is turned over onto a block of its own, and Setup3 is back in the first hold: the way back does not get to the cut.
+        (Cut::OneSide, Own, Own, true, second),
     ] {
-        let what = format!("{cut:?}, Setup2 {two:?}, Setup3 {three:?}");
+        let what = format!("{cut:?}, Setup2 {two:?}, Setup3 {three:?}, turned {turned}");
         let mut d = Doc::new(30.0, None);
         d.activate("Setup1");
         for (name, y) in [("Trim", -17.5), ("Trim2", 17.5)].into_iter().take(if cut == Cut::Narrow { 2 } else { 1 }) {
@@ -113,6 +116,13 @@ fn a_part_that_was_cut_is_one_part_where_it_reaches_the_copy() {
         }
         let w = &d.world;
         d.history.execute(w, CreateSetup::new(w, Some("Setup3"), Some("Setup2")).expect("Setup3"));
+        if turned {
+            for (setup, turn) in [("Setup2", 180.0), ("Setup3", 0.0)] {
+                if let Ok(command) = AlignPartToSetup::angles(w, setup, [turn, 0.0, 0.0]) {
+                    d.history.execute(w, command);
+                }
+            }
+        }
         for (setup, from) in [("Setup2", two), ("Setup3", three)] {
             stock_from(&mut d, setup, from);
             if from == Own {

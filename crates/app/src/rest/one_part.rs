@@ -58,16 +58,6 @@ impl OnePart {
         chain_of(world, name, setup, true).map_or(Self::Cut(None), |chain| Self::of_chain(world, &chain))
     }
 
-    /// The part that is on the table where `name` is cut, with the cuts of each setup before a declared stock in the same hold too (#9377).
-    pub(crate) fn on_the_table(world: &World, name: &str, setup: Option<&str>) -> Self {
-        let Ok(chain) = chain_of(world, name, setup, true) else { return Self::Cut(None) };
-        let cut = super::on_the_table::cut_behind(world, &chain);
-        if cut.is_empty() {
-            return Self::of_chain(world, &chain);
-        }
-        super::on_the_table::chain_back(world, name, setup, &cut).map_or(Self::Cut(None), |chain| Self::of_chain(world, &chain))
-    }
-
     pub(crate) fn is_cut(&self) -> bool {
         matches!(self, Self::Cut(_))
     }

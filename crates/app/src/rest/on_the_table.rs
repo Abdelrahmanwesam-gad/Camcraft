@@ -1,13 +1,12 @@
-//! The chain of the part that is really on the table, where a setup declares its own stock in the same hold (#9377).
+//! The part that is really on the table, where a setup declares its own stock in the same hold (#9377).
 //!
-//! Such a setup starts a chain of its own, and that chain does not have the cuts of the setups before it. But nothing moves there: the
-//! same part stands on, with each cut. So for the question "is this copy on the first part" the chain goes back through it, to the
-//! block that was put on the table.
+//! Such a setup starts a chain of its own, and that chain does not have the cuts of the setups before it. But the same part stands on,
+//! with each cut. So for the question "is this copy on the first part" the chain goes back through it, to the block that was put there.
 //!
 //! - It goes from each setup to the one directly before it, and never past one. A new block or another machine ends it.
-//! - The setups of one hold are one segment: what stands beside each other there stood there uncut too, so the uncut block is the proof.
-//!   After a carry the parts can be narrower and nearer, so there it is the part with each cut, as for each other chain.
-//! - No cut is left out. If the chain does not get back to each setup that cut the part, there is no chain.
+//! - What the setups before left is the proof, as after a carry. It is not the uncut block: a cut can leave parts that are narrower.
+//! - The places that the first setup of the chain shows are asked there. In a later one that is turned, they can be above each other.
+//! - No cut is left out. If the chain does not get back to each setup that cut the part, there is no proof.
 //!
 //! Provenance: our own document model of the pattern folders (#3012) and of the setups (#320).
 
@@ -15,10 +14,55 @@ use std::collections::HashSet;
 
 use flecs_ecs::prelude::World;
 
-use super::across::{Chain, Segment};
+use super::across::{Chain, Segment, chain_of};
 use super::ahead::all_ahead;
-use super::others::stays_on;
+use super::copies::{V, back, turns_after};
+use super::one_part::OnePart;
+use super::others::{Proof, level, stays_on};
+use crate::stock_sim::CarryTurn;
 use crate::stock_sim::carry::{Entry, entry, one_machine};
+
+/// The parts that prove the places of `name`, each one read when a place asks for it.
+pub(crate) struct OnTheTable<'a> {
+    world: &'a World,
+    name: &'a str,
+    setup: Option<&'a str>,
+    here: Option<OnePart>,
+    /// In the setup that the chain starts in, with the turns from there.
+    start: Option<(OnePart, Vec<CarryTurn>)>,
+}
+
+impl<'a> OnTheTable<'a> {
+    pub(crate) fn of(world: &'a World, name: &'a str, setup: Option<&'a str>) -> Self {
+        Self { world, name, setup, here: None, start: None }
+    }
+
+    /// The place `v` is on the part of the first one. The caller has read the uncut block.
+    pub(crate) fn holds(&mut self, v: V, proof: Proof) -> bool {
+        let (world, name, setup) = (self.world, self.name, self.setup);
+        match proof {
+            Proof::Uncut => true,
+            Proof::OwnBox | Proof::Part => self.here.get_or_insert_with(|| part_in(world, name, setup, false).0).holds(v, || true),
+            Proof::Start => {
+                let (part, turns) = self.start.get_or_insert_with(|| part_in(world, name, setup, true));
+                part.holds(if turns.is_empty() { v } else { back(turns, v).map(level) }, || true)
+            }
+        }
+    }
+}
+
+/// The part as it comes into the setup of `name`, or with `at_start` into the one that its chain starts in, with the turns from there.
+fn part_in(world: &World, name: &str, setup: Option<&str>, at_start: bool) -> (OnePart, Vec<CarryTurn>) {
+    let none = (OnePart::Cut(None), Vec::new());
+    let Ok(chain) = chain_of(world, name, setup, true) else { return none };
+    let turns = turns_after(&chain).into_iter().next().filter(|_| at_start).unwrap_or_default();
+    let cut = cut_behind(world, &chain);
+    if cut.is_empty() {
+        return if at_start { none } else { (OnePart::of_chain(world, &chain), turns) };
+    }
+    let into = crate::setup::effective(world, if at_start { chain.origin() } else { setup });
+    into.and_then(|into| chain_back(world, name, &into, &cut)).map_or(none, |chain| (OnePart::of_chain(world, &chain), turns))
+}
 
 /// The setups before the start of `chain` that have an operation and whose stock stays on the table up to it, in program order.
 pub(super) fn cut_behind(world: &World, chain: &Chain) -> Vec<String> {
@@ -34,56 +78,31 @@ pub(super) fn cut_behind(world: &World, chain: &Chain) -> Vec<String> {
     names
 }
 
-/// Each setup after `from` up to `to` is in the hold of the one before it, on one machine, with a stock of its own. So nothing moved.
-fn one_hold(world: &World, from: &str, to: &str) -> bool {
-    let names = crate::setup::names(world);
-    let at = |name: &str| names.iter().position(|n| n == name);
-    let way = at(from).zip(at(to)).and_then(|(from, to)| names.get(from..=to));
-    way.is_some_and(|way| way.windows(2).all(|w| matches!(w, [a, b] if matches!(entry(world, Some(a), Some(b)), Ok(Entry::Clip)) && one_machine(world, a, b).is_ok())))
-}
-
-/// Where the setups `cut` are all in the hold that `chain` starts in, the blocks that its first setup shows stood there uncut.
-pub(super) fn starts_uncut(world: &World, chain: &Chain, cut: &[String]) -> bool {
-    let origin = crate::setup::effective(world, chain.origin());
-    cut.first().is_none_or(|first| origin.is_some_and(|origin| one_hold(world, first, &origin)))
-}
-
-/// The chain of `name` with its moves, back to the block that was put on the table. `None` where it does not have each of the setups
-/// `cut`, or where a carry is refused.
-pub(super) fn chain_back(world: &World, name: &str, setup: Option<&str>, cut: &[String]) -> Option<Chain> {
-    let consumer = crate::setup::effective(world, setup)?;
+/// The chain of `name` with its moves into the setup `into`, back to the block that was put on the table. `None` where it does not have
+/// each of the setups `cut`, or where a carry is refused.
+fn chain_back(world: &World, name: &str, into: &str, cut: &[String]) -> Option<Chain> {
     let mut names = crate::setup::names(world);
-    names.truncate(names.iter().position(|n| *n == consumer)? + 1);
-    // From the last setup back. `true`: the setup before it is in the same hold.
-    let mut taken: Vec<(String, Option<crate::stock_sim::CarryTurn>, bool)> = Vec::new();
-    while let Some(to) = names.pop() {
-        let step = match names.last() {
-            Some(from) => match entry(world, Some(from), Some(&to)).ok()? {
-                Entry::Carry(turn) => Some((Some(turn), false)),
-                Entry::Clip if one_machine(world, from, &to).is_ok() => Some((None, true)),
-                Entry::Clip | Entry::NewBlock => None,
-            },
-            None => None,
-        };
-        let (turn, held) = step.unwrap_or((None, false));
-        taken.push((to, turn, held));
-        if step.is_none() {
-            break;
-        }
-    }
-    if !cut.iter().all(|c| taken.iter().any(|(n, ..)| n == c)) {
-        return None;
-    }
+    names.truncate(names.iter().position(|n| n == into)? + 1);
     let mut ops = all_ahead(world, name, true);
     ops.retain(|a| a.step || a.cut);
+    // From the last setup back.
     let mut segments: Vec<Segment> = Vec::new();
-    for (name, turn, held) in taken.into_iter().rev() {
-        let here = Some(name);
-        let own = ops.extract_if(.., |a| a.setup == here).collect::<Vec<_>>();
-        match segments.last_mut().filter(|_| held) {
-            Some(s) => s.ops.extend(own),
-            None => segments.push(Segment { setup: here, turn, ops: own }),
-        }
+    let mut goes_on = true;
+    while let Some(to) = names.pop().filter(|_| goes_on) {
+        let turn = match names.last().map(|from| (from, entry(world, Some(from), Some(&to)))) {
+            Some((_, Err(_))) => return None,
+            Some((_, Ok(Entry::Carry(turn)))) => Some(turn),
+            Some((from, Ok(Entry::Clip))) if one_machine(world, from, &to).is_ok() => None,
+            _ => {
+                goes_on = false;
+                None
+            }
+        };
+        let setup = Some(to);
+        let own = ops.extract_if(.., |a| a.setup == setup).collect();
+        segments.push(Segment { setup, turn, ops: own });
     }
-    Some(Chain { segments })
+    segments.reverse();
+    let has = |c: &String| segments.iter().any(|s| s.setup.as_ref() == Some(c));
+    cut.iter().all(has).then_some(Chain { segments })
 }
