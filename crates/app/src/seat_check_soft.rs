@@ -61,10 +61,12 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
     for j in soft {
         if j.fixed_side { jaws.1 -= j.thickness } else { jaws.0 += j.thickness }
     }
-    // A pair beyond the vise, with no stock over it, carries nothing: its height
-    // and its floor say nothing about the seat. Steel in a jaw is read for each.
+    // A pair carries the part only where the stock stands over its own bars
+    // (#9536): a pair that carries nothing says nothing of the seat, wherever
+    // it stands. A spare within the width is still read off its floor below.
+    // Steel in a jaw is read for each.
     let (shims, spare): (Vec<Shim>, Vec<Shim>) =
-        shims.into_iter().partition(|t| !beyond(t, p, plan) || shims::lowest(&s.held, &[t], plan, jaws).is_some());
+        shims.into_iter().partition(|t| shims::lowest(&s.held, &[t], plan, jaws).is_some());
     // What carries: the highest nest floor, else the parallels or the floor.
     let nests: Vec<(f64, f64)> = soft.iter().filter_map(|j| carriers::gap_over_top(s, j.steel)).collect();
     let up = if let Some((_, gap)) = nests.iter().copied().max_by(|a, b| a.0.total_cmp(&b.0)) {
@@ -88,7 +90,9 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
             format!("{} reaches {:.3} mm under {on}", s.held.words(), -up)
         });
     }
-    for t in shims.iter().filter(|t| t.over.abs() > TOL) {
+    // #9536: the off-floor read covers the spares within the width too; a spare
+    // beyond the vise sits on no floor of the vise, and says nothing of it.
+    for t in shims.iter().chain(spare.iter().filter(|t| !beyond(t, p, plan))).filter(|t| t.over.abs() > TOL) {
         what.push(t.off_the_floor());
         f.refusal = Some(format!("set the {} on its floor", t.word()));
     }

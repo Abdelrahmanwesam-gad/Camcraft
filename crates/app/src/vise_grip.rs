@@ -16,6 +16,18 @@ pub(crate) fn around(c: f64, width: f64) -> Range {
     (c - 0.5 * width, c + 0.5 * width)
 }
 
+/// How far the faces `on` stand inside the jaws at `jaws`, on each side:
+/// positive when the jaw does not touch.
+pub(crate) fn gaps(jaws: Range, on: Range) -> (f64, f64) {
+    (on.0 - jaws.0, jaws.1 - on.1)
+}
+
+/// True when the jaws touch the stock at both faces: each gap is within
+/// `tol`.
+pub(crate) fn touches(g: (f64, f64), tol: f64) -> bool {
+    g.0.abs() <= tol && g.1.abs() <= tol
+}
+
 /// The upright frame at the world origin, turned by `q` quarters.
 fn quarter(q: u8) -> Plan {
     let s = std::f64::consts::FRAC_1_SQRT_2;

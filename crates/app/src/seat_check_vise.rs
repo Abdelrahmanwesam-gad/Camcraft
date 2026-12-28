@@ -135,16 +135,6 @@ fn floors(s: &Scene, but: &Steel) -> Vec<(Plan, Foot)> {
         .collect()
 }
 
-/// How far the faces `on` stand inside the jaws at `jaws`, on each side:
-/// positive when the jaw does not touch.
-fn gaps(jaws: Range, on: Range) -> (f64, f64) {
-    (on.0 - jaws.0, jaws.1 - on.1)
-}
-
-fn touches(g: (f64, f64), tol: f64) -> bool {
-    g.0.abs() <= tol && g.1.abs() <= tol
-}
-
 fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let seen = |finding, spare| Seen { steel: v, finding, spare };
     let mut f = s.hold(&v.name);
@@ -160,7 +150,12 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     };
     // In plan view, over the whole height: jaws that end under the stock
     // still grip it once it lies down on the floor.
-    match s.held.faces(&plan, (s.all.min.z, s.all.max.z), wide) {
+    let held_on = s.held.faces(&plan, (s.all.min.z, s.all.max.z), wide);
+    // #9536: the carrying test reads a pair at the faces of the stock, where
+    // the seat reads it and its feet land under the part. The full opening of
+    // the vise would put the feet of a centred pair outside the stock.
+    let stock_on = held_on.as_ref().ok().and_then(|on| *on).unwrap_or(jaws);
+    match held_on {
         Ok(Some(on)) if on.1.min(jaws.1) - on.0.max(jaws.0) > TOL => {}
         Ok(_) => {
             let up = s.all.min.z - floor;
@@ -179,7 +174,11 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
 
     let soft = super::soft::in_the_jaws(s, v, p, &plan);
     let shims = super::soft::shims_between(s, v, p, &plan, &soft);
-    let on_top = shims::highest(&shims);
+    // #9536: the part lies on the highest pair that carries it. A pair whose
+    // bars stand clear of the stock says nothing of the seat, however high it
+    // stands. The test reads the pair at the faces of the stock, so a pair
+    // beside the stock never seats the part.
+    let on_top = shims::highest_where(&shims, |t| shims::lowest(&s.held, &[t], &plan, stock_on).is_some());
     if !soft.is_empty() {
         return seen(super::soft::judge(s, v, p, &plan, shims, &soft), false);
     }
@@ -206,13 +205,13 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
         to = low.unwrap_or(s.all.min.z) - under;
     }
     let up = to - floor;
-    let side = gaps(jaws, on);
+    let side = vise_grip::gaps(jaws, on);
     let loose: Vec<&Shim> = shims.iter().filter(|t| t.over.abs() > TOL || t.across()).collect();
     // #9447: a pair whose bar stands in a jaw steel cannot carry the part
     // where it is. It is a hold, and the text names the pair.
     let in_jaw: Vec<(&Shim, f64)> = shims.iter().filter(|t| t.jaw > TOL).map(|t| (t, t.jaw)).collect();
     let tol = s.held.tol;
-    if up.abs() <= tol && touches(side, tol) && loose.is_empty() && in_jaw.is_empty() {
+    if up.abs() <= tol && vise_grip::touches(side, tol) && loose.is_empty() && in_jaw.is_empty() {
         let lip = matches!(&p.style, ViseStyle::SelfCentering(sc) if sc.lip_height > 0.0);
         // The flanks slope away from a lip: that can be its grip, or a floor.
         let thin = on_an_edge(s, &plan, (to, to + reach), wide, on).map(|what| if lip { format!("{what}. {DOVETAIL}") } else { what });
@@ -253,13 +252,13 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let now = s.held.faces(&plan, (floor, floor + reach), wide).ok().flatten();
     // A pair in a jaw is never covered by the word that the part hangs: the
     // hold on the pair stands whatever the user says of the height (#9447).
-    if up > tol && loose.is_empty() && in_jaw.is_empty() && let Some(now) = now.filter(|n| touches(gaps(jaws, *n), tol)) {
+    if up > tol && loose.is_empty() && in_jaw.is_empty() && let Some(now) = now.filter(|n| vise_grip::touches(vise_grip::gaps(jaws, *n), tol)) {
         let mut key = vec![now.0, now.1, reach, p.opening, p.jaw_width, under];
         key.extend(shims.iter().flat_map(Shim::sizes));
         let steel: Vec<&Steel> = std::iter::once(v).chain(shims.iter().map(|t| t.steel)).collect();
         f.hang = Some(s.hang(key, &steel));
     }
-    steps(&mut f, v, p, &plan, &shims, on, (to, touches(side, tol)));
+    steps(&mut f, v, p, &plan, &shims, on, (to, vise_grip::touches(side, tol)));
     let seat = if on_top.is_empty() {
         vise_grip::floor_seat(&s.held, p, &plan, 0.0, on, &floors(s, v))
     } else {

@@ -106,6 +106,13 @@ pub(super) fn highest<'s, 'a>(all: &'s [Shim<'a>]) -> Vec<&'s Shim<'a>> {
     all.iter().filter(|t| top - t.height <= TOL).collect()
 }
 
+/// The highest ones that pass `carries`: the part lies on these (#9536).
+pub(super) fn highest_where<'s, 'a>(all: &'s [Shim<'a>], carries: impl Fn(&Shim<'a>) -> bool) -> Vec<&'s Shim<'a>> {
+    let kept: Vec<&'s Shim<'a>> = all.iter().filter(|&t| carries(t)).collect();
+    let top = kept.iter().map(|t| t.height).fold(0.0, f64::max);
+    kept.into_iter().filter(|t| top - t.height <= TOL).collect()
+}
+
 /// The lowest Z of the part over `on_top`, with the jaws at `on`.
 pub(super) fn lowest(h: &Held, on_top: &[&Shim], plan: &Plan, on: Range) -> Option<f64> {
     on_top.iter().flat_map(|t| t.feet(plan, on)).filter_map(|(q, f)| h.heights(&q, f)).map(|r| r.0).reduce(f64::min)
