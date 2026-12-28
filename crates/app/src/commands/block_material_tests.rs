@@ -21,10 +21,10 @@ fn written(p: &OpParams) -> Vec<(String, f64)> {
 }
 
 /// The names with "feed" in the parameters of all kinds: feeds that go with the speed ...
-const NAMES: [&str; 17] = [
+const NAMES: [&str; 18] = [
     "feed", "plunge_feed", "finish_feed", "boundary_feed", "return_feed", "ramp_feed", "retract_feed", "preposition_feed",
     // ... a share of the feed, and words that are no feed ...
-    "lead_feed_pct", "feed_opt", "infeed", "infeed_plan", "infeed_angle",
+    "lead_feed_pct", "feed_opt", "feed_start", "infeed", "infeed_plan", "infeed_angle",
     // ... and those of a probe, a torch and an electrode, that turn no cutter.
     "fast_feed", "slow_feed", "small_hole_feed", "auto_feed",
 ];
@@ -33,8 +33,8 @@ const NAMES: [&str; 17] = [
 #[test]
 fn each_feed_of_each_kind_goes_down_with_the_speed() {
     let tool = crate::tools::catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").map(|(_, t)| t).expect("tool");
-    let at = |rpm| Stood { material: None, rpm };
-    let (mut checked, mut none) = (0, Vec::new());
+    let at = |rpm| Stood { material: None, rpm, edges: 4.0 };
+    let (mut checked, mut none, mut new) = (0, Vec::new(), Vec::new());
     for (i, kind) in KindInfo::ALL.iter().enumerate() {
         let mut p = seed_params(i);
         if let OpParams::Contour { finish_feed, .. } = &mut p {
@@ -64,7 +64,9 @@ fn each_feed_of_each_kind_goes_down_with_the_speed() {
         // name, also one that states nothing: a new one is not here, so it fails.
         let shown = format!("{p:?}");
         for name in shown.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| w.contains("feed") && w.chars().all(|c| !c.is_ascii_uppercase())) {
-            assert!(NAMES.contains(&name), "{}: {name} is a new feed", kind.label);
+            if !NAMES.contains(&name) {
+                new.push((kind.label, name.to_owned()));
+            }
         }
         // The kinds that state no feed that goes with a speed, by the list of `numbers`.
         if numbers(&mut p).is_empty() {
@@ -78,6 +80,7 @@ fn each_feed_of_each_kind_goes_down_with_the_speed() {
         }
         assert_eq!(lower(&p, &p, &tool, (at(2000.0), at(4000.0)), None), None, "{}: nothing goes up", kind.label);
     }
+    assert!(new.is_empty(), "new feeds: {new:?}");
     assert!(checked > 80 && none.len() == 9, "{checked} {none:?}");
 }
 

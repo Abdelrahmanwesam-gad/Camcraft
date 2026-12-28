@@ -105,8 +105,7 @@ fn a_pick_of_the_shown_material_joins_the_setup_and_its_block() {
     assert_eq!(reads(&harness), [Some(WorkMaterial::MildSteel), Some(WorkMaterial::Brass)], "no pick, no change");
     harness.get_by_role_and_label(Role::ComboBox, "Workpiece material").click();
     harness.run_steps(3);
-    let brass = |n: &egui_kittest::Node<'_>| n.role() != Role::ComboBox;
-    harness.query_all_by_label("Brass").find(brass).expect("the entry").click();
+    harness.query_all_by(|n| n.role() != Role::ComboBox && n.label().as_deref() == Some("Brass")).last().expect("the entry").click();
     harness.run_steps(3);
     assert_eq!(reads(&harness), [Some(WorkMaterial::Brass); 2]);
 }
