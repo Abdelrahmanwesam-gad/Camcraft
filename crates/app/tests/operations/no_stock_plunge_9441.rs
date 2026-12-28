@@ -51,7 +51,7 @@
 use flecs_ecs::prelude::World;
 
 use camcraft_app::cl::{Move, MoveKind, Toolpath};
-use camcraft_app::commands::{AddTool, CreateOperation, DeleteOperation, GenerateOperation, History, ImportModel, SetStock};
+use camcraft_app::commands::{AddTool, CreateOperation, DeleteOperation, EditOperationParams, GenerateOperation, History, ImportModel, SetStock};
 use camcraft_app::geometry::geo2d::{Loop, Point2, Region};
 use camcraft_app::geometry::{Mesh, Point3, Triangle, cube};
 use camcraft_app::machining2d::PocketStrategy;
@@ -494,5 +494,66 @@ fn the_true_top_refuses_zigzag_but_not_offset_rings_on_the_holed_block() {
             "{what} at the true top on the holed block: {:?} findings",
             found.len()
         );
+    }
+}
+
+#[test]
+fn a_suppressed_operation_ahead_refuses_the_tilted_job_by_name() {
+    // PR #9475 blocker (rock-tbacon/mkinney): suppressing the program
+    // ahead does NOT move the stamp (the digest reads the chain as
+    // planned, `with_suppressed` keeps the toolpath and the stamp), so
+    // B stays Ok - and the post gate is what refuses: it walks the
+    // operations ahead of each operation whose #9441 verdict reads the
+    // program ahead (`reads_ahead_of_own_setup`). The deleted row above
+    // refused by Stale; this row refuses by name. The blocker's table:
+    // "suppressed + Ok" posted the fault before the fix.
+    let (world, mut h) = world_holed_tilted();
+    h.execute(&world, CreateOperation::new(&world, "A", CC, SrcRef::Entity("part".into()), ahead_cc(14.0, Some(tilt90()))).expect("create A"));
+    h.execute(&world, GenerateOperation::new(&world, "A").expect("generate A"));
+    h.execute(&world, CreateOperation::new(&world, "B", NC, SrcRef::Entity("part".into()), pocket(14.0, 16.0, Some(tilt90()))).expect("create B"));
+    h.execute(&world, GenerateOperation::new(&world, "B").expect("generate B"));
+    let b = camcraft_app::model::find_by_name(&world, "B").expect("B");
+    assert_eq!(status_of(&world, &b), OpStatus::Ok, "B generated against the world it stands in");
+    h.execute(&world, EditOperationParams::with_suppressed(&world, "A", true).expect("suppress A"));
+    assert_eq!(status_of(&world, &b), OpStatus::Ok, "suppressing A must not move the stamp - the gate is what refuses");
+    let err = camcraft_app::posting::post_setup_unwritten(&world)
+        .map(|_| ())
+        .expect_err("a suppressed A ahead of a tilted B must refuse to post (PR #9475 blocker)");
+    assert!(err.contains("operation B was generated against the cut of suppressed A"), "{err}");
+    // Regenerating B does not launder the suppression: A is still
+    // suppressed, and B was still generated against its cut.
+    h.execute(&world, GenerateOperation::new(&world, "B").expect("regenerate B"));
+    assert!(
+        camcraft_app::posting::post_setup_unwritten(&world).is_err(),
+        "the regenerated B must still refuse while A is suppressed"
+    );
+}
+
+#[test]
+fn the_tilted_refusal_names_the_move_of_the_returned_path() {
+    // PR #9475 blocker (SHOULD-FIX): the thin-stock law judges the
+    // LOCAL path, so its `CenterCutPlunge` named a local move (11 on
+    // the blocker's job), while the refusal words read the index on
+    // the path they are given - the returned world path, where the
+    // convicted feed is move 39. The generate arm re-points each
+    // convicted move through the world map before the return. B90
+    // turns the plane ((x, y, z) -> (z, x, y)), so the convicted
+    // straight feed is the one world move with y and z constant and x
+    // descending: the ring chords vary y and z, and a chord named by a
+    // local index fails this. Red before the re-point, green after.
+    let (world, _h) = world_holed_tilted();
+    let (path, w) = generate(&world, NC, pocket(14.0, 16.0, Some(tilt90())))
+        .unwrap_or_else(|e| panic!("the tilted job must generate: {e}"));
+    let found = centre_cut_plunges(&w);
+    assert!(!found.is_empty(), "the feed into the metal band must be convicted on the plane: {w:?}");
+    for w in found {
+        let Warning::CenterCutPlunge { at } = *w else { unreachable!() };
+        let m = path.moves.get(at).unwrap_or_else(|| panic!("the convicted move {at} must exist on the returned path ({} moves)", path.moves.len()));
+        assert!(m.arc.is_none(), "move {at} must be the straight feed, not a chord: {m:?}");
+        assert!(
+            (m.from.y - m.to.y).abs() < 1e-6 && (m.from.z - m.to.z).abs() < 1e-6,
+            "move {at} must hold y and z (the B90 tool axis is world X): {m:?}"
+        );
+        assert!(m.to.x < m.from.x, "move {at} must descend in world X: {m:?}");
     }
 }

@@ -5424,7 +5424,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // index, and stage A's lean enclosures read the pose off
             // the moves' stamped axes. One path is posted; both are
             // measured.
-            let path_world = f.world_path(&path, machining2d::ARC_FIT_TOL);
+            let (path_world, move_starts) = f.world_path_with_starts(&path, machining2d::ARC_FIT_TOL);
             let m_gen = material_local.as_ref().unwrap_or(&material);
             // #3004: the cap is the corners' own max in this frame, and
             // nothing else. The world top (`stock_top_z`) is a world-Z
@@ -5613,6 +5613,25 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // Read on the world path: tilting chords the arcs, so its move
             // index is the one the returned path carries.
             warns.extend(strategy_fallback(&path_world));
+            // #9475 blocker (SHOULD-FIX): the thin-stock law judges the
+            // LOCAL path (`verify_bodies` above), so its
+            // `CenterCutPlunge` names a local move (11 on the blocker's
+            // job), while the refusal words read the index on the path
+            // they are given - the returned world path, where the
+            // convicted feed is move 39 (`plunge_named`, the MCP job,
+            // the post). Re-point each convicted move through the world
+            // map, the same law as the #108 probe re-point inside
+            // `world_path`. The other `at`-carrying variants are left
+            // as they are: the blocker named this one, and the index
+            // readers of `RapidInStock` / `PlungeTooDeep` were not
+            // traced on the tilted flow (the decision file records it).
+            for w in &mut warns {
+                if let Warning::CenterCutPlunge { at } = w
+                    && let Some(&world_at) = move_starts.get(*at)
+                {
+                    *at = world_at;
+                }
+            }
             Ok((path_world, warns))
         }
     }

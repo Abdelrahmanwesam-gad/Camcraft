@@ -81,14 +81,18 @@ pub(in crate::operation) fn write(world: &World, op_name: &str, tool_name: &str,
         // or Drill) digests no ahead term of its own: the R term falls
         // to the carried digest, and that is None in a chain that
         // crosses no setup. The reading now holds back on a program
-        // ahead (`doubted`), so the verdict depends on that program -
-        // but deleting or suppressing it would leave the stamp, and
-        // the cached path that feeds into metal standing again, under
-        // `Ok`. Write the chain's digest here, the term an unposed
-        // operation's stamp already carries: the operation reads Stale
-        // and the post refuses until it is generated again. The term is
-        // absent while no operation ahead cuts (`prior_digest` gives
-        // None - the inert-data law).
+        // ahead (`doubted`), so the verdict depends on that program.
+        // Deleting it moves the chain digest: the operation reads Stale
+        // and the post refuses until it is generated again (uma-tbob's
+        // gap). Suppressing it does NOT move the stamp - the digest
+        // reads the chain as planned - so the post gate is what refuses:
+        // `active_program::suppressed_dependencies` walks the operations
+        // ahead of each operation whose verdict reads the program ahead
+        // (`reads_ahead_of_own_setup`), and names the suppressed program
+        // (PR #9475 blocker). Write the chain's digest here, the term an
+        // unposed operation's stamp already carries. The term is absent
+        // while no operation ahead cuts (`prior_digest` gives None - the
+        // inert-data law).
         if !super::drill_prior::reads_prior(params)
             && let Some(digest) = crate::rest::ahead::stepdown_digest(world, op_name, setup, params)
         {
@@ -96,6 +100,31 @@ pub(in crate::operation) fn write(world: &World, op_name: &str, tool_name: &str,
             h.write_u64(digest);
         }
     }
+}
+
+/// Whether this operation's verdict reads the program ahead in its own
+/// setup: the structural conditions of [`write`]'s ahead term - an area
+/// kind, no declared stock, a tool that is not centre-cutting, an
+/// operation that reads no prior grid (`reads_prior` false). The post
+/// gate asks this per operation (PR #9475 blocker): suppressing the
+/// program ahead does not move the stamp, so the gate is what refuses
+/// the job - and it may name the suppressed program only for an
+/// operation whose verdict reads it. The test seam (`skip_salt`) is not
+/// here: the reading fires on every generation that meets the
+/// conditions, also a document whose stamp was made before the salt,
+/// and the gate mirrors the reading, not the stamp. The digest
+/// condition of [`write`] adds nothing: when no operation ahead cuts,
+/// `crate::rest::suppressed_cuts_ahead` names nothing either (it
+/// filters the chain it walks), and a program added ahead after
+/// generation moves the stamp itself (the chain digest), so the
+/// operation reads Stale before the gate sees it.
+pub(crate) fn reads_ahead_of_own_setup(world: &World, tool_name: &str, setup: Option<&str>, params: &OpParams) -> bool {
+    applies(params)
+        && !declared_stock(world, setup)
+        && !super::drill_prior::reads_prior(params)
+        && model::find_by_name(world, tool_name)
+            .and_then(|e| model::tool_of(world, &e))
+            .is_some_and(|t| !t.center_cutting)
 }
 
 #[cfg(test)]

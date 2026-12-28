@@ -79,13 +79,30 @@
   also salts the digest of the operations-ahead chain - the term an
   unposed operation's stamp already carries, absent while nothing ahead
   cuts (the inert-data law): the held-back reading makes the verdict
-  depend on that program, so deleting or suppressing it makes the cache
-  Stale and the post refuses (uma-tbob's gap: without the term, a
-  tilted B stayed Ok with a stored feed into metal standing again after
-  the operation ahead was deleted). The term is written directly into
+  depend on that program, so deleting it makes the cache Stale and the
+  post refuses (uma-tbob's gap: without the term, a tilted B stayed Ok
+  with a stored feed into metal standing again after the operation
+  ahead was deleted). Suppressing it does NOT move the stamp - the
+  digest reads the chain as planned - so the post gate is what refuses:
+  `active_program::suppressed_dependencies` walks the operations ahead
+  of each operation whose #9441 verdict reads the program ahead
+  (`stamp_9441::reads_ahead_of_own_setup`, the structural conditions of
+  the ahead term), and refuses by name (PR #9475 blocker,
+  rock-tbacon/mkinney). The term is written directly into
   the hasher, not through `rest_term`: it is not the recorded R term,
   so a mismatch yields the stricter generic/regenerate wording - the
   safe direction.
+- The refusal's move index (PR #9475 blocker, SHOULD-FIX): the
+  thin-stock law judges the LOCAL path, so its `CenterCutPlunge` named
+  a local move (11 on the blocker's job) while the refusal words read
+  the index on the returned world path (the convicted feed is move 39
+  there). `cl::frame::world_path` already built the map of local moves
+  to world indices (the #108 probe re-point uses it) and kept it
+  private; `world_path_with_starts` exposes it, the app wrapper
+  delegates, and the generate arm re-points each convicted move through
+  the map before the return - the same law as the #3035 / #3380
+  world-path reading and the #108 probe re-point. Pinned by
+  `the_tilted_refusal_names_the_move_of_the_returned_path`.
 
 **Why.** The issue's own reading of main: `plunge_law::into_solid`
 reads solid only below the given material top, and with no stock the
@@ -126,6 +143,21 @@ so the law reads them and refuses by name.
   pins the conviction mechanism directly on hand-built moves: over the
   hole the feed reads air and passes, over the metal it convicts
   `CenterCutPlunge` and blocks the post.
+- The gate's ahead walk for every tilted operation (mkinney's trial
+  during the blocker review): wider than necessary - it would name
+  suppressed programs for tilted jobs whose #9441 reading does not run
+  (a centre-cutting tool, a declared stock, a kind the law does not
+  read). The structural predicate of the ahead term
+  (`reads_ahead_of_own_setup`) is the narrower rule the blocker's table
+  asks for. Dropped for it.
+- Re-pointing every `at`-carrying warning through the world map: the
+  blocker named `CenterCutPlunge` with its evidence (move 11 vs 39);
+  `RapidInStock` (the post's `kept_note` reads it) and `PlungeTooDeep`
+  (the plunge-fault law, not the thin-stock law) were not traced on the
+  tilted flow, and no blocker row or pin names them. Re-pointing
+  untraced variants risks moving pinned messages for no measured
+  fault. Left as they are; a future blocker row with evidence extends
+  the same loop.
 
 **Limits and follow-ups.**
 
