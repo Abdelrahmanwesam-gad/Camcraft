@@ -67,13 +67,30 @@
   (`seat_check_own.rs`): the small-grip warning joins the two kinds already on
   its list. It names a measured length and holds nothing, so it is said at a
   setup's own stock as at a declared setup.
+- The lattice of 0.25 mm is wider than the gaps of a comb: six ribs of
+  0.15 mm with 0.1 mm air between them stand on every sample of the
+  lattice, and the merge of the runs read one run of 1.400 mm for a
+  contact of 0.900 mm (#9489 pre-read, comment 8148629951). Every
+  merged run is read again at the film scale (`verified` in
+  `seat_check_grip.rs`): the interval is tiled with cells of one half
+  film (TOL/2), every cell centre is one exact point ray, and every
+  transition is bisected as before. A gap wider than the cell always
+  holds a centre of one of its cells, so no air is merged into a run;
+  the pieces narrower than the cell are below the resolution of the
+  film and drop out, as TOL drops a column no taller than the film.
+  Reading exact above half the film closes the class: a gap that wide
+  is never film.
 
 **Dropped.** A relative limit (a share of the jaw width or the hold length):
 a 125 mm vise and a 30 mm chuck differ fourfold, and one share would flag a
 sound chuck grip or miss a vise sliver. A larger fixed limit (2 mm): it would
 speak over the 1.5 mm stop case above. `Level::Hold`: the issue asks for a
 warning, not a refusal, and a hold would change the post result of setups
-that run today.
+that run today. Naming the grip unresolved instead (a run that holds air
+the lattice cannot see reports nothing): reducing the fixed step only moves
+the failure to smaller gaps, as the pre-read says, and a silent word is the
+failure this issue removes; the film-scale read keeps the word exact at the
+system's own resolution.
 
 **Cost to change later.** Small: `SMALL_GRIP`, the `small` warning and the
 three measurement laws are in `crates/app/src/seat_check_grip.rs`; the call

@@ -204,3 +204,27 @@ fn a_second_block_is_hushed_when_another_block_carries_more() {
     placed_block(&mut j, at(41.5, 0.0, -20.0));
     assert!(seat_check::findings(&j.0).is_empty(), "{:?}", seat_check::findings(&j.0));
 }
+
+#[test]
+fn a_comb_of_ribs_reads_the_ribs_and_not_the_air_between_them() {
+    // #9489 pre-read: six ribs of 0.15 mm with 0.1 mm air gaps between them
+    // stand in the vise. The lattice step of 0.25 mm is wider than the gaps:
+    // every sample stands on a rib, the merge of the samples reads one run of
+    // 1.4 mm, and the small-grip warning is suppressed. The bridge above the
+    // jaw height joins the ribs, and it centres the stock on the vise, so the
+    // rib centres stand on the lattice. The scan reads the six ribs: 0.900 mm.
+    let mut j = own(false);
+    let p = Point3::new;
+    let mut boxes: Vec<(Point3, Point3)> = (0..6)
+        .map(|k| {
+            let x = -12.5 + 0.25 * f64::from(k);
+            (p(x - 0.075, -26.86, 0.0), p(x + 0.075, 26.86, 80.0))
+        })
+        .collect();
+    boxes.push((p(-13.0, -26.86, 75.0), p(-11.0, 26.86, 80.0)));
+    mesh_stock(&mut j, "ribs", &boxes);
+    hold(&mut j, false);
+    let said = of(&j.0, Level::Unchecked);
+    assert!(said.len() == 1 && said[0].fixture == VISE && said[0].what.contains("only 0.900 mm") && said[0].what.contains("between its jaws"), "{:?}", seat_check::findings(&j.0));
+    assert!(of(&j.0, Level::Hold).is_empty(), "a warning, not a hold: {:?}", seat_check::findings(&j.0));
+}

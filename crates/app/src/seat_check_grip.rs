@@ -19,6 +19,11 @@ pub(super) const GRIP_SMALL: &str = "fixture_grip_small";
 /// The step of the scan, mm: a run of covered material at least this wide holds a
 /// sample of the lattice, so no run is missed (#9489 review 2).
 const STEP: f64 = 0.25;
+/// The cell of the verification scan, mm: half the film of [`TOL`]. A gap of air
+/// wider than this cell always holds the centre of one of its cells, so no gap of
+/// real air passes unseen between two covered samples (#9489 pre-read: the lattice
+/// step of [`STEP`] is wider than the gaps between the ribs of a comb).
+const CELL: f64 = TOL / 2.0;
 
 /// #8587: the warning for a small grip. `left` mm of the stock is still `in_the`
 /// it; it is said when `left` is positive and at most [`SMALL_GRIP`], so that no
@@ -109,10 +114,67 @@ fn edge(s: &Scene, plan: &Plan, band: Range, vs: &[f64], from: f64, to: f64) -> 
     a
 }
 
+/// The pieces of the stock that stand inside `[a, b]`, read at the film scale
+/// (#9489 pre-read): the interval is tiled with cells of [`CELL`], every cell
+/// centre is read by one exact point ray, and every transition is bisected with
+/// [`edge`]. `a` and `b` stand as the material side, as the samples and the
+/// bisected edges of the caller do. A gap wider than the cell always holds a
+/// centre of one of its cells, so air is never merged into a run; the pieces
+/// narrower than the cell are below the resolution of the film and are dropped,
+/// as [`TOL`] drops a column no taller than the film.
+fn verified(s: &Scene, plan: &Plan, band: Range, vs: &[f64], a: f64, b: f64) -> Vec<(f64, f64)> {
+    let w = b - a;
+    if w <= 0.0 {
+        return Vec::new();
+    }
+    let covered = |u: f64| vs.iter().any(|&v| stands_at(s, plan, u, v, band));
+    let n = (w / CELL).ceil() as usize;
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    let mut open = true; // `a` stands as the material side
+    let mut from = a;
+    let mut last_c = a;
+    let mut last_u: Option<f64> = None;
+    for k in 0..n {
+        let m = a + w * (k as f64 + 0.5) / n as f64;
+        if covered(m) {
+            if let Some(lu) = last_u {
+                // The air ended: the exact edge between the last open cell and
+                // this covered one starts the next piece.
+                from = edge(s, plan, band, vs, lu, m);
+            }
+            open = true;
+            last_c = m;
+            last_u = None;
+        } else if open {
+            // The material ended inside the open piece: the exact edge between
+            // the last covered cell and this open one ends it.
+            out.push((from, edge(s, plan, band, vs, last_c, m)));
+            open = false;
+            last_u = Some(m);
+        } else {
+            last_u = Some(m);
+        }
+    }
+    if open {
+        // The piece reaches `b`, the material side the caller gave.
+        out.push((from, b));
+    } else if let Some(lu) = last_u {
+        // The last cell is open; `b` stands as material, so the piece from the
+        // exact edge to `b` closes it. It has no width when no material stands
+        // below `b`, and the filter below drops it.
+        out.push((edge(s, plan, band, vs, lu, b), b));
+    }
+    out.retain(|&(lo, hi)| hi - lo > CELL);
+    out
+}
+
 /// The runs of the stock that stands in the band `band`, along the range `range`
 /// of `plan`, over the across band `across`. A run that touches an end of the
 /// range reaches that end. Each transition is read exactly by bisection
-/// (#9489 review 2, the class rule).
+/// (#9489 review 2, the class rule), and every run is read again at the film
+/// scale (#9489 pre-read): the lattice of [`STEP`] is wider than the gaps of a
+/// comb, so [`verified`] takes the air out of the merged samples and returns the
+/// pieces of the material, each with its exact ends.
 fn runs(s: &Scene, plan: &Plan, band: Range, range: Range, across: Range) -> Vec<(f64, f64)> {
     let vs = across_samples(across);
     let us = along_samples(range);
@@ -141,7 +203,10 @@ fn runs(s: &Scene, plan: &Plan, band: Range, range: Range, across: Range) -> Vec
         } else {
             edge(s, plan, band, &vs, us[i - 1], us[i])
         };
-        out.push((lo, hi));
+        // #9489 pre-read: the merged samples of one run can hold air wider
+        // than the lattice step. The run is read again at the film scale, and
+        // the pieces of the material take the place of the merged run.
+        out.extend(verified(s, plan, band, &vs, lo, hi));
     }
     out
 }
