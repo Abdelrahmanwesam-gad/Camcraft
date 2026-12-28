@@ -204,6 +204,28 @@ fn each_milling_kind_follows_the_chain() {
     assert!(kinds > 20, "{kinds} kinds");
 }
 
+/// "Apply suggestion" on one operation writes the row of its tool. That operation runs the
+/// suggestion; another one on the same tool goes down to a number of the tool, never up.
+#[test]
+fn a_suggestion_for_one_operation_does_not_raise_another_one() {
+    let mut c = in_mild_steel();
+    for name in ["A", "B"] {
+        face(&mut c, json!({ "name": name }));
+    }
+    let feeds = |c: &mut Client| -> Vec<(f64, f64)> {
+        let of = |op: &Value, key: &str| op["params"]["face"][key].as_f64().expect("a feed");
+        c.ops().iter().map(|op| (of(op, "feed"), of(op, "plunge_feed"))).collect()
+    };
+    assert_eq!(feeds(&mut c), [(150.0, 37.0), (150.0, 37.0)]);
+    let asked = c.ok("suggest_cutting_data", json!({ "operation": "A" }))["feed"].as_f64().expect("a suggested feed");
+    c.ok("apply_cutting_data", json!({ "operation": "A" }));
+    let now = feeds(&mut c);
+    assert!((now[0].0 - asked).abs() < 1.0 && asked > 150.0, "{now:?}, {asked}");
+    assert_eq!(now[1], (80.0, 20.0), "150 is no number of the tool now; 80 is the next one below");
+    c.ok("undo", json!({}));
+    assert_eq!(feeds(&mut c), [(150.0, 37.0), (150.0, 37.0)]);
+}
+
 /// A small generator of numbers, the same in each run.
 struct Dice(u64);
 

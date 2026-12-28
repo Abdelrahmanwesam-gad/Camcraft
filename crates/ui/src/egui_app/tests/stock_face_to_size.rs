@@ -204,3 +204,27 @@ fn the_shown_number_that_is_typed_again_stays() {
         assert_eq!(shown(&h), after, "{label}");
     }
 }
+
+/// #9696: another tool on the open page shows the feeds that the command gives: 400 is no
+/// number of the new tool, and 200 is.
+#[test]
+fn another_tool_on_the_page_brings_the_feeds_of_the_command() {
+    let mut h = page_with_two_mills();
+    h.get_by_label(APPLY).scroll_to_me();
+    h.run();
+    h.get_by_label(APPLY).click();
+    h.run_steps(3);
+    let st = &mut h.state_mut().state;
+    let feeds = |p: &OpParams| match p {
+        OpParams::Face { feed, plunge_feed, .. } => (*feed, *plunge_feed),
+        other => panic!("a Face: {other:?}"),
+    };
+    let name = st.op_ui.name.clone();
+    assert_eq!((name.as_str(), feeds(&st.op_ui.params)), ("Face to size", (400.0, 100.0)), "its page is open");
+    st.put_tool_in_draft("A-SLOWER");
+    assert_eq!(feeds(&st.op_ui.params), (200.0, 50.0));
+    st.history.execute(&st.world, camcraft_app::commands::EditOperationLinks::new(&st.world, &name, Some("A-SLOWER"), None).expect("tool"));
+    let e = camcraft_app::model::find_by_name(&st.world, &name).expect("the Face");
+    let op = camcraft_app::model::operation_of(&st.world, &e).expect("an operation");
+    assert_eq!(feeds(&op.params), (200.0, 50.0), "the command");
+}
