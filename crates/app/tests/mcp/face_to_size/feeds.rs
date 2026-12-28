@@ -48,17 +48,72 @@ fn face_to_size_writes_each_stated_number_into_its_own_field_of_the_face() {
     assert_eq!(f["cut_z"], json!({ "reference": "fixed", "offset": -1.5 }), "the final Z: {f}");
 }
 
-#[test]
-fn face_to_size_without_feeds_takes_the_cutting_and_plunge_defaults_in_their_places() {
-    let mut c = Client::new();
+/// A 10 mm mill with four teeth, S4000 F400, with F150 in a mild steel row.
+fn mill(c: &mut Client) {
     c.ok("add_tool", json!({ "catalog": CUTTER }));
+    let rows = json!([{ "material": "unknown", "rpm": 4000.0, "feed": 400.0 }, { "material": "mild_steel", "rpm": 2000.0, "feed": 150.0 }]);
+    c.ok("edit_tool", json!({ "name": CUTTER, "patch": { "rpm": 4000.0, "feed": 400.0, "cutting_data": rows } }));
+}
+
+/// The S and F words of the program of one face to size that gives `feeds`.
+fn posted(c: &mut Client, tag: &str, feeds: &Value) -> Vec<String> {
     let mut stated = job();
     let o = stated.as_object_mut().expect("the job is an object");
     o.remove("feed");
     o.remove("plunge_feed");
+    o.extend(feeds.as_object().expect("feeds").clone());
     c.ok("face_to_size", stated);
+    c.ok("generate", json!({}));
+    let dir = super::tmp_dir(tag);
+    let out = dir.join("face.nc");
+    c.ok("post", json!({ "output": out.display().to_string(), "post": "Fanuc" }));
+    let nc = std::fs::read_to_string(&out).expect("posted file");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut words: Vec<String> = Vec::new();
+    for w in nc.split_whitespace() {
+        let word = w.strip_prefix(['S', 'F']).is_some_and(|n| n.trim_end_matches('.').parse::<f64>().is_ok());
+        if word && !words.iter().any(|x| x == w) {
+            words.push(w.to_owned());
+        }
+    }
+    words
+}
 
-    let f = face(&mut c);
-    assert_eq!(num(&f, "feed"), 1200.0, "the default cutting feed: {f}");
-    assert_eq!(num(&f, "plunge_feed"), 300.0, "the default plunge feed: {f}");
+#[test]
+fn face_to_size_without_feeds_posts_those_of_its_tool_for_the_material_of_the_stock() {
+    let cases: [(&str, Value, bool, &[&str]); 6] = [
+        ("none", json!({}), false, &["S4000", "F100.", "F400."]),
+        ("steel", json!({}), true, &["S2000", "F37.", "F150."]),
+        ("both", json!({ "feed": 900.0, "plunge_feed": 250.0 }), false, &["S4000", "F250.", "F900."]),
+        ("plunge", json!({ "plunge_feed": 60.0 }), false, &["S4000", "F60.", "F400."]),
+        // The plunge feed is a quarter of the lower one: that of the tool, or the one given.
+        ("high", json!({ "feed": 900.0 }), false, &["S4000", "F100.", "F900."]),
+        ("low", json!({ "feed": 40.0 }), false, &["S4000", "F10.", "F40."]),
+    ];
+    for (tag, feeds, steel, want) in cases {
+        let mut c = Client::new();
+        mill(&mut c);
+        if steel {
+            // The material of the block that stands, which the new box keeps.
+            c.ok("set_stock", json!({ "box": { "dx": 50.0, "dy": 50.0, "dz": 10.0 } }));
+            c.ok("set_stock_material", json!({ "material": "mild_steel" }));
+        }
+        assert_eq!(posted(&mut c, tag, &feeds), want, "{tag}");
+    }
+}
+
+#[test]
+fn a_feed_of_zero_or_below_is_refused_when_it_stands_alone() {
+    for key in ["feed", "plunge_feed"] {
+        let mut c = Client::new();
+        mill(&mut c);
+        let mut stated = job();
+        let o = stated.as_object_mut().expect("the job is an object");
+        o.remove("feed");
+        o.remove("plunge_feed");
+        o.insert(key.into(), json!(0.0));
+        let why = c.refused("face_to_size", stated);
+        assert!(why.contains("must be more than 0, not 0"), "{key}: {why}");
+        assert!(c.ops().is_empty() && !c.has_stock(), "nothing is made");
+    }
 }
