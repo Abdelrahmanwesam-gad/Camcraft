@@ -122,6 +122,7 @@ impl Entry {
             }
             self.judge(&plunge, f.cell, report);
         } else if f.tool.center_cut != Some(true) && !f.tool.probe && PlungeChain::steep_feed(f.mv, TOL) {
+            // A stair of level and straight feeds is not one move, so this read stays silent (#8729).
             let mut meets = near(stock, f, r);
             if meets != Ok(false) && !pending.is_empty() {
                 cut(stock, pending, f.shape)?;

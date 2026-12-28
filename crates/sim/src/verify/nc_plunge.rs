@@ -1,19 +1,13 @@
 //! The straight plunge of an NC program into standing stock (#7967): a tool
 //! that does not cut at its centre, and a plunge deeper than the flute.
-//! Provenance: the shop practice that only a centre-cutting tool plunges
-//! into solid stock and that a hole deeper than the flute packs its chips
-//! (machine-tool handbooks), read on CamCraft's own stock models; no vendor
-//! material consulted.
+//! Provenance: shop practice that only a centre-cutting tool plunges into
+//! solid stock, read on CamCraft's own stock models; no vendor material.
 //!
 //! Consecutive straight moves at one XY are one hole ([`PlungeChain`]): the
-//! stock is read one time, before the first of them cuts, down to the lowest
-//! end of the hole. So pecks, and a plunge split into feeds thinner than the
-//! tolerance, do not hide the stock or the depth. Stock that stands only in
-//! the rim band that the probe leaves out is named as not judged.
-//!
-//! A feed down that is not straight and is steeper than a ramp
-//! ([`PlungeChain::RAMP_LIMIT_DEG`]) is no ramp for a tool with no edge at its
-//! centre. Where it takes stock it is named as not judged, never left clean.
+//! stock is read once, before the first cut, so pecks and thin feeds do not
+//! hide it. A feed down that is not straight and is steeper than a ramp
+//! ([`PlungeChain::RAMP_LIMIT_DEG`]) is named as not judged where it takes
+//! stock. A level tread keeps that run while the sum stays steeper (#8729).
 
 use super::{window_clear, Cutter, Dexel, Move, Point2, Warning};
 use crate::cl::MoveKind;
@@ -150,14 +144,17 @@ impl PlungeChain {
     pub fn step(&mut self, m: &Move, tol: f64) -> bool {
         let straight = straight(m, tol);
         let down = m.from.z - m.to.z;
-        // One run of steep feeds (including tiny steps, #8576) is tracked together.
-        // A full straight plunge (`down > tol && straight`) or shallow/up/arc move resets it.
+        // One run of steep feeds (tiny steps #8576, a level tread #8729) is tracked together.
+        // A full straight plunge, or a move off the ramp limit, ends it.
         let prev = *self;
         if !(straight && self.same(m, tol)) {
             *self = Self { xy: straight.then(|| Point2::new(m.from.x, m.from.y)), ..Self::default() };
         }
-        let run = steep_step(m) && !(down > tol && straight);
         let lat = (m.to.x - m.from.x).hypot(m.to.y - m.from.y);
+        let (nd, nl) = (prev.steep_down, prev.steep_lateral + lat);
+        let level = down == 0.0 && lat > 0.0 && m.arc.is_none() && m.kind != MoveKind::Rapid;
+        let tread = level && prev.steep_run > 0 && nd > 0.0 && nl > STRAIGHT * nd && nl < STEEP * nd;
+        let run = tread || (steep_step(m) && !(down > tol && straight));
         self.steep_named = run && prev.steep_named;
         self.steep_run = if run { prev.steep_run + 1 } else { 0 };
         self.steep_down = if run { prev.steep_down + down } else { 0.0 };

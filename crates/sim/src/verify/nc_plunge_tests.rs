@@ -309,6 +309,33 @@ fn a_steep_feed_in_1000_tiny_steps_is_named_once() {
     assert!(!warns_p.iter().any(|w| matches!(w, Warning::PlungeNotJudged { .. })), "{warns_p:?}");
 }
 
+#[test]
+fn a_stair_of_level_and_straight_feeds_is_named_once() {
+    // #8729: 1400 feeds by turns, Z -0.009 then X +0.012. That is 6.3 mm down
+    // at about 37 degrees. A level tread used to end the steep run.
+    let steep = stair(0.009, 0.012, 700);
+    let warns = run(&steep, false);
+    assert!(matches!(warns[..], [Warning::PlungeNotJudged { .. }]), "{warns:?}");
+    assert_eq!(run(&steep, true), vec![]);
+    assert!(matches!(run_at(&steep, false, 0.01)[..], [Warning::PlungeNotJudged { .. }]), "tol 0.01");
+    // 26.6 degrees (Z -0.006, X +0.012) stays a ramp when the same stair is used.
+    let ramp = stair(0.006, 0.012, 700);
+    assert_eq!(run(&ramp, false), vec![]);
+}
+
+/// `n` pairs of a straight feed down `dz` and a level feed of `dx`, from the stock top.
+fn stair(dz: f64, dx: f64, n: u32) -> Vec<Move> {
+    let mut points = vec![(false, 0.0, 20.0)];
+    let (mut x, mut z) = (0.0, 20.0);
+    for _ in 0..n {
+        z -= dz;
+        points.push((true, x, z));
+        x += dx;
+        points.push((true, x, z));
+    }
+    path(&points)
+}
+
 /// `n` feeds of (`dx`, `-dz`) from (`x`, `z`).
 fn steps(x: f64, z: f64, dx: f64, dz: f64, n: u32) -> impl Iterator<Item = (bool, f64, f64)> {
     (1..=n).map(move |k| (true, x + dx * f64::from(k), z - dz * f64::from(k)))
