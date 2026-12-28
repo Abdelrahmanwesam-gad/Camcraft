@@ -135,8 +135,10 @@ pub(crate) fn settled(to: Location, was: Location) -> Location {
 /// How far beside the contact a jaw is asked about, mm: a face goes on there, and so does
 /// a round stock; from an edge the stock falls away.
 const BESIDE: f64 = 1.0;
+/// The tangent of a tenth of a degree: a face that leans less is flat at the jaw.
+const LEAN: f64 = 0.001_745;
 /// A round stock falls away by less than this part of that way.
-const ROUND: f64 = 0.2;
+const ROUND: f64 = 0.3;
 
 /// Do both jaws of a vise on `plan`, between the heights `z` and as wide as `wide`, meet the
 /// stock `h` on a flat face, or on the line of a round one? A block that stands at an angle
@@ -146,10 +148,7 @@ const ROUND: f64 = 0.2;
 /// The exact stock cannot be read.
 pub(crate) fn on_faces(h: &Held, plan: &Plan, z: Range, wide: Range) -> Result<bool, String> {
     let turned = Plan::through(plan.world(0.0, 0.0), plan.world(-1.0, 0.0)).unwrap_or(*plan);
-    let tol = h.outline_tol();
-    // Sides that are known to a grid cell only: long enough that 2 degrees show.
-    let known = if tol > TOL { tol / 2.0_f64.to_radians().tan() } else { 0.0 };
-    let beside = BESIDE.max(2.0 * h.cell()).max(known);
+    let (beside, tol) = (BESIDE.max(2.0 * h.cell()), h.outline_tol());
     Ok(on_a_face(&h.outline(plan, z, wide)?, beside, tol) && on_a_face(&h.outline(&turned, z, (-wide.1, -wide.0))?, beside, tol))
 }
 
@@ -158,16 +157,19 @@ fn on_a_face(side: &[(f64, f64)], beside: f64, tol: f64) -> bool {
     let most = side.iter().map(|s| s.1).fold(f64::NEG_INFINITY, f64::max);
     let at: Vec<f64> = side.iter().filter(|s| most - s.1 <= tol).map(|s| s.0).collect();
     let (Some(first), Some(last)) = (at.iter().copied().reduce(f64::min), at.iter().copied().reduce(f64::max)) else { return false };
-    // One run that touches all along: two edges with a hollow between them are none.
-    let flat = side.iter().filter(|s| s.0 >= first && s.0 <= last).fold((0.0_f64, None), |(long, from), s| {
+    // One run that touches all along, and does not lean: two edges with a hollow between them
+    // are none, and neither is the edge of a block at half a degree.
+    let mut from: Option<(f64, f64)> = None;
+    for s in side {
         if most - s.1 > tol {
-            return (long, None);
+            from = None;
+            continue;
         }
-        let from = from.unwrap_or(s.0);
-        (long.max(s.0 - from), Some(from))
-    });
-    if flat.0 >= beside {
-        return true;
+        let start = *from.get_or_insert(*s);
+        let long = s.0 - start.0;
+        if long >= beside && (s.1 - start.1).abs() <= LEAN * long {
+            return true;
+        }
     }
     let falls = |to: f64| {
         let near = side.iter().filter(|s| (s.0 - to).abs() <= beside).min_by(|a, b| (a.0 - to).abs().total_cmp(&(b.0 - to).abs()));

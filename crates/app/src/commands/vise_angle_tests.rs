@@ -41,6 +41,10 @@ fn a_block_turns_in_the_vise_by_quarters_only() {
     for (deg, open) in [(90.0, 100.0), (180.0, 60.0), (-90.0, 100.0)] {
         goes(&mut j, &v, deg, open);
     }
+    // Laid on its long side, and on that side at an angle.
+    let laid = |deg| j.turn(deg).err();
+    assert_eq!(laid([90.0, 0.0, 0.0]), None);
+    assert!(laid([90.0, 0.0, 5.0]).is_some_and(|why| why.contains(WAY_OUT)), "{:?}", laid([90.0, 0.0, 5.0]));
     // The plain turn, without the vise, is as it was.
     assert!(AlignPartToSetup::turn_by(&j.w, "Setup1", [0.0, 0.0, 37.0], TurnPivot::PartCentre).is_ok());
 }

@@ -110,18 +110,16 @@ impl TurnInVise {
     pub fn new(world: &World, setup: &str, deg: [f64; 3], pivot: TurnPivot) -> Result<Self, CommandError> {
         let turn = AlignPartToSetup::turn_by(world, setup, deg, pivot)?;
         let names: Vec<String> = placed_in(world, Some(setup)).into_iter().map(|p| p.name).collect();
-        let held = match held_stock::standing(world, Some(setup)) {
-            Ok(Some(before)) => holdings(world, Some(setup), &before, |_| true).map_err(|(_, why)| CommandError::Invalid(why))?,
-            // Not known yet, or no stock: nothing says where a jaw goes.
-            _ => Vec::new(),
-        };
-        if held.is_empty() {
+        // Not known yet, or no stock: nothing says where a jaw goes.
+        let before = held_stock::standing(world, Some(setup)).ok().flatten();
+        let held = before.as_ref().map_or(Ok(Vec::new()), |b| holdings(world, Some(setup), b, |_| true)).map_err(|(_, why)| CommandError::Invalid(why))?;
+        let Some(before) = before.filter(|_| !held.is_empty()) else {
             return Ok(Self { batch: BatchCommand::new("turn the part", vec![Box::new(turn)]), refitted: Vec::new(), left: names, moved: Vec::new() });
-        }
+        };
         let mut r = Rehearsal::of(world, Some(setup));
         r.run(turn);
-        vise_edges::block_on_faces(world, r.world(), setup, deg, &names_of(&held)).map_err(CommandError::Invalid)?;
         let refitted = close(&mut r, Some(setup), &held).map_err(|(_, why)| CommandError::Invalid(vise_edges::with_the_way_out(why)))?;
+        vise_edges::after_a_turn(world, &before, r.world(), setup, &names_of(&held)).map_err(CommandError::Invalid)?;
         let moved = r.moved();
         let left = names.into_iter().filter(|n| !moved.contains(n) && !held.iter().any(|h| h.has(n))).collect();
         Ok(Self { batch: BatchCommand::new("turn the part", r.into_steps()), refitted, left, moved })

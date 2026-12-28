@@ -8,7 +8,7 @@ fn side(f: impl Fn(f64) -> f64) -> Vec<(f64, f64)> {
 }
 
 fn meets(f: impl Fn(f64) -> f64) -> bool {
-    on_a_face(&side(f), 1.0, 1e-3)
+    [1e-3, crate::held_stock::TOL].iter().all(|tol| on_a_face(&side(&f), 1.0, *tol) == on_a_face(&side(&f), 1.0, 1e-3)) && on_a_face(&side(&f), 1.0, 1e-3)
 }
 
 #[test]
