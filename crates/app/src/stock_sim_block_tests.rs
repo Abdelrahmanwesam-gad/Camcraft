@@ -148,7 +148,7 @@ fn chain(dice: &mut Dice) -> (World, Vec<String>) {
 
 #[test]
 fn the_block_of_a_setup_is_the_one_that_the_simulation_has() {
-    let (mut dice, mut compared, mut taken, mut passed, mut clipped) = (Dice(9632), 0, 0, 0, 0);
+    let (mut dice, mut compared, mut taken, mut passed, mut clipped, mut carried) = (Dice(9632), 0, 0, 0, 0, 0);
     for round in 0..900 {
         let (world, cuts) = chain(&mut dice);
         let words = [None, Some(WorkMaterial::MildSteel), Some(WorkMaterial::Brass)];
@@ -161,6 +161,11 @@ fn the_block_of_a_setup_is_the_one_that_the_simulation_has() {
         }
         for name in &cuts {
             let Some(has) = walked(&world, name, &cuts) else { continue };
+            // Where the page says "its own stock" the setup reads that, also where the
+            // simulation carries another block in.
+            let own = setup_stock::effective(&world, name) != Some(StockSource::FromPrevious);
+            carried += usize::from(own && has != *name);
+            let has = if own { name.clone() } else { has };
             let of = crate::setup::names(&world);
             let words: Vec<_> = of.iter().map(|n| (n, setup_stock::effective(&world, n), cuts.contains(n))).collect();
             assert_eq!(block_setup(&world, name), has, "round {round}, {name} in {words:?}");
@@ -174,6 +179,6 @@ fn the_block_of_a_setup_is_the_one_that_the_simulation_has() {
             passed += usize::from(crate::setup_stock_copy::stands_on(&world, name) != has);
         }
     }
-    println!("compared {compared}, on the block of an earlier setup {taken}, of those past a block between {passed}, clipped {clipped}");
-    assert!(compared > 1200 && taken > 400 && passed > 30 && clipped > 5, "{compared} {taken} {passed} {clipped}");
+    println!("compared {compared}, on the block of an earlier setup {taken}, of those past a block between {passed}, clipped {clipped}, its own word {carried}");
+    assert!(compared > 1200 && taken > 400 && passed > 30 && clipped > 5 && carried > 5, "{compared} {taken} {passed} {clipped} {carried}");
 }

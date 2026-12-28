@@ -20,6 +20,15 @@ fn written(p: &OpParams) -> Vec<(String, f64)> {
     out
 }
 
+/// The names with "feed" in the parameters of all kinds: feeds that go with the speed ...
+const NAMES: [&str; 17] = [
+    "feed", "plunge_feed", "finish_feed", "boundary_feed", "return_feed", "ramp_feed", "retract_feed", "preposition_feed",
+    // ... a share of the feed, and words that are no feed ...
+    "lead_feed_pct", "feed_opt", "infeed", "infeed_plan", "infeed_angle",
+    // ... and those of a probe, a torch and an electrode, that turn no cutter.
+    "fast_feed", "slow_feed", "small_hole_feed", "auto_feed",
+];
+
 /// No feed of a kind is forgotten: each one in the project file goes down with the speed.
 #[test]
 fn each_feed_of_each_kind_goes_down_with_the_speed() {
@@ -34,8 +43,28 @@ fn each_feed_of_each_kind_goes_down_with_the_speed() {
         if let OpParams::Finish3D { boundary_feed, .. } = &mut p {
             *boundary_feed = Some(500.0);
         }
+        if let OpParams::Adaptive2D { troch, .. } = &mut p {
+            troch.return_feed = Some(900.0);
+        }
+        if let OpParams::Drill { deep_peck, .. } = &mut p {
+            *deep_peck = Some(crate::cl::DeepPeck {
+                decrement: 0.0,
+                min_peck: 1.0,
+                chip_break_depth: 0.0,
+                chip_break_retract: 0.2,
+                advance_stop: 0.5,
+                start_depth: 3.0,
+                preposition_feed: Some(40.0),
+            });
+        }
         if let Some(links) = p.links_mut() {
-            (links.approach.ramp_feed, links.approach.plunge_feed) = (400.0, 200.0);
+            (links.approach.ramp_feed, links.approach.plunge_feed, links.approach.retract_feed) = (400.0, 200.0, Some(700.0));
+        }
+        // Each field of the kind and of what it holds (a cycle, links, a lead, a finish) by its
+        // name, also one that states nothing: a new one is not here, so it fails.
+        let shown = format!("{p:?}");
+        for name in shown.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| w.contains("feed") && w.chars().all(|c| !c.is_ascii_uppercase())) {
+            assert!(NAMES.contains(&name), "{}: {name} is a new feed", kind.label);
         }
         // The kinds that state no feed that goes with a speed, by the list of `numbers`.
         if numbers(&mut p).is_empty() {

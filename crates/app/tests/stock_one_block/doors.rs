@@ -13,14 +13,14 @@ use camcraft_app::schema::Operation;
 use super::*;
 
 /// Brass at S4000 F240 and steel at S1500 F120.
-const ROWS: [(Option<WorkMaterial>, f64, f64); 2] = [(STEEL, 1500.0, 120.0), (BRASS, 4000.0, 240.0)];
+pub(super) const ROWS: [(Option<WorkMaterial>, f64, f64); 2] = [(STEEL, 1500.0, 120.0), (BRASS, 4000.0, 240.0)];
 
-fn op(d: &Doc, name: &str) -> Operation {
+pub(super) fn op(d: &Doc, name: &str) -> Operation {
     model::find_by_name(&d.w, name).and_then(|e| model::operation_of(&d.w, &e)).expect("operation")
 }
 
 /// The speed and the feed of an operation.
-fn runs(d: &Doc, name: &str) -> (f64, f64) {
+pub(super) fn runs(d: &Doc, name: &str) -> (f64, f64) {
     let op = op(d, name);
     let t = model::find_by_name(&d.w, &op.tool).and_then(|e| model::tool_of(&d.w, &e)).expect("tool");
     (posting::posted_rpm_in(&d.w, &op, &t), camcraft_app::cutting::feed_of(&op.params).expect("a feed"))
