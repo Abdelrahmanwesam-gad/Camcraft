@@ -107,3 +107,6 @@ mod entry;
 
 // #2587: the play seed of a posted program (no world, no UI).
 mod play_seed;
+
+// #9518: the tool length compensation (`G43 H`, `G49`, `--length-comp`).
+mod length_comp;
