@@ -134,8 +134,9 @@ pub fn judge(a: &Args) -> Result<Report, String> {
     let mut r = Report::default();
     r.note(&format!("program: {} ({} sections, dialect {dialect_name})", a.program, program.sections.len()));
     header(&mut r, post.as_ref(), machine.as_ref());
-    if let Some(j) = &job {
-        j.notes(&mut r);
+    match &job {
+        Some(j) => j.notes(&mut r),
+        None => cutter::end_notes(&program, &a.tools, &mut r),
     }
     if let Some((line, why)) = program.first_sweep {
         r.not_judged(

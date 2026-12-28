@@ -111,3 +111,6 @@ mod entry;
 
 // #2587: the play seed of a posted program (no world, no UI).
 mod play_seed;
+
+// #9519: the cutter ends of the T map.
+mod tmap_ends;

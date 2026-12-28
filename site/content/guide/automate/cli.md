@@ -386,6 +386,19 @@ axis, such as a clamp or a door: each one is kept and moves nothing. A
 code that the reader already knows (M0 to M9, M30, M88, M89) and M98 or
 M99 are refused.
 
+**The end of a cutter.** A tool of `--tools` states the end that it cuts
+with: `flat`, `ball`, `corner=<radius>` for a bull nose, or `point=<angle>`
+for a drill (the angle of its point in degrees), for example
+`T2=10:point=118,T3=12:corner=1`. The stock check cuts each tool with that
+end. A drill point and a bull corner leave material that a flat end removes,
+and a later move into that material is a finding. A tool that states no end
+is cut as a flat end, and a note names each such tool that the program uses.
+State the end of each tool: a stock with too little material hides a
+collision. A spot drill, and a chamfer mill with a sharp point, have the
+cone of a drill: state them with `point=`. The T map has no word for another
+tool that is not a cylinder (a chamfer mill with a flat tip, a tapered mill,
+a T-slot cutter): such a tool is cut as the cylinder of its diameter.
+
 **Straight plunges.** The `entry` check reads each straight feed down into
 the stock. It fails, by NC line, when the tool has no edge at its centre or
 when the hole is deeper than the flute. State the tool with `center-cut` or
