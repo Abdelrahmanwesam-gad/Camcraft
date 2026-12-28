@@ -32,7 +32,7 @@ use crate::posting::pattern::placed_sections;
 use crate::schema::Location;
 use crate::setup_stock;
 use crate::stock::StockShape;
-use crate::stock_sim::carry::{Entry, Held, clip_to_setup_stock, entry, first_held, one_machine};
+use crate::stock_sim::carry::{Entry, Held, clip_to_setup_stock, entry, first_held_for_carry, one_machine};
 use crate::stock_sim::route::carries_past;
 use crate::stock_sim::{Cut, Dexel, OwnBlock, Planned, SimOp, cut_of, first_posed, plan_ops, stock_grid};
 
@@ -149,7 +149,7 @@ struct Way<'a> {
 
 impl<'a> Way<'a> {
     fn new(world: &'a World, names: &'a [String], radius: f64, at: usize) -> Self {
-        let held = first_held(world, names.get(at).map(String::as_str), radius);
+        let held = first_held_for_carry(world, names.get(at).map(String::as_str), radius);
         Self { world, names, radius, at, origin: at, held, turned: false, clipped: false }
     }
 

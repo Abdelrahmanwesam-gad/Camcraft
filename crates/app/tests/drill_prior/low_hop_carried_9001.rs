@@ -38,14 +38,23 @@ mod copies;
 // #9212: copies on a stock that an earlier setup cut.
 #[path = "cut_carry_copies_9212.rs"]
 mod cut_carry;
+// #9258: the middle of a side of the round's mesh.
+#[path = "low_hop_round_9258.rs"]
+mod round_side;
 // #9350: a stock that does not stand square to the tool.
 #[path = "low_hop_leaning_9350.rs"]
 mod leaning;
+// #9360: the cutter along a stock that does not stand square to the tool.
+#[path = "cutter_leaning_9360.rs"]
+mod cutter_leaning;
 #[path = "trim_edited_9281.rs"]
 mod trim_edited;
 // #9281: each rapid of the whole tool at each copy.
 #[path = "plunge_copies_9281.rs"]
 mod plunges;
+// #9347: a plunge of a tool that does not cut at its centre, at each copy.
+#[path = "plunge_center_9347.rs"]
+mod plunge_center;
 
 /// In front of the round: the holder is `deep` mm in it at the middle of the hop.
 fn front(deep: f64) -> [Hole; 2] {
@@ -66,7 +75,7 @@ fn hop(d: &mut Doc, holes: [Hole; 2]) -> (Vec<Warning>, usize, Result<(), String
     hop_from(d, holes, 12.0, 55.0)
 }
 
-/// The same with the hop at Z`low`, and the first and the last rapid at Z`clearance`.
+/// The same with the hop at Z`low`, and the first and the last rapid at Z`clearance`. The holder starts 12 mm over the hop.
 fn hop_from(d: &mut Doc, holes: [Hole; 2], low: f64, clearance: f64) -> (Vec<Warning>, usize, Result<(), String>) {
     let w = &d.world;
     let tool = Tool { diameter: 6.0, flute_len: 8.0, shank_d: 6.0, shank_len: 4.0, holder_d: 20.0, holder_len: 25.0, ..catalog_tool("DR-0600") };

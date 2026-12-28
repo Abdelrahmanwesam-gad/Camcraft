@@ -43,7 +43,7 @@
 //!   it does not refuse.) The machine kind gate reads the two setups'
 //!   machine, never the active setup's.
 
-pub(crate) use super::held::{Held, first_carried, first_held};
+pub(crate) use super::held::{Held, first_carried, first_held, first_held_for_carry};
 use super::route::route;
 use super::{bores, carry_credits};
 use crate::stock_sim::{Body, CarryTurn, Planned, SimOp, stock_grid};
@@ -254,7 +254,9 @@ pub(crate) fn walk(
     let mut lead = lead.into_iter();
     let start = lead.next().unwrap_or_else(|| route(world, None, first_eff.as_deref()).into_iter().next().flatten());
     let first = if start == first_eff { planned.first().map_or(first_eff.as_deref(), |p| p.setup.as_deref()) } else { start.as_deref() };
-    let mut held = first_held(world, first, min_r)?;
+    // A program that stays in its first setup keeps the plain grid: the wall refinement (#2846) reads it.
+    let stays = until.is_none() && steps.iter().all(|s| *s == start);
+    let mut held = if stays { first_held(world, first, min_r)? } else { first_held_for_carry(world, first, min_r)? };
     let mut frame = start.clone();
     let mut origin = start;
     let mut block_start = 0usize;
@@ -303,7 +305,7 @@ pub(crate) fn walk(
                     if let Some(left) = &mut left && left.cell.ops.start == block_start {
                         left.cell.ops.end = end;
                     }
-                    held = first_held(world, eff.as_deref(), min_r)?;
+                    held = first_held_for_carry(world, eff.as_deref(), min_r)?;
                     origin = eff.clone();
                     block_start = end;
                 }
