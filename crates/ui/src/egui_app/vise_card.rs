@@ -19,7 +19,6 @@ use camcraft_app::seat_check::facts::{On, Stock, ViseFact};
 use camcraft_app::units;
 use camcraft_app::vise::ViseParams;
 
-use super::fields::num_row;
 use super::layout::{button, note, prop_row};
 use super::vise_facts;
 use crate::state::{CommandKind, HoldingCmd, HoldingEdit, HoldingField, State};

@@ -133,7 +133,7 @@ fn a_small_grip_is_shown_and_asks_nothing() {
     place(&mut st, "Setup1", &p, VisePlacement::FitStock);
     assert!(super::lines(&st, Some("Setup1")).is_empty(), "{:?}", super::lines(&st, Some("Setup1")));
     let h = page_of(st, Some("Setup1"));
-    assert!(h.query_by_label("3.000 mm").is_some() && h.query_by_label("27.000 mm").is_some(), "grip, and the stock over the jaws");
+    assert!(h.query_by_label_contains("Grips 3.000 mm of stock").is_some() && h.query_by_label("27.000 mm").is_some(), "grip, and the stock over the jaws");
     assert!(h.query_by_label(PUT_IN_VISE).is_none());
 }
 

@@ -79,7 +79,7 @@ fn no_good_word_on_a_vise_that_the_check_finds_wrong() {
     let v = place(&mut st, &stepped(), Some("Setup1"), VisePlacement::FitStock);
     let mut h = page_of(st, Some("Setup1"));
     assert_eq!(good(&h), ["automatic", "Grips", "On the step of the jaws"]);
-    assert!(h.query_by_label("3.000 mm").is_some(), "the grip of the step");
+    assert!(h.query_by_label_contains("Grips 3.000 mm of stock").is_some(), "the grip of the step");
     // Slid along the stock until nothing is in it.
     put(h.state_mut(), &v, at(500.0, 0.0, 0.0));
     h.run_steps(4);
