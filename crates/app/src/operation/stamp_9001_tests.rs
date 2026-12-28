@@ -217,11 +217,11 @@ fn a_path_from_before_thin_stock_was_read_is_out_of_date() {
     let (own, others) = (crate::rest::places(&w, "In"), crate::rest::places_of_others(&w, "Out", None).expect("places"));
     assert_eq!(others.len(), 1, "copy 2 of the folder");
     // #9377 changed the word beside a block of another folder, and wrote the proof behind each place.
-    let words: [(_, &[u8], &[u8], _, &[u8]); 2] = [
-        ("In", b"each-rapid-at-each-copy-9281", b"each-rapid-at-each-copy-9281", own, &[]),
-        ("Out", b"blocks-of-other-folders-9280", b"blocks-of-other-folders-9377", others, &[crate::rest::Proof::Uncut as u8]),
+    let words: [(_, &[u8], &[u8], &[u8], _, &[u8]); 2] = [
+        ("In", b"each-rapid-at-each-copy-9281", b"each-rapid-at-each-copy-9281", b"each-feed-at-each-copy-9342", own, &[]),
+        ("Out", b"blocks-of-other-folders-9280", b"blocks-of-other-folders-9377", b"feeds-beside-blocks-of-other-folders-9342", others, &[crate::rest::Proof::Uncut as u8]),
     ];
-    for (name, before, word, read, proof) in words {
+    for (name, before, word, feeds, read, proof) in words {
         let by_hand = |salts: &[&[u8]], proof: &[u8]| {
             let mut d = std::hash::DefaultHasher::new();
             salts.iter().for_each(|s| d.write(s));
@@ -234,11 +234,44 @@ fn a_path_from_before_thin_stock_was_read_is_out_of_date() {
         let copies = write_copies(&w, name, None, &crate::rest::places(&w, name), &mut now);
         write_shown(&w, name, None, (&face(11.0, None), &shown(&w, name, None)), copies, &mut now);
         assert_ne!(now.finish(), by_hand(&[before], &[]), "{name}: as before");
-        // A member of the folder keeps the stamp of #9331.
-        let as_9331 = now.finish() == by_hand(&[before, b"thin-stock-at-a-copy-9331"], &[]);
-        assert_eq!(as_9331, name == "In", "{name}: the stamp of #9331");
-        assert_eq!(now.finish(), by_hand(&[word, b"thin-stock-at-a-copy-9331"], proof), "{name}: nothing else moved");
+        assert_ne!(now.finish(), by_hand(&[word, b"thin-stock-at-a-copy-9331"], proof), "{name}: before the feeds were read (#9342)");
+        // A member of the folder keeps the stamp of #9342.
+        let as_9342 = now.finish() == by_hand(&[before, b"thin-stock-at-a-copy-9331", feeds], &[]);
+        assert_eq!(as_9342, name == "In", "{name}: the stamp of #9342");
+        assert_eq!(now.finish(), by_hand(&[word, b"thin-stock-at-a-copy-9331", feeds], proof), "{name}: nothing else moved");
     }
+}
+
+/// #9342: beside a block that only another folder shows, a verdict from before did not read a feed. With no folder nothing is written.
+#[test]
+fn a_path_in_no_folder_beside_a_block_of_another_folder_reads_stale_once_more() {
+    use crate::commands::{CreateOperation, CreatePatternFolder};
+    use crate::schema::PatternKind;
+    let w = world(19.0);
+    let mut h = History::default();
+    // A folder after "Out" shows its block with no path of its own.
+    for name in ["Out", "In"] {
+        h.execute(&w, CreateOperation::new(&w, name, "EM8", SrcRef::Stock, face(11.0, None)).expect("operation"));
+    }
+    let stamp = |others: &Shown| {
+        let mut d = std::hash::DefaultHasher::new();
+        write_shown(&w, "Out", None, (&face(11.0, None), others), false, &mut d);
+        d.finish()
+    };
+    let none = std::hash::DefaultHasher::new().finish();
+    assert_eq!(stamp(&shown(&w, "Out", None)), none, "no folder: kept");
+    let kind = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: 90.0 };
+    h.execute(&w, CreatePatternFolder::new(&w, &kind, Default::default(), &["In".to_owned()]).expect("folder"));
+    let others = shown(&w, "Out", None);
+    let mut before = std::hash::DefaultHasher::new();
+    before.write(b"blocks-of-other-folders-9377");
+    before.write(b"thin-stock-at-a-copy-9331");
+    for (v, proof) in others.iter().flatten() {
+        v.iter().for_each(|v| before.write_u64(v.to_bits()));
+        before.write_u8(*proof as u8);
+    }
+    crate::rest::write_ahead(&w, "Out", None, &mut before);
+    assert!(stamp(&others) != none && stamp(&others) != before.finish(), "stale");
 }
 
 /// #9350: a path on a stock that leans to the tool reads Stale one time. An
