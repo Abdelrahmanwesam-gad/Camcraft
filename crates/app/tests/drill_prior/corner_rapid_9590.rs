@@ -147,3 +147,24 @@ fn upright_turned_model_and_box_keep_their_results() {
         }
     }
 }
+
+/// Point 3: the 10-degree leaning, 45-degree turned raw model row from #9590
+/// holds low rapids at 0.05 mm depth for 6 and 20 mm tools and clears at 0.1 mm.
+#[test]
+fn leaning_10deg_turned_45deg_model_holds_0_05mm_and_clears_0_1mm() {
+    let base = raw_model(&declared_cube(10.0, 45.0));
+    let corner = farthest_corner(&base);
+    let tip = corner.z - 20.0;
+
+    for dia in [6.0, 20.0] {
+        for shift in [0.0, 1.37, 3.91] {
+            let mut d = raw_model(&declared_cube(10.0, 45.0));
+            assert_held(
+                &format!("10/45 dia {dia}, 0.05 mm, shift {shift}"),
+                hop_past_corner(&mut d, dia, (corner.y, tip, 0.05, shift)),
+            );
+        }
+        let mut d = raw_model(&declared_cube(10.0, 45.0));
+        assert_clear(&format!("10/45 dia {dia}, 0.1 mm clear"), hop_past_corner(&mut d, dia, (corner.y, tip, -0.1, 0.0)));
+    }
+}

@@ -174,4 +174,147 @@ fn vertical_rapid_down_catches_corner_between_rim_samples_and_clears_above_or_be
 
     let under = Move::new(MoveKind::Rapid, Point3::new(x, y, corner.z - 5.0), Point3::new(x, y, corner.z - 20.0), None);
     assert_eq!(judged(vec![under], &block, &outline, top, 50.0, None), vec![], "starts below overhang");
+
+    // Point 3: a peck going back down its own hole past the outline stays clear.
+    let plunge = Move::new(MoveKind::Feed, Point3::new(x, y, 100.0), Point3::new(x, y, corner.z - 20.0), Some(200.0));
+    let retract = Move::new(MoveKind::Rapid, Point3::new(x, y, corner.z - 20.0), Point3::new(x, y, 100.0), None);
+    let peck_down = Move::new(MoveKind::Rapid, Point3::new(x, y, 100.0), Point3::new(x, y, corner.z - 19.5), None);
+    assert_eq!(judged(vec![plunge, retract, peck_down], &block, &outline, top, 50.0, None), vec![], "peck down own hole");
+}
+
+/// Point 1: a block leaning 20 degrees with a gentle 20-degree face rising away
+/// from its widest +Y edge, and a 20 mm 118-degree drill hopping along that edge
+/// with its tip 0.5 mm under the edge and axis 2 mm outside it (0.70 mm clear).
+#[test]
+fn gentle_20deg_face_under_118deg_drill_point_clears_quickly() {
+    let raw = cube(Point3::new(-30.0, -30.0, -30.0), Point3::new(30.0, 30.0, 30.0));
+    let (sx, cx_rot) = (-20.0_f64).to_radians().sin_cos();
+    let rot = |p: Point3| Point3::new(p.x, p.y * cx_rot - p.z * sx, p.y * sx + p.z * cx_rot);
+    let block: Vec<Triangle> = raw.facets.iter().map(|t| Triangle::new(rot(t.a), rot(t.b), rot(t.c))).collect();
+    let (edge, top) = corner_and_top(&block);
+    let y_out = edge.y - 1.5;
+    let outline = Region::new(vec![
+        Loop::new(vec![
+            Point2::new(-30.0, -30.0),
+            Point2::new(30.0, -30.0),
+            Point2::new(30.0, y_out),
+            Point2::new(-30.0, y_out),
+        ])
+        .expect("loop"),
+    ])
+    .expect("region");
+    let tool = tool_geom(20.0);
+    let drill = drill_cutter(20.0);
+    let cx = VerifyContext {
+        region: &outline,
+        stock: Some(&outline),
+        stock_facets: Some(&block),
+        tool: &tool,
+        cutter: Some(drill),
+        mode: Mode::Area,
+        stock_top_z: top,
+        clearance_z: 100.0,
+        gouge_tol: 0.01,
+        z_tol: 1e-6,
+        ..VerifyContext::default()
+    };
+    let rest = crate::verify::rest::Rest::new(&Toolpath::default(), &cx, 0.01, &[]);
+    let stock = SlicedStock::of(&cx).expect("leaning block is not exact");
+    let a = Point2::new(-40.0, edge.y + 2.0);
+    let b = Point2::new(40.0, edge.y + 2.0);
+    assert!(
+        !stock.uncut_in_capsule(&rest, &drill, a, b, (edge.z - 0.5, f64::INFINITY, 9.99), 0),
+        "0.70 mm clear under 118-deg drill must not hit budget"
+    );
+    assert!(
+        stock.uncut_in_capsule(&rest, &drill, a, b, (edge.z - 2.0, f64::INFINITY, 9.99), 0),
+        "2.0 mm under edge hits metal"
+    );
+
+    // Full verify() with the 20 mm drill's reach wholly in the missed strip (1.2 mm past edge).
+    let y_strip = edge.y + 10.0 - 1.2;
+    let clear = Move::new(MoveKind::Rapid, Point3::new(-40.0, y_strip, edge.z - 0.5), Point3::new(40.0, y_strip, edge.z - 0.5), None);
+    assert_eq!(judged(vec![clear], &block, &outline, top, 20.0, Some(drill)), vec![], "clear in missed strip via verify()");
+    let hit = Move::new(MoveKind::Rapid, Point3::new(-40.0, y_strip, edge.z - 6.0), Point3::new(40.0, y_strip, edge.z - 6.0), None);
+    assert_eq!(judged(vec![hit], &block, &outline, top, 20.0, Some(drill)), vec![Warning::RapidInStock { at: 0 }], "deep hit in missed strip");
+}
+
+/// Point 2: seams of 0.005, 0.01, and 0.02 mm between two parallel cuts past
+/// the sliced outline (matching `rapids_capsule`'s `gouge_tol = 0.01` slack).
+#[test]
+fn chordal_seams_past_outline_clear_up_to_gouge_tol_and_hold_wider_ridge() {
+    let block = leaning_turned_cube();
+    let (_, top) = corner_and_top(&block);
+    // Outline well below the rapid at Y = 0 so the entire rapid is past the outline.
+    let outline = Region::new(vec![
+        Loop::new(vec![
+            Point2::new(-10.0, -25.0),
+            Point2::new(10.0, -25.0),
+            Point2::new(10.0, -15.0),
+            Point2::new(-10.0, -15.0),
+        ])
+        .expect("loop"),
+    ])
+    .expect("region");
+    let z = -10.0;
+    for (seam, held) in [(0.005, false), (0.01, false), (0.02, true)] {
+        let cut_a = Move::new(MoveKind::Feed, Point3::new(-9.0, -2.8125, z), Point3::new(9.0, -2.8125, z), Some(500.0));
+        let cut_b = Move::new(MoveKind::Feed, Point3::new(-9.0, 3.1875 + seam, z), Point3::new(9.0, 3.1875 + seam, z), Some(500.0));
+        let rapid = Move::new(MoveKind::Rapid, Point3::new(-6.0, 0.0, z), Point3::new(6.0, 0.0, z), None);
+        let expected = if held { vec![Warning::RapidInStock { at: 2 }] } else { vec![] };
+        assert_eq!(judged(vec![cut_a, cut_b, rapid], &block, &outline, top, 6.0, None), expected, "seam {seam} mm past outline");
+    }
+}
+
+/// Point 5: closed tetrahedron whose vertex A enters a stationary flat capsule
+/// (`r = 0.999 < 1.0`) while all retained face centroids and terminal `min_half`
+/// cell centers lie outside the capsule (`r > 1.0`).
+#[test]
+fn unresolved_min_half_leaf_with_tetrahedron_tip_inside_capsule_is_caught() {
+    let a = Point3::new(0.8306381426902427, 0.5550146627865826, 100.0);
+    let b = Point3::new(a.x + 0.15, a.y + 0.10, 0.0);
+    let c = Point3::new(a.x + 0.10, a.y + 0.15, 0.0);
+    let d = Point3::new(a.x + 0.12, a.y + 0.12, 0.0);
+    let mid = Point3::new((a.x + b.x + c.x + d.x) * 0.25, (a.y + b.y + c.y + d.y) * 0.25, (a.z + b.z + c.z + d.z) * 0.25);
+    let face = |u: Point3, v: Point3, w: Point3| {
+        let e1 = v - u;
+        let e2 = w - u;
+        let n = Point3::new(e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z, e1.x * e2.y - e1.y * e2.x);
+        let out = u - mid;
+        if n.x * out.x + n.y * out.y + n.z * out.z >= 0.0 { Triangle::new(u, v, w) } else { Triangle::new(u, w, v) }
+    };
+    let tet = vec![face(d, c, b), face(a, b, c), face(a, c, d), face(a, d, b)];
+    let outline = Region::new(vec![
+        Loop::new(vec![Point2::new(d.x, d.y), Point2::new(b.x, b.y), Point2::new(c.x, c.y)]).expect("loop"),
+    ])
+    .expect("region");
+    let tool = tool_geom(2.02); // r = 1.01, d = r - gouge_tol = 1.0
+    let cx = VerifyContext {
+        region: &outline,
+        stock: Some(&outline),
+        stock_facets: Some(&tet),
+        tool: &tool,
+        cutter: Some(Cutter::flat(&tool)),
+        mode: Mode::Area,
+        stock_top_z: 100.0,
+        clearance_z: 200.0,
+        gouge_tol: 0.01,
+        z_tol: 1e-6,
+        ..VerifyContext::default()
+    };
+    let path = Toolpath {
+        moves: vec![Move::new(MoveKind::Rapid, Point3::new(0.0, 0.0, 100.0), Point3::new(0.0, 0.0, 0.0), None)],
+        ..Toolpath::default()
+    };
+    let rest = crate::verify::rest::Rest::new(&path, &cx, 0.01, &[]);
+    let stock = SlicedStock::of(&cx).expect("tetrahedron is not exact");
+    assert!(
+        stock.uncut_in_capsule(&rest, &Cutter::flat(&tool), Point2::new(0.0, 0.0), Point2::new(0.0, 0.0), (0.0, 100.0, 1.0), 0),
+        "direct helper catches tetrahedron tip inside r=1 capsule"
+    );
+    assert_eq!(
+        judged(path.moves, &tet, &outline, 100.0, 2.02, Some(Cutter::flat(&tool))),
+        vec![Warning::RapidInStock { at: 0 }],
+        "verify catches tetrahedron tip on vertical rapid down"
+    );
 }
