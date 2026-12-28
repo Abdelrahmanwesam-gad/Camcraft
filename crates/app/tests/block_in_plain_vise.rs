@@ -93,7 +93,11 @@ impl Job {
         let params = OpParams::Drill {
             break_through: Some(0.5),
             break_through_from: Default::default(),
-            clearance_z: Height::fixed(TALL + 30.0),
+            // #9721 probe: the clearance stands above the top of any fixture
+            // component, also of a block that lies above the jaw top, so the
+            // post answers for the seat check alone and not for a rapid that
+            // starts under the fixture top.
+            clearance_z: Height::fixed(TALL + 45.0),
             retract_z: Some(Height::fixed(TALL + 4.0)),
             top_z: Height::fixed(TALL),
             bottom_z: None,

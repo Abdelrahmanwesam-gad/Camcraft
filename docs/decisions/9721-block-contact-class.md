@@ -85,3 +85,25 @@ fully-under exclusion.
 taller-block test read 8.000 mm, not 12.000 mm. This is the ordered finite
 band semantics of the refit, not a loosened check: the old number measured
 past the back of the jaw.
+
+**Found by the first gate run on this branch, fixed before the push.** The
+first compile-clean run of the three test binaries failed three tests, all in
+`block_in_plain_vise.rs`, and the probe caught both causes:
+
+- The selection gated the block out with `stands` inside the along-jaw check
+  (`inside = stands && X-span`), while the decision above keeps the across
+  position as one of the three readings of `keep`, not a gate of its own. A
+  block that lies wholly past the outer jaw face (`stands` false) was dropped
+  even with `in_steel` true: the back-face rows of the probe (2.000 mm on both
+  vises), the Y30 table row and the taller-block test all read empty. Fixed:
+  `inside` is the along-jaw (X-span) check alone, as this file decided from
+  the start. Every row that passed before keeps its retention (all soft-jaw
+  rows have `stands` true or are excluded by `meets`; `rotated_clear_end`
+  stays out by the X-span check), so only the three failing rows change.
+- The probe's `above_jaw` rows deliberately stack a block above the jaw top,
+  which lifts the fixture top (45.450) above the drill clearance the fixture
+  used (45.000); an unrelated post law (a rapid that starts under the fixture
+  top) then refused the post and the row read a mismatch. The fixture
+  clearance in `block_in_plain_vise.rs` moves to `TALL + 45` so the post
+  answers for the seat check alone. No assertion of the probe or of the other
+  tests changes; the seat-check readings are untouched.

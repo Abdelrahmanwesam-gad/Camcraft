@@ -146,7 +146,13 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan, 
                     // stands over the vise, not in it (#9721 pre-check, cause 3).
                     let in_steel = (deep_lo > TOL || deep_hi > TOL) && zbot < p.jaw_height && ztop > TOL;
                     let stands = lo < jaws.1 && hi > jaws.0;
-                    let inside = stands && spans[0].0 < 0.5 * p.width && spans[0.1] > -0.5 * p.width;
+                    // #9721: the along-jaw gate is the width of the vise alone.
+                    // The across position is one of the three readings below,
+                    // not a gate of its own: a block that lies wholly past a jaw
+                    // face still stands in the steel of that jaw (the
+                    // back_overlap rows of the pre-check), and gating it out
+                    // here would silence exactly those.
+                    let inside = spans[0].0 < 0.5 * p.width && spans[0].1 > -0.5 * p.width;
                     let carries = own.is_some_and(|q| s.held.heights(&q, foot).is_some());
                     let jaw = if in_steel { deep_lo.max(deep_hi) } else { 0.0 };
                     // #9721: the block stays in the reading while it meets the
