@@ -120,6 +120,9 @@ impl PosedCuts {
     /// Whether one cut took all of the convex piece with these corners.
     pub(super) fn took(&mut self, corners: &[Point3]) -> bool {
         let Self { atoms, sweeps, last, reads, pts } = self;
+        if *reads > MOST_READS {
+            return false;
+        }
         let mut all = |s: &Sweep| {
             *reads += 1;
             let inside = |p: &Point3| p.x >= s.lo.x && p.x <= s.hi.x && p.y >= s.lo.y && p.y <= s.hi.y && p.z >= s.lo.z && p.z <= s.hi.z;
@@ -131,9 +134,6 @@ impl PosedCuts {
                     })
                 })
         };
-        if *reads > MOST_READS {
-            return false;
-        }
         if sweeps.get(*last).is_some_and(&mut all) {
             return true;
         }
