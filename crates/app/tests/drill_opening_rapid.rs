@@ -198,20 +198,127 @@ fn matrix(world: &World, posts: &[&str]) -> Vec<Row> {
         .collect()
 }
 
-/// Print what each post wrote, so the observation run classifies them.
-fn observe(rows: &[Row]) {
-    for (stem, row) in rows {
-        println!("=== {stem} ===");
-        match row {
-            Ok((program, warnings)) => {
-                if !warnings.is_empty() {
-                    println!("warnings: {warnings:?}");
-                }
-                for line in program.lines().take(40) {
-                    println!("| {line}");
-                }
+/// One G-code word of a posted line: a letter and the number that follows
+/// it (`G00`, `X20.`, `Z+50`). Richauto writes its words fused
+/// (`N40G00Z50.000`), the other posts separate them with spaces, so the
+/// scan reads letter runs, not whitespace.
+fn words(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_word = false;
+    for c in line.chars() {
+        if c.is_ascii_alphabetic() {
+            if in_word {
+                out.push(std::mem::take(&mut cur));
             }
-            Err(e) => println!("ENGINE ERROR: {e}"),
+            cur.push(c);
+            in_word = true;
+        } else if in_word && (c.is_ascii_digit() || c == '.' || c == '+' || c == '-') {
+            cur.push(c);
+        } else {
+            in_word = false;
+            if !cur.is_empty() {
+                out.push(std::mem::take(&mut cur));
+            }
+        }
+    }
+    if in_word && !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// The code of one posted line: everything from a `;` or `(` comment on
+/// is dropped, and the `%` program markers and empty lines carry no code.
+fn stripped(line: &str) -> Option<&str> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('%') {
+        return None;
+    }
+    let end = line.find([';', '(']).unwrap_or(line.len());
+    let body = line[..end].trim();
+    if body.is_empty() {
+        None
+    } else {
+        Some(body)
+    }
+}
+
+/// A rapid: `G0` or `G00`, and nothing else - `G1`/`G01` is a feed.
+fn is_rapid(w: &str) -> bool {
+    w.starts_with('G') && (1..=2).contains(&(w.len() - 1)) && w[1..].bytes().all(|b| b == b'0')
+}
+
+/// A canned drilling cycle: `G81` to `G89`. `G80` cancels, it is not one.
+fn is_canned(w: &str) -> bool {
+    w.starts_with('G')
+        && w.len() >= 3
+        && w.as_bytes()[1] == b'8'
+        && w.as_bytes()[2].is_ascii_digit()
+        && w.as_bytes()[2] != b'0'
+}
+
+/// An axis word: `X`, `Y` or `Z` with a number (`Z+50`, `X20.`, `Z50.000`).
+fn is_axis(w: &str) -> bool {
+    matches!(w.as_bytes().first(), Some(b'X') | Some(b'Y') | Some(b'Z'))
+        && w.len() >= 2
+        && (w.as_bytes()[1].is_ascii_digit() || w.as_bytes()[1] == b'+' || w.as_bytes()[1] == b'-')
+}
+
+/// A motion line: it carries an axis word or a canned cycle. The setup
+/// words (`G21`, `G90 G17 G40 G49 G80`, `T01 M6`, `S1800 M3`) are not.
+fn is_motion(line: &str) -> bool {
+    words(line).iter().any(|w| is_axis(w) || is_canned(w))
+}
+
+/// The first motion line of the posted program, comments removed.
+fn first_motion(program: &str) -> Option<String> {
+    program
+        .lines()
+        .filter_map(stripped)
+        .find(|line| is_motion(line))
+        .map(str::to_string)
+}
+
+/// The line opens the job with a rapid or a canned cycle, never a feed.
+fn opens_with_a_rapid(line: &str) -> bool {
+    words(line).iter().any(|w| is_rapid(w) || is_canned(w))
+}
+
+/// True when one posted motion line moves Z to the stated height.
+fn moves_z_to(program: &str, height: f64) -> bool {
+    program
+        .lines()
+        .filter_map(stripped)
+        .filter(|line| is_motion(line))
+        .any(|line| {
+            words(line)
+                .iter()
+                .any(|w| w.starts_with('Z') && w[1..].parse::<f64>().is_ok_and(|v| v == height))
+        })
+}
+
+/// The posted-program law of #690 on every row of one matrix: a post that
+/// refuses the job with a reason satisfies the law (an engine error, or a
+/// program with no motion line at all when the warnings say why), and a
+/// post that writes the job opens it with a rapid or a canned cycle over
+/// the hole - never a feed out of the tool-change position.
+fn assert_law(rows: &[Row]) {
+    for (stem, row) in rows {
+        match row {
+            Err(e) => assert!(!e.trim().is_empty(), "{stem}: the refusal names no reason"),
+            Ok((program, warnings)) => match first_motion(program) {
+                Some(line) => assert!(
+                    opens_with_a_rapid(&line),
+                    "{stem}: the first motion of the posted job is a feed, not a rapid or a \
+                     canned cycle (#690): {line}"
+                ),
+                None => assert!(
+                    !warnings.is_empty(),
+                    "{stem}: the post wrote a program with no motion line and no warning \
+                     saying why (#690)"
+                ),
+            },
         }
     }
 }
@@ -220,30 +327,52 @@ fn observe(rows: &[Row]) {
 fn the_deep_hole_with_the_clearance_at_r_opens_with_a_rapid_on_every_mill_post() {
     let world = mill_world(STOCK_TOP);
     let rows = matrix(&world, MILL_POSTS);
-    observe(&rows);
-    // The law is asserted once the observation run has classified the posts.
+    assert_law(&rows);
 }
 
 #[test]
 fn the_deep_hole_with_the_clearance_at_r_opens_with_a_rapid_on_every_lathe_post() {
     let world = lathe_world(STOCK_TOP);
     let rows = matrix(&world, LATHE_POSTS);
-    observe(&rows);
+    assert_law(&rows);
 }
 
 #[test]
 fn the_deep_hole_with_the_clearance_below_r_opens_with_a_rapid_on_every_post() {
     let mill = mill_world(STOCK_TOP - 5.0);
     let rows = matrix(&mill, MILL_POSTS);
-    observe(&rows);
+    assert_law(&rows);
     let lathe = lathe_world(STOCK_TOP - 5.0);
     let rows = matrix(&lathe, LATHE_POSTS);
-    observe(&rows);
+    assert_law(&rows);
 }
 
 #[test]
 fn the_clearance_over_r_control_keeps_the_generators_own_approach() {
     let world = mill_world(STOCK_TOP + 10.0);
     let rows = matrix(&world, &["centroid-mill", "fanuc", "haas"]);
-    observe(&rows);
+    assert_law(&rows);
+    // Above R the fix must not touch the chain the generator states itself:
+    // the posted program carries the tool to the clearance height and down
+    // to the R plane - the real approach of this case, heights the at-R
+    // programs never post. The chain itself (the first move is the
+    // generator's own rapid from the clearance down to the R plane, no
+    // seed rapid prepended) is pinned move for move by the motion tests in
+    // crates/motion/src/drilling/tests_opening_rapid.rs.
+    for (stem, row) in &rows {
+        let program = match row {
+            Ok((program, _)) => program,
+            Err(e) => panic!("{stem}: the control post must run the job, it refused: {e}"),
+        };
+        assert!(
+            moves_z_to(program, STOCK_TOP + 10.0),
+            "{stem}: above R the posted program never carries the tool to the clearance \
+             height - the generator's own approach is not kept (#9651)"
+        );
+        assert!(
+            moves_z_to(program, STOCK_TOP),
+            "{stem}: above R the posted program never carries the tool down to the R plane \
+             - the generator's own approach is not kept (#9651)"
+        );
+    }
 }
