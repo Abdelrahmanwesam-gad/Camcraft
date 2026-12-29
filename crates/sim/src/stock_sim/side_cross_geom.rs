@@ -1,291 +1,252 @@
-//! 2D boundary primitives, flat-cut interior culling, and pairwise 2D
-//! intersection geometry for `side_cross` (#9670).
+//! The upright walls that cuts leave, seen along their own axis, and where two of them
+//! cross or stand close together: the plane geometry of `side_feature` (#9670).
 //!
 //! Provenance: elementary 2D line/circle geometry over `History` cuts.
 
 use super::carry_cut::Cut;
 use super::carry_exact::Frame;
+use super::carry_profile::Profile;
 use super::dexel_arc::ArcSweep;
+use super::side_cap::lift;
 use crate::geometry::Point3;
 
-pub(super) const EPS: f64 = 1e-9;
+const EPS: f64 = 1e-9;
+/// A rib that is not wider than this is the rounding of two walls on one line, mm.
+const RIB: f64 = 0.002;
 
 #[derive(Clone, Copy)]
 pub(super) enum Bound2d {
-    Seg { ax: f64, ay: f64, dx: f64, dy: f64, len: f64, bbox: [f64; 4] },
-    Circle { cx: f64, cy: f64, rad: f64, sweep: Option<(f64, f64, f64)>, bbox: [f64; 4] },
+    Seg { ax: f64, ay: f64, dx: f64, dy: f64, len: f64 },
+    Circle { cx: f64, cy: f64, rad: f64, sweep: Option<(f64, f64, f64)> },
 }
 
 impl Bound2d {
+    /// `[x0, x1, y0, y1]`; for an arc the box of its whole circle.
     pub(super) fn bbox(self) -> [f64; 4] {
         match self {
-            Self::Seg { bbox, .. } | Self::Circle { bbox, .. } => bbox,
+            Self::Seg { ax, ay, dx, dy, len } => {
+                let (bx, by) = (ax + dx * len, ay + dy * len);
+                [ax.min(bx), ax.max(bx), ay.min(by), ay.max(by)]
+            }
+            Self::Circle { cx, cy, rad, .. } => [cx - rad, cx + rad, cy - rad, cy + rad],
+        }
+    }
+
+    /// How far a place is from the wall; for an arc, from its whole circle.
+    pub(super) fn distance(self, x: f64, y: f64) -> f64 {
+        match self {
+            Self::Seg { ax, ay, dx, dy, len } => {
+                let t = ((x - ax) * dx + (y - ay) * dy).clamp(0.0, len);
+                (x - ax - dx * t).hypot(y - ay - dy * t)
+            }
+            Self::Circle { cx, cy, rad, .. } => ((x - cx).hypot(y - cy) - rad).abs(),
         }
     }
 }
 
-fn seg_bound(ax: f64, ay: f64, bx: f64, by: f64, off: f64) -> Bound2d {
-    let (vx, vy) = (bx - ax, by - ay);
-    let len = vx.hypot(vy);
-    let (dx, dy) = (vx / len, vy / len);
-    let (nx, ny) = (-dy * off, dx * off);
-    let (p0x, p0y, p1x, p1y) = (ax + nx, ay + ny, bx + nx, by + ny);
-    Bound2d::Seg { ax: p0x, ay: p0y, dx, dy, len, bbox: [p0x.min(p1x), p0x.max(p1x), p0y.min(p1y), p0y.max(p1y)] }
+/// One upright wall of a cut.
+#[derive(Clone, Copy)]
+pub(super) struct Wall {
+    /// The number of its cut. Moves in one line are one cut here.
+    pub(super) cut: usize,
+    pub(super) bound: Bound2d,
+    /// The wall is upright from here up. Under it, the cut leaves metal between two of its
+    /// walls that is wider than the cell.
+    pub(super) edge: f64,
+    /// The side that the metal is on, for a straight wall.
+    out: (f64, f64),
 }
 
-fn circle_bound(cx: f64, cy: f64, rad: f64, sweep: Option<&ArcSweep>) -> Option<Bound2d> {
-    if !(rad.is_finite() && rad > EPS) {
-        return None;
+impl Wall {
+    /// The same for two walls in one place.
+    pub(super) fn key(&self) -> [i64; 7] {
+        let n = |v: f64| (v * 1e6).round() as i64;
+        match self.bound {
+            Bound2d::Seg { ax, ay, dx, dy, len } => [0, n(ax), n(ay), n(ax + dx * len), n(ay + dy * len), n(self.out.0), n(self.out.1)],
+            Bound2d::Circle { cx, cy, rad, sweep } => {
+                let (a, dir, span) = sweep.unwrap_or((0.0, 0.0, 0.0));
+                [1, n(cx), n(cy), n(rad), n(a), n(dir), n(span)]
+            }
+        }
     }
-    let sw = sweep.map(|s| (s.a0, s.dir, s.span));
-    Some(Bound2d::Circle { cx, cy, rad, sweep: sw, bbox: [cx - rad, cx + rad, cy - rad, cy + rad] })
-}
-
-fn in_sweep(cx: f64, cy: f64, sw: Option<(f64, f64, f64)>, px: f64, py: f64) -> bool {
-    let Some((a0, dir, span)) = sw else { return true };
-    if span >= std::f64::consts::TAU - 1e-6 {
-        return true;
-    }
-    let ang = (py - cy).atan2(px - cx);
-    let delta = (if dir >= 0.0 { ang - a0 } else { a0 - ang }).rem_euclid(std::f64::consts::TAU);
-    delta <= span + 1e-4 || delta >= std::f64::consts::TAU - 1e-4
 }
 
 pub(super) fn same_frame(a: Frame, b: Frame) -> bool {
     a.t == b.t && !(0..3).any(|r| (0..3).any(|c| (a.q[r][c] - b.q[r][c]).abs() > 1e-6))
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct BoundMeta {
-    pub(super) cut_id: usize,
-    pub(super) bound: Bound2d,
-    pub(super) frame: Frame,
-    pub(super) z_hi: f64,
-    pub(super) is_flat: bool,
-    pub(super) out_n: (f64, f64),
-}
-
-fn push_seg_and_caps(cut_id: usize, frame: Frame, from: Point3, to: Point3, r: f64, is_flat: bool, out: &mut Vec<BoundMeta>) {
-    let z_hi = from.z.max(to.z);
-    let len = (to.x - from.x).hypot(to.y - from.y);
-    if len > EPS && r > EPS {
-        let (dx, dy) = ((to.x - from.x) / len, (to.y - from.y) / len);
-        out.push(BoundMeta { cut_id, bound: seg_bound(from.x, from.y, to.x, to.y, r), frame, z_hi, is_flat, out_n: (-dy, dx) });
-        out.push(BoundMeta { cut_id, bound: seg_bound(from.x, from.y, to.x, to.y, -r), frame, z_hi, is_flat, out_n: (dy, -dx) });
-    }
-    if r > EPS {
-        for p in [from, to] {
-            if let Some(b) = circle_bound(p.x, p.y, r, None) {
-                out.push(BoundMeta { cut_id, bound: b, frame, z_hi, is_flat, out_n: (0.0, 0.0) });
-            }
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct SegKey {
-    cut_id: usize,
-    frame: Frame,
+/// Straight moves of one tool on one level that go on in one line.
+struct Run<'a> {
+    cut: usize,
+    profile: &'a Profile,
     from: Point3,
     to: Point3,
-    r: f64,
-    is_flat: bool,
 }
 
-pub(super) fn collect_all_bounds(cuts: &[&Cut]) -> Vec<BoundMeta> {
-    let mut out = Vec::new();
-    let mut run: Option<SegKey> = None;
-    let flush = |run: &mut Option<SegKey>, out: &mut Vec<BoundMeta>| {
-        if let Some(k) = run.take() {
-            push_seg_and_caps(k.cut_id, k.frame, k.from, k.to, k.r, k.is_flat, out);
+impl<'a> Run<'a> {
+    /// Take the move into the run where it goes on.
+    fn goes_on(&mut self, next: &Profile) -> bool {
+        let m = &next.motion;
+        let shape = |p: &Profile| (p.radius, p.ball, p.corner, p.cone);
+        let (dx1, dy1) = (self.to.x - self.from.x, self.to.y - self.from.y);
+        let (dx2, dy2) = (m.to.x - m.from.x, m.to.y - m.from.y);
+        let (len1, len2) = (dx1.hypot(dy1), dx2.hypot(dy2));
+        let level = m.from.z == m.to.z && self.from.z == self.to.z && self.to.z == m.from.z;
+        let meets = (self.to.x - m.from.x).abs() < 1e-6 && (self.to.y - m.from.y).abs() < 1e-6;
+        let ahead = len1 > EPS && len2 > EPS && (dx1 * dy2 - dy1 * dx2).abs() <= EPS * len1 * len2 && dx1 * dx2 + dy1 * dy2 > 0.0;
+        let on = level && meets && ahead && shape(self.profile) == shape(next);
+        if on {
+            self.to = m.to;
         }
-    };
-    for (cut_id, &cut) in cuts.iter().enumerate() {
-        let (m, r) = (&cut.profile.motion, cut.profile.radius.max(0.0));
-        if !m.is_finite() || !r.is_finite() {
-            continue;
-        }
-        let is_flat = cut.profile.flat_endmill();
-        if let Some(arc) = m.arc.filter(|a| a.plane.is_xy())
-            && let Some(sw) = ArcSweep::of(m, arc)
-        {
-            flush(&mut run, &mut out);
-            let z_hi = m.from.z.max(m.to.z);
-            if let Some(b) = circle_bound(sw.ox, sw.oy, sw.rad + r, Some(&sw)) {
-                out.push(BoundMeta { cut_id, bound: b, frame: cut.frame, z_hi, is_flat, out_n: (0.0, 0.0) });
-            }
-            if sw.rad > r + EPS
-                && let Some(b) = circle_bound(sw.ox, sw.oy, sw.rad - r, Some(&sw))
-            {
-                out.push(BoundMeta { cut_id, bound: b, frame: cut.frame, z_hi, is_flat, out_n: (0.0, 0.0) });
-            }
-            for p in [sw.from, sw.to] {
-                if let Some(b) = circle_bound(p.x, p.y, r, None) {
-                    out.push(BoundMeta { cut_id, bound: b, frame: cut.frame, z_hi, is_flat, out_n: (0.0, 0.0) });
-                }
-            }
-            continue;
-        }
-        if m.arc.is_none() && m.from.z == m.to.z {
-            if let Some(ref mut cur) = run {
-                let (dx1, dy1) = (cur.to.x - cur.from.x, cur.to.y - cur.from.y);
-                let (dx2, dy2) = (m.to.x - m.from.x, m.to.y - m.from.y);
-                let (len1, len2) = (dx1.hypot(dy1), dx2.hypot(dy2));
-                let meets = (cur.to.x - m.from.x).abs() < 1e-6 && (cur.to.y - m.from.y).abs() < 1e-6 && (cur.to.z - m.from.z).abs() < 1e-6;
-                let same_dir = len1 > EPS && len2 > EPS && ((dx1 * dy2 - dy1 * dx2).abs() <= 1e-6 * len1 * len2) && (dx1 * dx2 + dy1 * dy2 > 0.0);
-                if meets && same_dir && cur.is_flat == is_flat && (cur.r - r).abs() < 1e-9 && cur.frame.q == cut.frame.q && cur.frame.t == cut.frame.t {
-                    cur.to = m.to;
-                    continue;
-                }
-            }
-            flush(&mut run, &mut out);
-            run = Some(SegKey { cut_id, frame: cut.frame, from: m.from, to: m.to, r, is_flat });
-            continue;
-        }
-        flush(&mut run, &mut out);
-        push_seg_and_caps(cut_id, cut.frame, m.from, m.to, r, is_flat, &mut out);
+        on
     }
-    flush(&mut run, &mut out);
+
+    fn walls(&self, gap: f64, out: &mut Vec<Wall>) {
+        let (a, b, r) = (self.from, self.to, self.profile.radius);
+        let edge = edge_of(self.profile, gap);
+        let len = (b.x - a.x).hypot(b.y - a.y);
+        if len > EPS {
+            let (dx, dy) = ((b.x - a.x) / len, (b.y - a.y) / len);
+            for s in [1.0, -1.0] {
+                let side = (-dy * s, dx * s);
+                let bound = Bound2d::Seg { ax: a.x + side.0 * r, ay: a.y + side.1 * r, dx, dy, len };
+                out.push(Wall { cut: self.cut, bound, edge, out: side });
+            }
+        }
+        for p in [a, b] {
+            out.extend(circle((p.x, p.y), r, None).map(|bound| Wall { cut: self.cut, bound, edge, out: (0.0, 0.0) }));
+        }
+    }
+}
+
+/// Where the wall of a cut starts: half of `gap` in from its full width.
+fn edge_of(p: &Profile, gap: f64) -> f64 {
+    p.motion.from.z.min(p.motion.to.z) + lift(p, (p.radius - 0.5 * gap).max(0.0))
+}
+
+fn circle((cx, cy): (f64, f64), rad: f64, sweep: Option<&ArcSweep>) -> Option<Bound2d> {
+    (rad.is_finite() && rad > EPS).then(|| Bound2d::Circle { cx, cy, rad, sweep: sweep.map(|s| (s.a0, s.dir, s.span)) })
+}
+
+/// The walls of all cuts, each in the frame of its own tool.
+pub(super) fn walls_of(cuts: &[Cut], gap: f64) -> Vec<Wall> {
+    let mut out = Vec::new();
+    let mut run: Option<Run<'_>> = None;
+    for (cut, c) in cuts.iter().enumerate() {
+        let (p, m) = (&*c.profile, &c.profile.motion);
+        if !m.is_finite() || !p.radius.is_finite() || p.radius <= EPS {
+            continue;
+        }
+        if let Some(sw) = m.arc.filter(|a| a.plane.is_xy()).and_then(|a| ArcSweep::of(m, a)) {
+            let edge = edge_of(p, gap);
+            let round = [circle((sw.ox, sw.oy), sw.rad + p.radius, Some(&sw)), circle((sw.ox, sw.oy), sw.rad - p.radius, Some(&sw))];
+            let ends = [sw.from, sw.to].map(|e| circle((e.x, e.y), p.radius, None));
+            out.extend(round.into_iter().chain(ends).flatten().map(|bound| Wall { cut, bound, edge, out: (0.0, 0.0) }));
+            continue;
+        }
+        if run.as_mut().is_some_and(|r| r.goes_on(p)) {
+            continue;
+        }
+        if let Some(done) = run.replace(Run { cut, profile: p, from: m.from, to: m.to }) {
+            done.walls(gap, &mut out);
+        }
+    }
+    if let Some(done) = run {
+        done.walls(gap, &mut out);
+    }
     out
 }
 
-/// Flat-endmill cut box in its own frame for fast interior-air culling.
-pub(super) struct FlatCut<'a> {
-    bbox: [f64; 4],
-    z_floor: f64,
-    cut: &'a Cut,
+fn in_sweep((cx, cy): (f64, f64), sweep: Option<(f64, f64, f64)>, (x, y): (f64, f64)) -> bool {
+    let Some((a0, dir, span)) = sweep else { return true };
+    let angle = (dir * ((y - cy).atan2(x - cx) - a0)).rem_euclid(std::f64::consts::TAU);
+    angle <= span + 1e-4 || angle >= std::f64::consts::TAU - 1e-4
 }
 
-pub(super) fn collect_flat_cuts<'a>(cuts: &[&'a Cut]) -> Vec<FlatCut<'a>> {
-    let mut out = Vec::new();
-    for &cut in cuts {
-        if !cut.profile.flat_endmill() || cut.profile.cone.is_some() {
-            continue;
+/// A place in the plane, and `true` where it is the middle of a rib and no crossing.
+pub(super) type Place = ((f64, f64), bool);
+
+/// Where the two walls cross in the cell `[x0, x1, y0, y1]`, and the middle of the rib
+/// between two straight ones less than `gap` apart.
+pub(super) fn crossings(a: &Wall, b: &Wall, gap: f64, cell: [f64; 4], out: &mut Vec<Place>) {
+    let mut cross = |x: f64, y: f64| {
+        if x >= cell[0] && x < cell[1] && y >= cell[2] && y < cell[3] {
+            out.push(((x, y), false));
         }
-        let m = &cut.profile.motion;
-        let r = cut.profile.radius.max(0.0);
-        if !(m.is_finite() && r > EPS) {
-            continue;
+    };
+    match (a.bound, b.bound) {
+        (Bound2d::Seg { ax, ay, dx, dy, len }, Bound2d::Seg { ax: bx, ay: by, dx: ex, dy: ey, len: other }) => {
+            let det = dx * ey - dy * ex;
+            if det.abs() <= 1e-6 {
+                rib(a, b, gap, cell, out);
+                return;
+            }
+            let (rx, ry) = (bx - ax, by - ay);
+            let (t, u) = ((rx * ey - ry * ex) / det, (rx * dy - ry * dx) / det);
+            if t >= -1e-4 && t <= len + 1e-4 && u >= -1e-4 && u <= other + 1e-4 {
+                cross(ax + t * dx, ay + t * dy);
+            }
         }
-        let z_floor = m.from.z.min(m.to.z);
-        let bbox = if let Some(arc) = m.arc.filter(|a| a.plane.is_xy())
-            && let Some(sw) = ArcSweep::of(m, arc)
-        {
-            [sw.ox - sw.rad - r, sw.ox + sw.rad + r, sw.oy - sw.rad - r, sw.oy + sw.rad + r]
+        (Bound2d::Seg { ax, ay, dx, dy, len }, Bound2d::Circle { cx, cy, rad, sweep }) | (Bound2d::Circle { cx, cy, rad, sweep }, Bound2d::Seg { ax, ay, dx, dy, len }) => {
+            let (fx, fy) = (ax - cx, ay - cy);
+            let along = fx * dx + fy * dy;
+            let disc = along * along - (fx * fx + fy * fy - rad * rad);
+            if disc < -1e-9 {
+                return;
+            }
+            let root = disc.max(0.0).sqrt();
+            for t in [-along - root, -along + root] {
+                let (x, y) = (ax + t * dx, ay + t * dy);
+                if t >= -1e-4 && t <= len + 1e-4 && in_sweep((cx, cy), sweep, (x, y)) {
+                    cross(x, y);
+                }
+            }
+        }
+        (Bound2d::Circle { cx, cy, rad, sweep }, Bound2d::Circle { cx: dx, cy: dy, rad: other, sweep: second }) => {
+            let d = (dx - cx).hypot(dy - cy);
+            if d < EPS || d > rad + other + 1e-4 || d < (rad - other).abs() - 1e-4 {
+                return;
+            }
+            let along = (rad * rad - other * other + d * d) / (2.0 * d);
+            let h = (rad * rad - along * along).max(0.0).sqrt();
+            let (ex, ey) = ((dx - cx) / d, (dy - cy) / d);
+            for s in [-1.0, 1.0] {
+                let (x, y) = (cx + along * ex - s * h * ey, cy + along * ey + s * h * ex);
+                if in_sweep((cx, cy), sweep, (x, y)) && in_sweep((dx, dy), second, (x, y)) {
+                    cross(x, y);
+                }
+            }
+        }
+    }
+}
+
+/// The middle line of the rib between two walls that look at each other: a place in each
+/// `2 * gap` of it in the cell.
+fn rib(a: &Wall, b: &Wall, gap: f64, cell: [f64; 4], out: &mut Vec<Place>) {
+    let (Bound2d::Seg { ax, ay, dx, dy, len }, Bound2d::Seg { ax: bx, ay: by, dx: ex, dy: ey, len: other }) = (a.bound, b.bound) else {
+        return;
+    };
+    let (rx, ry) = (bx - ax, by - ay);
+    let wide = rx * a.out.0 + ry * a.out.1;
+    if a.out.0 * b.out.0 + a.out.1 * b.out.1 > -0.5 || !(wide > RIB && wide < gap) {
+        return;
+    }
+    let first = rx * dx + ry * dy;
+    let last = first + other * (dx * ex + dy * ey);
+    let (mut from, mut to) = (first.min(last).max(0.0), first.max(last).min(len));
+    let (x, y) = (ax + 0.5 * wide * a.out.0, ay + 0.5 * wide * a.out.1);
+    for (at, d, lo, hi) in [(x, dx, cell[0], cell[1]), (y, dy, cell[2], cell[3])] {
+        if d.abs() < EPS {
+            if at < lo || at >= hi {
+                return;
+            }
         } else {
-            [m.from.x.min(m.to.x) - r, m.from.x.max(m.to.x) + r, m.from.y.min(m.to.y) - r, m.from.y.max(m.to.y) + r]
-        };
-        out.push(FlatCut { bbox, z_floor, cut });
-    }
-    out.sort_by(|a, b| a.bbox[0].total_cmp(&b.bbox[0]));
-    out
-}
-
-/// True iff `(px, py)` at height `<= z_ref` is strictly inside a cylindrical
-/// flat-endmill cut (so all material above `z_ref` was already milled away).
-pub(super) fn in_flat_air(flats: &[FlatCut<'_>], frame: Frame, px: f64, py: f64, z_ref: f64) -> bool {
-    for fc in flats {
-        if fc.bbox[0] > px {
-            break;
-        }
-        if fc.bbox[1] < px || fc.bbox[2] > py || fc.bbox[3] < py || fc.z_floor > z_ref + 1e-6 || !same_frame(fc.cut.frame, frame) {
-            continue;
-        }
-        let m = &fc.cut.profile.motion;
-        let r_in = (fc.cut.profile.radius - 2e-4).max(0.0);
-        if let Some(arc) = m.arc.filter(|a| a.plane.is_xy())
-            && let Some(sw) = ArcSweep::of(m, arc)
-        {
-            let np = sw.nearest(px, py);
-            if (px - np.x).hypot(py - np.y) < r_in {
-                return true;
-            }
-            continue;
-        }
-        let (dx, dy) = (m.to.x - m.from.x, m.to.y - m.from.y);
-        let l2 = dx * dx + dy * dy;
-        let t = if l2 > EPS { (((px - m.from.x) * dx + (py - m.from.y) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
-        if (px - (m.from.x + t * dx)).hypot(py - (m.from.y + t * dy)) < r_in {
-            return true;
+            let (u, v) = ((lo - at) / d, (hi - at) / d);
+            (from, to) = (from.max(u.min(v)), to.min(u.max(v)));
         }
     }
-    false
-}
-
-pub(super) fn seg_seg_cross(a: BoundMeta, b: BoundMeta, max_gap: f64, out: &mut Vec<(f64, f64, [f64; 4])>) {
-    let (
-        Bound2d::Seg { ax: ax0, ay: ay0, dx: dx0, dy: dy0, len: l0, .. },
-        Bound2d::Seg { ax: ax1, ay: ay1, dx: dx1, dy: dy1, len: l1, .. },
-    ) = (a.bound, b.bound)
-    else {
-        return;
-    };
-    let det = dx0 * dy1 - dy0 * dx1;
-    let (rx, ry) = (ax1 - ax0, ay1 - ay0);
-    if det.abs() > 1e-6 {
-        let t0 = (rx * dy1 - ry * dx1) / det;
-        let t1 = (rx * dy0 - ry * dx0) / det;
-        if t0 >= -1e-4 && t0 <= l0 + 1e-4 && t1 >= -1e-4 && t1 <= l1 + 1e-4 {
-            out.push((ax0 + t0 * dx0, ay0 + t0 * dy0, [dx0, dy0, dx1, dy1]));
-        }
-        return;
-    }
-    if !(a.is_flat && b.is_flat && a.out_n.0 * b.out_n.0 + a.out_n.1 * b.out_n.1 < -0.5) {
-        return;
-    }
-    let gap = rx * a.out_n.0 + ry * a.out_n.1;
-    if gap > EPS && gap < max_gap {
-        let proj0 = (ax1 - ax0) * dx0 + (ay1 - ay0) * dy0;
-        let proj1 = proj0 + l1 * (dx0 * dx1 + dy0 * dy1);
-        let (ov0, ov1) = (proj0.min(proj1).max(0.0), proj0.max(proj1).min(l0));
-        if ov1 > ov0 {
-            let tm = 0.5 * (ov0 + ov1);
-            out.push((ax0 + tm * dx0 + 0.5 * gap * a.out_n.0, ay0 + tm * dy0 + 0.5 * gap * a.out_n.1, [0.0; 4]));
-        }
-    }
-}
-
-pub(super) fn seg_circle_cross(s: Bound2d, c: Bound2d, out: &mut Vec<(f64, f64, [f64; 4])>) {
-    let (Bound2d::Seg { ax, ay, dx, dy, len, .. }, Bound2d::Circle { cx, cy, rad, sweep, .. }) = (s, c) else {
-        return;
-    };
-    let (fx, fy) = (ax - cx, ay - cy);
-    let b = fx * dx + fy * dy;
-    let disc = b * b - (fx * fx + fy * fy - rad * rad);
-    if disc < -1e-9 {
-        return;
-    }
-    let root = disc.max(0.0).sqrt();
-    for t in [-b - root, -b + root] {
-        if t >= -1e-4 && t <= len + 1e-4 {
-            let (px, py) = (ax + t * dx, ay + t * dy);
-            if in_sweep(cx, cy, sweep, px, py) {
-                out.push((px, py, [0.0; 4]));
-            }
-        }
-    }
-}
-
-pub(super) fn circle_circle_cross(a: Bound2d, b: Bound2d, out: &mut Vec<(f64, f64, [f64; 4])>) {
-    let (
-        Bound2d::Circle { cx: x0, cy: y0, rad: r0, sweep: s0, .. },
-        Bound2d::Circle { cx: x1, cy: y1, rad: r1, sweep: s1, .. },
-    ) = (a, b)
-    else {
-        return;
-    };
-    let d = (x1 - x0).hypot(y1 - y0);
-    if d < EPS || d > r0 + r1 + 1e-4 || d < (r0 - r1).abs() - 1e-4 {
-        return;
-    }
-    let a_dist = (r0 * r0 - r1 * r1 + d * d) / (2.0 * d);
-    let h = (r0 * r0 - a_dist * a_dist).max(0.0).sqrt();
-    let (ex, ey) = ((x1 - x0) / d, (y1 - y0) / d);
-    let (mx, my) = (x0 + a_dist * ex, y0 + a_dist * ey);
-    for sign in [-1.0, 1.0] {
-        let (px, py) = (mx + sign * h * (-ey), my + sign * h * ex);
-        if in_sweep(x0, y0, s0, px, py) && in_sweep(x1, y1, s1, px, py) {
-            out.push((px, py, [0.0; 4]));
-        }
+    if to > from {
+        let n = ((to - from) / (2.0 * gap)).ceil().clamp(1.0, 1e4) as u32;
+        out.extend((0..n).map(|i| from + (to - from) * (f64::from(i) + 0.5) / f64::from(n)).map(|t| ((x + t * dx, y + t * dy), true)));
     }
 }

@@ -82,6 +82,7 @@ mod carry_boundary_prune;
 mod side_cap;
 mod side_cross;
 mod side_cross_geom;
+mod side_feature;
 mod side_reach;
 mod side_search;
 mod carry_verdict;

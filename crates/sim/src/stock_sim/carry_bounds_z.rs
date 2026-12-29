@@ -15,7 +15,7 @@ use super::carry_cut::Cut;
 use super::carry_history::History;
 use super::dexel_arc::ArcSweep;
 use super::side_cap::lift;
-use super::side_cross;
+use super::side_feature::Feature;
 use crate::cl::MoveKind;
 use crate::geometry::Point3;
 
@@ -108,14 +108,20 @@ pub(super) fn widen_z(body: &Body, (b0, b1): (Point3, Point3), lo_z: &mut f64, h
         return;
     }
     let work = Cell::new(0);
-    // Probe pass center midpoints & crossing points first so symmetric cusps raise/lower the bound at once.
-    let active: Vec<&Cut> = history.cuts.iter().collect();
-    for p in side_cross::crossing_points_3d(&active, body.dex.cell) {
-        if p.x >= b0.x && p.x <= b1.x && p.y >= b0.y && p.y <= b1.y {
-            probe_z(history, p.x, p.y, &work, lo_z, hi_z);
-        }
+    // Thin metal between two walls is known already.
+    let thin = history.thin(body.dex.cell);
+    if thin.iter().any(|f| f.unread) {
+        tracing::warn!("#9670: the box of a carried stock can be short in Z: thin metal between its cuts was not searched to the end");
     }
-    let passes: Vec<ZPass<'_>> = history.cuts.iter().filter_map(ZPass::from_cut).collect();
+    for (a, b) in thin.iter().filter(|f| !f.unread).flat_map(Feature::ends) {
+        *lo_z = lo_z.min(a.z.min(b.z).max(b0.z));
+        *hi_z = hi_z.max(a.z.max(b.z).min(b1.z));
+    }
+    let passes: Vec<Option<ZPass<'_>>> = history.cuts.iter().map(ZPass::from_cut).collect();
+    let beats = |bx: [f64; 4], lo_z: f64, hi_z: f64| {
+        let near = history.region_cut_ids(bx[0], bx[1], bx[2], bx[3]);
+        can_beat(near.iter().filter_map(|&i| passes.get(i)?.as_ref()), bx, (lo_z, hi_z), (b0.z, b1.z))
+    };
     let d = &body.dex;
     let c = d.cell;
     let half = 0.5 * c;
@@ -134,16 +140,17 @@ pub(super) fn widen_z(body: &Body, (b0, b1): (Point3, Point3), lo_z: &mut f64, h
                 (ctr.y - half).max(b0.y),
                 (ctr.y + half).min(b1.y),
             ];
-            if bx[1] > bx[0] && bx[3] > bx[2] && can_beat(&passes, bx, *lo_z, *hi_z, b0.z, b1.z) {
+            if bx[1] > bx[0] && bx[3] > bx[2] && beats(bx, *lo_z, *hi_z) {
                 stack.push(bx);
             }
         }
     }
     while let Some(bx) = stack.pop() {
         if work.get() >= Z_WORK {
+            tracing::warn!("#9670: the box of a carried stock can be short in Z: a cusp between two grid lines was not read");
             break;
         }
-        if !can_beat(&passes, bx, *lo_z, *hi_z, b0.z, b1.z) {
+        if !beats(bx, *lo_z, *hi_z) {
             continue;
         }
         let (mx, my) = (0.5 * (bx[0] + bx[1]), 0.5 * (bx[2] + bx[3]));
@@ -151,7 +158,7 @@ pub(super) fn widen_z(body: &Body, (b0, b1): (Point3, Point3), lo_z: &mut f64, h
         if bx[1] - bx[0] <= MIN_CELL && bx[3] - bx[2] <= MIN_CELL {
             continue;
         }
-        if can_beat(&passes, bx, *lo_z, *hi_z, b0.z, b1.z) {
+        if beats(bx, *lo_z, *hi_z) {
             for q in [[bx[0], mx, bx[2], my], [mx, bx[1], bx[2], my], [bx[0], mx, my, bx[3]], [mx, bx[1], my, bx[3]]] {
                 if q[1] > q[0] && q[3] > q[2] {
                     stack.push(q);
@@ -161,7 +168,8 @@ pub(super) fn widen_z(body: &Body, (b0, b1): (Point3, Point3), lo_z: &mut f64, h
     }
 }
 
-fn can_beat(passes: &[ZPass<'_>], bx: [f64; 4], lo_z: f64, hi_z: f64, b0_z: f64, b1_z: f64) -> bool {
+/// Can metal in the cell stand past the two heights, inside the blank?
+fn can_beat<'a>(passes: impl Iterator<Item = &'a ZPass<'a>>, bx: [f64; 4], (lo_z, hi_z): (f64, f64), (b0_z, b1_z): (f64, f64)) -> bool {
     let mut top_cap = b1_z;
     let mut bot_floor = b0_z;
     for p in passes {

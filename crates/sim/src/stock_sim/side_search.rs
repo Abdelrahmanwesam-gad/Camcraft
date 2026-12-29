@@ -11,7 +11,6 @@ use super::side_reach::{Side, middle};
 const PLACES: [f64; 3] = [0.0, 0.31, 0.64];
 /// The steepest flank between two reads: 4 mm on 1 mm (76 degrees).
 pub(super) const STEEP: f64 = 4.0;
-const NARROW_UNBOUNDED: f64 = 0.002;
 /// What can stand between two reads past the furthest one, mm.
 const CLOSE: f64 = 0.005;
 /// How close a level face is brought, mm.
@@ -47,7 +46,7 @@ struct Gap {
     at: (f64, f64),
     out: (f64, f64),
     level: bool,
-    /// Maximum flank slope for cuts crossing this gap (`inf` uses `cap`).
+    /// The steepest flank of the cuts that come into this gap ([`Side::steep_in`]).
     steep: f64,
     /// Nothing between the two reads stands further out than this.
     cap: f64,
@@ -68,8 +67,6 @@ impl Gap {
             self.cap
         } else if self.level {
             f64::NEG_INFINITY
-        } else if !self.steep.is_finite() {
-            self.cap
         } else {
             let ridge = self.out.0.max(self.out.1) + 0.5 * self.steep * (self.at.1 - self.at.0);
             ridge.min(self.cap)
@@ -92,7 +89,9 @@ impl Side<'_> {
     /// walls that stand closer together than the reads of a cell: a rib there can miss
     /// them all. No place is on a wall: beside such a read, a flank could rise over all
     /// of the gap.
-    fn at_walls(&self, (from, to): (f64, f64)) -> Vec<f64> {
+    ///
+    /// The second list has the strips where thin metal is not known (`side_feature`).
+    fn at_walls(&self, (from, to): (f64, f64)) -> (Vec<f64>, Vec<(f64, f64)>) {
         let axis = usize::from(self.along_x);
         let mut walls: Vec<f64> = self.history.cuts.iter().flat_map(|c| c.walls(axis)).collect();
         walls.retain(|w| *w > from && *w < to);
@@ -105,16 +104,13 @@ impl Side<'_> {
             }
         }
         places.extend(walls.iter().flat_map(|w| [w - BESIDE, w + BESIDE]).filter(|p| *p > from && *p < to));
-        for p in super::side_cross::side_crossings(self.history, self.along_x, self.low, self.sign, (from, to), 2.0 * self.half) {
-            if walls.iter().any(|w| (p - *w).abs() < 2.0 * BESIDE) {
-                continue;
-            }
-            places.extend([p - BESIDE, p + BESIDE].into_iter().filter(|q| *q > from && *q < to));
-        }
+        let cell = 2.0 * self.half;
+        let (thin, blind) = super::side_cross::side_crossings(&self.history.thin(cell), self.along_x, self.low, self.sign, (from, to), cell);
+        places.extend(thin);
         places.sort_by(f64::total_cmp);
         // Each level of a pocket gives the same wall again.
         places.dedup_by(|b, a| *b - *a < 0.1 * BESIDE);
-        places
+        (places, blind)
     }
 
     /// `gaps` with one more read at each of `places`. Such a read can be very close
@@ -230,7 +226,11 @@ impl Side<'_> {
         }
         // A read is the side for sure where nothing can stand past it.
         let mut level_at = open.iter().filter(|g| g.level || g.cap <= g.out.0.max(g.out.1)).map(|g| g.out.0.max(g.out.1)).fold(f64::NEG_INFINITY, f64::max);
-        open = self.split(open, &self.at_walls((from, to)), &mut best, &mut left, &mut reads);
+        let (walls, blind) = self.at_walls((from, to));
+        open = self.split(open, &walls, &mut best, &mut left, &mut reads);
+        for gap in open.iter_mut().filter(|g| blind.iter().any(|b| b.0 <= g.at.1 && b.1 >= g.at.0)) {
+            gap.blind = true;
+        }
         while best < self.rim {
             open.retain(|g| {
                 let more = g.most() > best + CLOSE;
@@ -247,10 +247,6 @@ impl Side<'_> {
                 // Another read can have gone past it.
                 if g.most() <= best + CLOSE {
                     closer.push(g);
-                    continue;
-                }
-                if !g.steep.is_finite() && g.at.1 - g.at.0 <= NARROW_UNBOUNDED {
-                    left = left.max(g.most());
                     continue;
                 }
                 let Some(mid) = middle(g.at.0, g.at.1) else {

@@ -231,6 +231,12 @@ impl Side<'_> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many sides were searched, for the pin of #9670.
+    pub(super) static SEARCHES: Cell<usize> = const { Cell::new(0) };
+}
+
 impl Body {
     /// The metal on the line at (`x`, `y`): the exact read, and where that is refused the
     /// coarse one. The coarse read holds all the metal: a piece that it cannot settle stays
@@ -298,12 +304,17 @@ impl Body {
             // Not past the other side of a thin blank: there is no metal to stand on.
             let other = if along_x { b0.x + b1.x } else { b0.y + b1.y } * sign - rim;
             let low = (inner - d.cell).max(other + INSIDE).min(inner);
-            let side = Side { history, along_x, sign, inner, low, rim, half, step, flanks: Vec::new(), steep_cuts: Vec::new(), caps: Caps::new(history, along_x, sign, (from, to), (b0.z, b1.z)), work: Cell::new(0), looks: Vec::new() }.survey();
-            let (solid, reach) = side.reach_both((from + INSIDE, to - INSIDE));
-            let out = sign * if with_margin { reach } else { solid };
+            let start = [f64::from(u8::from(along_x)), sign, inner, low, rim, half, step, from, to, b0.z, b1.z];
+            let ((solid, reach), spent) = history.reach_cache.side(history, start, || {
+                #[cfg(test)]
+                SEARCHES.with(|n| n.set(n.get() + 1));
+                let side = Side { history, along_x, sign, inner, low, rim, half, step, flanks: Vec::new(), steep_cuts: Vec::new(), caps: Caps::new(history, along_x, sign, (from, to), (b0.z, b1.z)), work: Cell::new(0), looks: Vec::new() }.survey();
+                let both = side.reach_both((from + INSIDE, to - INSIDE));
+                (both, (side.work.get(), side.caps.read()))
+            });
             let (work, floors) = most.get();
-            most.set((work.max(side.work.get()), floors.max(side.caps.read())));
-            out
+            most.set((work.max(spent.0), floors.max(spent.1)));
+            sign * if with_margin { reach } else { solid }
         };
         let sides = (
             Point3::new(side(true, -1.0, lo.x, b0.x), side(false, -1.0, lo.y, b0.y), lo.z),
