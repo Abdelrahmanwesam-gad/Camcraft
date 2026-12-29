@@ -279,7 +279,7 @@ fn layout_window_menu_bar() {
         );
     }
     let bottom = bar.bottom();
-    for cell in ["Setup", "Tools", "Face", "Post"] {
+    for cell in ["Setup", "Face", "Post"] {
         let r = h.get_by_role_and_label(Role::Button, cell).rect();
         assert!(r.top() >= bottom, "ribbon cell {cell} {r:?} must sit under the menu bar");
     }

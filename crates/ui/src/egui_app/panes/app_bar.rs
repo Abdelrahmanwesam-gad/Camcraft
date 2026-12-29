@@ -159,7 +159,9 @@ pub fn app_bar(ui: &mut Ui, state: &mut State, pal: &Tokens, icons: Option<&Icon
         report: Report { label: FEEDBACK, tip: FEEDBACK_TIP, icon_only: true },
         pills,
         // The command search stands in the bar (key S).
-        search: true,
+        // Under 800 points the command search field leaves the bar (key S still opens it): the
+        // View and Library menus take its room, so that the tabs keep theirs.
+        search: rect.width() >= 800.0,
         search_shortcut: Some(super::ribbon_search_ui::SEARCH_KEY),
         assistant: false,
         version: None,

@@ -19,7 +19,7 @@ fn wide(width: f32, sh: ShellUi) -> Harness<'static, ShellUi> {
 fn ribbon_cells_expose_button_accesskit_nodes() {
     let mut h = wide(1366.0, ShellUi::seeded());
     let cells = [
-        "Setup", "Tools", "Face", "Contour", "Pocket", "Drill", "Bore", "Thread", "3D Pocket", "3D Finish", "Probe", "More 2D operations",
+        "Setup", "Face", "Contour", "Pocket", "Drill", "Bore", "Thread", "3D Pocket", "3D Finish", "Probe", "More 2D operations",
         panes::GENERATE_NAME, panes::GENERATE_MENU_NAME, "Simulate", "Post",
     ];
     for label in cells {

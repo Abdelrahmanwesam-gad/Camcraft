@@ -83,7 +83,7 @@ fn the_detail_card_draws_the_selected_tool_once_and_says_its_gauge_length() {
     let mut h = shell_harness();
     h.run_steps(2);
     let name = seeded_in_holder(&mut h);
-    h.get_by_role_and_label(Role::Button, "Tools").click();
+    crate::egui_app::tests::view_menu::open_tools(&mut h);
     h.run_steps(2);
     h.state_mut().state.close_tool_in_library();
     if let Some(v) = h.state_mut().state.tool_library.as_mut() {

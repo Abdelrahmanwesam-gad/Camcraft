@@ -301,3 +301,14 @@ fn a_click_on_setup_makes_the_next_setup_and_opens_its_page() {
     assert!(st.history.undo(&st.world));
     assert_eq!(camcraft_app::setup::names(&h.state().state.world), before, "one Undo gives the same setups back");
 }
+
+/// Open the Tool library the way a user does: Library > Tools… (#9761).
+pub(crate) fn open_tools(h: &mut H) {
+    let row = panes::library_menu::TOOLS;
+    let before = tops(h, row);
+    h.get_by_role_and_label(Role::Button, panes::library_menu::LIBRARY_MENU).click();
+    assert!(super::menu_acts::run_until(h, |h| tops(h, row).iter().any(|t| !before.contains(t))), "the row {row:?} shows");
+    let node = h.query_all_by_label(row).find(|n| n.accesskit_node().bounding_box().is_some_and(|b| !before.contains(&(b.y0.round() as i32)))).expect("the row");
+    node.click();
+    h.run_steps(3);
+}

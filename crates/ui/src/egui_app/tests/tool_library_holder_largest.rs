@@ -36,7 +36,7 @@ fn copy(h: &mut H, name: &str) -> String {
 fn a_copied_holder_shows_the_largest_diameter_of_its_outline_and_applies_as_it_is() {
     let dir = lib_dir("4455-largest");
     let mut h = shell(&dir);
-    h.get_by_role_and_label(Role::Button, "Tools").click();
+    crate::egui_app::tests::view_menu::open_tools(&mut h);
     h.run_steps(2);
     click_window_button(&mut h, HOLDERS_PAGE);
     // (built-in, its body steel): an ER32 nut Ø50, a Weldon body, the

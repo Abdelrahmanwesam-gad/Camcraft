@@ -69,7 +69,7 @@ fn a_folded_ribbon_keeps_the_names_of_its_groups_and_their_menus() {
     let groups: Vec<_> = super::ribbon_kit_row::drawn(&h).groups.iter().map(|g| (g.title, g.cmds.clone())).collect();
     super::menu_acts::pick_panel(&mut h, panes::RIBBON);
     h.run_steps(4);
-    assert!(h.query_by_role_and_label(Role::Button, "Tools").is_none(), "the buttons are gone");
+    assert!(h.query_by_role_and_label(Role::Button, "Setup").is_none(), "the buttons are gone");
     let pal = theme::current();
     let row = panes::ribbon_panel_h(&pal, false) - panes::ribbon_panel_h(&pal, true);
     assert!(h.state().viewport_points[1] - open_h >= row - 1.0, "the view gains the row: {row}");
@@ -89,7 +89,7 @@ fn a_folded_ribbon_keeps_the_names_of_its_groups_and_their_menus() {
     h.get_by_role_and_label(Role::Button, panes::OPEN_NAME).click();
     h.run_steps(4);
     assert!(!h.state().state.ribbon_view.folded);
-    h.get_by_role_and_label(Role::Button, "Tools");
+    h.get_by_role_and_label(Role::Button, "Setup");
     assert!((h.state().viewport_points[1] - open_h).abs() < 1.0, "the view gives the room back");
 }
 
