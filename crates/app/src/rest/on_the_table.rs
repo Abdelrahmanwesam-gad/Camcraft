@@ -4,6 +4,7 @@
 //! with each cut. So for the question "is this copy on the first part" the chain goes back through it, to the block that was put there.
 //!
 //! - It goes from each setup to the one directly before it, and never past one. A new block or another machine ends it.
+//! - It does not go to the own block of a setup before the first operation: the program does not start there.
 //! - What the setups before left is the proof, as after a carry. It is not the uncut block: a cut can leave parts that are narrower.
 //! - The places that the first setup of the chain shows are asked there. In a later one that is turned, they can be above each other.
 //! - No cut is left out. If the chain does not get back to each setup that cut the part, there is no proof.
@@ -83,6 +84,7 @@ pub(super) fn cut_behind(world: &World, chain: &Chain) -> Vec<String> {
 fn chain_back(world: &World, name: &str, into: &str, cut: &[String]) -> Option<Chain> {
     let mut names = crate::setup::names(world);
     names.truncate(names.iter().position(|n| n == into)? + 1);
+    let entered = crate::operation::first_entered(world, name)?;
     let mut ops = all_ahead(world, name, true);
     ops.retain(|a| a.step || a.cut);
     // From the last setup back.
@@ -92,7 +94,7 @@ fn chain_back(world: &World, name: &str, into: &str, cut: &[String]) -> Option<C
         let turn = match names.last().map(|from| (from, entry(world, Some(from), Some(&to)))) {
             Some((_, Err(_))) => return None,
             Some((_, Ok(Entry::Carry(turn)))) => Some(turn),
-            Some((from, Ok(Entry::Clip))) if one_machine(world, from, &to).is_ok() => None,
+            Some((from, Ok(Entry::Clip))) if entered < names.len() && one_machine(world, from, &to).is_ok() => None,
             _ => {
                 goes_on = false;
                 None

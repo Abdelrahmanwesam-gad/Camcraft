@@ -19,7 +19,8 @@ use super::plate::in_one_block;
 use crate::stock_sim::CarryTurn;
 use crate::stock_sim::carry::{Entry, entry, one_machine};
 
-/// What proves that a copy at a place is on the part of the first place.
+/// What proves that a copy at a place is on the part of the first place. From the strictest on: a part only gets smaller, and one that
+/// goes over two places at the end did so at the start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Proof {
     /// As [`Proof::Part`]. The box that the setup declares holds the place too, so [`places_of_others`] leaves it out.
@@ -188,11 +189,12 @@ pub(super) fn level(v: f64) -> f64 {
 fn elsewhere(p: &Placing, mut places: Vec<(V, Proof)>, own: bool) -> Vec<(V, Proof)> {
     places.retain(|(v, _)| !near(*v, [0.0; 3]) && (own || !p.own.iter().any(|(_, c)| near(*c, *v))));
     places.sort_by(|(a, _), (b, _)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    // Of two at one place, one proof is enough.
+    // Each of two at one place shows a block in its own setup, so the strictest proof counts. A place that not only the box of the setup
+    // has is not left out.
     places.dedup_by(|a, b| {
         let same = near(a.0, b.0);
         if same {
-            b.1 = b.1.max(a.1);
+            b.1 = if a.1 == b.1 { a.1 } else { a.1.min(b.1).max(Proof::Part) };
         }
         same
     });
