@@ -165,6 +165,15 @@ mod tests {
     }
 
     #[test]
+    fn a_pattern_copy_moves_its_tap_drill_credit() {
+        let bore = camcraft_sim::stock_sim::TapBore { x: 1.0, y: 2.0, wall: 3.3235, drill: 3.4, reach: 3.2675, cot: 0.6, tip: 4.0 };
+        let mut p = sample_planned("Drill1", Vec::new());
+        p.tap_bores.push(bore);
+        let copy = shift_planned(&p, [10.0, 20.0, -5.0]).expect("a plain shift");
+        assert_eq!(copy.tap_bores, vec![camcraft_sim::stock_sim::TapBore { x: 11.0, y: 22.0, tip: -1.0, ..bore }]);
+    }
+
+    #[test]
     fn move_cap_refuses_excessive_pattern_expansion() {
         let world = crate::world::new_world();
         let mut h = crate::commands::History::default();
