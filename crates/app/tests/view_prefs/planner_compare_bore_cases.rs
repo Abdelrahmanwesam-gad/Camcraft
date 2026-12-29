@@ -60,6 +60,26 @@ fn a_hole_in_a_vise_is_refused_with_the_vise_and_its_height() {
 }
 const V2_WORD: &str = "V2 bore, the hole at (0.000, 0.000)";
 
+/// #9021: a jaw 4 mm off the wall is clear of the band about the hole, but the wider holder meets it. The path is planned,
+/// and the shared fixture law names the hit. A jaw that ends under the holder gives no hit.
+#[test]
+fn a_tall_jaw_that_the_holder_meets_is_named_on_the_path() {
+    use camcraft_app::verify::{FixturePart, Warning};
+    for edit in BOTH {
+        let f = Fix { edit, ..Fix::one(EM10, 16.0, 20.0, 8.0) };
+        let hits = |top: f64| -> Vec<FixturePart> {
+            let (world, planned) = with_clamp(&f, [12.0, -20.0, -10.0, 32.0, 20.0, top]);
+            path_of(planned, "a jaw beside the hole");
+            let e = model::find_by_name(&world, OP).expect("op");
+            let warnings = model::toolpath_of(&world, &e).expect("path").warnings.clone();
+            warnings.iter().filter_map(|w| if let Warning::FixtureHit { fixture_part, .. } = w { Some(*fixture_part) } else { None }).collect()
+        };
+        assert_eq!(hits(65.0), Vec::new(), "the holder starts at Z70 when the tip is at Z8");
+        let tall = hits(100.0);
+        assert!(tall.contains(&FixturePart::Holder), "{tall:?}");
+    }
+}
+
 /// Jobs 3 and 4: a parallel or a plate under the hole, and a parallel beside it.
 #[test]
 fn steel_under_the_hole_is_named_and_steel_beside_it_is_free() {

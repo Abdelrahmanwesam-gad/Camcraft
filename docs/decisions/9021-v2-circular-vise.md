@@ -12,7 +12,9 @@
   prints.
 - One band as wide as the hole does not see a holder, wider than the hole, that
   meets a jaw above the hole. The post-path mesh law still judges the moves.
-  V2 stays off by default and posting stays held.
+  V2 stays off by default and posting stays held. A job of this kind was refused
+  before; now it gives a path with `FixtureHit` warnings. One test for Circular
+  and one for Bore pin this.
 - This lets pass a hole between vise jaws that the box check refused. A through
   hole whose tip meets the bed stays refused, because that band is not proved
   clear. The machine table often has no mesh, so its box stays.

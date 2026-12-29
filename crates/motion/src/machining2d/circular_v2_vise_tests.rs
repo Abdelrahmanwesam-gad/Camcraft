@@ -38,6 +38,19 @@ fn a_mesh_the_tip_sits_inside_keeps_the_box() {
     assert!(why.contains("fixture 'slab'"), "{why}");
 }
 
+/// The band goes from the tip at Z0 to the clearance plane at Z30. The solid
+/// goes past each end and all round it, so no facet meets the band: only the
+/// test of a point inside the solid keeps the box.
+#[test]
+fn a_solid_round_the_whole_band_keeps_the_box() {
+    let (lo, hi) = ([-100.0, -100.0, -10.0], [100.0, 100.0, 90.0]);
+    let block = cube(lo, hi);
+    let tip = Point3::new(4.0, -7.0, 0.0);
+    assert!(!block.band_meets(tip, tip, 0.0, 30.0, 25.0, 0.01), "no facet is near the band");
+    let why = run("fixture 'block'", [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]], Some(("block", &block))).expect_err("the hole is in the steel");
+    assert!(why.contains("fixture 'block'"), "{why}");
+}
+
 /// A mesh whose name is not the box's name is no proof.
 #[test]
 fn a_mesh_of_another_name_is_no_proof() {

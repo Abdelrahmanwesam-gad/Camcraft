@@ -5,9 +5,10 @@
 //! floor is steel. Provenance: our own test, from the issue.
 
 use super::*;
-use camcraft_app::commands::{InsertVise, VisePlacement};
-use camcraft_app::geometry::{Aabb, Point3};
+use camcraft_app::commands::{InsertVise, TagFixture, VisePlacement};
+use camcraft_app::geometry::{Aabb, Point3, cube};
 use camcraft_app::operation::Height;
+use camcraft_app::verify::{FixturePart, Warning};
 use camcraft_app::vise;
 
 fn blind(p: &mut OpParams) {
@@ -63,6 +64,28 @@ fn a_through_hole_on_the_vise_floor_stays_refused() {
     let (world, mut h) = with_vise(&f, 0.0);
     let why = refusal(generated(&world, &mut h, true), "through on the floor");
     assert!(why.contains("fixture 'Vise 100 mm'"), "{why}");
+}
+
+/// The move warnings of a job with one jaw 4 mm off the wall of the hole, up to `top`: which part of the tool hits it.
+fn hits_of_jaw(top: f64) -> Vec<FixturePart> {
+    let f = Fix { stock: [60.0, 60.0, 20.0], tool: EM10, part: None, edit: blind };
+    let (world, mut h) = world_of(&f, SrcRef::Stock);
+    let jaw = cube(Point3::new(12.0, -20.0, -10.0), Point3::new(32.0, 20.0, top));
+    h.execute(&world, ImportModel::from_mesh("jaw", jaw));
+    h.execute(&world, TagFixture::new(&world, "jaw", None).expect("tag"));
+    path_of(generated(&world, &mut h, true), "a jaw beside the hole");
+    let e = camcraft_app::model::find_by_name(&world, OP).expect("op");
+    let warnings = camcraft_app::model::toolpath_of(&world, &e).expect("path").warnings.clone();
+    warnings.iter().filter_map(|w| if let Warning::FixtureHit { fixture_part, .. } = w { Some(*fixture_part) } else { None }).collect()
+}
+
+/// The band about the hole is only as wide as the hole. A jaw that the wider holder meets passes that proof, and the
+/// shared fixture law names the hit. A jaw that ends under the holder gives no hit.
+#[test]
+fn a_tall_jaw_that_the_holder_meets_is_named_on_the_path() {
+    assert_eq!(hits_of_jaw(65.0), Vec::new(), "the holder starts at Z70 when the tip is at Z8");
+    let hits = hits_of_jaw(100.0);
+    assert!(hits.contains(&FixturePart::Holder), "{hits:?}");
 }
 
 /// The vise floor is 10 mm under the part. A through hole to Z0 does not meet it.
