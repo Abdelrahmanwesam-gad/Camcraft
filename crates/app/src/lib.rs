@@ -61,10 +61,14 @@ pub mod fixture_clash;
 pub mod fixture_housing;
 pub mod fixture_in_work;
 pub mod fixture_locate;
+// #9840: the B that the post writes where the tool lies along Y.
+mod fixture_pole_b;
 pub mod fixture_stack;
 pub mod fixture_struck;
 // #9778: steel that stands still beside a turning table under a tilting head.
 mod fixture_table_head;
+// #9833: the same beside a machine with one rotary only, a table.
+mod fixture_lone_table;
 pub mod fixture_turning;
 pub mod fixture_view;
 // #8305: the machined stock that a fit stands on, and the vise on it.
