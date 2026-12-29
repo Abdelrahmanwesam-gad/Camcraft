@@ -22,6 +22,7 @@ pub mod cutting_bite;
 // #890: which row of a tool's per-material cutting data the document picks.
 pub mod chip_pair;
 pub mod cutting_rows;
+pub mod open_feeds; // #9636: a feed that nobody gave runs at most what the tool gives
 // #6889: the stated machine limits a feeds-and-speeds edit is judged by.
 pub mod cutting_limits;
 // #891: turning cutting data - CSS ops, working diameter, the suggestion.
@@ -62,11 +63,13 @@ pub mod fixture_in_work;
 pub mod fixture_locate;
 pub mod fixture_stack;
 pub mod fixture_struck;
+// #9778: steel that stands still beside a turning table under a tilting head.
+mod fixture_table_head;
 pub mod fixture_turning;
 pub mod fixture_view;
 // #8305: the machined stock that a fit stands on, and the vise on it.
 pub mod held_stock;
-pub mod vise_grip;
+pub mod vise_grip; pub mod vise_print;
 pub mod seat_check;
 pub mod vise;
 pub mod vise_fit;
@@ -282,6 +285,7 @@ pub mod stock_sim;
 // #1094: the model that is only the stock's source is not the part.
 pub mod stock_source;
 pub mod stock_material;
+pub mod stock_one_piece;
 pub mod stock_proposal;
 // #1538: fit-to-models measures the parts, never the fixtures.
 pub mod stock_fit;
