@@ -13,8 +13,8 @@ counts.
   travel of A has A 90. If it has only A -90, see the limits.
 - A machine with two rotaries whose B has a travel writes the letters as they
   come. The path is read one time there, as before.
-- A machine with one rotary is read one time too, by the letters. That is not
-  what each post writes: see the limits.
+- A machine whose one rotary is an A table has no B. #9863 reads its turns as
+  an angle about X.
 
 B 180 and B -180 are one pose but two letters, and the sweep turns between
 them through B 0. The second reading takes the letter that the table holds,
@@ -46,8 +46,6 @@ was held for that before this change too.
 
 **Limits that stay.** Each of them can miss a strike. `main` has them too.
 
-- A lone A table (#9863, `P1`). The LinuxCNC and Tormach posts read the tool
-  axis there and write A 90 for each stated B. The sweep turns by the letters.
 - A chain with A outside whose travel has A -90 and not A 90, for example
   -120 to 30. The solver takes A -90 B 180, and the tool swings on a different
   side. The reading here joins A 90 with B 180. #9846 reads the joints.
