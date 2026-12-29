@@ -86,9 +86,8 @@ pub(super) use app_bar_view::{VIEW_MENU, menu_keys};
 pub(super) use app_bar_doc::{CLOSE_TAB, MORE_TABS, NEW_TAB, QUICK, document_name, tab_fill};
 #[cfg(test)]
 pub(super) use menu_bar::{menu_cmds, ribbon_cmds};
-pub(super) use view_menus::RIBBON;
 #[cfg(test)]
-pub(super) use view_menus::{AUTO_LOAD, DELETE_SETUP, RESET, SAVE_SETUP};
+pub(super) use view_menus::{AUTO_LOAD, DELETE_SETUP, RESET, RIBBON, SAVE_SETUP};
 #[cfg(test)]
 pub(super) use view_menus::dots;
 pub(super) use table::TABLE;

@@ -24,8 +24,9 @@ pub(in crate::egui_app) enum Cmd {
     Post,
     /// Selects the row of the active setup: the Setup home (#322).
     Setups,
-    /// Setup number `n` in document order: make it the active setup. A row
-    /// of the Setup group's menu when the document has more than one.
+    /// Setup number `n` in document order: make it the active setup. No menu has the row
+    /// since #7698 (the Browser has it); tests and the command path keep it.
+    #[cfg_attr(not(test), allow(dead_code))]
     Activate(usize),
     Stock,
     Origin,

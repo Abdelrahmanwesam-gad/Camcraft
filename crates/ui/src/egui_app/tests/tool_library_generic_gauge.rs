@@ -14,11 +14,9 @@ use camcraft_app::component_geometry::ComponentGeometry;
 use camcraft_app::connection_code::ConnectionCode;
 use camcraft_app::holder_library::{self, BT40, HolderShape, ShapeClamp};
 use camcraft_app::tool_assembly as ta;
-use egui::accesskit::Role;
 
 use super::tool_library_components::{done, lib_dir, shell, undo};
 use super::tool_library_editor::{H, click_window_button};
-use super::*;
 use crate::egui_app::tool_library_dialog::{HOLDERS_PAGE, component_edit};
 use crate::state::ErrorScope;
 
