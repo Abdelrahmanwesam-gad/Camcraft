@@ -203,3 +203,80 @@ fn a_jaw_in_a_casting_that_a_turned_setup_carries_asks() {
         assert_eq!(own_notes(&world, "Slot"), [LOOSE], "turn_last={turn_last}");
     }
 }
+
+/// The setup of the paste takes the casting from Setup1, and it still has a box of its
+/// own. The body in the casting counts, whatever the other stock is. A jaw that is clear
+/// of the casting asks too when that setup is turned: that is the strict side, and not
+/// what is tested here.
+#[test]
+fn a_paste_into_a_setup_that_carries_the_casting_beside_a_box_asks() {
+    let mut bad = Vec::new();
+    let bodies = [(true, 0.0), (false, 0.0), (true, 150.0), (false, 150.0)];
+    for ((tagged, y), angle) in bodies.into_iter().flat_map(|b| [0.0, 90.0, 180.0].map(|a| (b, a))) {
+        if tagged && y != 0.0 && angle != 0.0 {
+            continue;
+        }
+        let (world, mut h) = casting();
+        h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup3"));
+        if angle != 0.0 {
+            turn(&world, &mut h, "Setup2", angle);
+        }
+        h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+        h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 90.0, dy: 50.0, dz: 20.0 }, Location::default()).expect("a box"));
+        if !camcraft_app::setup_stock::uses_carried_stock(&world, Some("Setup2")) {
+            h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("the stock of Setup1"));
+        }
+        h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("activate"));
+        if tagged {
+            h.execute(&world, TagFixture::new(&world, "part", Some("Setup3")).expect("the jaw of Setup3"));
+        }
+        let go = |h: &mut History, x, y| if tagged { jaw_to(&world, h, x, y) } else { to(&world, h, "part", x, y) };
+        go(&mut h, 0.0, 200.0);
+        let mut op = model::operation_of(&world, &model::find_by_name(&world, "Slot").expect("op")).expect("params");
+        let places = Places::copy(&world, &op);
+        go(&mut h, 5.0, y);
+        op.setup = Some("Setup2".into());
+        let mut notes = Vec::new();
+        places.place(&world, "Pasted", &mut op, &mut notes).expect("the paste is not refused");
+        if notes.iter().filter(|n| *n == LOOSE).count() != usize::from(y == 0.0) {
+            bad.push(format!("tagged={tagged}, Y{y}, Setup2 at {angle}: {notes:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// A tag moves no body in the document. But the setup holds its parts turned, and a
+/// fixture stands still: so the tag puts the body into the casting.
+#[test]
+fn a_paste_after_a_tag_that_puts_a_jaw_into_the_casting_asks() {
+    let (world, mut h) = casting();
+    to(&world, &mut h, "blank", 0.0, 200.0);
+    turn(&world, &mut h, "Setup1", 90.0);
+    let b = model::stock_world_aabb_for(&world, Some("Setup1")).expect("the casting");
+    to(&world, &mut h, "part", (b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0);
+    reviewed(&world, &mut h);
+    let mut op = model::operation_of(&world, &model::find_by_name(&world, "Slot").expect("op")).expect("params");
+    let places = Places::copy(&world, &op);
+    h.execute(&world, TagFixture::new(&world, "part", Some("Setup2")).expect("the jaw"));
+    assert_eq!(own_notes(&world, "Slot"), [LOOSE], "the tag asks the operation in the job");
+    let mut notes = Vec::new();
+    places.place(&world, "Pasted", &mut op, &mut notes).expect("the paste is not refused");
+    assert_eq!(notes, [LOOSE], "and the pasted one");
+}
+
+/// A jaw goes into the casting as Setup2 holds it. The operation of Setup1 cuts the
+/// casting in another place, so it asks nothing.
+#[test]
+fn a_jaw_in_the_carried_casting_asks_no_operation_of_the_first_setup() {
+    let (world, mut h) = casting();
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("the stock of Setup1"));
+    turn(&world, &mut h, "Setup2", 90.0);
+    tag(&world, &mut h);
+    jaw_to(&world, &mut h, 0.0, 200.0);
+    reviewed(&world, &mut h);
+    let held = setup_align::stored(&world, "Setup2").expect("turned");
+    let middle = transform_point(Point3::new(0.0, 0.0, 0.0), held.pos, held.rot);
+    assert!(middle.x.hypot(middle.y) > 120.0, "clear of the casting of Setup1: {middle:?}");
+    jaw_to(&world, &mut h, middle.x, middle.y);
+    assert!(own_notes(&world, "Slot").is_empty(), "the slot is in Setup1");
+}

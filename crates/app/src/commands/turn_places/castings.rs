@@ -7,7 +7,7 @@
 use flecs_ecs::prelude::World;
 
 use super::bodies::{Part, is_workholding, part_in, parts_with_share, sources, tagged_now};
-use super::in_block::{Moved, has_share, is_at_one_of, sinks, sinks_in};
+use super::in_block::{Moved, has_share, is_at_one_of, sinks, sinks_as_carried, sinks_in};
 use crate::commands::move_model::aligned_owner;
 use crate::model;
 use crate::schema::{Location, Operation};
@@ -35,6 +35,25 @@ pub(super) fn sunk(world: &World, body: &str, stock: &str, moved: Moved) -> bool
     found.is_some_and(|(e, block)| made_from(world, stock).is_none_or(|source| source != body) && !is_workholding(world, body) && sinks_in(world, &e, stock, &block, moved))
 }
 
+/// [`sunk`], and the same for the block as the setup of the operation takes it from
+/// another setup (#9754).
+pub(super) fn sunk_for(world: &World, op: &Operation, body: &str, stock: &str, moved: Moved) -> bool {
+    sunk(world, body, stock, moved) || sunk_as_carried(world, op, body, stock, moved)
+}
+
+fn sunk_as_carried(world: &World, op: &Operation, body: &str, stock: &str, moved: Moved) -> bool {
+    let found = model::find_by_name(world, body).zip(model::find_by_name(world, stock)).filter(|_| tagged_now(world, body));
+    found.is_some_and(|(e, block)| {
+        made_from(world, stock).is_none_or(|source| source != body) && !is_workholding(world, body) && sinks_as_carried(world, op.setup.as_deref(), &e, stock, &block, moved)
+    })
+}
+
+/// Whether the fixture `body` is in a stock that the operation takes from another setup,
+/// where it is now or at the place `to`.
+pub(super) fn in_carried_stock(world: &World, op: &Operation, body: &str, to: Location) -> bool {
+    sources(world, op).iter().any(|stock| places(Some(to)).any(|moved| sunk_as_carried(world, op, body, stock, moved)))
+}
+
 /// The bodies in the castings under the operation, without the castings. A stock that
 /// is made from a model names that model, and not the part in it (#9722): a body with
 /// a tag counts as in [`sunk`], and one without a tag when it has a share of the stock,
@@ -48,7 +67,7 @@ pub(super) fn in_castings(world: &World, op: &Operation, moved: impl Fn(&str) ->
     }
     let is_in = |name: &str, tagged: bool| {
         castings.iter().any(|(stock, source)| {
-            source != name && if tagged { sunk(world, name, stock, moved(source)) } else { !tagged_now(world, source) && shares(world, name, stock, moved(source)) }
+            source != name && if tagged { sunk_for(world, op, name, stock, moved(source)) } else { !tagged_now(world, source) && shares(world, name, stock, moved(source)) }
         })
     };
     model::model_entities(world).into_iter().filter(|(n, e)| is_in(n, model::is_fixture(world, e))).map(|(n, _)| n).collect()

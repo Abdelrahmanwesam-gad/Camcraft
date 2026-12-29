@@ -4,7 +4,7 @@
 use flecs_ecs::prelude::{Entity, World};
 
 use super::bodies::carried_stock;
-use super::tag::carried_turns;
+use super::tag::carried_turn;
 use crate::commands::move_model::aligned_owner;
 use crate::fixture_clash::{PENETRATION_MM, clash, place};
 use crate::geometry::Triangle;
@@ -76,27 +76,38 @@ fn is_at(world: &World, body: &Entity, name: &str, stock: &Entity, moved: Moved,
 /// The test for the body after the move, as each setup that names the block holds
 /// it: a file can give one block to several setups. A turned setup turns each body
 /// without a tag (`setup_align::pose_in`), so its place in the document says nothing
-/// of the block there. A tagged body can be the part too, so it has that place also. It
-/// stands still in a setup that takes the block from another one and holds it turned
-/// (`carried_turns`).
+/// of the block there. A tagged body can be the part too, so it has that place also.
 fn is_placed(world: &World, body: &Entity, name: &str, stock: &Entity, moved: Moved, test: fn(&[Triangle], &[Triangle]) -> bool) -> Vec<bool> {
     let holds = setup::names(world).into_iter().filter(|s| setup::stock_entity_name(world, Some(s)) == name);
     let mut turns: Vec<_> = holds.map(|s| setup_align::stored(world, &s)).collect();
     if turns.is_empty() || (model::is_fixture(world, body) && !turns.contains(&None)) {
         turns.push(None);
     }
-    if model::is_fixture(world, body) {
-        turns.extend(carried_turns(world, name).into_iter().map(Some));
-    }
+    let (at, back) = after(world, body, name, moved);
+    posed(world, body, turns.into_iter().map(|turn| compose(back, turn.map_or(at, |a| compose(a, at)))), stock, test)
+}
+
+/// Where the body is after the move. The block stays in the test: a step back of the
+/// body gives the same result as the step of the block.
+fn after(world: &World, body: &Entity, name: &str, moved: Moved) -> (Location, Location) {
     let at = if let Moved::Body(to) = moved { to } else { now(world, body) };
-    // The block stays in the test: the step back of the body gives the same result.
     let back = if let Moved::Block(step) = moved {
         let a = aligned_owner(world, name).unwrap_or_default();
         compose(a, compose(inverse(step), inverse(a)))
     } else {
         Location::default()
     };
-    posed(world, body, turns.into_iter().map(|turn| compose(back, turn.map_or(at, |a| compose(a, at)))), stock, test)
+    (at, back)
+}
+
+/// Whether the solid of a fixture is in the block that `setup` takes from another one.
+/// That setup can hold the block turned, and the fixture stands still. It says nothing
+/// of an operation in another setup: there the block stands in another way.
+pub(super) fn sinks_as_carried(world: &World, setup: Option<&str>, body: &Entity, name: &str, stock: &Entity, moved: Moved) -> bool {
+    carried_turn(world, setup, name).is_some_and(|turn| {
+        let (at, back) = after(world, body, name, moved);
+        posed(world, body, std::iter::once(compose(back, compose(turn, at))), stock, sinks).contains(&true)
+    })
 }
 
 /// Whether the body passes the test against the block after one of `turns`.
