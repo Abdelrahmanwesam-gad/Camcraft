@@ -1,4 +1,3 @@
-tree 940b6acfb7985e43fda3c8c2474f071517daacc4 head f36d0a3fd6470c309b1e005586331746eb39a59b base f36d0a3fd6470c309b1e005586331746eb39a59b
 the issue | S1500 F300. F120. S4000 F300. F1200. S4000 F300. F1200. | 88c33db958005c57
 steel picked in Setup1, no next step | S4000 F300. F1200. | 21a4573b3d2fc4b2
 steel picked in Setup1, Setup1 is deleted | S4000 F300. F1200. | 21a4573b3d2fc4b2
