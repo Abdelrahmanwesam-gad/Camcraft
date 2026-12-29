@@ -91,12 +91,16 @@ impl<'a> OnTheTable<'a> {
     }
 }
 
-/// The part that stands where `name` starts: for each reader that asks if a copy is on the first one (#9809).
+/// The part that stands where `name` starts: for each reader that asks if a copy is on the first one (#9809). In a setup that the chain of
+/// `name` has, only a cut that the columns follow leaves a proof, as before. In one behind it, where no cut was read, all of the list does.
 pub(super) fn part(world: &World, name: &str, setup: Option<&str>) -> OnePart {
-    if chain_of(world, name, setup, false).is_ok_and(|chain| !chain.crosses() && !narrowed(world, name, &chain)) {
+    let Ok(own) = chain_of(world, name, setup, false) else { return OnePart::Cut(None) };
+    if !own.crosses() && !narrowed(world, name, &own) {
         return OnePart::Uncut;
     }
-    part_of(world, chain_into(world, name, setup, (false, true)).map(|(c, _)| c).as_ref(), Unfollowed::Reach)
+    let Some((chain, _)) = chain_into(world, name, setup, (false, true)) else { return OnePart::Cut(None) };
+    let in_the_chain = |a: &Ahead| own.segments.iter().any(|s| s.setup == a.setup);
+    OnePart::laid(world, &chain, |a, work| if in_the_chain(a) { by_columns(world, a, work) } else { taken(world, a, work) })
 }
 
 /// [`narrowed`] for the chain of `name`.

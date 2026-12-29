@@ -77,7 +77,7 @@ pub(super) fn taken(world: &World, a: &Ahead, work: &mut usize) -> Option<Vec<Ah
     if reading(world, a) == Reading::None {
         return None;
     }
-    by_columns(world, a, work).or_else(|| Some(reach_box::bounds(world, a)?.iter().map(|b| at_all_copies(world, b)).collect::<Option<Vec<_>>>()?.concat()))
+    by_columns(world, a, work).or_else(|| at_all_copies(world, &reach_box::bound(world, a)?))
 }
 
 /// For a stamp: how `a` is read, and the tool that its reach comes from.

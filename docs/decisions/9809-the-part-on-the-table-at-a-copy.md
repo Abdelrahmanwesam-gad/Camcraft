@@ -4,9 +4,8 @@
 
 - A setup with its own stock in the same hold starts a chain without the cuts of the setups before it. The uncut shape of that stock was the proof. A bar that Setup1 had cut from 60 mm to 40 mm thus counted as one bar with a copy 45 mm beside it, and a low rapid through the second bar posted with no warning. Now the proof goes back through those cuts, to the block that was put on the table.
 - Where each cut of those setups stays 0.1 mm or more over the bottom of an upright box, the bottom still has the whole size of the box, so the uncut box is the proof as before. Such a job keeps its verdict and its stamp. Without this rule a 4 mm slot in Setup1 held right jobs and made paths out of date.
-- Only a cut on the list of `rest/cut_reading.rs` counts, also for a carried stock. After each other one there is no proof, and a copy counts as a block of its own.
+- Only a cut on the list of `rest/cut_reading.rs` counts, also for a carried stock. After each other one there is no proof, and a copy counts as a block of its own. In a carried stock an outer bound of what a tilted tool or a T-slot cutter reaches is no proof for these two readings, as before: a job that they held stays held.
 - A place that another folder shows on the declared box was known as "on the first block". It is asked now, if a setup before the chain cut the part.
-- An operation that goes from hole to hole takes off what it can reach round each hole, and not one box round all of them (`rest/reach_box.rs`). A plate with four tapped holes through it was no proof of one plate before, and a right job was held.
 - The stamp of such a path has what the proof reads: the cuts of the setups before, their places, and how each one is read. A project with no such setup, and with only cuts that the columns follow, keeps each stamp.
 
 **Why:** the Prime Directive. The job needs no turned bar and no rare tool: two flats by an end mill are enough. With the same stock carried, the program was held.

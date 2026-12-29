@@ -2,7 +2,7 @@
 //! ahead (#9212) and the rapids at a copy (#9319). Two parts of 40 mm can stand 45 apart, and two uncut bars of 60 mm cannot.
 //! Provenance: our own synthetic fixtures, specced from the job of the issue.
 //!
-//! Gate map (#9809): covers app::rest (one_part, on_the_table, copies, reach_box), app::operation (rapid_copies).
+//! Gate map (#9809): covers app::rest (one_part, on_the_table, copies, cut_reading), app::operation (rapid_copies).
 
 use camcraft_app::commands::EditOperationParams;
 
@@ -188,6 +188,25 @@ fn a_block_with_its_whole_bottom_is_one_block() {
         assert_eq!((warnings.is_empty(), posted.is_ok()), (one, one), "{floor}: {warnings:?}, {posted:?}");
         wider(&mut d, "Trim2");
         assert_eq!(d.fresh("Drill1"), one, "{floor}: a cut over the bottom changes no verdict");
+    }
+}
+
+/// The block has a T-slot in its top, and copy 2 of the other slot is 30 beside it: one block. In a carried stock these readings take no outer
+/// bound of such a cut for a proof, so the job stays held as before #9809. Behind an own stock the whole bottom is the proof.
+#[test]
+fn an_undercut_in_a_carried_stock_is_no_proof_for_a_hop() {
+    for from in [StockSource::FromPrevious, StockSource::Own] {
+        let mut d = block(false, from);
+        d.activate("Setup1");
+        undercut(&mut d, 0.0, (30.0, 20.0), 14.0, 14.0);
+        d.activate("Setup2");
+        d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
+        let _ = hop(&mut d, [(-61.0, -35.0), (61.0, -35.0)]);
+        folder_of(&mut d, "Slot", 2, 30.0);
+        ["Neck", "Under", "Slot", "Drill1"].into_iter().for_each(|op| d.generate(op));
+        let (warnings, posted) = answer(&d, "Drill1", &format!("undercut-{from:?}"));
+        let held = from == StockSource::FromPrevious;
+        assert_eq!((!warnings.is_empty(), posted.is_err()), (held, held), "{from:?}: {warnings:?}, {posted:?}");
     }
 }
 
