@@ -69,8 +69,10 @@ fn each_sound_vise_has_a_line_of_its_grip_with_its_name() {
 }
 
 /// A block of the user beside the stock reaches into the fixed jaw, where a vise is placed:
-/// the page has no good word on that hold, says why, and the dialog that places the vise
-/// says it before. On the vise floor and clear of the jaws the block takes no word away.
+/// the page has no good word on that hold, and the seat check says why in its own word - the
+/// refusal that names the vise and the way out (#9721, point 5) - while the dialog that
+/// places the vise says the clash before. On the vise floor and clear of the jaws the block
+/// takes no word away and gives no refusal.
 #[test]
 fn a_block_in_a_jaw_takes_the_good_words_away() {
     use camcraft_app::accessory::Accessory;
@@ -93,8 +95,14 @@ fn a_block_in_a_jaw_takes_the_good_words_away() {
         assert_eq!(super::super::seated_words(&st, &v, Some("Setup1")) == "seated on the stock", good, "{y}");
         let h = super::page_of(st, Some("Setup1"));
         assert_eq!(!super::good(&h).is_empty(), good, "{y}: {:?}", super::good(&h));
+        // #9721, point 5: a block that stands in a jaw steel refuses the seat, and the
+        // seat check's word is on the page. The card's not-judged line stands where the
+        // seat check has none of its own, so it is gone for the block in the jaw and was
+        // never there for the clear one.
+        let refusal = h.query_by_label_contains("stand the block between the jaws").is_some();
+        assert_eq!(refusal, !good, "{y}: the block in a jaw steel refuses the seat");
         let why = format!("The hold is not judged: {name} stands in a jaw or in the bed of the vise.");
-        assert_eq!(h.query_by_label(&why).is_none(), good, "{y}");
+        assert!(h.query_by_label(&why).is_none(), "{y}: the seat check has its own word now");
     }
 }
 

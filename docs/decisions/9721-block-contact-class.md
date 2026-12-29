@@ -140,3 +140,14 @@ before with a block in another place:
   10 x 8 block at X+10 and X-10 at Y+28 and Y-28: the blocks in the nests
   give no finding, the blocks at the other ends are held with "10.000 mm in
   the soft jaw". The code was already right; the test is new.
+**The page's word for a block in a jaw steel, recorded.** The not-judged line of the
+vise card (#9496) stands where the seat check has none of its own word. Point 5 above
+gave the seat check its own word for a block that stands in a jaw steel, so the
+`a_block_in_a_jaw_takes_the_good_words_away` test of `vise_card_grips_tests.rs` moves
+with it, and this is the only expectation of another PR that the rework changes: the
+block in the jaw now answers the page through the seat check's refusal row ("stand the
+block between the jaws", on the Workholding lines of the setup page, naming the vise
+and the block), and the not-judged line is gone for it - the card's own rule. The
+clear block on the vise floor and clear of the jaws keeps its good words and gives no
+refusal. Nothing is loosened: the test still holds no good word on the hold, still
+holds the clash warning of the placement dialog and still holds "moved to the stock".
