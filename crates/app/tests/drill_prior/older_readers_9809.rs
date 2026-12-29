@@ -353,9 +353,14 @@ fn a_whole_bottom_is_no_proof_for_a_part_on_another_level() {
             slot_on_its_end(&mut d, [x, -35.0]);
             let what = format!("{cut}, {x} over, a copy: {copy}");
             let held = match GenerateOperation::new(&d.world, "Drill1") {
-                Err(e) => Err(e.to_string()),
+                Err(e) => {
+                    assert!(copy && e.to_string().contains("is not cut as the first one"), "{what}: {e}");
+                    Err(e.to_string())
+                }
                 Ok(made) => {
                     d.history.execute(&d.world, made);
+                    // It carries what the drill leaves.
+                    d.generate("Slot3");
                     let (warnings, posted) = answer(&d, "Drill1", &what.replace([' ', ',', ':'], "-"));
                     assert_eq!(warnings.is_empty(), posted.is_ok(), "{what}: {warnings:?}, {posted:?}");
                     posted
