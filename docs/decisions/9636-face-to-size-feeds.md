@@ -24,7 +24,8 @@ operation back starts from `model::stored_operation_of`.
   number typed on a page, a feed per tooth, a suggestion that the user takes. In inches the
   number is that of the text, as nobody gave the one behind it. A door that edits another
   field says so (`EditOperationParams::beside_the_feeds`); one that forgets it gives the
-  feed, as before this rule. The tool never raises or lowers a given feed.
+  feed, as before this rule. An edit of the tool never moves a given feed. A change of
+  material moves it where it equals the row of the old material, as on `main` (#8143).
 - **Only a Face has marks.** A change of kind drops the two, and undo gives them back. The
   stored numbers go along as before, so a face to size that becomes a pocket runs the start
   feeds, 1200 and 300. A mark that went along was wrong where the other kind has one feed for
