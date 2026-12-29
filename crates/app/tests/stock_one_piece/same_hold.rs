@@ -147,7 +147,7 @@ fn the_block_that_the_page_names_counts_too() {
 /// is not compared with Setup3, and a cut in Setup2 is not compared with the stock of Setup3.
 #[test]
 fn a_setup_without_a_stock_names_no_block() {
-    let job = |block, document, third| {
+    let job = |block, document, third, cut: usize| {
         let mut d = Doc::blocks(&[block]);
         d.document(document);
         d.setup(None);
@@ -155,14 +155,19 @@ fn a_setup_without_a_stock_names_no_block() {
         d.stock(3);
         d.material(3, third);
         d.takes(3);
+        // No Face is made on a setup without a stock that takes nothing over, but a file can have one.
+        d.takes(2);
+        d.face(cut);
+        let mut file: serde_json::Value = serde_json::from_str(&d.text()).expect("json");
+        let two = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == "Setup2").expect("Setup2");
+        two["setup"].as_object_mut().expect("a setup").remove("stock_source").expect("the pick");
+        let d = Doc::open(&file.to_string());
         assert!(unpicked(&d, 2) && setup_stock::effective(&d.w, "Setup2") == Some(StockSource::Own));
         d
     };
-    let mut d = job(STEEL, BRASS, STEEL);
-    d.face(3);
+    let d = job(STEEL, BRASS, STEEL, 3);
     assert!(!held(&d), "{:?}", problems(&d.w));
-    let mut d = job(BRASS, BRASS, STEEL);
-    d.face(2);
+    let mut d = job(BRASS, BRASS, STEEL, 2);
     assert!(!held(&d), "{:?}", problems(&d.w));
     d.face(3);
     assert!(held(&d), "its first cut in steel");
@@ -273,6 +278,21 @@ fn the_own_stock_is_no_answer_that_leaves_a_warning() {
     (1..=2).for_each(|i| d.face(i));
     let piece = pieces(&d.w).remove(0);
     assert!(piece.with_own_stock().is_none() && !piece.problem().contains("another piece"), "{}", piece.problem());
+}
+
+/// The answer to a hold changes the setups that state another material. One that states none has its own
+/// row after that, with its own answer.
+#[test]
+fn the_answer_to_a_hold_gives_no_word_to_a_silent_setup() {
+    let mut d = Doc::blocks(&[STEEL, BRASS, None]);
+    (1..=3).for_each(|i| d.face(i));
+    assert!(held(&d));
+    let steel = WorkMaterial::MildSteel;
+    let change: Vec<String> = one(&d).to_change(steel).iter().map(|s| s.setup.clone()).collect();
+    assert_eq!(change, ["Setup2"]);
+    d.material(2, STEEL);
+    let piece = pieces(&d.w).remove(0);
+    assert_eq!((held(&d), piece.title().as_str()), (false, "Setup3 states no material. Setup1 and Setup2 say Mild steel for the same piece"));
 }
 
 /// A probe whose tool is gone takes no material away.
