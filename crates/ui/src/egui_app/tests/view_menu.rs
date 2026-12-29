@@ -338,4 +338,3 @@ fn forty_saved_setups_in_a_short_window_scroll_to_the_last_name_and_to_reset() {
     h.run_steps(3);
     assert_eq!(h.state().state.panel_setups.last.as_deref(), Some("S40"), "a click on the last name loads it");
 }
-
