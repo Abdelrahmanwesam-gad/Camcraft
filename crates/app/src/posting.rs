@@ -944,7 +944,7 @@ pub fn verification_report_by(world: &World, voice: &dyn Fn(Option<&str>) -> pos
     gate.add(K::CarriedStock, crate::setup_stock_stated::program_problems(world)); // #9217: a stated block that the simulation does not have.
     gate.add(K::CarriedStock, crate::setup_stock_open::program_problems(world)); // #9328: a stock from an open mesh.
     gate.add(K::CopiedStock, crate::setup_stock_copy::program_problems(world)); // #8078: a copy its source outgrew
-    gate.add(K::ProposedStock, crate::stock_proposal::program_problems(world)); // a stock that nobody stated
+    gate.add(K::ProposedStock, crate::stock_proposal::program_problems(world)); gate.add(K::OnePieceTwoMaterials, crate::stock_one_piece::problems(world)); // a stock that nobody stated; #9632
     // The limit check (M2.3 D), each op against the machine its own
     // setup mounts (#388): one block per machine, the program's order.
     gate.add(K::MachineLimits, mounts::machine_problems(world));

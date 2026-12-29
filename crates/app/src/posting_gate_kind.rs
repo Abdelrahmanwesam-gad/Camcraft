@@ -51,6 +51,8 @@ pub enum GateProblemKind {
     CopiedStock,
     /// A setup whose stock is only proposed by the window, not stated.
     ProposedStock,
+    /// #9632: a setup cuts the block of an earlier one, and the two state different materials.
+    OnePieceTwoMaterials,
     /// M2.3 D, #388: a machine limit that the program outruns.
     MachineLimits,
     /// #2598: a hole operation that feeds above its tool's stated feed.
@@ -92,11 +94,11 @@ pub enum GateProblemKind {
 impl GateProblemKind {
     /// Every kind, in the order of the gate's clauses (#5859 I2 pins the
     /// names and their order).
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 38] = [
         Self::ModelFidelity, Self::MissingSetup, Self::MigrationReview, Self::Waterjet, Self::ThreadCallout, Self::StockSim, Self::Plasma,
         Self::Wire, Self::SuppressedCut, Self::RotatedWcs, Self::WcsFlip, Self::OffsetRange,
         Self::PostOptions, Self::WorkholdingRpm, Self::SheetJob, Self::PartInSpindle,
-        Self::CarriedStock, Self::CopiedStock, Self::ProposedStock, Self::MachineLimits, Self::FeedRating, Self::SyncedFeed,
+        Self::CarriedStock, Self::CopiedStock, Self::ProposedStock, Self::OnePieceTwoMaterials, Self::MachineLimits, Self::FeedRating, Self::SyncedFeed,
         Self::ChipLoad, Self::IndexSwing, Self::SwingPivot, Self::SwingStanding,
         Self::Fixture, Self::FixtureInWork, Self::CarriedFixture, Self::FixtureStack, Self::Probe, Self::DoNotTouch, Self::PatternCopy, Self::ProgramPlan, Self::PostServes,
         Self::SharedOffsetWord, Self::EmptyProgram,
@@ -125,6 +127,7 @@ impl GateProblemKind {
             Self::CarriedStock => "carried_stock",
             Self::CopiedStock => "copied_stock",
             Self::ProposedStock => "proposed_stock",
+            Self::OnePieceTwoMaterials => "one_piece_two_materials",
             Self::MachineLimits => "machine_limits",
             Self::FeedRating => "feed_rating",
             Self::SyncedFeed => "synced_feed",
