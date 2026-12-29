@@ -23,6 +23,7 @@ mod fonts;
 pub(crate) mod cjk_fonts;
 pub(crate) use engine::{bind_weights, weights_bound};
 mod fold;
+mod float_room;
 mod fold_header;
 pub(crate) mod fold_state;
 mod issues_fold; mod issues_height;
