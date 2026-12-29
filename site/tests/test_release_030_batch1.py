@@ -49,7 +49,7 @@ class Release030BatchA(unittest.TestCase):
         # "inspect.paths"). The bar has no Operations menu. Wireframe is a Display mode.
         text = flat("getting-started/first-run.md")
         self.assertNotIn("they stay in the Display menu", text)
-        self.assertIn("Show the toolpaths with the command search (key **S**, text \"Paths\") or with a **Paths** button", text)
+        self.assertIn("Show the toolpaths with the command search (**S**, \"Paths\") or a **Paths** button", text)
         self.assertIn("pick the wireframe look in the Display menu, under **Display mode**", text)
 
 

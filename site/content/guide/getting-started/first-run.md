@@ -35,13 +35,11 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
   **Feedback**, **Help** and **Settings**. Each menu is built from the same
   command table as the ribbon, so a command is on one menu only, and a row that
   opens a dialog ends with "…". **File** also lists the recent projects (**Open
-  recent**) and models (**Import recent**). **View** stands beside **File**: it has a
+  recent**) and models (**Import recent**). **View** stands beside **File**: a
   row for each card (Browser, Properties, AI Chat), **Ribbon**, the group
-  **Debug** (Operation graph, Debug info), and the group **Panel setups**:
-  each saved setup by name (a click loads it), **Save current setup…**,
-  **Delete setup**, **Open as at the last close** and **Reset to default**.
-  It is there with the ribbon folded and with every card closed. The themes
-  are in **Settings > Appearance**.
+  **Debug** (Operation graph, Debug info) and the group **Panel setups** (each
+  saved setup by name, **Save current setup…**, **Delete setup**, **Open as at
+  the last close**, **Reset to default**). The themes are in **Settings > Appearance**.
   When the window is too narrow, the menus that do not fit move behind a
   **More** menu.
 - **The ribbon** is a card under the application bar: one row of buttons with
@@ -152,8 +150,7 @@ view. A fold is a view state: it is not a command and adds nothing to Undo.
   holds **Display** and, by default, the view controls: the front, top,
   right and isometric views, orbit, pan, zoom and fit all. Toolpaths and
   the wireframe switch are not on the default bar. Show the toolpaths with
-  the command search (key **S**, text "Paths") or with a **Paths** button that
-  you add to the bar, and pick the wireframe look
+  the command search (**S**, "Paths") or a **Paths** button, and pick the wireframe look
   in the Display menu, under **Display mode**. You can put both buttons
   back on the bar. Right-click the toolbar, or open
   **Settings > Viewport toolbar**, to add a button (other views,
