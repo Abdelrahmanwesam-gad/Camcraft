@@ -100,12 +100,14 @@ fn the_weaker_of_the_operation_and_the_tool_is_read() {
 /// In a carried stock the moves of a tap count too: near the limit of all cuts together there is no proof, as before #9809.
 #[test]
 fn a_cut_by_its_reach_in_a_chain_counts_its_moves() {
-    use crate::commands::{AddTool, CreateOperation, GenerateOperation, History, SetStock};
+    use crate::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, SetStock};
     use crate::rest::copies::MOST_MOVES;
     use flecs_ecs::core::EntityViewGet;
     let world = crate::world::new_world();
     let mut history = History::default();
     history.execute(&world, SetStock::new(&world, crate::stock::StockShape::Box { dx: 40.0, dy: 40.0, dz: 10.0 }, Default::default()).expect("stock"));
+    let part = crate::geometry::cube(crate::geometry::Point3::new(-10.0, -10.0, 0.0), crate::geometry::Point3::new(10.0, 10.0, 10.0));
+    history.execute(&world, ImportModel::from_mesh("part", part));
     for (name, tool) in crate::tools::catalog().into_iter().filter(|(n, _)| ["EM-0600-4FL", "TAP-M6"].contains(n)) {
         history.execute(&world, AddTool::new(&world, name, tool).expect("tool"));
     }
