@@ -62,6 +62,7 @@ var COMMENT_MAX = 39;        // "(" + 39 + ")" = 41 chars displayed on CRT comme
 var N_MAX = 9999;            // 810M N-word 4-digit limit
 
 var wcsWord = "G54";
+var wcsWritten = "";           // #9793: the offset word of the last preamble
 var wcsIndex = 1;
 var sRpm = 0;
 var spindleWait = false;
@@ -461,7 +462,11 @@ function noteSmoothing() {
 }
 
 function startPreamble() {
-  if (sectionOpen) return;
+  if (sectionOpen) {
+    // #9793: only the preamble writes the offset word.
+    if (wcsWord !== wcsWritten) refuseSection("the work offset changed inside an open section, and " + wcsWord + " is not written - refused");
+    return;
+  }
   sectionOpen = true;
   var idx = secStarted;
   secStarted += 1;
@@ -470,6 +475,7 @@ function startPreamble() {
   if (wcsFlip) note("WCS " + wcsFlip.split("").join(" AND ") + " FLIPPED - PROGRAM MIRRORED");
   if (!toolWait && frameChanged) retractSafeZ();
   block(["G17", "G71", "G90", "G94", wcsWord, "G40", "G80"]);
+  wcsWritten = wcsWord;
   planeG = 17;
   var touchProbe = spindleWait && !(sRpm > 0);
   if (toolWait) {

@@ -60,7 +60,8 @@ enum First {
     Cycle,
 }
 
-/// Op1 in G54 with T1 ends low, at (10, 10, -2).
+/// Op1 in G54 with T1 ends low, at (10, 10, -2). It states its start: a
+/// start that stays from Op1 must not serve Op2.
 fn op1(change: Change, tool: bool) -> Vec<Record> {
     let mut recs = vec![
         p("OperationName", json!("Op1")),
@@ -69,6 +70,7 @@ fn op1(change: Change, tool: bool) -> Vec<Record> {
         p("ClearancePlane", json!(26.0)),
         p("RetractPlane", json!(20.0)),
     ];
+    recs.extend(starts(None));
     match change {
         Change::Setup => recs.push(p("SetupChange", json!("Setup2"))),
         Change::Stop => recs.push(p("AfterOperation", json!("stop"))),
@@ -283,6 +285,32 @@ fn a_change_with_no_tool_offset_or_no_safe_height_writes_no_move() {
         assert!(out.warnings.iter().any(|w| w.contains("safe Z retract")), "tool={with_tool}: {:?}", out.warnings);
         let op2 = op_lines(&out.program, "Op2");
         assert!(!op2.iter().any(|l| is_move(l)), "tool={with_tool}: {op2:?}");
+    }
+}
+
+#[test]
+fn an_offset_that_changes_after_the_preamble_is_refused_also_at_the_safe_height() {
+    // The preamble wrote G54 and Z is up. G55 stated now has no block: the
+    // section would be cut in G54.
+    for tool in [false, true] {
+        for first in [First::RapidHigh, First::RapidLow, First::Feed, First::Arc, First::Cycle] {
+            let tag = format!("tool={tool} {first:?}");
+            let mut recs = op1(Change::Stop, true);
+            recs.extend(op_params("Op2", Change::Stop));
+            recs.extend(starts(None));
+            if tool {
+                recs.push(Record::Tool { number: 2, name: "T2".into() });
+            }
+            recs.push(Record::Section { begin: true });
+            recs.push(p("WorkOffset", json!(2)));
+            recs.extend(first_moves(first));
+            recs.push(Record::Section { begin: false });
+            let out = post(&vmc200(), &recs);
+            assert_eq!(out.warnings.len(), 1, "{tag}: {:?}", out.warnings);
+            assert!(out.warnings[0].contains("Op2") && out.warnings[0].contains("G55 is not written"), "{tag}: {:?}", out.warnings);
+            let op2 = op_lines(&out.program, "Op2");
+            assert!(!op2.iter().any(|l| is_move(l)), "{tag}: a refused section writes no move:\n{op2:?}");
+        }
     }
 }
 

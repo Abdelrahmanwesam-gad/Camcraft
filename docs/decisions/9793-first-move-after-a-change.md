@@ -23,6 +23,14 @@ https://github.com/NeoTech/Camcraft/pull/9798#issuecomment-8181737838):
 - **One refusal for each section** in the 810M post and in the Centroid mill
   post, and no move of a refused section. In the Centroid post this includes a
   section whose preamble was refused.
+- **A change inside an open section** (an offset or an origin that changes
+  with no new section) is refused by name in the Centroid post
+  (https://github.com/NeoTech/Camcraft/pull/9798#issuecomment-8194347331).
+  Only a preamble retracts and writes the offset word, and this change has
+  none. A retract in the middle of a section was dropped: the offset word
+  would still be missing. The 810M post refused this change only when Z was
+  not up. It now also refuses an offset that changes after the preamble with Z
+  up: it cut in the old offset with no warning.
 - **A setup name that has no printable character** does not drop the stop. The
   two posts write `UNNAMED SETUP`, as the other mill posts do.
 

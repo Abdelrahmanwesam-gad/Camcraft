@@ -15,7 +15,9 @@
 //! refusal), assets/posts fanuc.cps and tormach.cps. Submodules: early.rs
 //! (#7054 option refusals first), changer.rs (#7128 app::posting_mounts
 //! machine_checks, the changer capacity per output file), every_mill_post.rs
-//! (#9835 assets/posts, each mill post at a setup change).
+//! (#9835 assets/posts, each mill post at a setup change),
+//! centroid_work_offset.rs (#9793 assets/posts/centroid-mill.cps, one tool
+//! from G54 to G55).
 //! Lane shape (M4.4): all tests here run in seconds.
 
 // #7054: the option refusals come before the long checks.

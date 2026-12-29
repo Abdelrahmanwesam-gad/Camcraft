@@ -396,7 +396,11 @@ function onToolChange(number, name) {
 
 // ------------------------------------------------------------- sections
 function startPreamble() {
-  if (sectionOpen) return;
+  if (sectionOpen) {
+    // #9793: the preamble that retracts and writes the offset word is over.
+    if (needOffsetRetract) refuseSection("the work offset or the origin changed inside an open section, with no Z retract - refused");
+    return;
+  }
   sectionOpen = true;
   feedKnown = false;
   smoothNoted = false;
