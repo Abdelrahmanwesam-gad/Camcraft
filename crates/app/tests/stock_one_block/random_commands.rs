@@ -104,6 +104,10 @@ struct Typed {
     turn: [f64; 2],
 }
 
+fn has_stock(d: &Doc, setup: &str) -> bool {
+    setup::stock_entity(&d.w, Some(setup)).is_some()
+}
+
 /// What the sequences met.
 #[derive(Default, Debug)]
 struct Seen {
@@ -172,10 +176,13 @@ fn sequence(seed: u64, seen: &mut Seen) {
                 // The pick is for the piece, so the model gets it in each setup on that block, as if
                 // the user of `main` picked it there one by one. This is the one rule that `main`
                 // does not have: there each setup has a word of its own for one piece of metal.
-                let of: Vec<String> = setup::names(&d.w).into_iter().filter(|s| stock_material::block_of(&d.w, Some(s)) == pick.stock_name()).collect();
+                let of: Vec<String> = setup::names(&d.w).into_iter().filter(|s| stock_material::block_of(&d.w, Some(s)) == pick.stock_name() && has_stock(&d, s)).collect();
                 let take = |main: &mut Main| main.own.extend(of.iter().map(|s| (s.clone(), m)));
                 main.pick(&d, take, Some(&of));
-                main.plain.insert(name(i), m);
+                // `main` refuses the pick in a setup without a stock.
+                if has_stock(&d, &name(i)) {
+                    main.plain.insert(name(i), m);
+                }
                 named = before.iter().filter(|(_, op)| setup::stock_entity_name(&d.w, op.setup.as_deref()) == pick.stock_name()).map(|(n, _)| n.clone()).collect();
                 d.h.execute(&d.w, pick);
                 done += 1;
