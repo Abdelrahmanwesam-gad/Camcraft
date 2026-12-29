@@ -24,7 +24,9 @@ After such a turn the document does not show the jaw in the casting any more. Th
 that it had one (`Lay::had_fixture`).
 
 **What an operation on a profile cuts** (`bodies::sources`): the stock that the profile
-lies on, and the stock that its setup takes from the setup before it.
+lies on, and the stock that its setup takes from the setup before it. So a jaw that comes
+into that stock asks. A paste asks too when a turn gave the setup that stock after the copy,
+also with no jaw there: the copy was on one stock and is on two now. That is the strict side.
 
 **Dropped.** To read the move of the profile only: a setup that is turned over keeps the
 XY of the profile, and the jaw is then under another side of the casting.

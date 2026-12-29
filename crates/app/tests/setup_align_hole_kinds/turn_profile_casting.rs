@@ -4,9 +4,10 @@
 //! Provenance: the job of the issue, over the job of `turn_fixture_casting`.
 use super::turn_casting::{HALF, floor, reviewed, tag};
 use super::turn_fixture_casting::{SHIFT, casting, program, vise};
-use super::version_places::own_notes;
+use super::version_places::{own_notes, turned, update};
+use super::version_places_stock::block;
 use super::*;
-use camcraft_app::commands::turn_places::{LOOSE, Places};
+use camcraft_app::commands::turn_places::{LOOSE, Places, VERSION};
 use camcraft_app::commands::{ActivateSetup, ImportDxf, ImportFixture, MoveFixture, MoveModel, SetSetupStockSource, UntagFixture};
 use camcraft_app::operation::GeoSel;
 use camcraft_app::setup_stock::StockSource;
@@ -217,4 +218,77 @@ fn a_turn_back_that_takes_a_carried_casting_off_a_jaw_asks() {
         }
     }
     assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The jaw stands beside the casting, and the quarter turn of the setup puts the casting
+/// onto it. Only the place after the turn shows it, for the turn and for a paste.
+#[test]
+fn a_turn_that_puts_the_casting_onto_a_jaw_asks_an_operation_on_a_profile() {
+    let (world, mut h) = job();
+    let jaw = moved(block(8.0, 8.0, 10.0), Point3::new(0.0, 40.0, 0.0), [0.0, 0.0, 0.0, 1.0]);
+    h.execute(&world, ImportFixture::new(&world, ImportModel::from_mesh("jaw", Mesh::from_facets(jaw)), Some("Setup2")).expect("the jaw"));
+    floor(&world, 6.0);
+    reviewed(&world, &mut h);
+    program(&world, &mut h).expect("posts before");
+    let mut copy = model::operation_of(&world, &model::find_by_name(&world, "Slot").expect("op")).expect("params");
+    let (places, mut pasted) = (Places::copy(&world, &copy), Vec::new());
+    let quarter = Location { rot: [0.0, 0.0, 0.5_f64.sqrt(), 0.5_f64.sqrt()], ..Default::default() };
+    h.execute(&world, AlignPartToSetup::new(&world, "Setup1", Some(quarter)).expect("a quarter turn"));
+    places.place(&world, "Pasted", &mut copy, &mut pasted).expect("the paste is not refused");
+    assert_eq!((own_notes(&world, "Slot"), pasted), (vec![LOOSE.to_owned()], vec![LOOSE.to_owned()]));
+    assert!(program(&world, &mut h).is_err_and(|why| why.contains("Slot") && why.contains(LOOSE)), "the post is held");
+}
+
+/// The profile is on the box of Setup2, which holds a part of its own. Setup2 takes the
+/// casting from Setup1 and cuts it below the profile. A jaw that comes into the casting
+/// as Setup2 holds it asks, and so does a new version of that jaw.
+#[test]
+fn a_jaw_in_the_casting_below_the_box_of_a_profile_asks() {
+    let to = |x, y| Location { pos: Point3::new(x, y, 0.0), ..Default::default() };
+    let (world, mut h) = casting();
+    h.execute(&world, MoveModel::new(&world, "blank", to(0.0, 200.0)).expect("move the casting"));
+    h.execute(&world, MoveModel::new(&world, "next part", to(-280.0, 0.0)).expect("a part in the box"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 100.0, dy: 60.0, dz: 20.0 }, Location::default()).expect("a box"));
+    let e = model::find_by_name(&world, "Slot").expect("the slot");
+    let mut op = model::operation_of(&world, &e).expect("params");
+    op.setup = Some("Setup2".into());
+    e.entity_view(&world).set(op);
+    on_the_line(&world, &mut h);
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("the stock of Setup1"));
+    h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [0.0, 0.0, 90.0]).expect("turn Setup2"));
+    h.execute(&world, camcraft_app::commands::TagFixture::new(&world, "part", Some("Setup1")).expect("the jaw"));
+    h.execute(&world, MoveFixture::new(&world, "part", to(400.0, 400.0)).expect("the jaw away"));
+    reviewed(&world, &mut h);
+    let held = setup_align::stored(&world, "Setup2").expect("turned");
+    let middle = transform_point(Point3::new(0.0, 200.0, 0.0), held.pos, held.rot);
+    assert!(middle.x.hypot(middle.y) > 120.0 && middle.x.hypot(middle.y - 200.0) > 120.0, "clear of the box and of Setup1: {middle:?}");
+    h.execute(&world, MoveFixture::new(&world, "part", to(middle.x, middle.y)).expect("the jaw in the casting"));
+    assert_eq!(own_notes(&world, "Slot"), [LOOSE], "the move");
+    reviewed(&world, &mut h);
+    update(&world, &mut h, "part", turned(180.0));
+    assert_eq!(own_notes(&world, "Slot"), [VERSION], "the new version");
+}
+
+/// The turn of Setup2 makes it take the casting from Setup1. No jaw is there, so the turn
+/// asks nothing. The paste asks: the copy was on the box only, and now a second stock is
+/// below the profile. This is the strict side.
+#[test]
+fn a_paste_after_a_turn_that_gives_the_setup_the_casting_asks() {
+    let (world, mut h) = casting();
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 100.0, dy: 60.0, dz: 20.0 }, Location::default()).expect("a box"));
+    let e = model::find_by_name(&world, "Slot").expect("the slot");
+    let mut op = model::operation_of(&world, &e).expect("params");
+    op.setup = Some("Setup2".into());
+    e.entity_view(&world).set(op);
+    on_the_line(&world, &mut h);
+    let carries = || camcraft_app::setup_stock::uses_carried_stock(&world, Some("Setup2"));
+    assert!(!carries(), "its own box");
+    let mut copy = model::operation_of(&world, &e).expect("params");
+    let (places, mut pasted) = (Places::copy(&world, &copy), Vec::new());
+    h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [0.0, 0.0, 90.0]).expect("turn Setup2"));
+    assert!(carries(), "the casting of Setup1");
+    places.place(&world, "Pasted", &mut copy, &mut pasted).expect("the paste is not refused");
+    assert_eq!((own_notes(&world, "Slot"), pasted), (Vec::new(), vec![LOOSE.to_owned()]));
 }
