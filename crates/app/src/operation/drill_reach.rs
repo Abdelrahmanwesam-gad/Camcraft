@@ -38,7 +38,6 @@
 //! (convex hull, point-to-segment). Our own design notes; no vendor
 //! material consulted.
 
-use super::bore_ahead::{drilled_radius, Z_SLACK};
 use crate::cl::{Cycle, CycleKind, Toolpath};
 use crate::drilling::{CrossHole, CycleChoice, Hole, SPOT_DEPTH};
 use crate::geo2d::Point2;
@@ -61,7 +60,7 @@ use hull::hull_dist;
 use hull::{holder_approach, seg_dist};
 #[cfg(test)]
 use top::{facet_top, meets_disk};
-use top::r_plane_clear;
+use top::{r_plane_clear, r_plane_open};
 pub(super) use top::top_over;
 
 const TOL: f64 = 1e-6;
@@ -114,43 +113,6 @@ fn stack_bands(tool: &Tool, body: Option<&BodyBands>, name: &str) -> Result<(Vec
         }
         _ => Ok((vec![cyl], "holder")),
     }
-}
-
-/// The R plane credit for a dive into a hole the program ahead already
-/// opened (#9337): `prior` is the grid's material top over the whole
-/// tool disc, and the padded cell grid cannot say that part of a cell
-/// was cut - a pad-ring cell whose centre falls outside a previous hole
-/// but inside the disc reads the stock's uncut top, though the whole
-/// tool disc lies inside that hole. Where every drill of the program
-/// ahead reached `r_z` at the cycle centre `at` with an open radius at
-/// least `body`, the whole disc above `r_z` is air, and the read is
-/// lowered to `r_z`. A read that already stands at or below `r_z + TOL`
-/// is kept - that is the height at which `r_plane_clear` passes - and a
-/// lathe's meridian read is kept (#1631: this credit is the mill's XY).
-/// No credit is invented where the grid could not be read (#1631). No
-/// margin is added to the open radius as in the open-bore credit
-/// (#7454): the rapid crosses the whole disc, so the hole must cover
-/// it. A drill of the same diameter covers exactly; [`Z_SLACK`]
-/// carries the equality. #9212: each place of a pattern folder must be
-/// covered.
-fn r_plane_open(
-    drills: &DrillsAhead,
-    revolved: bool,
-    at: Point2,
-    r_z: f64,
-    body: f64,
-    prior: Option<f64>,
-) -> Option<f64> {
-    if revolved || !prior.is_some_and(|z| z > r_z + TOL) {
-        return prior;
-    }
-    for d in drills.each() {
-        let covered = drilled_radius(d, at, r_z).is_some_and(|open_r| open_r + Z_SLACK >= body);
-        if !covered {
-            return prior;
-        }
-    }
-    Some(prior.unwrap().min(r_z))
 }
 
 /// `at` is the hole's mouth, the spot the refusal marks (#677).
@@ -234,8 +196,10 @@ pub(super) fn cross_reach(
 /// reads it revolved about the axis ([`super::drill_prior::PriorRead`]).
 /// `drills` is the program ahead's drills (#9337): the credit that
 /// lowers the R plane read over a hole they opened to the tool width.
-/// `body` is the tool's modelled band stack (#842, `Cutter::body`), the
-/// holder face law's reading where it is given.
+/// `round` states the stock is a round (#9337's job - the rim hole: the
+/// credit is the round stock's, a box or model stock keeps the grid's
+/// read). `body` is the tool's modelled band stack (#842, `Cutter::body`),
+/// the holder face law's reading where it is given.
 #[allow(clippy::too_many_arguments)] // the law's inputs + the document's unit lens (#740)
 pub(super) fn axial_reach(
     t: &Toolpath,
@@ -244,6 +208,7 @@ pub(super) fn axial_reach(
     stock: Option<&[Triangle]>,
     prior: Option<super::drill_prior::PriorRead<'_>>,
     drills: &DrillsAhead,
+    round: bool,
     (tool, body): (&Tool, Option<&BodyBands>),
     name: &str,
     unit: Unit,
@@ -260,10 +225,14 @@ pub(super) fn axial_reach(
         let Cycle { xy, r_z, bottom_z, .. } = *c;
         let q = Point2::new(xy.x, xy.y);
         let prior_at = |r: f64| prior.and_then(|p| p.surface(q, r));
-        // #9337: the grid's padded read is lowered where the program
-        // ahead opened the whole disc down to the R plane.
-        let pb = r_plane_open(drills, prior.is_some_and(|p| p.revolved), q, c.r_z, body, prior_at(body));
-        r_tops.push(r_plane_clear(part, stock, c, body, pb)?);
+        // #9337: the grid's padded read (`pb`) is lowered where the
+        // program ahead opened the whole disc. The credited read (`pr`)
+        // - the hole's true full-width floor - goes to the R plane law
+        // alone; the entry, flute and holder laws keep the grid's read
+        // (#9850: the credit is the R plane law's, not the reach law's).
+        let pb = prior_at(body);
+        let pr = r_plane_open(drills, round, prior.is_some_and(|p| p.revolved), q, c.r_z, body, pb)?;
+        r_tops.push(r_plane_clear(part, stock, c, body, pr)?);
         let entry = top::cut_by(Some(c.entry_z), pb).unwrap_or(c.entry_z);
         let top = top_over(part, stock, xy.x, xy.y, body, pb).unwrap_or(entry).max(entry.min(r_z));
         let depth = top - bottom_z;

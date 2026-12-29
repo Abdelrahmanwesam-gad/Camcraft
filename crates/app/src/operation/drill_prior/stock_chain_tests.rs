@@ -36,7 +36,7 @@ fn yaw_mask(world: &World, name: &str, mask: Arc<PriorState>, frame: WcsYaw) -> 
         &mut None,
         &mut None,
         &mut prior,
-        &mut Vec::new(),
+        &mut rest::DrillsAhead::none(),
         &mut Vec::new(),
         &mut Vec::new(),
         &mut None,

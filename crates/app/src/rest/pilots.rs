@@ -138,6 +138,29 @@ impl DrillsAhead {
         let one = self.copies.is_empty().then_some(&self.common[..]);
         one.into_iter().chain(self.copies.iter().map(|c| &c[..]))
     }
+
+    /// True when the operation stands in a pattern folder: one list per
+    /// place, and every copy posts its own rapid (#9212, #9337).
+    pub(crate) fn folded(&self) -> bool {
+        !self.copies.is_empty()
+    }
+
+    /// Every move of every list, the common one first: a frame carry rotates
+    /// each place's moves, not the common list alone (#9850).
+    pub(crate) fn each_move_mut(&mut self, mut f: impl FnMut(&mut Move)) {
+        for d in &mut self.common {
+            for m in &mut d.moves {
+                f(m);
+            }
+        }
+        for list in &mut self.copies {
+            for d in list {
+                for m in &mut d.moves {
+                    f(m);
+                }
+            }
+        }
+    }
 }
 
 /// The drills of `ahead`, one list for each place of `placing`, the first place first (#4889). A moved one keeps the width of its
@@ -234,4 +257,30 @@ pub(super) fn copy_without_hole(world: &World, name: &str, setup: Option<&str>, 
         let (has, not): (Vec<_>, Vec<_>) = p.own.iter().partition(|(_, c)| made(*c, hole.xy.x, hole.xy.y));
         not.first().filter(|_| !has.is_empty()).map(|(n, _)| *n)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geometry::Point3;
+
+    fn mv(from_x: f64) -> Move {
+        Move::new(MoveKind::Feed, Point3::new(from_x, 0.0, 5.0), Point3::new(from_x, 0.0, 0.0), Some(100.0))
+    }
+
+    /// #9850: a frame carry rotates the moves of every pattern copy, not the
+    /// common list alone. `copies` is private, so the pin is built here.
+    #[test]
+    fn each_move_mut_visits_the_common_list_and_every_copy() {
+        let mut drills = DrillsAhead {
+            common: vec![DrillAhead { radius: 1.0, cone: None, moves: vec![mv(1.0)] }],
+            copies: vec![vec![DrillAhead { radius: 2.0, cone: None, moves: vec![mv(2.0)] }], vec![DrillAhead { radius: 3.0, cone: None, moves: vec![mv(3.0)] }]],
+        };
+        let mut seen = Vec::new();
+        drills.each_move_mut(|m| {
+            m.from.x += 10.0;
+            seen.push(m.from.x);
+        });
+        assert_eq!(seen, [11.0, 12.0, 13.0]);
+    }
 }

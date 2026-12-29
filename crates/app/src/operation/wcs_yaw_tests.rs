@@ -105,7 +105,7 @@ fn wcs_yaw_rotates_avoid_spec_into_wgen_and_restores_saved_s() {
     let mut dc = None;
     let mut sb = None;
     let mut prior = None;
-    let mut drills = Vec::new();
+    let mut drills = crate::rest::DrillsAhead::none();
     let mut keep = Vec::new();
     let mut neigh = Vec::new();
     let mut area = None;

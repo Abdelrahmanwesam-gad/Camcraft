@@ -11,9 +11,12 @@
 //! consulted.
 
 use super::{TOL, seg_dist};
+use super::super::bore_ahead::{drilled_floor, hole_ahead};
 use crate::cl::Cycle;
+use crate::geo2d::Point2;
 use crate::geometry::{Point3, Triangle};
 use crate::machining2d::GenError;
+use crate::rest::DrillsAhead;
 
 /// The highest material over the XY disk (`c`, `r`): the part's facets
 /// and the stock's, as they stand (issue #91: the stock above the R
@@ -122,7 +125,8 @@ pub(super) fn r_plane_clear(
     // cuts, so its bore is not yet air (unless an earlier op cut it).
     let entry = cut_by(Some(c.entry_z), prior).unwrap_or(c.entry_z);
     let p = highest(part, c.xy.x, c.xy.y, body).map_or(entry, |p| p.max(entry));
-    let (top, what) = match cut_by(highest(stock, c.xy.x, c.xy.y, body), prior) {
+    let s_raw = highest(stock, c.xy.x, c.xy.y, body);
+    let (top, what) = match cut_by(s_raw, prior) {
         Some(s) if s >= p || p.is_nan() => (s, "stock"),
         _ => (p, "part"),
     };
@@ -141,6 +145,96 @@ pub(super) fn r_plane_clear(
         ),
         Point3::new(c.xy.x, c.xy.y, z),
     ))
+}
+
+/// Issue #9337: the R plane law credits a hole the program ahead opened.
+/// `prior` is the grid's material top over the whole tool disc; the
+/// padded cell grid cannot say that part of a cell was cut - a pad-ring
+/// cell whose centre falls outside a previous hole but inside the disc
+/// reads the stock's uncut top, though the whole tool disc lies inside
+/// that hole. Where every drill of the program ahead is open to the
+/// tool's body disc at the cycle centre `at`, the whole disc above the
+/// hole's true full-width floor is air, and the read is lowered to that
+/// floor ([`drilled_floor`]): the #5613 note then tells the true floor,
+/// and fires only when the R plane truly sits on it.
+///
+/// The limits of the credit are refusals (#9850's third point), and a
+/// refusal is the error of the law, never a read handed on: a hole that
+/// stands under the disc but does not carry the tool ([`hole_ahead`] -
+/// narrower than the tool, one that stops over the R plane, a pointed
+/// drill whose full width does not reach it, a centre 0.01 mm away)
+/// refuses the row, because there the grid's read cannot be trusted and
+/// the rapid down to R would cross the uncut ring the hole leaves. In a
+/// pattern folder every place must show its own carrying hole (#9212):
+/// a place with no hole refuses the row too, for its copy rapids down
+/// onto unproved ground. Where no hole stands anywhere in the program
+/// ahead nothing is invented and the grid's read stands; a drill far
+/// from the disc says nothing about it.
+///
+/// The credit is the round stock's job - the rim hole #9337 names: a box
+/// or model stock keeps the grid's read, and a lathe's meridian read is
+/// kept (#1631: this credit is the mill's XY). Where the grid could not
+/// be read, the credit still stands on the hole's own proved floor. No
+/// margin is added to the open radius as in the open-bore credit (#7454):
+/// the rapid crosses the whole disc, so the hole must cover it. A drill
+/// of the same diameter covers exactly; bore_ahead's Z_SLACK carries the
+/// equality. #9850: the credited read goes to [`r_plane_clear`] alone -
+/// the entry, flute and holder laws keep the grid's read.
+pub(super) fn r_plane_open(
+    drills: &DrillsAhead,
+    round: bool,
+    revolved: bool,
+    at: Point2,
+    r_z: f64,
+    body: f64,
+    prior: Option<f64>,
+) -> Result<Option<f64>, GenError> {
+    if !round || revolved {
+        return Ok(prior);
+    }
+    if !drills.each().any(|list| !list.is_empty()) {
+        // No hole anywhere in the program ahead: nothing is invented.
+        return Ok(prior);
+    }
+    let mut floor = f64::INFINITY;
+    for (i, list) in drills.each().enumerate() {
+        match drilled_floor(list, at, r_z, body) {
+            Some(f) => floor = floor.min(f),
+            None => {
+                if hole_ahead(list, at, body) {
+                    return Err(GenError::invalid_at(
+                        format!(
+                            "R plane Z {r_z:.3} is below the material over the hole at ({:.3}, {:.3}) - the hole \
+                             the program ahead opened does not carry the tool's whole disc, so the rapid down to R \
+                             would cross uncut stock (a collision); widen the first hole to the tool's width, or \
+                             raise Top of Part Z (the R plane) above the material",
+                            at.x, at.y
+                        ),
+                        Point3::new(at.x, at.y, r_z),
+                    ));
+                }
+                if drills.folded() {
+                    return Err(GenError::invalid_at(
+                        format!(
+                            "R plane Z {r_z:.3} stands over place {i} of the pattern folder, which shows no hole - \
+                             the copy at that place rapids down onto uncut stock (a collision); drill the first \
+                             hole at every place of the folder, or raise Top of Part Z (the R plane) above the \
+                             stock top"
+                        ),
+                        Point3::new(at.x, at.y, r_z),
+                    ));
+                }
+                // Not in a folder: a drill far from this disc says nothing
+                // about it, and the grid's read stands.
+            }
+        }
+    }
+    let out = if floor.is_finite() {
+        Some(prior.map_or(floor, |pb| pb.min(floor)))
+    } else {
+        prior
+    };
+    Ok(out)
 }
 
 /// Does the facet's XY projection meet the disk? A facet with no area

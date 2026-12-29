@@ -266,7 +266,7 @@ impl WcsYaw {
         drive_chains: &mut Option<Result<Vec<Vec<Point3>>, GenError>>,
         slot_bound: &mut Option<Result<SlotBound, GenError>>,
         prior: &mut Option<Result<Arc<crate::rest::PriorState>, GenError>>,
-        drills_ahead: &mut Vec<crate::rest::DrillAhead>,
+        drills_ahead: &mut crate::rest::DrillsAhead,
         keep_parts: &mut Vec<Triangle>,
         neighbour_parts: &mut Vec<Triangle>,
         area: &mut Option<Result<AreaCtx, GenError>>,
@@ -325,11 +325,8 @@ impl WcsYaw {
             let rot_dex = dex.rotated_z_conservative(o2, -self.yaw_rad)?;
             *ps = Arc::new(crate::rest::PriorState { grid: Some(rot_dex), digest: ps.digest });
         }
-        for d in drills_ahead {
-            for m in &mut d.moves {
-                *m = r.mv_xy(m);
-            }
-        }
+        // #9850: rotate the moves of every pattern copy too, not the common list alone.
+        drills_ahead.each_move_mut(|m| *m = r.mv_xy(m));
         if let Some(Ok(ctx)) = area {
             if let Some(s) = &mut ctx.stock {
                 *s = r.region(s)?;
