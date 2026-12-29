@@ -11,6 +11,8 @@ use super::*;
 /// The warnings of `op`, and what the post says of all files.
 fn answer(d: &Doc, op: &str, what: &str) -> (Vec<Warning>, Result<(), String>) {
     let tp = model::toolpath_of(&d.world, &model::find_by_name(&d.world, op).expect("op")).map(|tp| tp.warnings.clone());
+    // Windows permits no quotes in a file name.
+    let what = what.replace('"', "");
     let out = std::env::temp_dir().join(format!("older-9809-{}-{what}.nc", std::process::id()));
     (tp.unwrap_or_default(), posting::post_mounts(&d.world, &out).map(|_| ()).map_err(|e| e.to_string()))
 }
@@ -318,6 +320,29 @@ fn holes_before_a_narrower_own_stock_free_no_place() {
                 assert!(!warnings.is_empty() && posted.is_err(), "floor {floor:?}, its own copy: {own_copy}, a third setup: {third}: {warnings:?}, {posted:?}");
             }
         }
+    }
+}
+
+/// Setup2 has an own stock and cuts the block narrow, and Setup3 declares the uncut block again. Copy 2 of its slot is 30 beside.
+#[test]
+fn a_third_setup_with_the_uncut_block_again_frees_no_place() {
+    for narrow in [true, false] {
+        let mut d = block(false, StockSource::Own);
+        if narrow {
+            trims(&mut d, Cut::Narrow, "Mill");
+            trimmed_by(true).iter().for_each(|op| d.generate(op));
+        }
+        let w = &d.world;
+        d.history.execute(w, CreateSetup::new(w, Some("Setup3"), None).expect("Setup3"));
+        stock_from(&mut d, "Setup3", StockSource::Own);
+        d.activate("Setup3");
+        d.declare(BLOCK);
+        d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
+        let _ = hop(&mut d, [(-61.0, -35.0), (61.0, -35.0)]);
+        folder_of(&mut d, "Slot", 2, 30.0);
+        ["Slot", "Drill1"].into_iter().for_each(|op| d.generate(op));
+        let (warnings, posted) = answer(&d, "Drill1", &format!("uncut-again-{narrow}"));
+        assert_eq!((!warnings.is_empty(), posted.is_err()), (narrow, narrow), "narrow {narrow}: {warnings:?}, {posted:?}");
     }
 }
 

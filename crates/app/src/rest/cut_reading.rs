@@ -81,9 +81,9 @@ pub(super) fn taken(world: &World, a: &Ahead, work: &mut usize) -> Option<Vec<Ah
 }
 
 /// [`taken`] in a stock that is carried on: only where the columns gave a proof before #9809 too, so no job that was held gets free. They take
-/// a reamer or a tap a little thinner than it is, so its reach counts.
+/// a reamer or a tap a little thinner than it is, so its reach counts. Its moves stay in `work`: with too many in all, there was no proof.
 pub(super) fn taken_in_chain(world: &World, a: &Ahead, work: &mut usize) -> Option<Vec<Ahead>> {
-    by_columns(world, a, work).or_else(|| followed(world, a, &mut work.clone()).and_then(|_| taken(world, a, work)))
+    by_columns(world, a, work).or_else(|| followed(world, a, work).and_then(|_| taken(world, a, work)))
 }
 
 /// For a stamp: how `a` is read, and the outline of the tool with its holder, that the reach box has. A cut on the list of the columns can be
