@@ -112,7 +112,7 @@ G54 Y0 and Z0 are on the line that the part turns about. On the machine:
 
 ## Tools
 
-Open {{ <icon name="tools" /> }} **Library > Tools…**, then **New...** and **New tool…**. The editor starts with an end mill.
+Open {{ <icon name="tools" /> }} **Library** > **Tools**, then **New...** and **New tool…**. The editor starts with an end mill.
 Make two tools:
 
 | Field | T1 | T2 |
