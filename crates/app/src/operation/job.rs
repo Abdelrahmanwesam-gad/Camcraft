@@ -19,7 +19,7 @@ use std::sync::Arc;
 use super::*;
 
 #[path = "setup_probe_aim.rs"]
-mod setup_probe_aim;
+pub(super) mod setup_probe_aim;
 
 /// Everything one generation reads from the world, and nothing else.
 /// The world-touching precomputes ride as stored `Result`s, taken at

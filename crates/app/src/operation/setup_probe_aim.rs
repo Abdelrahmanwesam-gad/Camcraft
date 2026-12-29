@@ -10,8 +10,41 @@ use crate::geo2d::Point2;
 use crate::stock_sim::{Columns, Dexel, TiltRead, auto_cell};
 
 /// Whether the operation is the probe that a setup manages.
-fn is_setup_probe(world: &World, op_name: &str) -> bool {
+pub(in crate::operation) fn is_setup_probe(world: &World, op_name: &str) -> bool {
     !op_name.is_empty() && crate::model::find_by_name(world, op_name).is_some_and(|e| crate::model::operation_meta_of(world, &e).setup_work_offset_probe)
+}
+
+/// Whether `setup`'s declared stock has a surface at `(x, y)` above the
+/// uncut carried stock's surface (or where the uncut carried stock has none).
+pub(in crate::operation) fn declared_hits_above_uncut(world: &World, setup: Option<&str>, x: f64, y: f64) -> bool {
+    if !crate::setup_stock::has_declared_stock(world, setup) {
+        return false;
+    }
+    let Some(e) = crate::setup::stock_entity(world, setup) else {
+        return false;
+    };
+    let Some(b) = crate::model::stock_world_aabb_for(world, setup) else {
+        return false;
+    };
+    let Some(tris) = crate::model::world_facets(world, &e) else {
+        return false;
+    };
+    let Some((_, hit)) = crate::pick::soup_hit(&tris, [x, y, b.max.z + 1.0], [0.0, 0.0, -1.0]) else {
+        return false;
+    };
+    if !hit[2].is_finite() {
+        return false;
+    }
+    let (Some(ub), Some(utris)) = (
+        crate::setup_stock::effective_stock_aabb(world, setup),
+        crate::setup_stock::effective_stock_facets(world, setup),
+    ) else {
+        return false;
+    };
+    let uncut_z = crate::pick::soup_hit(&utris, [x, y, ub.max.z + 1.0], [0.0, 0.0, -1.0])
+        .map(|(_, uhit)| uhit[2])
+        .filter(|z| z.is_finite());
+    uncut_z.is_none_or(|uz| hit[2] > uz + 1e-6)
 }
 
 /// Give the setup probe its target, and raise the clearance over the stock.
@@ -54,17 +87,8 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
             ))
         })
     };
-    let check_declared_at = |x: f64, y: f64, z: f64| -> Result<(), GenError> {
-        let Some(inc) = incoming.filter(|_| crate::setup_stock::has_declared_stock(world, setup)) else {
-            return Ok(());
-        };
-        if let Some(e) = crate::setup::stock_entity(world, setup)
-            && let Some(b) = crate::model::stock_world_aabb_for(world, setup)
-            && let Some(tris) = crate::model::world_facets(world, &e)
-            && let Some((_, hit)) = crate::pick::soup_hit(&tris, [x, y, b.max.z + 1.0], [0.0, 0.0, -1.0])
-            && hit[2].is_finite()
-            && hit[2] > z + 1e-6
-        {
+    let check_declared_at = |x: f64, y: f64| -> Result<(), GenError> {
+        if let Some(inc) = incoming.filter(|_| declared_hits_above_uncut(world, setup, x, y)) {
             return Err(beyond_err(inc));
         }
         Ok(())
@@ -87,7 +111,7 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
             let cy = 0.5 * (bmin.y + bmax.y);
             let top_z = top_at(&grid, cx, cy, bmin.z)?
                 .ok_or_else(|| refuse(format!("incoming carried stock has no solid top surface at probe center ({cx:.2}, {cy:.2})")))?;
-            check_declared_at(cx, cy, top_z)?;
+            check_declared_at(cx, cy)?;
             *target = [cx, cy, top_z];
             *clearance = clearance.max(top_z + 25.0);
             return Ok(judged);
@@ -103,7 +127,7 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
         at[2] = at[2].min(top);
         judged = Some(highest(&grid).min(stock_top));
     }
-    check_declared_at(at[0], at[1], at[2])?;
+    check_declared_at(at[0], at[1])?;
     *target = at;
     *clearance = clearance.max(stock_top + 25.0);
     Ok(judged)

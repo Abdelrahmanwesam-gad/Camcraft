@@ -145,6 +145,15 @@ pub(crate) fn distrusts_carried_prior(world: &World, op_name: &str, setup: Optio
     Ok(declared_aabb(world, setup).is_some_and(|(d0, d1)| extends_xy(d0, d1, block)))
 }
 
+/// Whether `setup` carries stock from an earlier setup and declares a block
+/// extending past the uncut carried block in XY or +Z.
+pub(super) fn declared_beyond_block(world: &World, op_name: &str, setup: Option<&str>) -> bool {
+    let Ok(Some((_, block))) = crate::rest::carried_stock_block(world, op_name, setup) else {
+        return false;
+    };
+    declared_aabb(world, setup).is_some_and(|(d0, d1)| extends_xy(d0, d1, block) || d1.z > block.1.z + TOL)
+}
+
 /// What `op_name`'s job judges in `setup`: the default when the declared
 /// stock stands (no carried boundary, or it already covers).
 ///

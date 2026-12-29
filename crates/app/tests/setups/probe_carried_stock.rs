@@ -235,5 +235,57 @@ fn carried_setup_probe_refuses_taller_declared_stock() {
         err.contains("ProbeWCS1: setup-managed 'Probe work offset' cannot use declared stock beyond carried stock from 'Setup1'"),
         "{err}"
     );
+
+    // Taller declared FromModel inside Setup1's 60 x 60 XY bounds whose taller wall
+    // (Z 30 on X 10..20) does NOT stand over the probe point (40, 20) where both
+    // stocks are Z 10: relies on `declared_taller` (red without `declared_taller`).
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(
+        &world,
+        SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 10.0 }, at(40.0, 20.0, 0.0)).expect("s1"),
+    );
+    let taller_side = concat(vec![
+        cube(Point3::new(10.0, -10.0, 0.0), Point3::new(70.0, 50.0, 10.0)),
+        cube(Point3::new(10.0, -10.0, 10.0), Point3::new(20.0, 50.0, 30.0)),
+    ]);
+    h.execute(&world, ImportModel::from_mesh("taller_side", taller_side));
+    h.execute(&world, AddTool::new(&world, "PRB-0400", catalog_tool("PRB-0400")).expect("probe tool"));
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
+    h.execute(&world, CreateSetup::new(&world, None, Some("Setup1")).expect("Setup2"));
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("carry"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("act2"));
+    h.execute(
+        &world,
+        SetStock::new(&world, StockShape::FromModel { source: "taller_side".into() }, Location::default()).expect("s2"),
+    );
+    enable_setup2_probe(&world, &mut h);
+    let err = generate_err(&world, "ProbeWCS1");
+    assert!(
+        err.contains("ProbeWCS1: setup-managed 'Probe work offset' cannot use declared stock beyond carried stock from 'Setup1'"),
+        "taller wall off probe center: {err}"
+    );
+}
+
+#[test]
+fn carried_setup_probe_keeps_cut_top_when_declared_box_fits_uncut_carried_stock() {
+    // #9748 review: Setup1 has a 60 x 60 x 20 box (Z -2..18) and faces the top
+    // down to Z 16. Setup2 takes the carried stock and declares a box equal to
+    // (60 x 60 x 20), 1 mm under (60 x 60 x 19), or inside (40 x 40 x 20) the
+    // uncut carried block from Z -2: none extends past the uncut carried stock,
+    // so ProbeWCS1 must generate and aim at the real cut top Z 16.
+    for (label, dx, dy, dz) in [
+        ("equal 60x60x20", 60.0, 60.0, 20.0),
+        ("under 60x60x19", 60.0, 60.0, 19.0),
+        ("inside 40x40x20", 40.0, 40.0, 20.0),
+    ] {
+        let (world, mut h) = setup2_doc(16.0);
+        h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("carry"));
+        declare_setup2_stock(&world, &mut h, dx, dy, dz, -2.0);
+        enable_setup2_probe(&world, &mut h);
+        let (x, y, clearance, target_z) = probe_path(&world, "ProbeWCS1");
+        assert_eq!((x, y, target_z), (40.0, 20.0, 16.0), "{label}");
+        assert!(clearance >= 16.0 + 25.0, "{label}: clearance={clearance}");
+    }
 }
 
