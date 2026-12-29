@@ -218,9 +218,9 @@ fn press_new_setup(start: Start, door: Door, row: &str, edit: impl FnOnce(&mut S
         }
         Door::Ribbon => panes::run_cmd(Cmd::Setups, state),
     }
-    h.run_steps(1);
+    h.state_mut().state.drain_actions();
     let said = h.state().state.status.to_string();
-    h.run_steps(3);
+    h.run_steps(4);
     (h, before, depth, said)
 }
 

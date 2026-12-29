@@ -29,7 +29,8 @@ fn click_box(harness: &mut Harness<'static, ShellUi>) {
         open_view_menu(harness);
     }
     harness.get_by_label(LABEL).click();
-    harness.run();
+    // The open menu keeps repainting: fixed frames, not `run`.
+    harness.run_steps(3);
 }
 
 #[test]

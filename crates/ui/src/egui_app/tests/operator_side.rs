@@ -154,7 +154,8 @@ fn click(h: &mut Harness<'static, ShellUi>, label: &str) {
         open_view_menu(h);
     }
     h.get_by_label(label).click();
-    h.run();
+    // The open menu keeps repainting: fixed frames, not `run`.
+    h.run_steps(3);
 }
 
 #[test]

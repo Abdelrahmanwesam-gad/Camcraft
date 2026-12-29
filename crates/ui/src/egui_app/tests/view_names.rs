@@ -34,8 +34,12 @@ fn the_names_checkbox_flips_view_state_not_a_command_and_persists() {
     h.state_mut().state.view_store = Some(file.clone());
     assert!(h.state().state.show_gizmo_names, "on by default, the #727 decision");
     // The switch is in the Settings window's Graphics section only (no link from the Browser, #9962).
-    open_view_menu(&mut h);
-    assert!(h.query_by_label(moved::SHOW_ORIGIN_NAMES).is_none(), "the Display menu has no origin names row");
+    let mut rows = Vec::new();
+    for row in crate::egui_app::display_menu::rows_for_tests(&h.state().state, false) {
+        rows.push(row.label.clone());
+        rows.extend(row.children.iter().map(|c| c.label.clone()));
+    }
+    assert!(!rows.iter().any(|l| l == moved::SHOW_ORIGIN_NAMES), "the Display menu has no origin names row: a lasting preference stands in Settings");
     crate::egui_app::settings_window::open_at(&mut h.state_mut().state, Section::Graphics);
     h.run_steps(4);
     assert!(h.state().state.settings.open, "the Settings window is open");

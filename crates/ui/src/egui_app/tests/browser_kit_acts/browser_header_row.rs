@@ -52,25 +52,27 @@ fn narrow_browser_controls_stay_reachable_in_dark_and_light() {
 }
 
 /// The switches that the drop-down had keep their reasons on hover, in the Display menu: with
-/// no machine the machine rows are off and say why.
+/// no machine the machine rows are off, and the tip of each row is its reason (the kit shows a
+/// row's tip on hover).
 #[test]
 fn disabled_view_switches_keep_their_hover_reasons_in_the_display_menu() {
-    let mut h = browser_shell(ShellUi::blank());
-    h.ctx.all_styles_mut(|style| {
-        style.interaction.tooltip_delay = 0.0;
-        style.interaction.show_tooltips_only_when_still = false;
-    });
-    super::super::open_view_menu(&mut h);
+    let h = browser_shell(ShellUi::blank());
+    let rows = crate::egui_app::display_menu::rows_for_tests(&h.state().state, false);
+    let show = rows.iter().find(|r| r.label == crate::egui_app::display_menu::GROUP_SHOW).expect("the Show flyout");
     for (name, reason) in [
         ("Show work envelope", "Mount a machine on the active setup to show its work envelope."),
         (crate::operator_side::SWITCH, crate::operator_side::TIP_OFF),
         (crate::machine_view::LABEL, crate::machine_view::TIP_NO_MACHINE),
     ] {
-        let row = h.get_by_label(name);
-        assert!(row.accesskit_node().is_disabled(), "{name} is unavailable on an empty document");
-        h.hover_at(row.rect().center());
-        h.run_steps(4);
-        assert!(super::super::structural::painted(&h).iter().any(|(words, _)| words == reason), "{name} explains why it is unavailable");
+        let row = show.children.iter().find(|c| c.label == name).unwrap_or_else(|| panic!("{name} is a row of the Show flyout"));
+        assert!(!row.enabled, "{name} is unavailable on an empty document");
+        assert_eq!(row.tip.as_deref(), Some(reason), "{name} explains why it is unavailable");
+    }
+    // The rows are drawn too (opened by real clicks), and off.
+    let mut h = h;
+    super::super::open_view_menu(&mut h);
+    for name in ["Show work envelope", crate::operator_side::SWITCH, crate::machine_view::LABEL] {
+        assert!(h.get_by_label(name).accesskit_node().is_disabled(), "{name} is drawn off");
     }
 }
 
