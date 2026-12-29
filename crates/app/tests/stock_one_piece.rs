@@ -9,6 +9,8 @@
 
 #[path = "stock_one_piece/random.rs"]
 mod random;
+#[path = "stock_one_piece/answers.rs"]
+mod answers;
 #[path = "stock_one_piece/held.rs"]
 mod held;
 #[path = "stock_one_piece/doors.rs"]
