@@ -41,7 +41,7 @@ pub(super) fn said(world: &World, stood: &[(String, Operation, Option<WorkMateri
         let to = stock_material::in_force(world, was.setup.as_deref());
         let now = model::find_by_name(world, name).and_then(|e| model::operation_of(world, &e)).map(|op| op.params);
         let tool = super::tool(world, &was.tool);
-        let (Some(now), Some(tool)) = (now.filter(|now| *now != was.params && *from != to), tool) else { return false };
+        let (Some(now), Some(tool)) = (now.filter(|now| *now != was.params), tool) else { return false };
         let law = cutting_rows::reseeded_params(&was.params, &tool, *from, to, document).or_else(|| turn_feed::on_material_change(was, &tool, *from, to)).unwrap_or_else(|| was.params.clone());
         super::numbers(&mut now.clone()).into_iter().any(|(what, v)| what.contains("feed") && super::number(&law, what).is_some_and(|law| *v < law))
     });

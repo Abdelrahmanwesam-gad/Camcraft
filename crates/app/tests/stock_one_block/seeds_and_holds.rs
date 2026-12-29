@@ -39,9 +39,10 @@ fn a_typed_feed_that_comes_down_to_a_row_does_not_go_up_at_a_pick() {
     assert_eq!(runs(&d, "Op1"), (4000.0, 99.0));
 }
 
-/// The same for steps, and for a feed that already is the one of the new row.
+/// A typed number that is the one of the new row counts as a start value, as on `main`: it stays, and
+/// the next pick for its own stock moves it to the row. The numbers of `main` for the same steps.
 #[test]
-fn a_typed_step_that_equals_the_new_row_is_no_start_value() {
+fn a_typed_number_that_equals_the_new_row_is_a_start_value_as_on_main() {
     let mut d = Doc::empty((4000.0, 800.0), &[]);
     let t = model::find_by_name(&d.w, "T").and_then(|e| model::tool_of(&d.w, &e)).expect("tool");
     let row = |m, s, f, down, over| CuttingRow { stepdown: Some(down), stepover: Some(over), ..CuttingRow::plain(m, s, f) };
@@ -55,11 +56,11 @@ fn a_typed_step_that_equals_the_new_row_is_no_start_value() {
     d.face(1);
     typed(&mut d, "Op1", json!({ "feed": 200.0, "stepdown": 0.7, "stepover": 2.0 }));
     d.delete_stock(1);
-    assert_eq!((runs(&d, "Op1").1, steps(&d, "Op1")), (199.0, (Some(0.6), 1.9)));
+    assert_eq!((runs(&d, "Op1").1, steps(&d, "Op1")), (200.0, (Some(0.7), 2.0)));
     d.on(1);
     d.stock();
     d.material(1, BRASS);
-    assert_eq!((runs(&d, "Op1").1, steps(&d, "Op1")), (199.0, (Some(0.6), 1.9)));
+    assert_eq!((runs(&d, "Op1").1, steps(&d, "Op1")), (600.0, (Some(3.0), 6.0)));
 }
 
 /// Setup2 takes over the brass of Setup1, and its own stock states nothing. The document gets
@@ -117,6 +118,8 @@ fn a_paste_brings_the_edges_of_the_copy() {
     }
     d.face(2);
     let mut copy = op(&d, "Op2");
+    let mut with_typed = copy.clone();
+    camcraft_app::cutting::feed_mut(&mut with_typed.params).map(|feed| *feed = 200.0).expect("a feed");
     let places = Places::copy(&d.w, &copy);
     let t = model::find_by_name(&d.w, "T").and_then(|e| model::tool_of(&d.w, &e)).expect("tool");
     assert_eq!(t.flutes, Some(4));
@@ -126,6 +129,10 @@ fn a_paste_brings_the_edges_of_the_copy() {
     let mut notes = Vec::new();
     places.place(&d.w, "Again", &mut copy, &mut notes).expect("place");
     d.h.execute(&d.w, PasteOperation::new(&d.w, "Again", copy, notes).expect("paste"));
-    // 0.015 mm per tooth: 240 / (4000 x 4) = 60 / (2000 x 2).
-    assert_eq!(runs(&d, "Again"), (2000.0, 60.0));
+    // F240 is the start value of brass, so it goes to the one of steel.
+    assert_eq!(runs(&d, "Again"), (2000.0, 120.0));
+    // A typed one keeps its feed per tooth: 200 / (4000 x 4) = 50 / (2000 x 2).
+    places.place(&d.w, "Typed", &mut with_typed, &mut Vec::new()).expect("place");
+    d.h.execute(&d.w, PasteOperation::new(&d.w, "Typed", with_typed, Vec::new()).expect("paste"));
+    assert_eq!(runs(&d, "Typed"), (2000.0, 50.0));
 }

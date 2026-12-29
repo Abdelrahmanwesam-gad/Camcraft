@@ -386,8 +386,11 @@ struct Picks {
 
 impl Picks {
     /// A pick in `active` for the setups of `piece`. `main` writes the stock of `active` alone.
-    fn pick(&mut self, active: &str, piece: &BTreeSet<String>, m: Option<WorkMaterial>) {
-        self.plain.insert(active.to_owned(), m);
+    fn pick(&mut self, d: &Doc, active: &str, piece: &BTreeSet<String>, m: Option<WorkMaterial>) {
+        // `main` refuses the pick where the setup has no stock.
+        if setup::stock_entity(&d.w, Some(active)).is_some() {
+            self.plain.insert(active.to_owned(), m);
+        }
         self.last.extend(piece.iter().map(|s| (s.clone(), m)));
     }
 
@@ -439,7 +442,7 @@ fn after_a_pick_no_step_brings_another_word() {
             if let Ok(pick) = SetStockMaterial::new(&d.w, word) {
                 let stock = pick.stock_name().to_owned();
                 d.h.execute(&d.w, pick);
-                picks.pick(&name(i), &on(&d, &stock), word);
+                picks.pick(&d, &name(i), &on(&d, &stock), word);
             }
             if i > 1 && dice.roll(3) > 0 && let Ok(source) = SetSetupStockSource::new(&d.w, &name(i), StockSource::FromPrevious) {
                 d.h.execute(&d.w, source);
@@ -456,7 +459,7 @@ fn after_a_pick_no_step_brings_another_word() {
         d.h.execute(&d.w, pick);
         let of = |d: &Doc, s: &str| stock_material::source_setup(&d.w, Some(s)).expect("a setup");
         let mut piece = on(&d, &stock);
-        picks.pick(&name(first), &piece, next);
+        picks.pick(&d, &name(first), &piece, next);
         let (mut said, mut start, mut steps) = (vec![format!("{next:?} for {piece:?}")], text(&d), 0);
         let mut snaps: Vec<((BTreeSet<String>, Option<WorkMaterial>, usize, String), Picks)> = Vec::new();
         for _ in 0..=dice.roll(6) {
@@ -568,7 +571,7 @@ fn after_a_pick_no_step_brings_another_word() {
                     d.h.execute(&d.w, pick);
                     next = word;
                     piece = on(&d, &stock);
-                    picks.pick(&at, &piece, word);
+                    picks.pick(&d, &at, &piece, word);
                 }
                 // Save and open: the history starts again.
                 11 => {

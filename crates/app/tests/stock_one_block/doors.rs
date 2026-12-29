@@ -90,7 +90,7 @@ fn a_turn_that_moves_the_places_lowers_the_feed_too() {
     d.h.execute(&d.w, AlignPartToSetup::new(&d.w, "Setup2", None).expect("back"));
     assert_eq!(d.reads(2), STEEL);
     assert_ne!(start(&d), from, "the places went along");
-    assert_eq!(runs(&d, "Slot"), (1500.0, 90.0), "the feed per tooth that ran, under the F120 of the row");
+    assert_eq!(runs(&d, "Slot"), (1500.0, 120.0), "the start value of brass goes to that of steel");
     d.h.undo(&d.w);
     assert_eq!(op(&d, "Slot"), before);
 }
@@ -131,11 +131,11 @@ fn an_operation_that_moves_to_another_setup_goes_down_with_the_speed() {
     let mut d = brass_in_steel();
     let before = op(&d, "Op3");
     d.h.execute(&d.w, SetOperationSetup::new(&d.w, "Op3", Some("Setup2")).expect("move"));
-    assert_eq!(runs(&d, "Op3"), (1500.0, 90.0));
+    assert_eq!(runs(&d, "Op3"), (1500.0, 120.0));
     d.h.undo(&d.w);
     assert_eq!(op(&d, "Op3"), before);
     d.h.redo(&d.w);
-    assert_eq!(runs(&d, "Op3"), (1500.0, 90.0));
+    assert_eq!(runs(&d, "Op3"), (1500.0, 120.0));
 }
 
 /// The setup changes between the copy and the paste.
@@ -150,7 +150,7 @@ fn a_paste_brings_the_speed_of_the_copy() {
     let mut notes = Vec::new();
     places.place(&d.w, "Again", &mut copy, &mut notes).expect("place");
     d.h.execute(&d.w, PasteOperation::new(&d.w, "Again", copy, notes).expect("paste"));
-    assert_eq!((runs(&d, "Again"), runs(&d, "Op2")), ((1500.0, 90.0), (1500.0, 90.0)));
+    assert_eq!((runs(&d, "Again"), runs(&d, "Op2")), ((1500.0, 120.0), (1500.0, 120.0)));
 }
 
 /// A paste where nothing changed keeps each number.
@@ -236,14 +236,14 @@ fn a_pick_goes_up_for_its_own_stock_and_only_down_for_a_setup_that_takes_it_over
 fn each_door_lowers_the_feed_and_undo_gives_it_back() {
     type Door = fn(&mut Doc);
     let doors: [(&str, &str, Doc, f64, Door); 8] = [
-        ("the stock source", "Op2", second_brass(None, STEEL, BRASS), 90.0, |d| d.source(2, StockSource::FromPrevious)),
-        ("a stock that is deleted", "Op2", second_brass(STEEL, BRASS, BRASS), 90.0, |d| d.delete_stock(2)),
+        ("the stock source", "Op2", second_brass(None, STEEL, BRASS), 120.0, |d| d.source(2, StockSource::FromPrevious)),
+        ("a stock that is deleted", "Op2", second_brass(STEEL, BRASS, BRASS), 120.0, |d| d.delete_stock(2)),
         ("a pick for the stock", "Op2", second_brass(None, STEEL, BRASS), 120.0, |d| d.h.execute(&d.w, SetStockMaterial::new(&d.w, STEEL).expect("steel"))),
-        ("a pick for the stock that it takes over", "Op3", third_takes([BRASS, None], &[1]), 90.0, |d| d.material(1, STEEL)),
+        ("a pick for the stock that it takes over", "Op3", third_takes([BRASS, None], &[1]), 120.0, |d| d.material(1, STEEL)),
         ("a pick for the document", "Op2", second_brass(BRASS, None, None), 120.0, |d| d.h.execute(&d.w, SetWorkMaterial::new(&d.w, STEEL).expect("steel"))),
-        ("the cut between is deleted", "Op3", third_takes([STEEL, BRASS], &[1, 2]), 90.0, |d| d.h.execute(&d.w, DeleteOperation::new(&d.w, "Op2").expect("delete"))),
-        ("the cut between is off", "Op3", third_takes([STEEL, BRASS], &[1, 2]), 90.0, |d| d.h.execute(&d.w, EditOperationParams::with_suppressed(&d.w, "Op2", true).expect("off"))),
-        ("a cut between is made", "Op3", third_takes([BRASS, STEEL], &[1]), 90.0, |d| {
+        ("the cut between is deleted", "Op3", third_takes([STEEL, BRASS], &[1, 2]), 120.0, |d| d.h.execute(&d.w, DeleteOperation::new(&d.w, "Op2").expect("delete"))),
+        ("the cut between is off", "Op3", third_takes([STEEL, BRASS], &[1, 2]), 120.0, |d| d.h.execute(&d.w, EditOperationParams::with_suppressed(&d.w, "Op2", true).expect("off"))),
+        ("a cut between is made", "Op3", third_takes([BRASS, STEEL], &[1]), 120.0, |d| {
             d.h.execute(&d.w, ActivateSetup::new(&d.w, Some("Setup2")).expect("active"));
             d.face(2);
         }),
@@ -268,7 +268,7 @@ fn a_setup_that_is_deleted_lowers_the_feed_of_the_next_one() {
     let before = op(&d, "Op3");
     assert_eq!((d.reads(3), runs(&d, "Op3")), (BRASS, (4000.0, 240.0)));
     d.h.execute(&d.w, DeleteSetup::new(&d.w, "Setup2").expect("delete"));
-    assert_eq!((d.reads(3), runs(&d, "Op3")), (STEEL, (1500.0, 90.0)));
+    assert_eq!((d.reads(3), runs(&d, "Op3")), (STEEL, (1500.0, 120.0)));
     d.h.undo(&d.w);
     assert_eq!(op(&d, "Op3"), before);
 }
@@ -287,7 +287,7 @@ fn another_order_of_the_setups_lowers_the_feed() {
     assert_eq!((d.reads(5), runs(&d, "Op5")), (BRASS, (4000.0, 240.0)));
     assert!(ReorderSetup::new(&d.w, "Setup3", 3).is_err());
     d.h.execute(&d.w, ReorderSetup::new(&d.w, "Setup3", 1).expect("the order"));
-    assert_eq!((d.reads(5), runs(&d, "Op5")), (STEEL, (1500.0, 90.0)));
+    assert_eq!((d.reads(5), runs(&d, "Op5")), (STEEL, (1500.0, 120.0)));
     d.h.undo(&d.w);
     assert_eq!(op(&d, "Op5"), before);
 }

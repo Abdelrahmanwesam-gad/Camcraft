@@ -194,8 +194,8 @@ fn a_setup_that_goes_back_to_its_own_stock_has_its_own_material() {
     let way = [
         (StockSource::Own, STEEL, IN_STEEL),
         (StockSource::FromPrevious, BRASS, ["S4000", "F300.", "F120."]),
-        // The feed per tooth that ran in brass: under the F120 of the row.
-        (StockSource::Own, STEEL, ["S1500", "F112.", "F45."]),
+        // F120 is a start value of the tool, and the one of steel.
+        (StockSource::Own, STEEL, LOWERED),
     ];
     for (i, (source, material, words)) in way.into_iter().enumerate() {
         if i > 0 {

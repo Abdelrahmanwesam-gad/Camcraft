@@ -177,10 +177,16 @@ fn no_number_of_any_kind_ends_above_main() {
                     said.push(format!("to {to:?}: {:?}", numbers(&mut op.params)));
                     continue;
                 }
+                // A pick for its own stock: the setup is on that stock, so both read the same before.
+                if on != main.1 {
+                    let back = (Stood::at(&op, &tool, on), Stood::at(&op, &tool, main.1));
+                    op.params = lower(&op.params, &op.params, &tool, back, None).unwrap_or_else(|| op.params.clone());
+                    on = main.1;
+                }
                 if let Some(next) = after_pick(&op, &tool, (on, to), None, true) {
                     op.params = next;
                 }
-                if main.1 != to && let Some(next) = cutting_rows::reseeded_params(&main.0.params, &tool, main.1, to, None).or_else(|| turn_feed::on_material_change(&main.0, &tool, main.1, to)) {
+                if let Some(next) = cutting_rows::reseeded_params(&main.0.params, &tool, main.1, to, None).or_else(|| turn_feed::on_material_change(&main.0, &tool, main.1, to)) {
                     main.0.params = next;
                 }
                 (on, main.1) = (to, to);

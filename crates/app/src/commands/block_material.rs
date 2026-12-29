@@ -152,16 +152,12 @@ fn under(what: &str, v: f64) -> f64 {
     digits.into_iter().find(|d| (v * d - (v * d).round()).abs() < 1e-6 && (v * d).round() > 1.0).map_or(v, |d| ((v * d).round() - 1.0) / d)
 }
 
-/// The numbers of `op` after a pick that gives it another material. `named`: the pick is for the
-/// stock of its own setup, or for the document where that stock states none. Somebody chose the
+/// The numbers of `op` after a pick; a pick for the document reads each operation again, also one
+/// whose material stays. `named`: `op` is on the stock of its own setup. Somebody chose the
 /// material for this operation then, so its seeds go to the row (`reseeded_params`), also up. That
 /// law knows a start value of the material before only. One of another material that [`lower`] left
 /// goes down to the row too, so nothing that nobody typed ends above it.
 pub(crate) fn after_pick(op: &Operation, tool: &Tool, (from, to): (Option<WorkMaterial>, Option<WorkMaterial>), document: Option<WorkMaterial>, named: bool) -> Option<OpParams> {
-    // The pick is not for the material that this one runs on.
-    if from == to {
-        return None;
-    }
     if named {
         let mut next = cutting_rows::reseeded_params(&op.params, tool, from, to, document).or_else(|| turn_feed::on_material_change(op, tool, from, to)).unwrap_or_else(|| op.params.clone());
         let row = Starts::of(&op.params, tool).moved(&op.params, Stood::at(op, tool, from), Stood::at(op, tool, to), document);
