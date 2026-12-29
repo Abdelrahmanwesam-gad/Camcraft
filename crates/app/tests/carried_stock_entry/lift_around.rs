@@ -48,12 +48,15 @@ fn held(second: bool) -> (World, History) {
 
 /// The loops beside a fixture block in the XY range `x`, `y` and the Z range `z`, lifted or (in a pattern folder) as the plan, with
 /// the posted text.
-fn clamped(second: bool, [x, y, z]: [[f64; 2]; 3], in_folder: bool) -> (Made, String) {
+fn clamped(second: bool, clearance: f64, [x, y, z]: [[f64; 2]; 3], in_folder: bool) -> (Made, String) {
     let (w, mut h) = held(second);
     let mesh = cube(Point3::new(x[0], y[0], z[0]), Point3::new(x[1], y[1], z[1]));
     h.execute(&w, ImportModel::from_mesh("clamp", mesh));
     h.execute(&w, TagFixture::new(&w, "clamp", second.then_some("Setup2")).expect("fixture"));
-    create(&w, &mut h, loops());
+    let mut p = loops();
+    let OpParams::Adaptive2D { clearance_z, .. } = &mut p else { unreachable!("an Adaptive") };
+    *clearance_z = Height::fixed(clearance);
+    create(&w, &mut h, p);
     if in_folder {
         folder(&w, &mut h, 2);
     }
@@ -76,7 +79,7 @@ fn a_clamp_beside_the_crossing_does_not_stop_the_lift() {
     let top = [10.0, CLEARANCE - 2.0];
     for (second, block) in [(false, [[-5.0, 5.0], [EDGE, 9.0], top]), (true, [[-9.0, -EDGE], [-5.0, 5.0], top])] {
         let what = format!("second setup {second}");
-        let ((m, text), (plan, _)) = (clamped(second, block, false), clamped(second, block, true));
+        let ((m, text), (plan, _)) = (clamped(second, CLEARANCE, block, false), clamped(second, CLEARANCE, block, true));
         assert_lifted(&m, &plan, &what);
         let ends = rapid_ends(&text);
         // Each rapid runs beside the clamp's near edge, so the ends bound its distance from it.
@@ -93,10 +96,29 @@ fn a_clamp_that_the_lifted_crossing_strikes_keeps_the_plan_and_its_refusal() {
     let z = [100.0, 104.0];
     for (second, block) in [(false, [[-2.0, 2.0], [21.0, 25.0], z]), (true, [[23.0, 27.0], [-2.0, 2.0], z])] {
         let what = format!("second setup {second}");
-        let ((m, _), (plan, _)) = (clamped(second, block, false), clamped(second, block, true));
+        let ((m, _), (plan, _)) = (clamped(second, CLEARANCE, block, false), clamped(second, CLEARANCE, block, true));
         assert_plan(&m, &plan, &what);
         let why = m.post.expect_err("held");
         assert!(why.contains("travels through stock") && !why.contains("strikes a fixture"), "{what}: the plan clears the clamp: {why}");
+    }
+}
+
+/// The same blocks under a clearance plane at Z 120, so no height law reads them. Each crossing passes over them; only the way up
+/// from a link end takes the holder through them. The check of the workholding alone keeps the plan here.
+#[test]
+fn a_clamp_that_only_the_way_up_strikes_keeps_the_plan() {
+    const HIGH: f64 = 120.0;
+    let z = [100.0, 104.0];
+    for (second, block) in [(false, [[-2.0, 2.0], [21.0, 25.0], z]), (true, [[23.0, 27.0], [-2.0, 2.0], z])] {
+        let what = format!("second setup {second}");
+        // Control: 10 mm further off, out of the holder's reach, the same program is lifted and posts.
+        let off = if second { [[33.0, 37.0], block[1], z] } else { [block[0], [31.0, 35.0], z] };
+        let (clear, _) = clamped(second, HIGH, off, false);
+        assert!(clear.lifted && clear.post.is_ok(), "{what}: {:?}", clear.post);
+        let ((m, _), (plan, _)) = (clamped(second, HIGH, block, false), clamped(second, HIGH, block, true));
+        assert_plan(&m, &plan, &what);
+        let why = m.post.expect_err("held");
+        assert!(why.contains("travels through stock") && !why.contains("fixture"), "{what}: the plan clears the clamp: {why}");
     }
 }
 
