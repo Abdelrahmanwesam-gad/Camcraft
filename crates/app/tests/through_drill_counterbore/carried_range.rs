@@ -38,12 +38,17 @@ fn the_new_block_keeps_the_carried_cell_judged_range() {
     add(&world, &mut h, "DrillBefore", blind_drill((10.0, -12.0), 5.0));
     start_second(&world, &mut h, [SIDE_ON, 0.0, 0.0], StockSource::FromPrevious);
     // The side-on turn maps the convicted cell (10, -12, 5) into Setup2.
-    // DrillAfter cuts that column 0.3 mm below the mapped point - a shallower
-    // gouge than the carried cell (about 8 mm against its 10 mm), so the
-    // carried cell is not replaced and keeps the judged range 0..1.
+    // DrillAfter cuts that column 2 mm below the mapped point - a shallower
+    // gouge than the carried cell (it does not take the cell over even at
+    // 4 mm), so the carried cell is not replaced and keeps the judged
+    // range 0..1. The 2 mm is not free: the convicted point stands 0.39 mm
+    // off the drill axis, and the side-on turn maps that offset into Z, so
+    // the mapped cell sits below the drill's mapped point - a 0.3 mm-deep
+    // drill stops above it, and the widening this pin refuses would then
+    // stay unobservable.
     let at = carry_point(&world, "Setup1", "Setup2", Point3::new(10.0, -12.0, 5.0)).expect("the mapped cell");
     let top = top_in(&world, "Setup2");
-    let mut after = blind_drill((at.x, at.y), at.z - 0.3);
+    let mut after = blind_drill((at.x, at.y), at.z - 2.0);
     if let OpParams::Drill { holes, top_z, clearance_z, .. } = &mut after {
         holes[0].entry_z = top;
         // Stood on its edge, the raw block's turned face stands at Z 37.5
