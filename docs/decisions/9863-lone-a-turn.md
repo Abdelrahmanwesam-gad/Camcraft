@@ -40,12 +40,25 @@ read about the line of the table too, so a clamp that stands still is judged
 on the real way. Before that, `fixture_lone_table::judged` reads the stated
 path.
 
+A clear clamp can be held. For a rotary kind the reading by the letters stays
+too, and over a pole it reads the clamp in the frame of the part, where it is
+in a different place. Review 6549164907 measured this on `1c3a39f733`, before
+the cut at the poles: 532 of 2852 clear moves were held, with a true gap of up
+to 52 mm, and 865 clear 3+2 jobs were refused by name. The cut at the poles
+does not take these holds away.
+
 **Considered and dropped.**
 
 - `B 0` at the pole in place of the stated B. It is correct for a turn into
   the pole. It is wrong for a turn out of it to the far side (A 160).
 - The flag `a_turn_short` for steel that rides the part. It only changes the
   side of the B seam. The letters still go through B at the pole.
+
+- The turn as an angle about X in `sweep_on` of `sim` (review 6549164907), in
+  place of the cut at the poles. It took the held clear moves to 57 of 2852 and
+  the 3+2 refusals to 0, with no missed strike. But it lets jobs post that are
+  refused now, and it did not have a gate, the heavy steps or a turn of exactly
+  180 degrees. It can come later as its own change.
 
 **Limits that stay.**
 
