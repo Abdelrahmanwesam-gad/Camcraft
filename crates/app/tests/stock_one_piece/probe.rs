@@ -5,6 +5,7 @@
 
 use camcraft_app::commands::{AddTool, EditOperationParams, SetSetupProbeWorkOffset, SetSetupWorkOffset};
 use camcraft_app::operation::OpParams;
+use camcraft_app::probing::ProbeDir;
 use camcraft_app::setup_stock::{self, StockSource};
 use camcraft_app::{model, posting, tools::catalog};
 
@@ -38,11 +39,17 @@ fn probe_on(d: &mut Doc, setup: usize, on: bool) {
     d.h.execute(&d.w, set);
 }
 
-fn tolerance(d: &mut Doc, to: f64) {
+fn edit(d: &mut Doc, change: impl Fn(&mut OpParams)) {
     let mut p = model::find_by_name(&d.w, "ProbeWCS1").and_then(|e| model::operation_of(&d.w, &e)).expect("the probe").params;
-    let OpParams::Probe { tolerance, .. } = &mut p else { panic!("a probe") };
-    *tolerance = to;
-    d.h.execute(&d.w, EditOperationParams::new(&d.w, "ProbeWCS1", p).expect("the tolerance"));
+    change(&mut p);
+    d.h.execute(&d.w, EditOperationParams::new(&d.w, "ProbeWCS1", p).expect("the probe"));
+}
+
+fn tolerance(d: &mut Doc, to: f64) {
+    edit(d, |p| {
+        let OpParams::Probe { tolerance, .. } = p else { panic!("a probe") };
+        *tolerance = to;
+    });
 }
 
 /// What the machine does with the cycle where the top of the part is at `top`: how far it moves the work
@@ -237,6 +244,16 @@ fn only_a_pick_with_another_height_is_held() {
     let mut d = job(19.0, true);
     d.suppress(1, true);
     assert!(holds(&d).is_empty() && d.program().is_ok());
+    // A touch in X moves the offset in X alone. The user types where it expects the wall.
+    let mut d = job(19.0, true);
+    edit(&mut d, |p| {
+        let OpParams::Probe { dir, .. } = p else { panic!("a probe") };
+        *dir = ProbeDir::XPos;
+    });
+    let made = d.generated();
+    let path = model::find_by_name(&made.w, "ProbeWCS1").and_then(|e| model::toolpath_of(&made.w, &e)).expect("a path");
+    assert!(!path.path.probes.is_empty(), "it touches");
+    assert!(holds(&d).is_empty());
     // Turned over it is a new block, and the probe expects its whole height.
     let mut d = job(19.0, false);
     d.part();
