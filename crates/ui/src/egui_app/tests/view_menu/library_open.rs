@@ -45,6 +45,19 @@ fn the_cut_recipes_row_leaves_an_open_save_dialog_as_it_is() {
     assert!(!painted(&h).iter().any(|(t, _)| t == APPLY_TITLE), "no Apply window took its place");
 }
 
+/// The other door of Apply Cut Recipe (`State::cut_recipe_apply`, the Browser menu) leaves an open
+/// Save dialog as it is too: the guard is in `open_apply`, not only in the row.
+#[test]
+fn the_apply_door_of_the_browser_leaves_an_open_save_dialog_as_it_is() {
+    let mut h = shell_with_library("door");
+    open_save(&h.ctx, "Contour1");
+    h.run_steps(3);
+    h.state_mut().state.cut_recipe_apply = true;
+    h.run_steps(4);
+    assert!(painted(&h).iter().any(|(t, _)| t == SAVE_TITLE), "the Save window is still open");
+    assert!(!painted(&h).iter().any(|(t, _)| t == APPLY_TITLE), "no Apply window took its place");
+}
+
 #[test]
 fn the_machines_and_posts_rows_keep_the_setup_of_an_open_window() {
     let mut h = shell_with_library("win");
