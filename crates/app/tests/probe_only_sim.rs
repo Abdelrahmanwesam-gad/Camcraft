@@ -30,6 +30,72 @@ use camcraft_app::stock_view::field_view_with;
 use camcraft_app::tools::{catalog, torch_tool};
 use camcraft_app::world::new_world;
 
+fn probe_params(target_z: f64) -> OpParams {
+    OpParams::Probe {
+        clearance_z: Height::of(HeightReference::TopOfModel, 25.0),
+        mode: ProbeMode::Face,
+        dir: ProbeDir::ZNeg,
+        dir_y: ProbeDir::YPos,
+        target: [0.0, 0.0, target_z],
+        radius: 10.0,
+        size: [0.0, 0.0],
+        approach: 5.0,
+        overtravel: 1.0,
+        backoff: 1.0,
+        fast_feed: 300.0,
+        slow_feed: 30.0,
+        depth: 3.0,
+        inset: 5.0,
+        set_wcs: Some(0),
+        tolerance: 0.5,
+    }
+}
+
+fn face_params(cut_z: f64) -> OpParams {
+    OpParams::Face {
+        floor_stock: 0.0,
+        holes: Default::default(),
+        tilt: None,
+        stepover: 3.0,
+        clearance_z: Height::fixed(30.0),
+        cut_z: Height::fixed(cut_z),
+        top_z: None,
+        stepdown: None,
+        feed: 1200.0,
+        plunge_feed: 300.0,
+        climb: true,
+        blend_turns: false,
+        blend_radius: None,
+        picks: Default::default(),
+    }
+}
+
+fn plasma_params() -> OpParams {
+    OpParams::PlasmaProfile(PlasmaOp {
+        clearance_z: Height::fixed(30.0),
+        top_z: Height::fixed(20.0),
+        bottom_z: Height::fixed(0.0),
+        kerf: None,
+        comp: PlasmaComp::Computer,
+        reversed: false,
+        lead_in: 4.0,
+        lead_out: 3.0,
+        small_hole_dia: 32.0,
+        small_hole_feed: 0.65,
+        overburn: 1.0,
+        feed: Some(2500.0),
+        pierce_height: None,
+        cut_height: None,
+        pierce_delay: None,
+        picks: Default::default(),
+        rules: Default::default(),
+        tabs: None,
+        leads: Default::default(),
+        chain_overrides: Vec::new(),
+        finish: Default::default(),
+    })
+}
+
 /// A 76 x 51 x 25 mm part (3 x 2 x 1 in), Z -25..0, and one top-face
 /// probe touch at its centre; `stock` the stock to give it, if any.
 fn probe_only(stock: Option<StockShape>) -> World {
@@ -42,26 +108,8 @@ fn probe_only(stock: Option<StockShape>) -> World {
     }
     let probe = catalog().into_iter().find(|(n, _)| *n == "PRB-0400").map(|(_, t)| t).expect("catalog probe");
     h.execute(&world, AddTool::new(&world, "PRB-0400", probe).expect("probe tool"));
-    let p = OpParams::Probe {
-        clearance_z: Height::of(HeightReference::TopOfModel, 25.0),
-        mode: ProbeMode::Face,
-        dir: ProbeDir::ZNeg,
-        dir_y: ProbeDir::YPos,
-        target: [0.0, 0.0, 0.0],
-        radius: 10.0,
-        size: [0.0, 0.0],
-        approach: 5.0,
-        overtravel: 1.0,
-        backoff: 1.0,
-        fast_feed: 300.0,
-        slow_feed: 30.0,
-        depth: 3.0,
-        inset: 5.0,
-        set_wcs: Some(0),
-        tolerance: 0.5,
-    };
     let src = SrcRef::Entity("part".into());
-    h.execute(&world, CreateOperation::new(&world, "Probe1", "PRB-0400", src, p).expect("probe op"));
+    h.execute(&world, CreateOperation::new(&world, "Probe1", "PRB-0400", src, probe_params(0.0)).expect("probe op"));
     h.execute(&world, GenerateOperation::new(&world, "Probe1").expect("generate"));
     world
 }
@@ -99,47 +147,13 @@ fn cut_then_turned_probe(cut_z: f64, suppress_probe: bool) -> World {
     h.execute(&world, AddTool::new(&world, "PRB-0400", probe).expect("add probe"));
 
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
-    let face = OpParams::Face {
-        floor_stock: 0.0,
-        holes: Default::default(),
-        tilt: None,
-        stepover: 3.0,
-        clearance_z: Height::fixed(30.0),
-        cut_z: Height::fixed(cut_z),
-        top_z: None,
-        stepdown: None,
-        feed: 1200.0,
-        plunge_feed: 300.0,
-        climb: true,
-        blend_turns: false,
-        blend_radius: None,
-        picks: Default::default(),
-    };
-    h.execute(&world, CreateOperation::new(&world, "Face1", "EM-0400-2FL", SrcRef::Stock, face).expect("face op"));
+    h.execute(&world, CreateOperation::new(&world, "Face1", "EM-0400-2FL", SrcRef::Stock, face_params(cut_z)).expect("face op"));
     h.execute(&world, GenerateOperation::new(&world, "Face1").expect("generate face"));
 
     h.execute(&world, CreateSetup::new(&world, None, Some("Setup1")).expect("Setup2"));
     h.execute(&world, AlignPartToSetup::preset(&world, "Setup2", AlignPreset::FlipX).expect("flip Setup2"));
     h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
-    let p = OpParams::Probe {
-        clearance_z: Height::of(HeightReference::TopOfModel, 25.0),
-        mode: ProbeMode::Face,
-        dir: ProbeDir::ZNeg,
-        dir_y: ProbeDir::YPos,
-        target: [0.0, 0.0, 20.0],
-        radius: 10.0,
-        size: [0.0, 0.0],
-        approach: 5.0,
-        overtravel: 1.0,
-        backoff: 1.0,
-        fast_feed: 300.0,
-        slow_feed: 30.0,
-        depth: 3.0,
-        inset: 5.0,
-        set_wcs: Some(0),
-        tolerance: 0.5,
-    };
-    h.execute(&world, CreateOperation::new(&world, "Probe1", "PRB-0400", SrcRef::Entity("part".into()), p).expect("probe op"));
+    h.execute(&world, CreateOperation::new(&world, "Probe1", "PRB-0400", SrcRef::Entity("part".into()), probe_params(20.0)).expect("probe op"));
     h.execute(&world, GenerateOperation::new(&world, "Probe1").expect("generate probe"));
     if suppress_probe {
         h.execute(&world, EditOperationParams::with_suppressed(&world, "Probe1", true).expect("suppress probe"));
@@ -203,47 +217,13 @@ fn turned_setup1_cuts_in_its_own_frame_when_turned_setup2_only_probes() {
 
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
     h.execute(&world, AlignPartToSetup::preset(&world, "Setup1", AlignPreset::TurnZ90).expect("turn Setup1"));
-    let face = OpParams::Face {
-        floor_stock: 0.0,
-        holes: Default::default(),
-        tilt: None,
-        stepover: 3.0,
-        clearance_z: Height::fixed(30.0),
-        cut_z: Height::fixed(20.0),
-        top_z: None,
-        stepdown: None,
-        feed: 1200.0,
-        plunge_feed: 300.0,
-        climb: true,
-        blend_turns: false,
-        blend_radius: None,
-        picks: Default::default(),
-    };
-    h.execute(&world, CreateOperation::new(&world, "Face1", "EM-0400-2FL", SrcRef::Stock, face).expect("face op"));
+    h.execute(&world, CreateOperation::new(&world, "Face1", "EM-0400-2FL", SrcRef::Stock, face_params(20.0)).expect("face op"));
     h.execute(&world, GenerateOperation::new(&world, "Face1").expect("generate face"));
 
     h.execute(&world, CreateSetup::new(&world, None, Some("Setup1")).expect("Setup2"));
     h.execute(&world, AlignPartToSetup::preset(&world, "Setup2", AlignPreset::FlipX).expect("flip Setup2"));
     h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
-    let p = OpParams::Probe {
-        clearance_z: Height::of(HeightReference::TopOfModel, 25.0),
-        mode: ProbeMode::Face,
-        dir: ProbeDir::ZNeg,
-        dir_y: ProbeDir::YPos,
-        target: [0.0, 0.0, 20.0],
-        radius: 10.0,
-        size: [0.0, 0.0],
-        approach: 5.0,
-        overtravel: 1.0,
-        backoff: 1.0,
-        fast_feed: 300.0,
-        slow_feed: 30.0,
-        depth: 3.0,
-        inset: 5.0,
-        set_wcs: Some(0),
-        tolerance: 0.5,
-    };
-    h.execute(&world, CreateOperation::new(&world, "Probe1", "PRB-0400", SrcRef::Entity("part".into()), p).expect("probe op"));
+    h.execute(&world, CreateOperation::new(&world, "Probe1", "PRB-0400", SrcRef::Entity("part".into()), probe_params(20.0)).expect("probe op"));
     h.execute(&world, GenerateOperation::new(&world, "Probe1").expect("generate probe"));
 
     let clause = posting::sim_clause(&world);
@@ -271,23 +251,7 @@ fn setup1_cuts_and_turned_setup2_plasma_torch_keeps_not_judged() {
     h.execute(&world, AddTool::new(&world, "PT-KERF-150", torch_tool(1.5)).expect("add torch"));
 
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
-    let face = OpParams::Face {
-        floor_stock: 0.0,
-        holes: Default::default(),
-        tilt: None,
-        stepover: 3.0,
-        clearance_z: Height::fixed(30.0),
-        cut_z: Height::fixed(20.0),
-        top_z: None,
-        stepdown: None,
-        feed: 1200.0,
-        plunge_feed: 300.0,
-        climb: true,
-        blend_turns: false,
-        blend_radius: None,
-        picks: Default::default(),
-    };
-    h.execute(&world, CreateOperation::new(&world, "Face1", "EM-0400-2FL", SrcRef::Stock, face).expect("face op"));
+    h.execute(&world, CreateOperation::new(&world, "Face1", "EM-0400-2FL", SrcRef::Stock, face_params(20.0)).expect("face op"));
     h.execute(&world, GenerateOperation::new(&world, "Face1").expect("generate face"));
 
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup2"));
@@ -296,30 +260,7 @@ fn setup1_cuts_and_turned_setup2_plasma_torch_keeps_not_judged() {
     h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::Own).expect("setup2 own stock"));
     h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 24.0 }, at).expect("setup2 stock"));
-    let plasma = OpParams::PlasmaProfile(PlasmaOp {
-        clearance_z: Height::fixed(30.0),
-        top_z: Height::fixed(20.0),
-        bottom_z: Height::fixed(0.0),
-        kerf: None,
-        comp: PlasmaComp::Computer,
-        reversed: false,
-        lead_in: 4.0,
-        lead_out: 3.0,
-        small_hole_dia: 32.0,
-        small_hole_feed: 0.65,
-        overburn: 1.0,
-        feed: Some(2500.0),
-        pierce_height: None,
-        cut_height: None,
-        pierce_delay: None,
-        picks: Default::default(),
-        rules: Default::default(),
-        tabs: None,
-        leads: Default::default(),
-        chain_overrides: Vec::new(),
-        finish: Default::default(),
-    });
-    h.execute(&world, CreateOperation::new(&world, "Plasma1", "PT-KERF-150", SrcRef::Entity("part".into()), plasma).expect("plasma op"));
+    h.execute(&world, CreateOperation::new(&world, "Plasma1", "PT-KERF-150", SrcRef::Entity("part".into()), plasma_params()).expect("plasma op"));
     h.execute(&world, GenerateOperation::new(&world, "Plasma1").expect("generate plasma"));
 
     let clause = posting::sim_clause(&world);
@@ -345,25 +286,7 @@ fn two_turned_probe_only_setups_keep_not_judged_refusal() {
     h.execute(&world, AddTool::new(&world, "PRB-0400", probe).expect("add probe"));
 
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
-    let p = OpParams::Probe {
-        clearance_z: Height::of(HeightReference::TopOfModel, 25.0),
-        mode: ProbeMode::Face,
-        dir: ProbeDir::ZNeg,
-        dir_y: ProbeDir::YPos,
-        target: [0.0, 0.0, 20.0],
-        radius: 10.0,
-        size: [0.0, 0.0],
-        approach: 5.0,
-        overtravel: 1.0,
-        backoff: 1.0,
-        fast_feed: 300.0,
-        slow_feed: 30.0,
-        depth: 3.0,
-        inset: 5.0,
-        set_wcs: Some(0),
-        tolerance: 0.5,
-    };
-    h.execute(&world, CreateOperation::new(&world, "Probe1", "PRB-0400", SrcRef::Entity("part".into()), p.clone()).expect("probe1"));
+    h.execute(&world, CreateOperation::new(&world, "Probe1", "PRB-0400", SrcRef::Entity("part".into()), probe_params(20.0)).expect("probe1"));
     h.execute(&world, GenerateOperation::new(&world, "Probe1").expect("generate probe1"));
 
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup2"));
@@ -371,7 +294,7 @@ fn two_turned_probe_only_setups_keep_not_judged_refusal() {
     h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::Own).expect("setup2 own stock"));
     h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 24.0 }, at).expect("setup2 stock"));
-    h.execute(&world, CreateOperation::new(&world, "Probe2", "PRB-0400", SrcRef::Entity("part".into()), p).expect("probe2"));
+    h.execute(&world, CreateOperation::new(&world, "Probe2", "PRB-0400", SrcRef::Entity("part".into()), probe_params(20.0)).expect("probe2"));
     h.execute(&world, GenerateOperation::new(&world, "Probe2").expect("generate probe2"));
 
     let clause = posting::sim_clause(&world);
@@ -382,6 +305,44 @@ fn two_turned_probe_only_setups_keep_not_judged_refusal() {
     assert!(view.target_note.as_deref().is_some_and(|s| s.contains("spans setups")), "{:?}", view.target_note);
     let play_err = match PlaySeed::gather(&world, true, COARSE_TEXELS) {
         Ok(_) => panic!("probe-only turned setups must still refuse judged PlaySeed"),
+        Err(e) => e,
+    };
+    assert!(play_err.contains("spans setups"), "{play_err}");
+}
+
+#[test]
+fn probe_setup1_and_turned_setup2_plasma_torch_keep_not_judged_refusal() {
+    // No Cut::Counted op exists (`plan_ops` is empty): Setup1 probes, Setup2
+    // flips on a plasma table with `Cut::NotCounted`. `part_facets` must fall
+    // back to all active setups so field view and judged PlaySeed keep their
+    // "spans setups" refusal as on main.
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 20.0))));
+    let at = Location { pos: Point3::new(0.0, 0.0, -2.0), rot: IDENTITY_Q };
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 24.0 }, at).expect("stock"));
+    let probe = catalog().into_iter().find(|(n, _)| *n == "PRB-0400").map(|(_, t)| t).expect("probe tool");
+    h.execute(&world, AddTool::new(&world, "PRB-0400", probe).expect("add probe"));
+    h.execute(&world, AddTool::new(&world, "PT-KERF-150", torch_tool(1.5)).expect("add torch"));
+
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
+    h.execute(&world, CreateOperation::new(&world, "Probe1", "PRB-0400", SrcRef::Entity("part".into()), probe_params(20.0)).expect("probe1"));
+    h.execute(&world, GenerateOperation::new(&world, "Probe1").expect("generate probe1"));
+
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup2"));
+    h.execute(&world, SetSetupMachine::builtin(&world, "Setup2", "Tormach 1300PL").expect("1300PL"));
+    h.execute(&world, AlignPartToSetup::preset(&world, "Setup2", AlignPreset::FlipX).expect("flip Setup2"));
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::Own).expect("setup2 own stock"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 24.0 }, at).expect("setup2 stock"));
+    h.execute(&world, CreateOperation::new(&world, "Plasma1", "PT-KERF-150", SrcRef::Entity("part".into()), plasma_params()).expect("plasma op"));
+    h.execute(&world, GenerateOperation::new(&world, "Plasma1").expect("generate plasma"));
+
+    let view = field_view_with(&world, COARSE_TEXELS).expect("field_view returns view with target_note");
+    assert!(view.target.is_none(), "empty-plan probe + turned torch must refuse field view target");
+    assert!(view.target_note.as_deref().is_some_and(|s| s.contains("spans setups")), "{:?}", view.target_note);
+    let play_err = match PlaySeed::gather(&world, true, COARSE_TEXELS) {
+        Ok(_) => panic!("empty-plan probe + turned torch must refuse judged PlaySeed"),
         Err(e) => e,
     };
     assert!(play_err.contains("spans setups"), "{play_err}");

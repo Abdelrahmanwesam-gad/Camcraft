@@ -256,16 +256,17 @@ pub const ELECTRODE_FIELD_REFUSAL: &str = "the stock view has no sinker electrod
 /// reads the part in the frame the program ends in instead.
 ///
 /// #9085: ignore setups that hold only non-cutting operations (`Cut::Nothing`,
-/// such as a touch probe) when the program contains operations that cut
-/// (`Cut::Counted` or `Cut::NotCounted`, such as a plasma torch), so a
-/// probe-only setup never suppresses judging of cutting setups while
-/// unsimulated cuts in a turned setup keep their "not judged" notice on
-/// the setup sheet, Checks card and field view; when the program cuts
-/// nothing at all, count every active operation's setup as before.
+/// such as a touch probe) when the program contains simulated cutting operations
+/// (`Cut::Counted`), so a probe-only setup never suppresses judging of cutting
+/// setups while unsimulated cuts (`Cut::NotCounted`, such as a plasma torch) in
+/// a turned setup keep their "not judged" notice on the setup sheet, Checks
+/// card and field view; when no `Cut::Counted` operation exists (`plan_ops` is
+/// empty), count every active operation's setup as `main` and `step_setups` do.
 pub(crate) fn part_facets(world: &flecs_ecs::prelude::World) -> Result<Vec<Triangle>, String> {
     if !crate::setup_align::any_aligned(world) {
         return Ok(part_facets_as_modelled(world));
     }
+    let mut has_counted = false;
     let mut cutting_setups: Vec<Option<String>> = Vec::new();
     let mut all_setups: Vec<Option<String>> = Vec::new();
     for (_, e) in crate::setup::operation_order(world) {
@@ -277,11 +278,15 @@ pub(crate) fn part_facets(world: &flecs_ecs::prelude::World) -> Result<Vec<Trian
         if !all_setups.contains(&eff) {
             all_setups.push(eff.clone());
         }
-        if cut_of(world, &op) != Cut::Nothing && !cutting_setups.contains(&eff) {
+        let cut = cut_of(world, &op);
+        if cut == Cut::Counted {
+            has_counted = true;
+        }
+        if cut != Cut::Nothing && !cutting_setups.contains(&eff) {
             cutting_setups.push(eff);
         }
     }
-    let setups = if cutting_setups.is_empty() { all_setups } else { cutting_setups };
+    let setups = if has_counted { cutting_setups } else { all_setups };
     match setups.as_slice() {
         [] => Ok(crate::setup_align::parts_facets_in(world, crate::setup::active(world).as_deref())),
         [one] => Ok(crate::setup_align::parts_facets_in(world, one.as_deref())),

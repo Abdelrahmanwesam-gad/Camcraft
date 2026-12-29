@@ -4,9 +4,11 @@
 `crates/app/src/stock_sim.rs::part_facets` now collects two setup lists across
 unsuppressed operations: the setups of cutting operations (`cut_of != Cut::Nothing`,
 covering both `Cut::Counted` and `Cut::NotCounted`) and the setups of all
-unsuppressed operations. When at least one cutting operation exists, `part_facets`
-inspects only the cutting setups; when no cutting operation exists (for example, a
-probe-only program), it falls back to all unsuppressed operation setups.
+unsuppressed operations, plus whether any unsuppressed operation is `Cut::Counted`.
+When at least one `Cut::Counted` operation exists (matching `plan_ops` being
+non-empty), `part_facets` inspects only `cutting_setups`; when no `Cut::Counted`
+operation exists (for example, probe-only or probe plus turned plasma torch), it
+falls back to all unsuppressed operation setups.
 
 ### Why
 When `Setup1` cuts and a differently aligned `Setup2` contains only a touch probe
@@ -16,9 +18,12 @@ and `simulate_program` delegates to `part_facets`. Previously, `part_facets` cou
 cuts against the part—turning a potential `Setup1` gouge into a non-blocking
 `"did not judge"` post note. The same refusal also affected `stock_play::PlaySeed::gather`
 (`judged = true`) and `stock_view::display_target` (making the field view unjudged).
-Keeping `Cut::NotCounted` (such as a plasma torch, wire, or waterjet) in the cutting
-setup list ensures no `"not judged"` line is lost against `main` on the setup sheet,
-Checks card, or field view when a turned setup holds an unsimulated cut.
+Keeping `Cut::NotCounted` (such as a plasma torch, wire, or waterjet) in
+`cutting_setups` ensures no `"not judged"` line is lost against `main` on the setup
+sheet, Checks card, or field view when a turned setup holds an unsimulated cut,
+and gating `cutting_setups` on `Cut::Counted` preserves the same `"spans setups"`
+refusal in `field_view` and judged `PlaySeed` when an empty-plan program combines
+a probe with a turned unsimulated cut.
 
 ### What was considered and dropped
 - Changing `simulate_program` alone (calling `parts_facets_in(world, walked.frame.as_deref())`
