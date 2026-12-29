@@ -16,7 +16,7 @@ const TOOL: ToolGeom =
 fn cuts_of(moves: Vec<Move>, cutter: Option<Cutter>, gouge_tol: f64) -> LeaningCuts {
     let path = Toolpath::new(moves);
     let cx = VerifyContext { tool: &TOOL, cutter, mode: Mode::Boundary, stock_top_z: 30.0, gouge_tol, z_tol: 1e-3, ..Default::default() };
-    LeaningCuts::new(&path, &midpose::poses(&path), &cx)
+    LeaningCuts::new(&path, &midpose::poses(&path), &cx, 0.0)
 }
 
 fn b(deg: f64) -> [f64; 3] {
@@ -30,7 +30,7 @@ fn feed(from: (f64, f64, f64), to: (f64, f64, f64), axis: [f64; 3]) -> Move {
 
 /// Whether the cuts before the end of the path clear the point `(x, y, z)`.
 fn clears(cuts: &LeaningCuts, (x, y, z): (f64, f64, f64)) -> bool {
-    cuts.covers_bands(Point2::new(x, y), usize::MAX, [(z, z + 1e-6)].into_iter(), (z, z + 1e-6), 0.0, 0.0, 100.0)
+    cuts.covers_bands(Point2::new(x, y), usize::MAX, [(z, z + 1e-6)].into_iter(), None, 0.0, 0.0, 100.0)
 }
 
 /// A quarter arc about the origin at `radius`, held at B `lean`.
@@ -182,7 +182,7 @@ fn a_covered_point_reads_few_of_the_cuts_over_it() {
             // The band of a tool that stands at 45 degrees in the swath.
             let Some((lo, hi)) = line_span(&b(45.0), 6.0, 2.0, 8.0, q.x + 4.0, 0.0) else { continue };
             READS.with(|r| r.set(0));
-            assert!(cuts.covers_bands(q, usize::MAX, [(10.0 + lo, 10.0 + hi)].into_iter(), (0.0, 0.0), 0.0, 1e-3, 100.0), "{q:?} is in the swath");
+            assert!(cuts.covers_bands(q, usize::MAX, [(10.0 + lo, 10.0 + hi)].into_iter(), None, 0.0, 1e-3, 100.0), "{q:?} is in the swath");
             most = most.max(READS.with(std::cell::Cell::get));
             points += 1;
         }

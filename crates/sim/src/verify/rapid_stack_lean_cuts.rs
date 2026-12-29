@@ -68,7 +68,8 @@ struct CutShape {
     r: f64,
     s0: f64,
     s1: f64,
-    ball_r: Option<f64>,
+    /// The place of the ball's centre up the axis, and its radius.
+    ball: Option<(f64, f64)>,
 }
 
 impl CutShape {
@@ -99,7 +100,14 @@ impl CutShape {
         if s1 <= tip_h && !is_ball {
             return None;
         }
-        Some(Self { r, s0: tip_h, s1, ball_r: is_ball.then_some(r) })
+        Some(Self { r, s0: tip_h, s1, ball: is_ball.then_some((r, r)) })
+    }
+
+    /// This cutter without all that is `round` mm or less from its skin. Under the
+    /// flutes of a ball there is no skin, so their low end stays.
+    fn less(self, round: f64) -> Self {
+        let s0 = if self.ball.is_some() { self.s0 } else { self.s0 + round };
+        Self { r: self.r - round, s0, s1: self.s1 - round, ball: self.ball.map(|(up, r)| (up, r - round)) }
     }
 }
 
@@ -123,10 +131,7 @@ struct Piece {
 impl Piece {
     fn new(at: usize, p0: Point3, p1: Point3, a: [f64; 3], shape: CutShape, shrink_r: f64, shrink_s: f64) -> Option<Self> {
         let (r, s0, s1) = (shape.r - shrink_r, shape.s0 + shrink_s, shape.s1 - shrink_s);
-        let ball = shape.ball_r.and_then(|br| {
-            let eff = br - shrink_r;
-            (eff > 0.0).then_some((br, eff))
-        });
+        let ball = shape.ball.map(|(up, r)| (up, r - shrink_r)).filter(|b| b.1 > 0.0);
         let cyl_ok = r > 0.0 && s1 > s0;
         if !cyl_ok && ball.is_none() {
             return None;
@@ -199,8 +204,10 @@ impl Piece {
     }
 }
 
-/// The pieces that the leaning cut `m`, move `at`, clears.
-fn pieces_of(at: usize, m: &Move, (p0, p1): (Pose, Pose), shape: CutShape, gouge_tol: f64, out: &mut Vec<Piece>) {
+/// The pieces that the leaning cut `m`, move `at`, clears together with the `round` mm
+/// about them.
+fn pieces_of(at: usize, m: &Move, (p0, p1): (Pose, Pose), whole: CutShape, round: f64, gouge_tol: f64, out: &mut Vec<Piece>) {
+    let shape = whole.less(round);
     let (Some(a0), Some(a1)) = (unit(p0), unit(p1)) else { return };
     let held = midpose::change(p0, p1).is_none();
     if m.arc.is_none() && held {
@@ -224,7 +231,7 @@ fn pieces_of(at: usize, m: &Move, (p0, p1): (Pose, Pose), shape: CutShape, gouge
         (Some(_), true) => tol,
         (Some(_), false) => 2.0 * tol,
     };
-    let ivs = midpose::even_intervals(m, a0, a1, shape.s1, tol);
+    let ivs = midpose::even_intervals(m, a0, a1, whole.s1, tol);
     let last = ivs.len().saturating_sub(1);
     for (k, iv) in ivs.iter().enumerate() {
         if !held && k < last {
@@ -233,8 +240,8 @@ fn pieces_of(at: usize, m: &Move, (p0, p1): (Pose, Pose), shape: CutShape, gouge
         // `swing` bounds each pose of the interval, not its ends alone. A place `s` up
         // the axis goes sideways by `s` swing or less, and along the axis by a radius
         // times swing and a term of the second order. No number gives no piece.
-        let shrink_r = off + shape.s1 * iv.swing;
-        let shrink_s = off + (shape.r + shape.s0 * iv.swing) * iv.swing;
+        let shrink_r = off + whole.s1 * iv.swing;
+        let shrink_s = off + (whole.r + whole.s0 * iv.swing) * iv.swing;
         out.extend(Piece::new(at, iv.p0, iv.p1, iv.am, shape, shrink_r, shrink_s));
     }
 }
@@ -259,14 +266,21 @@ impl LeaningCuts {
         self.pieces.is_empty()
     }
 
-    pub(super) fn new(path: &Toolpath, poses: &[(Pose, Pose)], cx: &VerifyContext<'_>) -> Self {
+    /// The first move whose cut clears metal.
+    pub(super) fn first(&self) -> Option<usize> {
+        self.pieces.first().map(|p| p.at)
+    }
+
+    /// The leaning cuts of `path`. Each clears a place only together with the `round` mm
+    /// about it: 0 is the cut itself.
+    pub(super) fn new(path: &Toolpath, poses: &[(Pose, Pose)], cx: &VerifyContext<'_>, round: f64) -> Self {
         let Some(shape) = CutShape::from_context(cx) else {
             return Self::empty();
         };
         let mut pieces = Vec::new();
         for (at, (m, &(p0, p1))) in path.moves.iter().zip(poses).enumerate() {
             if m.kind != MoveKind::Rapid && !(pose_is_upright(p0) && pose_is_upright(p1)) && m.is_finite() {
-                pieces_of(at, m, (p0, p1), shape, cx.gouge_tol, &mut pieces);
+                pieces_of(at, m, (p0, p1), shape, round, cx.gouge_tol, &mut pieces);
             }
         }
         if pieces.is_empty() {
@@ -302,20 +316,20 @@ impl LeaningCuts {
     }
 
     /// Returns `true` when earlier leaning cuts sweep clean every placed band
-    /// segment below `standing_top` at `q`.
+    /// segment below `standing_top` at `q`. Without a span the `fallback` is read.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn covers_bands(
         &self,
         q: Point2,
         at: usize,
         spans: impl Iterator<Item = (f64, f64)>,
-        fallback: (f64, f64),
+        fallback: Option<(f64, f64)>,
         excess: f64,
         z_tol: f64,
         standing_top: f64,
     ) -> bool {
         let mut spans = spans.peekable();
-        let fallback = spans.peek().is_none().then_some(fallback);
+        let fallback = fallback.filter(|_| spans.peek().is_none());
         let mut open = Vec::new();
         for (lo, hi) in spans.chain(fallback) {
             let (lo, hi) = (lo - excess + z_tol, (hi + excess).min(standing_top));

@@ -40,22 +40,23 @@ fn go(kind: MoveKind, from: (f64, f64, f64), to: (f64, f64, f64), axis: [f64; 3]
     Move { rotary: None, kind, from: p(from), to: p(to), feed: None, arc: None, axis: Some(axis) }
 }
 
+fn context<'a>(outline: &'a Region, tool: &'a ToolGeom, ball: bool) -> VerifyContext<'a> {
+    let cutter = Some(Cutter { corner_r: if ball { tool.radius } else { 0.0 }, ..Cutter::flat(tool) });
+    VerifyContext { stock: Some(outline), region: outline, tool, cutter, mode: Mode::Boundary, stock_top_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() }
+}
+
 fn verify_one(moves: Vec<Move>, tool: &ToolGeom, ball: bool) -> Vec<Warning> {
+    verify_ahead(moves, tool, ball, None)
+}
+
+/// [`verify_one`] after a program ahead that cut nothing, on a grid of `cell` mm.
+fn verify_ahead(moves: Vec<Move>, tool: &ToolGeom, ball: bool, cell: Option<f64>) -> Vec<Warning> {
     let path = Toolpath::new(moves);
     let (solid, outline) = block_30();
-    let cutter = Some(Cutter { corner_r: if ball { tool.radius } else { 0.0 }, ..Cutter::flat(tool) });
-    let cx = VerifyContext {
-        stock: Some(&outline),
-        region: &outline,
-        tool,
-        cutter,
-        mode: Mode::Boundary,
-        stock_top_z: 30.0,
-        gouge_tol: 0.01,
-        z_tol: 1e-3,
-        ..Default::default()
-    };
-    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
+    let cx = context(&outline, tool, ball);
+    let grid = cell.map(|cell| Dexel::block(-30.0, -30.0, 30.0, 30.0, 30.0, cell).expect("block"));
+    let prior = grid.as_ref().map(Columns::of_grid);
+    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: prior.as_ref() };
     let mut w = Vec::new();
     leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
     w
@@ -91,10 +92,13 @@ fn a_leaning_rapid_inside_air_swept_by_leaning_cuts_is_clear() {
 fn a_ball_nose_leaning_cut_and_turning_cut_model_exact_flute_volume() {
     let t = tool_with(20.0, 2.0, 8.0, 4.0);
     // Overlapping turning cuts clear the swath around Z - X = 15, leaving Z = 25..30 standing.
+    // The first and the last are there for the half cell of the lattice round the holder.
     let cuts = vec![
+        go(MoveKind::Feed, (-8.0, -10.0, 10.0), (-8.0, 10.0, 10.0), lean_x(45.0)),
         go(MoveKind::Feed, (-7.0, -10.0, 10.0), (-7.0, 10.0, 10.0), lean_x(45.0)),
         go(MoveKind::Feed, (-5.0, -10.0, 10.0), (-5.0, 10.0, 10.0), [0.705, -0.05, 0.707]),
         go(MoveKind::Feed, (-3.0, -10.0, 10.0), (-3.0, 10.0, 10.0), [0.705, 0.05, 0.707]),
+        go(MoveKind::Feed, (-2.0, -10.0, 10.0), (-2.0, 10.0, 10.0), [0.705, 0.05, 0.707]),
     ];
     let rapid_in_kerf = go(MoveKind::Rapid, (-14.0, -2.0, 1.0), (-14.0, 2.0, 1.0), lean_x(45.0));
     let rapid_above_kerf = go(MoveKind::Rapid, (-14.0, 0.0, 10.0), (-14.0, 0.0, 10.0), lean_x(45.0));
@@ -103,7 +107,7 @@ fn a_ball_nose_leaning_cut_and_turning_cut_model_exact_flute_volume() {
     assert_eq!(verify_one(clear, &t, true), vec![]);
     let mut hit = cuts;
     hit.push(rapid_above_kerf);
-    assert_eq!(verify_one(hit, &t, true), vec![Warning::ShankHit { at: 3, part: false, point: None, short_mm: 0.0 }]);
+    assert_eq!(verify_one(hit, &t, true), vec![Warning::ShankHit { at: 5, part: false, point: None, short_mm: 0.0 }]);
 }
 
 /// A cut clears a rapid after it, and no rapid before it.
@@ -146,8 +150,16 @@ fn a_clear_rapid_reads_each_corner_of_its_lattice_one_time() {
     let t = tool_with(20.0, 2.0, 8.0, 4.0);
     let mut seq = [-7.0, -5.0, -3.0].map(|x| go(MoveKind::Feed, (x, -20.0, 10.0), (x, 20.0, 10.0), lean_x(45.0))).to_vec();
     seq.push(go(MoveKind::Rapid, (-14.0, -5.0, 1.0), (-14.0, 5.0, 1.0), lean_x(45.0)));
+    let path = Toolpath::new(seq);
+    let (solid, outline) = block_30();
+    let cx = context(&outline, &t, false);
+    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
+    let poses = midpose::poses(&path);
+    let upright = upright_only_path(&path, &poses, cx.mode).expect("leaning cuts");
+    let (rest, cuts) = (Rest::new(&upright, &cx, cx.gouge_tol, &[]), LeaningCuts::new(&path, &poses, &cx, 0.0));
+    let Reading::Low(placed) = read(&path.moves[3], poses[3], &bands(&cx), &cx) else { panic!("the rapid is under the top") };
     READS.with(|r| r.set(0));
-    assert_eq!(verify_one(seq, &t, false), vec![]);
+    assert!(!meets(&rest, &cuts, &stock, 3, &placed));
     let reads = READS.with(std::cell::Cell::get);
     assert!(reads > 0 && reads <= 20_000, "{reads} readings");
 }
@@ -242,3 +254,6 @@ fn the_low_rim_past_the_upright_cuts_under_a_ledge_is_named() {
 fn the_side_of_a_holder_in_raw_stock_under_a_flange_is_named() {
     assert_eq!(under_a_flange(30.0, (-32.0, 2.0), (12.0, 25.0)), vec![Warning::ShankHit { at: 0, part: false, point: None, short_mm: 0.0 }]);
 }
+
+#[path = "rapid_stack_lean_sure_tests.rs"]
+mod sure_tests;

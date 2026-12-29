@@ -34,7 +34,10 @@
 //! the points of the lattice. An upright cut of this path is a vertical disc of
 //! the cutter's radius about its tip, as law (c) reads it. A cut that leaned
 //! clears the place of its flutes alone ([`super::rapid_stack_lean_cuts`],
-//! #9769), and never more than that. The flutes are not read: they are the cutter, law (d)'s. Raw stock under
+//! #9769), and never more than that. A thin wall that they left can pass between the
+//! points too. So they take a finding away only where the half cell round each
+//! point is cut as well; else a rapid that the upright disc of each cut names stays
+//! named ([`sure`]). The flutes are not read: they are the cutter, law (d)'s. Raw stock under
 //! an overhang of the part is read as air also where nothing cut it: a column
 //! can not tell the two apart. Law (d) has the same limit.
 
@@ -56,7 +59,9 @@ use crate::geometry::Point3;
 
 #[path = "rapid_stack_lattice.rs"]
 mod lattice;
-use lattice::{cell_tops, Lattice, Points};
+use lattice::{cell_of, Lattice, Points, Tops};
+#[path = "rapid_stack_lean_sure.rs"]
+mod sure;
 
 /// The most travel at the stack's far end between two poses, mm:
 /// [`midpose`]'s own interval. A wider one is a walk at its count cap.
@@ -282,15 +287,21 @@ pub fn leaning_stack_hits(
     let (bands, poses) = (bands(cx), midpose::poses(path));
     let upright_path = upright_only_path(path, &poses, cx.mode);
     let rest = Rest::new(upright_path.as_ref().unwrap_or(path), cx, cx.gouge_tol, bodies);
-    let lean_cuts = if upright_path.is_some() { LeaningCuts::new(path, &poses, cx) } else { LeaningCuts::empty() };
+    let lean_cuts = if upright_path.is_some() { LeaningCuts::new(path, &poses, cx, 0.0) } else { LeaningCuts::empty() };
     // An open shell bounds nothing: the raw stock then stands to its cap.
     let stock = &StandingStock { solid: stock.solid.filter(|s| stock.prior.is_none() && closed_shell(s)), ..*stock };
+    // What the law names with each cut as an upright disc stays named, but where the
+    // leaning cuts are sure to have the metal.
+    let before = sure::Upright::new(path, &poses, cx, bodies, &bands, stock);
+    let cut_by = |i: usize| lean_cuts.first().is_some_and(|k| k < i);
     for i in open {
         let (Some(m), Some(&pose)) = (path.moves.get(i), poses.get(i)) else { continue };
         let hit = match read(m, pose, &bands, cx) {
             Reading::Clear => false,
             Reading::Unread => true,
-            Reading::Low(placed) => meets(&rest, &lean_cuts, stock, i, &placed),
+            Reading::Low(placed) => {
+                meets(&rest, &lean_cuts, stock, i, &placed) || cut_by(i) && before.names(stock, i, &placed) && !before.sure(&rest, stock, i)
+            }
         };
         if hit {
             warns.push(Warning::ShankHit { at: i, part: false, point: None, short_mm: 0.0 });
@@ -301,7 +312,8 @@ pub fn leaning_stack_hits(
 /// Whether one of the `placed` bands meets stock that stands before move `at`.
 fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<'_>, at: usize, placed: &[Placed]) -> bool {
     let cx = rest.cx();
-    let l = match Lattice::under(placed, stock) {
+    let narrowest = placed.iter().map(|p| p.band.1).fold(f64::INFINITY, f64::min);
+    let l = match Lattice::under(placed.iter(), stock, cell_of(stock, narrowest)) {
         Err(()) => return true,
         Ok(None) => return false, // beside the grid of the program ahead
         Ok(Some(l)) => l,
@@ -311,7 +323,7 @@ fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<'_>, at: us
         corners.lay(p, cx.model.is_some());
         centres.lay(p, cx.model.is_some());
     }
-    let raw = stock.solid.map(|s| cell_tops(s, &l));
+    let tops = Tops::new(stock, &l, cx.stock_top_z);
     let excess = cx.model_excess.max(0.0);
     // An outline from slices can end inside the metal: the facets are read there, as law (d) does (#9360).
     let sliced = stock.facets.filter(|_| stock.prior.is_none()).and_then(|f| SlicedStock::of(&VerifyContext { stock_facets: Some(f), ..cx.clone() }));
@@ -347,12 +359,7 @@ fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<'_>, at: us
         let spans = placed
             .iter()
             .filter_map(|p| tilt_band::line_span(&p.a, p.band.0, p.band.1, p.band.2, q.x - p.tip.x, q.y - p.tip.y).map(|(lo, hi)| (p.tip.z + lo, p.tip.z + hi)));
-        !lean_cuts.covers_bands(q, at, spans, (low, high), excess, cx.z_tol, standing_top)
-    };
-    let top_of = |ix: usize, iy: usize| match (stock.prior, &raw) {
-        (Some(p), _) => p.top_at(l.ix + ix, l.iy + iy),
-        (None, Some(tops)) => tops.get(iy * l.nx + ix).copied().unwrap_or(f64::NAN),
-        (None, None) => cx.stock_top_z,
+        !lean_cuts.covers_bands(q, at, spans, Some((low, high)), excess, cx.z_tol, standing_top)
     };
     // The lowest point of each band, exactly.
     let rim = placed.iter().filter_map(|p| p.lowest().map(|low| (p, low))).any(|(p, low)| {
@@ -362,25 +369,18 @@ fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<'_>, at: us
         }
         let span = tilt_band::line_span(&p.a, p.band.0, p.band.1, p.band.2, low.x - p.tip.x, low.y - p.tip.y)
             .map_or((low.z, low.z), |(u_lo, u_hi)| (low.z.min(p.tip.z + u_lo), (p.tip.z + u_hi).max(low.z)));
-        let cell = (ix as usize, iy as usize);
-        // The line touches the band at its corner, so `span` has almost no height. The
+        // The line through this corner leaves the band long before the band's top. The
         // overhang is read over the whole band.
         let col = tilt_band::lean(&p.a, p.band.0, p.band.1, p.band.2);
-        struck(Point2::new(low.x, low.y), span, p.tip.z + col.hi + col.dip, top_of(cell.0, cell.1))
+        struck(Point2::new(low.x, low.y), span, p.tip.z + col.hi + col.dip, tops.cell(ix as usize, iy as usize))
     });
-    // Each centre under its own cell, and each corner one time under the highest of the
-    // cells round it: a higher top is never less stock. No number is stock to the cap.
-    let cell = |ix: usize, iy: usize| if ix < l.nx && iy < l.ny { top_of(ix, iy) } else { f64::NEG_INFINITY };
-    let round = |ix: usize, iy: usize| {
-        let of = |dx: usize, dy: usize| ix.checked_sub(dx).zip(iy.checked_sub(dy)).map_or(f64::NEG_INFINITY, |(x, y)| cell(x, y));
-        [of(0, 0), of(1, 0), of(0, 1), of(1, 1)].into_iter().map(|z| if z.is_nan() { f64::INFINITY } else { z }).fold(f64::NEG_INFINITY, f64::max)
-    };
+    // Each centre under its own cell, and each corner one time under the cells round it.
     let point = |p: &Points, ix: usize, iy: usize, top: f64| {
         // Without stock in its cells a point is air.
         let span = p.span.get(iy * p.nx + ix).copied().unwrap_or((f64::NAN, f64::NAN));
         top != f64::NEG_INFINITY && struck(p.at(ix, iy), span, span.1, top)
     };
-    rim || (0..=l.ny).any(|iy| (0..=l.nx).any(|ix| point(&centres, ix, iy, cell(ix, iy)) || point(&corners, ix, iy, round(ix, iy))))
+    rim || (0..=l.ny).any(|iy| (0..=l.nx).any(|ix| point(&centres, ix, iy, tops.cell(ix, iy)) || point(&corners, ix, iy, tops.round(ix, iy))))
 }
 
 #[cfg(test)]
