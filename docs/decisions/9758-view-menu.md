@@ -68,3 +68,44 @@ ribbon rule (actions only) allows.
 
 **Considered and dropped.** Keep the preference and turn it on by default: a
 user with `false` stored would still not see the button.
+
+## #9760 - The machine type button is always in the ribbon
+
+**What was decided.** The button (Milling, Turning, Wire EDM, ...) stands at the
+left of the ribbon always. The preference "Show machine type on the ribbon", its
+row in Settings, its state field and its key are gone. A stored `showMachineType`
+key still loads with no note and is not written again. It changes the machine of
+the active setup: an action on the job, which the ribbon rule allows.
+
+**The cut label "Chamfer" at 1366 points.** The cause: the width of a button is the
+natural width of its text and no more (`kit::button_width`, for example 55.4). The kit
+paints the label with no slack, and cuts it ("Chamf…") when the cell is a fraction
+narrower than the label at its pixel. Where a cell stands depends on what stands left
+of it, so the same cell was whole on `main` and cut with the machine button. The repair
+rounds each natural width up to a whole point (`ribbon_row::width_of`); no slack was added
+to the room. A longer word in another language gets its own width by the same rule.
+
+## #7698 - The Setup button makes the next setup
+
+**What was decided.** A click on Setup adds the next setup with its own stock and opens
+its page, in one undo step (`State::add_setup(false)`); a document with no setup gets its
+first one in the same step. The menu of the Setup group is gone: Stock, Work zero and a
+setup's row are rows of the Browser, and the commands stay in the command search.
+**Why.** The ribbon has actions only (UI owner, 29 December 2026).
+
+## #9761 - The Library menu
+
+**What was decided.** A menu Library stands in the bar beside File and View, from the same
+list (`panes/app_bar_view.rs`). Rows: Tools…, Machines…, Post processors…, Fixtures…,
+Threads…, Cut recipes…. Each opens the window that exists today, for the active setup (the
+implicit one when the document has none). Fixtures opens the insert dialog of the fixture
+library. Cut recipes opens the apply window, with no operation: apply is off, rename and
+delete work. **Threads is grey** with its reason: the thread library is a part of the
+Threading page of an operation and has no window of its own. The Tools button left the
+ribbon; Setup, Stock, Origin and Tools are found by the command search as before.
+
+## The window Panel setups
+
+**What was decided.** The window is now a small dialog that asks for the name
+(View > Save current setup…). The saved list, Delete, the auto-load switch and Reset are in
+View. The command search "Panels" opens the View menu (`State::bar_menu_ask`).
