@@ -15,6 +15,8 @@ struct Setup {
     has_stock: bool,
     /// It works on the block of the setup before it.
     takes: bool,
+    /// Its page says that it takes over what the setup before it leaves behind.
+    on_the_page: bool,
     cuts: bool,
 }
 
@@ -29,8 +31,13 @@ fn setups(file: &Value) -> Vec<Setup> {
         // Another piece is there only where the file has the word of somebody (#9854): a setup that is
         // held in another way takes over, and in the same hold the simulation keeps the body.
         let takes = i > 0 && setup["stock_source"] != "own";
+        // Nobody picked: the page says so for a setup that is linked to the one before, or held in another way.
+        let on_the_page = i > 0 && match setup["stock_source"].as_str() {
+            Some(word) => word == "from_previous",
+            None => setup["relative_to"] == order[i - 1]["name"] || setup["part_alignment"] != order[i - 1]["setup"]["part_alignment"],
+        };
         let word = stock.map(|s| &s["stock_material"]).filter(|m| m.is_string()).unwrap_or(&file["material"]);
-        rows.push(Setup { name: e["name"].as_str().expect("a name").to_owned(), says: word.as_str().map(str::to_owned), has_stock: stock.is_some(), takes, cuts: false });
+        rows.push(Setup { name: e["name"].as_str().expect("a name").to_owned(), says: word.as_str().map(str::to_owned), has_stock: stock.is_some(), takes, on_the_page, cuts: false });
     }
     for e in entities.iter().filter(|e| e["operation"].is_object() && e["operation"]["suppressed"] != Value::Bool(true)) {
         // The Face, the laser and the others of these tests all cut; a probe and a center punch do not.
@@ -49,16 +56,31 @@ pub fn pairs(d: &Doc) -> BTreeSet<(String, String)> {
 }
 
 /// The pairs, and each setup that states no material on a piece without a pair where another one does.
+/// The rule is read two times: with the piece of the simulation, and with the block that the pages name.
 pub fn law(d: &Doc) -> (BTreeSet<(String, String)>, BTreeSet<String>) {
     let rows = setups(&serde_json::from_str(&d.text()).expect("json"));
+    let (wide, pages) = (rule(&rows, |r| r.takes), rule(&rows, |r| r.on_the_page));
+    let mut pairs = wide.0;
+    // A setup is named one time, against the reference of the piece where that is another material.
+    pairs.extend(pages.0.into_iter().filter(|(s, _)| !pairs.contains_key(s)).collect::<Vec<_>>());
+    let piece_of = |name: &str| {
+        let at = rows.iter().position(|r| r.name == name).expect("a setup");
+        (0..=at).rev().find(|i| !rows[*i].takes)
+    };
+    let held: BTreeSet<_> = pairs.keys().map(|s| piece_of(s)).collect();
+    let silent = wide.1.into_iter().chain(pages.1).filter(|s| !held.contains(&piece_of(s))).collect();
+    (pairs.into_iter().collect(), silent)
+}
+
+/// One reading: each pair, and each setup without a word in a piece that has one.
+fn rule(rows: &[Setup], takes: impl Fn(&Setup) -> bool) -> (BTreeMap<String, String>, BTreeSet<String>) {
     let mut pieces: BTreeMap<usize, Vec<&Setup>> = BTreeMap::new();
     let mut metal = 0;
     for (i, row) in rows.iter().enumerate() {
-        // A setup whose own stock was picked brings another piece.
-        metal = if row.takes { metal } else { i };
+        metal = if takes(row) { metal } else { i };
         pieces.entry(metal).or_default().push(row);
     }
-    let (mut pairs, mut silent) = (BTreeSet::new(), BTreeSet::new());
+    let (mut pairs, mut silent) = (BTreeMap::new(), BTreeSet::new());
     for piece in pieces.into_values() {
         // The metal is the one of the first setup that has a stock.
         let piece: Vec<&Setup> = piece.into_iter().skip_while(|s| !s.has_stock).collect();
@@ -68,11 +90,9 @@ pub fn law(d: &Doc) -> (BTreeSet<(String, String)>, BTreeSet<String>) {
         // "S with a cut is held if its stated material differs from the reference of the piece, or
         // from the stated material of another setup of the piece that has a cut."
         let held = cuts.iter().any(|s| s.says != reference.says || cuts.iter().any(|t| t.says != s.says));
-        let of_piece: BTreeSet<_> = cuts.iter().filter(|s| s.says != reference.says).map(|s| (s.name.clone(), reference.name.clone())).collect();
+        let of_piece: BTreeMap<_, _> = cuts.iter().filter(|s| s.says != reference.says).map(|s| (s.name.clone(), reference.name.clone())).collect();
         assert_eq!(held, !of_piece.is_empty());
-        if !held {
-            silent.extend(piece.iter().filter(|s| s.says.is_none() && (s.cuts || (s.name == root.name && !cuts.is_empty()))).map(|s| s.name.clone()));
-        }
+        silent.extend(piece.iter().filter(|s| s.says.is_none() && (s.cuts || (s.name == root.name && !cuts.is_empty()))).map(|s| s.name.clone()));
         pairs.extend(of_piece);
     }
     (pairs, silent)

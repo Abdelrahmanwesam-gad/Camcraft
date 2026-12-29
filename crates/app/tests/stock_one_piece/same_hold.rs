@@ -113,6 +113,36 @@ fn a_copy_of_the_second_setup_is_on_the_piece_of_the_first() {
     assert_eq!((one(&d).facts().as_str(), one(&d).0.len()), ("Setup3 cuts what Setup2 leaves behind", 2));
 }
 
+/// Setup2 is empty, says steel and has its own stock in force. Setup3 takes what Setup2 leaves behind
+/// and cuts in the brass of Setup1. Its page names the steel of Setup2, so the post stays held as before.
+#[test]
+fn the_block_that_the_page_names_counts_too() {
+    let mut d = Doc::blocks(&[BRASS, STEEL, BRASS]);
+    d.takes(3);
+    d.face(1);
+    d.face(3);
+    assert!(unpicked(&d, 2) && held(&d));
+    let piece = one(&d);
+    assert_eq!((piece.0.len(), piece.facts().as_str()), (3, "Setup3 cuts what Setup2 leaves behind"));
+    assert_eq!(piece.note("Setup3").as_deref(), Some("Setup2 says Mild steel for the same piece. The post waits until the two agree."));
+    assert_eq!(piece.note("Setup2").as_deref(), Some("Setup3 says Brass for the same piece. The post waits until the two agree."));
+    assert_eq!(piece.note("Setup1"), None);
+    // Two pairs with two references are one line.
+    d.material(3, Some(WorkMaterial::Copper));
+    d.face(2);
+    assert_eq!(one(&d).facts(), "Setup2 and Setup3 cut what Setup1 leaves behind");
+    d.material(3, BRASS);
+    assert_eq!(one(&d).facts(), "Setup2 cuts what Setup1 leaves behind, and Setup3 cuts what Setup2 leaves behind");
+    // No word in Setup2: the warning of before stays, and one answer ends it.
+    d.suppress(2, true);
+    d.material(2, None);
+    assert!(!held(&d));
+    let piece = pieces(&d.w).remove(0);
+    assert_eq!(piece.title(), "Setup2 states no material. Setup1 and Setup3 say Brass for the same piece");
+    camcraft_app::commands::piece_material::give_material(&d.w, &mut d.h, &piece, WorkMaterial::Brass).expect("brass");
+    assert!(pieces(&d.w).is_empty());
+}
+
 /// Undo and redo go over the pick of the material and over the answer, and the hold follows.
 #[test]
 fn undo_and_redo_keep_the_hold_true() {

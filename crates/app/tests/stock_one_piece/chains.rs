@@ -53,23 +53,29 @@ fn links(first: bool) -> Vec<Link> {
     out
 }
 
-/// The setups that hold the post, and those of a warning, by the rule in words.
+/// The setups that hold the post, and those of a warning, by the rule in words: in the piece of the
+/// simulation, and in the block that the pages name. A piece that is held has no warning.
 fn law(chain: &[Link]) -> (BTreeSet<usize>, BTreeSet<usize>) {
+    let pieces = blocks(chain, |from| matches!(from, From::Own | From::OwnTurned));
+    let pages = blocks(chain, |from| matches!(from, From::Own | From::OwnTurned | From::Nobody));
     let (mut held, mut warned) = (BTreeSet::new(), BTreeSet::new());
-    let mut at = 0;
-    while at < chain.len() {
-        let next = (at + 1..chain.len()).find(|i| matches!(chain[*i].from, From::Own | From::OwnTurned)).unwrap_or(chain.len());
-        if let Some(reference) = (at..next).find_map(|i| chain[i].says) {
-            let wrong: Vec<usize> = (at..next).filter(|i| chain[*i].cuts && chain[*i].says.is_some_and(|m| m != reference)).collect();
-            if wrong.is_empty() {
-                let any = (at..next).any(|i| chain[i].cuts && chain[i].says.is_some());
-                warned.extend((at..next).filter(|i| chain[*i].says.is_none() && (chain[*i].cuts || (*i == at && any))));
-            }
-            held.extend(wrong);
-        }
-        at = next;
+    for part in pieces.iter().chain(&pages) {
+        let Some(reference) = part.clone().find_map(|i| chain[i].says) else { continue };
+        let any = part.clone().any(|i| chain[i].cuts && chain[i].says.is_some());
+        held.extend(part.clone().filter(|i| chain[*i].cuts && chain[*i].says.is_some_and(|m| m != reference)));
+        warned.extend(part.clone().filter(|i| chain[*i].says.is_none() && (chain[*i].cuts || (*i == part.start && any))));
+    }
+    for part in pieces.iter().filter(|part| held.iter().any(|i| part.contains(i))) {
+        warned.retain(|i| !part.contains(i));
     }
     (held, warned)
+}
+
+/// The chain in parts: a new one at each setup where `starts` is true.
+fn blocks(chain: &[Link], starts: impl Fn(From) -> bool) -> Vec<std::ops::Range<usize>> {
+    let mut at: Vec<usize> = (0..chain.len()).filter(|i| *i == 0 || starts(chain[*i].from)).collect();
+    at.push(chain.len());
+    at.windows(2).map(|w| w[0]..w[1]).collect()
 }
 
 /// The first setup that is wrong, where an own stock leaves no pair and, for a warning, no warning.

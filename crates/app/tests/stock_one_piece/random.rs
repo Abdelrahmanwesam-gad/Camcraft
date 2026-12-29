@@ -115,7 +115,7 @@ fn step(d: &mut Doc, dice: &mut Dice, made: &mut usize) -> Option<String> {
 /// Held exactly where a pair is, and the lines name each one.
 fn judge(d: &Doc, said: &[String]) -> bool {
     let ((pairs, silent), pieces) = (oracle::law(d), pieces(&d.w));
-    let here = pieces.iter().flat_map(|p| p.differing().into_iter().map(|s| (s.setup.clone(), p.reference().to_owned()))).collect();
+    let here = pieces.iter().flat_map(|p| p.differing().into_iter().map(|s| (s.setup.clone(), p.against(s).expect("a reference").setup.clone()))).collect();
     assert_eq!(pairs, here, "after {said:#?}");
     let quiet = pieces.iter().filter(|p| !p.is_held()).flat_map(|p| p.silent().into_iter().map(|s| s.setup.clone())).collect();
     assert_eq!(silent, quiet, "no material, after {said:#?}");
