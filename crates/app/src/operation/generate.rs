@@ -5583,12 +5583,18 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // tool axis - the cap its rapids stop over. The world facets
             // are not the frame's stock, and a declared box stock has no
             // facets at all, so the note of the upright case reads the
-            // frame's cap here.
+            // frame's cap here. The note names the engagement depth of the
+            // first level against the parameter stepdown, as the upright
+            // carried note does (#9114 review): only a Contour states one.
             if stock_aabb.is_some()
                 && lk.approach.rapid_at_stock_cap
                 && matches!(params.kind().info().section, Section::Mill2D | Section::Mill3D)
             {
-                super::top_stock::note_frame(&mut path_world, hl.face_top.or(hl.top), lk.approach.stock_top);
+                let stepdown = match &params {
+                    OpParams::Contour { stepdown, .. } => Some(*stepdown),
+                    _ => None,
+                };
+                super::top_stock::note_frame(&mut path_world, hl.face_top.or(hl.top), lk.approach.stock_top, stepdown);
             }
             // #9441: the plane's thin-stock check could not judge this
             // job: a program ahead cannot be staged (or a proved hole

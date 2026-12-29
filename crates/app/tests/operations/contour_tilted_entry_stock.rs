@@ -207,15 +207,34 @@ fn noted(tp: &camcraft_app::schema::Toolpath) -> bool {
     tp.path.notes.iter().any(|n| n.starts_with("Top below stock") || n.starts_with("Carried stock"))
 }
 
+/// The frame note's own words (#9114 review): the engagement depth it names
+/// after "can engage up to", and whether it names the stepdown.
+fn frame_note(tp: &camcraft_app::schema::Toolpath) -> String {
+    tp.path
+        .notes
+        .iter()
+        .find(|n| n.starts_with("Top below stock"))
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn named_engagement(note: &str) -> Option<f64> {
+    let rest = note.split("can engage up to ").nth(1)?;
+    let num: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    num.parse().ok()
+}
+
 /// #9114, the refused Plunge rows: the entry rapid ends at or over the
 /// stock, no rapid is convicted, and the post is not refused. On main the
 /// rapid stopped at Top + the plunge height along the tool axis instead of
 /// reading the stock over Top Z; the baseline reading of this pin is a
 /// rapid that ends 7.637 mm in stock, at world Z 22.36 (move #745), and
-/// the issue reports the post refuses it. The stepdown
-/// law of the first cut is pinned at the motion level (the tilted Plunge row
-/// of `contour_band_arc_lane.rs`), because the world-Z probe of this file
-/// also reads the bottom level of a tilted ring under the box's bottom face.
+/// the issue reports the post refuses it. The engagement of the first cut is
+/// not pinned by the world-Z probe of this file, which also reads the bottom
+/// level of a tilted ring under the box's bottom face; the motion-level row
+/// of `contour_band_arc_lane.rs` counts only feeds under Top Z, so it does
+/// not see the carried stock over Top either. The note pin below names the
+/// engagement depth against the stepdown, as the upright path does.
 /// The rapid pin is the issue's own law - a rapid ENDS at or over the stock:
 /// the band-start retraction that lifts a tilted ring back to clearance ends
 /// over the stock and travels through the kerf its earlier cuts cleared, which
@@ -229,10 +248,10 @@ fn the_tilted_entry_rapid_ends_over_the_stock_and_the_post_is_not_held() {
         let [(feed, feed_at), (rapid, rapid_at)] = bites(t, stock);
         let label = format!("stock Z{stock}");
         // Sanity: the operation still cuts its stock (the fix must not turn
-        // the path into no-cut). The stepdown law of the first cut is pinned
-        // at the motion level, not here: the world-Z probe also reads the
-        // bottom level of the tilted ring, which leaves the box under its
-        // bottom face.
+        // the path into no-cut). The engagement of the first cut is not
+        // pinned here: the world-Z probe also reads the bottom level of the
+        // tilted ring, which leaves the box under its bottom face. The note
+        // pin names the engagement against the stepdown.
         assert!(feed > 1.0, "{label}: the path cuts the stock; {feed_at}; notes {:?}", t.notes);
         assert!(
             rapid <= 1e-3,
@@ -258,5 +277,29 @@ fn the_tilted_operation_under_stock_carries_the_note_of_the_upright_case() {
         assert!(noted(&up), "upright stock Z{stock}: the control carries no note; notes {:?}", up.path.notes);
         let (tp, _) = generate(stock, 2.0, Some(tilt()));
         assert!(noted(&tp), "stock Z{stock}: no note of the stock over Top; notes {:?}", tp.path.notes);
+    }
+}
+
+/// #9114 review, the BLOCKER: a tilted first cut that takes more than the
+/// stepdown says so with the depth, as the upright path does. The upright
+/// Plunge row of this fixture posts with `PlungeTooDeep { mm: 10.0,
+/// limit_mm: 5.0 }` and the carried note; B 10 on the same head posted with
+/// no finding at all before this pin. The frame note names the engagement
+/// depth of the first level against the stepdown, and the stock box top it
+/// reads along the tool axis.
+#[test]
+fn the_tilted_first_level_names_its_engagement_over_the_stepdown() {
+    for stock in [30.0, 35.0] {
+        let (tp, _) = generate(stock, 2.0, Some(tilt()));
+        let note = frame_note(&tp);
+        assert!(!note.is_empty(), "stock Z{stock}: no frame note; notes {:?}", tp.path.notes);
+        let named = named_engagement(&note).unwrap_or_else(|| panic!("stock Z{stock}: the note names no engagement: {note}"));
+        assert!(named > STEP, "stock Z{stock}: the first level engages {named:.3} mm over a stepdown of {STEP:.3} and the note does not say so: {note}");
+        assert!(note.contains(&format!("stepdown of {STEP:.3}")), "stock Z{stock}: the note does not name the stepdown: {note}");
+        assert!(note.contains(&format!("stock box top Z")), "stock Z{stock}: the note does not say what is measured: {note}");
+        // The upright control names its own finding instead: the engagement
+        // row above is the tilted frame's answer.
+        let (up, _) = generate(stock, 2.0, None);
+        assert!(!up.path.notes.iter().any(|n| n.starts_with("Top below stock") && n.contains("along the tool axis")), "upright stock Z{stock}: the frame note leaked into the upright run: {:?}", up.path.notes);
     }
 }

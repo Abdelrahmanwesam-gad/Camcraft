@@ -202,3 +202,66 @@ cut-aware heightmap - the law's Rest - which the motion-level stop pins
 already cover. (9) The fixture chain is three statements and one clearance
 value in the test file; a revert to the machine-less pin restores the
 refusal-text assertion and loses the proof that the post is not refused.
+
+## #9114 review fix (egg-talice's review 6552538081, ORDER 226468)
+
+**What was decided.** Six points of the review, in one push.
+
+1. The BLOCKER (a tilted first cut far over the stepdown posts with no
+   finding): the review's smaller option, taken - `note_frame` names the
+   engagement depth of the first level, as the upright carried note does.
+   The note now reads: the stock box top along the tool axis (what is
+   measured), the rapids stop over it, and "the first level can engage up to
+   X mm, above the stepdown of Y" - X is the cap over Top, Y the Contour's
+   `stepdown` (other kinds state no stepdown and the clause drops). The
+   larger option (a tool-axis stepdown check at the dive) was dropped: the
+   tilted arm sets `level_stepdown: None` by law (#3679), so a check there
+   would re-open the carry law the frame must not run, and the review itself
+   called the note the smaller fix. The new app pin
+   `the_tilted_first_level_names_its_engagement_over_the_stepdown` asserts
+   the finding or the depth on B 10 with stock Z 30 and Z 35: the named
+   engagement is over the stepdown, the stepdown is named, and the frame
+   note never leaks into the upright run.
+2. SHOULD-FIX 1 (the note text): the same rewrite carries it - "approach
+   rapids may enter uncut stock" is gone (the rapids stop over the stock
+   now), and "over its region" is gone with it (the value is the whole box
+   cap along the tool axis, not a regional read). The wording follows the
+   review's own example.
+3. SHOULD-FIX 2 (the mutation leaves the motion tests green): the new row
+   `the_ring_to_ring_dive_of_a_tilted_frame_ends_over_the_stock` in
+   `contour_band_arc_lane.rs` goes through `plunge_contour_auto` (ring to
+   ring, stock Z 30 and Z 35 over Top by more than the plunge height) and
+   asserts every dive's rapid ends at or over the stock. With the fix
+   reverted at `axial_entry.rs` (the stop reads `p.entry_top()`), the stop
+   is Z 27 and the row is red; the mutation check runs before the push.
+4. SHOULD-FIX 3 (no version bump, no scoped stamp): the scoped salt
+   `stamp_9114.rs`, the #9115/#9133 pattern - a tilted mill operation (the
+   3+2 index of `OpParams::tilt` in a Mill2D/Mill3D section) reads Stale
+   once. The scope is the operation's own declaration plus the section the
+   generator's note arm guards; the stock is not a parameter, so each such
+   operation takes the salt. `GENERATOR_OUTPUT_VERSION` stays 8 (the #9115
+   and #9133 precedent).
+5. The NITs: the bite-probe comments of the app pin now say what they do
+   and do not see (the world-Z probe reads the bottom level under the box's
+   bottom face; the motion row counts only feeds under Top Z, so neither
+   sees the carried engagement - the note pin closes that); the Z 27 row's
+   comment says its stop moves up (Z 27 to Z 29, the one law), not that it
+   keeps its stop; the PR body's "not under the safety floor" line is
+   corrected (`crates/motion/src` is under it).
+6. The checked site (`contour_wall_ramp.rs`) needs no action; the pin
+   covers the fresh band.
+
+**Why.** The review is the record of what the fix must answer; each point
+maps to one edit above, and the BLOCKER's rule ("each tilted path whose
+first level takes more than the stepdown says so with the depth, as the
+upright path does") is the pin's assertion.
+
+**What was considered and dropped.** The tool-axis stepdown check (dropped:
+the larger option, and #3679's `level_stepdown: None` is the frame's law);
+a `GENERATOR_OUTPUT_VERSION` bump (dropped: it moves every operation's
+cache, the #9115/#9133 precedent is the scoped salt); salting only the
+Contour (dropped: the note text moves for every tilted mill kind with
+stock, so the salt covers the kind the note arm reaches); a pin that pins
+the exact engagement number (dropped as brittle: the number reads the
+frame's cap, a fixture reading - the pin asserts the law: over the
+stepdown, and named).
