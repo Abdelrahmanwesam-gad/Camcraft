@@ -65,3 +65,34 @@ fn each_kind_of_tool_is_on_its_side() {
     let ball = Tool { kind: K::Taper, tip_form: camcraft_tools::taper::TaperTip::Ball, ..mill };
     assert_eq!(of_tool(&ball), Reading::Reach, "a taper with a ball tip");
 }
+
+/// The weaker of the two sides counts, whichever it is. The pairs are set by hand: no command makes each of them.
+#[test]
+fn the_weaker_of_the_operation_and_the_tool_is_read() {
+    use crate::commands::{AddTool, CreateOperation, History, SetStock};
+    use flecs_ecs::core::EntityViewGet;
+    let world = crate::world::new_world();
+    let mut history = History::default();
+    history.execute(&world, SetStock::new(&world, crate::stock::StockShape::Box { dx: 40.0, dy: 40.0, dz: 10.0 }, Default::default()).expect("stock"));
+    for (name, tool) in crate::tools::catalog().into_iter().filter(|(n, _)| ["EM-0600-4FL", "TAP-M6"].contains(n)) {
+        history.execute(&world, AddTool::new(&world, name, tool).expect("tool"));
+    }
+    for name in ["Op", "After"] {
+        let contour = seed_params(OpType::Contour.ordinal());
+        history.execute(&world, CreateOperation::new(&world, name, "EM-0600-4FL", crate::operation::SrcRef::Stock, contour).expect("operation"));
+    }
+    let ahead = crate::rest::ahead::all_ahead(&world, "After", false);
+    let op = ahead.iter().find(|a| a.name == "Op").expect("ahead");
+    for (kind, tool, want) in [
+        (OpType::Contour, "EM-0600-4FL", Reading::Columns),
+        (OpType::Contour, "TAP-M6", Reading::Reach),
+        (OpType::Thread, "EM-0600-4FL", Reading::Reach),
+        (OpType::RotaryContour, "EM-0600-4FL", Reading::None),
+        (OpType::RotaryContour, "TAP-M6", Reading::None),
+    ] {
+        crate::model::find_by_name(&world, "Op").expect("op").entity_view(&world).get::<&mut crate::schema::Operation>(|op| {
+            (op.params, op.tool) = (seed_params(kind.ordinal()), tool.to_owned());
+        });
+        assert_eq!(reading(&world, op), want, "{kind:?}, {tool}");
+    }
+}

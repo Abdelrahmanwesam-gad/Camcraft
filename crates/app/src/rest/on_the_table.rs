@@ -9,23 +9,30 @@
 //! - The places that the first setup of the chain shows are asked there. In a later one that is turned, they can be above each other.
 //! - Only a cut on the list of `rest::cut_reading` is followed. One of a tilted tool or of a T-slot cutter takes all off the part that it
 //!   can reach, so it takes no proof away from a place that it is not between. After one that is not on the list there is no proof.
+//! - Where each of those cuts stays over the bottom of an upright box, the bottom still has the whole size of the box. Two of them cannot
+//!   stand in each other, so there the uncut shape is the proof as before (#9809).
 //! - No cut is left out. If the chain does not get back to each setup that cut the part, there is no proof.
 //!
 //! Provenance: our own document model of the pattern folders (#3012) and of the setups (#320).
 
 use std::collections::HashSet;
+use std::hash::Hasher;
 
-use flecs_ecs::prelude::World;
+use flecs_ecs::prelude::{EntityViewGet, World};
 
 use super::across::{Chain, Segment, chain_of};
 use super::ahead::{Ahead, all_ahead};
-use super::copies::{V, back, turns_after};
-use super::cut_reading::{by_columns, taken};
+use super::copies::{V, all_places, back, turns_after};
+use super::cut_reading::{Reading, by_columns, reading, taken};
 use super::one_part::OnePart;
 use super::others::{Proof, level, stays_on};
+use crate::cl::Move;
+use crate::geometry::Point3;
 use crate::stock_sim::{CarryTurn, Cut, cut_of};
 use crate::stock_sim::carry::{Entry, entry, one_machine};
 
+/// How much of the bottom must stand under each cut, mm, so that it has the size of the uncut box.
+const FLOOR: f64 = 0.1;
 /// The radius that a cut left out gives to the step of the columns, mm.
 const NO_CUT_R: f64 = 3.0;
 
@@ -56,7 +63,7 @@ impl<'a> OnTheTable<'a> {
 
     /// The place `v` is on the part of the first one. The caller has read the uncut block.
     pub(crate) fn holds(&mut self, v: V, proof: Proof) -> bool {
-        let chain = |at_start: bool| chain_into(self.world, self.name, self.setup, at_start);
+        let chain = |at_start: bool| chain_into(self.world, self.name, self.setup, (at_start, true));
         let part = |chain: Option<&Chain>| part_of(self.world, chain, self.unfollowed);
         match proof {
             Proof::Uncut => true,
@@ -77,10 +84,86 @@ impl<'a> OnTheTable<'a> {
         if lower <= 0.0 {
             return None;
         }
-        let (chain, _) = chain_into(self.world, self.name, self.setup, false)?;
+        let (chain, _) = chain_into(self.world, self.name, self.setup, (false, true))?;
         let mut work = 0;
         let earlier = chain.segments.iter().rev().skip(1).rev().flat_map(|s| &s.ops).filter(|a| !a.suppressed);
         Some((earlier.filter(|a| by_columns(self.world, a, &mut work).is_none()).map(|a| a.name.clone()).collect(), lower))
+    }
+}
+
+/// The part that stands where `name` starts: for each reader that asks if a copy is on the first one (#9809).
+pub(super) fn part(world: &World, name: &str, setup: Option<&str>) -> OnePart {
+    if chain_of(world, name, setup, false).is_ok_and(|chain| !chain.crosses() && !narrowed(world, name, &chain)) {
+        return OnePart::Uncut;
+    }
+    part_of(world, chain_into(world, name, setup, (false, true)).map(|(c, _)| c).as_ref(), Unfollowed::Reach)
+}
+
+/// [`narrowed`] for the chain of `name`.
+pub(crate) fn cuts_behind(world: &World, name: &str, setup: Option<&str>) -> bool {
+    chain_of(world, name, setup, false).is_ok_and(|chain| narrowed(world, name, &chain))
+}
+
+/// A setup before `chain` cut the part that stays on the table, and it can be narrower than the uncut box: so that box proves nothing.
+pub(super) fn narrowed(world: &World, name: &str, chain: &Chain) -> bool {
+    let cut = cut_behind(world, chain);
+    !cut.is_empty() && !floor_stands(world, name, chain, &cut)
+}
+
+/// Each cut of the setups before `chain` stays over the bottom of the block that was put on the table. That is only read for an upright box
+/// that did not move since then.
+fn floor_stands(world: &World, name: &str, chain: &Chain, cut: &[String]) -> bool {
+    let into = crate::setup::effective(world, chain.origin()).filter(|own| !chain.crosses() && !left_out(world, name, Some(own)));
+    let Some(back) = into.and_then(|into| chain_back(world, name, (&into, cut), false)).filter(|c| c.segments.iter().filter_map(|s| s.turn.as_ref()).all(moves_nothing)) else { return false };
+    let block = crate::stock_sim::stock_box_xy(world, back.origin()).and_then(|_| crate::stock_sim::stock_bounds(world, back.origin()));
+    let earlier = back.segments.iter().rev().skip(1).flat_map(|s| &s.ops).filter(|a| !a.suppressed);
+    block.is_some_and(|(bottom, _)| earlier.into_iter().all(|a| stays_over(world, a, bottom.z + FLOOR)))
+}
+
+/// A carry in the same hold: each point stays where it is.
+fn moves_nothing(turn: &CarryTurn) -> bool {
+    [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].iter().all(|p| {
+        let q = turn.apply(Point3::new(p[0], p[1], p[2]));
+        [q.x, q.y, q.z].iter().zip(p).all(|(a, b)| (a - b).abs() < 1e-9)
+    })
+}
+
+/// `a` cuts nothing under `floor`: a cutter takes nothing under its tip. One with no path cuts nothing yet, and no program is posted with it. Its
+/// path moves the stamp if it goes lower.
+fn stays_over(world: &World, a: &Ahead, floor: f64) -> bool {
+    let op = crate::model::find_by_name(world, &a.name);
+    if op.as_ref().and_then(|e| crate::model::operation_of(world, e)).is_some_and(|op| cut_of(world, &op) == Cut::Nothing) {
+        return true;
+    }
+    let deepest = all_places(world, &a.name).iter().map(|v| v[2]).fold(0.0, f64::min);
+    let upright = |m: &Move| m.axis.is_none() && m.rotary.is_none() && m.arc.is_none_or(|arc| arc.plane.is_xy());
+    let over = |m: &Move| upright(m) && m.from.z.min(m.to.z) + deepest >= floor;
+    reading(world, a) != Reading::None && op.is_some_and(|e| e.entity_view(world).try_get::<&crate::schema::Toolpath>(|t| t.path.moves.iter().all(over)).unwrap_or(true))
+}
+
+/// For the stamp of a path that the readings at its copies judged: what [`part`] reads and the program ahead does not have. Nothing where
+/// that is nothing, so no other stamp moves.
+pub(super) fn write(world: &World, name: &str, setup: Option<&str>, h: &mut std::hash::DefaultHasher) {
+    let own = chain_of(world, name, setup, false);
+    let behind = own.as_ref().is_ok_and(|chain| narrowed(world, name, chain));
+    if !behind && own.is_ok_and(|chain| !chain.crosses()) {
+        return;
+    }
+    let chain = chain_into(world, name, setup, (false, false)).map(|(chain, _)| chain);
+    let listed = |chain: &Chain| chain.segments.iter().rev().skip(1).flat_map(|s| &s.ops).filter(|a| !a.suppressed).all(|a| reading(world, a) == Reading::Columns);
+    if !behind && chain.as_ref().is_some_and(listed) {
+        return;
+    }
+    h.write(b"the-part-on-the-table-9809");
+    h.write_u8(u8::from(behind));
+    let Some(chain) = chain else { return h.write_u8(0xfe) };
+    chain.term(world, h);
+    for s in &chain.segments {
+        for a in s.ops.iter().filter(|a| !a.suppressed) {
+            super::one_part::write_cut(world, a, h);
+            super::cut_reading::write(world, a, h);
+        }
+        h.write_u8(0xfe);
     }
 }
 
@@ -97,16 +180,16 @@ fn part_of(world: &World, chain: Option<&Chain>, unfollowed: Unfollowed) -> OneP
 /// The moves up to the setup of `name`, or with `at_start` up to the one that its chain starts in, with the turns from there. It goes back
 /// through each own stock in the same hold. None where a cut is not known, or where the simulation leaves one out: a jet, a torch or a wire
 /// cuts under its tip too, and it can be missing in a chain of carries.
-fn chain_into(world: &World, name: &str, setup: Option<&str>, at_start: bool) -> Option<(Chain, Vec<CarryTurn>)> {
+fn chain_into(world: &World, name: &str, setup: Option<&str>, (at_start, with_moves): (bool, bool)) -> Option<(Chain, Vec<CarryTurn>)> {
     if left_out(world, name, setup) {
         return None;
     }
-    let mut chain = chain_of(world, name, setup, true).ok()?;
+    let mut chain = chain_of(world, name, setup, with_moves).ok()?;
     let turns = turns_after(&chain).into_iter().next().filter(|_| at_start).unwrap_or_default();
     let cut = cut_behind(world, &chain);
     if !cut.is_empty() {
         let into = crate::setup::effective(world, if at_start { chain.origin() } else { setup })?;
-        chain = chain_back(world, name, &into, &cut)?;
+        chain = chain_back(world, name, (&into, &cut), with_moves)?;
     } else if at_start {
         return None;
     }
@@ -144,11 +227,11 @@ pub(super) fn cut_behind(world: &World, chain: &Chain) -> Vec<String> {
 
 /// The chain of `name` with its moves into the setup `into`, back to the block that was put on the table. `None` where it does not have
 /// each of the setups `cut`, or where a carry is refused.
-fn chain_back(world: &World, name: &str, into: &str, cut: &[String]) -> Option<Chain> {
+fn chain_back(world: &World, name: &str, (into, cut): (&str, &[String]), with_moves: bool) -> Option<Chain> {
     let mut names = crate::setup::names(world);
     names.truncate(names.iter().position(|n| n == into)? + 1);
     let entered = crate::operation::first_entered(world, name)?;
-    let mut ops = all_ahead(world, name, true);
+    let mut ops = all_ahead(world, name, with_moves);
     // From the last setup back.
     let mut segments: Vec<Segment> = Vec::new();
     let mut goes_on = true;

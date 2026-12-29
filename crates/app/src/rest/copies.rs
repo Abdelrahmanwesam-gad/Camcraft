@@ -240,7 +240,7 @@ pub(super) fn credited(world: &World, name: &str, setup: Option<&str>, with_move
             load_moves(world, std::slice::from_mut(a));
         }
     }
-    let seen = seen_by_each(world, &p, &chain, (&shown_outside(world, &p, name, &chain), &BehindClip::of(world, name, setup)))?;
+    let seen = seen_by_each(world, (&p, name, setup), &chain, (&shown_outside(world, &p, name, &chain), &BehindClip::of(world, name, setup)))?;
     let turns = turns_after(&chain);
     for (s, t) in chain.segments.iter_mut().zip(&turns) {
         // A tilted one stays: a grid that cannot be read is refused, as for an operation in no folder.
@@ -264,12 +264,12 @@ pub(super) fn turns_after(chain: &Chain) -> Vec<Vec<CarryTurn>> {
 
 /// The places of the program so far, of this folder and of the others, and the ones that only an operation
 /// `outside` of the chain shows (#9299, #9356, #9431), that do not surely stand on the part of the first place: each one shows a block (#9270). In the first setup no part is
-/// narrower than the uncut block.
-fn blocks_of_others(world: &World, p: &Placing, (chain, outside): (&Chain, &[V]), turns: &[Vec<CarryTurn>], one_block: impl Fn(V) -> bool, part: &OnePart) -> Vec<V> {
+/// narrower than the uncut block, if that one is `whole`.
+fn blocks_of_others(world: &World, p: &Placing, (chain, outside, whole): (&Chain, &[V], bool), turns: &[Vec<CarryTurn>], one_block: impl Fn(V) -> bool, part: &OnePart) -> Vec<V> {
     let ahead = cut_ahead(p, chain, turns, |a| shows(world, a));
     let mut out: Vec<V> = Vec::new();
     for (v, uncut) in p.own.iter().map(|(_, c)| (*c, false)).chain(ahead).chain(outside.iter().map(|v| (*v, !chain.crosses()))) {
-        let on_the_first = near(v, [0.0; 3]) || one_block(v) && (uncut || part.holds(v, || true));
+        let on_the_first = near(v, [0.0; 3]) || one_block(v) && (whole && uncut || part.holds(v, || true));
         if !on_the_first && !out.iter().any(|o| near(*o, v)) {
             out.push(v);
         }
@@ -278,7 +278,7 @@ fn blocks_of_others(world: &World, p: &Placing, (chain, outside): (&Chain, &[V])
 }
 
 /// What each copy sees beside the operations that cut them all; none where a copy meets nothing but what cuts them all, or where it is too much.
-fn seen_by_each(world: &World, p: &Placing, chain: &Chain, (outside, behind): (&[V], &BehindClip)) -> Result<Option<Vec<Seen>>, String> {
+fn seen_by_each(world: &World, (p, name, setup): (&Placing, &str, Option<&str>), chain: &Chain, (outside, behind): (&[V], &BehindClip)) -> Result<Option<Vec<Seen>>, String> {
     let origin = crate::setup::effective(world, chain.origin());
     let block = if chain.crosses() {
         carried_block(world, chain)?
@@ -296,10 +296,12 @@ fn seen_by_each(world: &World, p: &Placing, chain: &Chain, (outside, behind): (&
     if p.own.len() > MOST_COPIES {
         return Ok(None);
     }
-    let part = OnePart::of_chain(world, chain);
+    let part = OnePart::of(world, name, setup);
     // The own block can be larger than the one that stands (#9445).
     let one_block = |v: V| in_one_block(v, block, p.stretch) && behind.one_block(v);
-    let others = blocks_of_others(world, p, (chain, outside), &turns, one_block, &part);
+    // An own stock can stand where a setup before the chain cut the part (#9809).
+    let whole = !super::cuts_behind(world, name, setup);
+    let others = blocks_of_others(world, p, (chain, outside, whole), &turns, one_block, &part);
     // One of them can stand where an earlier setup cut the first part. So no copy surely has that cut from the first part only.
     // It can be so where the shift is taken as it is (#9402), for each of the blocks.
     let as_it_is: Vec<V> = others.iter().copied().filter(|v| behind.one_block_as_it_is(*v)).collect();
@@ -371,6 +373,7 @@ pub(super) fn term(world: &World, name: &str, setup: Option<&str>, chain: &Chain
     }
     h.write(b"camcraft-pattern-copies-9270");
     write_step(world, &p, name, setup, chain, &mut h);
+    super::on_the_table::write(world, name, setup, &mut h);
     let put = |places: &mut dyn Iterator<Item = V>, h: &mut std::hash::DefaultHasher| {
         let all: Vec<V> = places.collect();
         h.write_usize(all.len());

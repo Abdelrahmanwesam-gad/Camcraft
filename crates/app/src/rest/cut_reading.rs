@@ -12,6 +12,8 @@
 //!
 //! Provenance: our own design.
 
+use std::hash::Hasher;
+
 use flecs_ecs::prelude::World;
 
 use super::ahead::Ahead;
@@ -22,14 +24,14 @@ use crate::operation::OpParams;
 use crate::tools::{Tool, ToolKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Reading {
+pub(super) enum Reading {
     None,
     Reach,
     Columns,
 }
 
 /// The weaker of what the kind of the operation and the tool permit.
-fn reading(world: &World, a: &Ahead) -> Reading {
+pub(super) fn reading(world: &World, a: &Ahead) -> Reading {
     let op = crate::model::find_by_name(world, &a.name).and_then(|e| crate::model::operation_of(world, &e));
     let tool = op.as_ref().and_then(|op| crate::model::find_by_name(world, &op.tool)).and_then(|t| crate::model::tool_of(world, &t));
     op.zip(tool).map_or(Reading::None, |(op, tool)| of_kind(&op.params).min(of_tool(&tool)))
@@ -75,7 +77,18 @@ pub(super) fn taken(world: &World, a: &Ahead, work: &mut usize) -> Option<Vec<Ah
     if reading(world, a) == Reading::None {
         return None;
     }
-    by_columns(world, a, work).or_else(|| at_all_copies(world, &reach_box::bound(world, a)?))
+    by_columns(world, a, work).or_else(|| Some(reach_box::bounds(world, a)?.iter().map(|b| at_all_copies(world, b)).collect::<Option<Vec<_>>>()?.concat()))
+}
+
+/// For a stamp: how `a` is read, and the tool that its reach comes from.
+pub(super) fn write(world: &World, a: &Ahead, h: &mut std::hash::DefaultHasher) {
+    let reading = reading(world, a);
+    h.write_u8(reading as u8);
+    if reading == Reading::Reach
+        && let Some(outline) = crate::sim_tool_body::for_operation(world, &a.name).ok().flatten()
+    {
+        [outline.max_radius(), outline.top()].iter().for_each(|v| h.write_u64(v.to_bits()));
+    }
 }
 
 #[cfg(test)]

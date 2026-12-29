@@ -31,12 +31,8 @@ pub(crate) enum OnePart {
 }
 
 impl OnePart {
-    /// For a chain with its moves. One operation that the columns cannot follow leaves no proof.
-    pub(super) fn of_chain(world: &World, chain: &Chain) -> Self {
-        Self::laid(world, chain, |a, work| followed(world, a, work))
-    }
-
-    /// [`Self::of_chain`], where `taken` gives the moves of an operation at all its copies. It counts their number.
+    /// For a chain with its moves. `taken` gives the moves of an operation at all its copies and counts their number. One operation with
+    /// none leaves no proof.
     pub(super) fn laid(world: &World, chain: &Chain, taken: impl Fn(&Ahead, &mut usize) -> Option<Vec<Ahead>>) -> Self {
         if !chain.cut_before() {
             return Self::Uncut;
@@ -59,9 +55,10 @@ impl OnePart {
         Self::Cut(body.zip(uncut).map(|(b, uncut)| Solid::of(&b, &uncut)))
     }
 
-    /// For the operation `name`; a chain that is refused proves nothing.
+    /// For the operation `name`; a chain that is refused proves nothing. A setup with its own stock in the same hold starts a chain without
+    /// the cuts of the setups before it: they count all the same (#9809).
     pub(crate) fn of(world: &World, name: &str, setup: Option<&str>) -> Self {
-        chain_of(world, name, setup, true).map_or(Self::Cut(None), |chain| Self::of_chain(world, &chain))
+        super::on_the_table::part(world, name, setup)
     }
 
     pub(crate) fn is_cut(&self) -> bool {
@@ -120,6 +117,18 @@ pub(super) fn path_of(world: &World, name: &str) -> (u64, u64) {
     sigs.unwrap_or((0, 0))
 }
 
+fn put(places: Vec<V>, h: &mut std::hash::DefaultHasher) {
+    h.write_usize(places.len());
+    places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
+}
+
+/// For a stamp: the cut of `a` at each place of its folder.
+pub(super) fn write_cut(world: &World, a: &Ahead, h: &mut std::hash::DefaultHasher) {
+    h.write_u64(digest_of(&[as_read(world, a, false)]));
+    h.write_u64(path_of(world, &a.name).1);
+    put(all_places(world, &a.name), h);
+}
+
 /// For the stamp of a member of a folder, and of an operation beside a block of another folder (#9280): all that the readings at its
 /// places take from the program ahead and from the stock. Each
 /// operation goes in as [`as_read`] gives it, counted by the other readers or not, with each place of its folder and the ones that are on.
@@ -131,14 +140,11 @@ pub(crate) fn write_ahead(world: &World, name: &str, setup: Option<&str>, h: &mu
     if !behind.is_empty() {
         behind.write(world, places(world, name).into_iter().chain(super::places_of_others(world, name, setup).unwrap_or_default()), h);
     }
+    super::on_the_table::write(world, name, setup, h);
     let Ok(chain) = chain_of(world, name, setup, false) else { return h.write(b"the program ahead is refused") };
     let placing = Placing::of_each(world, name);
     write_step(world, &placing, name, setup, &chain, h);
     chain.term(world, h);
-    let put = |places: Vec<V>, h: &mut std::hash::DefaultHasher| {
-        h.write_usize(places.len());
-        places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
-    };
     for s in &chain.segments {
         for a in s.ops.iter().filter(|a| !a.suppressed) {
             h.write_u64(digest_of(&[as_read(world, a, false)]));

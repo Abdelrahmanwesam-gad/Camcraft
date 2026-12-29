@@ -43,7 +43,7 @@ struct Copies {
     others: Option<Vec<V>>,
     /// How much longer each shift can be meant than it is (#9402).
     stretch: f64,
-    /// For each copy, does it stand on the part of the first place? None where no earlier setup cut the stock: its uncut shape decides.
+    /// For each copy, does it stand on the part of the first place? None where no earlier setup cut the part: its uncut shape decides.
     one_part: Option<Vec<bool>>,
     /// How far a stock of this setup stands past its mesh.
     own_error: f64,
@@ -78,7 +78,7 @@ impl Stock {
         }
         let behind = crate::rest::BehindClip::of(world, op_name, setup);
         first.behind = super::rapid_clip::ClippedBlocks::of(world, &behind);
-        let part = boxed.then(|| crate::rest::OnePart::of(world, op_name, setup)).filter(crate::rest::OnePart::is_cut);
+        let part = (boxed || crate::rest::cuts_behind(world, op_name, setup)).then(|| crate::rest::OnePart::of(world, op_name, setup)).filter(crate::rest::OnePart::is_cut);
         // Too many of them stay whole: they are not read, but how high they stand is (`judge`).
         if let (Some(part), Some(others)) = (&part, others.as_mut().filter(|o| o.len() <= MOST_OTHERS)) {
             others.retain(|c| !(behind.one_block(*c) && part.holds(*c, || false)));
