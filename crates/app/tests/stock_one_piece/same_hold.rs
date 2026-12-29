@@ -167,10 +167,10 @@ fn a_setup_without_a_stock_names_no_block() {
     };
     let d = job(STEEL, BRASS, STEEL, 3);
     assert!(!held(&d), "{:?}", problems(&d.w));
-    let mut d = job(BRASS, BRASS, STEEL, 2);
+    let d = job(BRASS, BRASS, STEEL, 2);
     assert!(!held(&d), "{:?}", problems(&d.w));
-    d.face(3);
-    assert!(held(&d), "its first cut in steel");
+    let d = job(BRASS, BRASS, STEEL, 3);
+    assert!(held(&d), "a cut in the steel of Setup3");
 }
 
 /// Undo and redo go over the pick of the material and over the answer, and the hold follows.
