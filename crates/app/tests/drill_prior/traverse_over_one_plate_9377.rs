@@ -175,7 +175,7 @@ fn a_cut_that_the_simulation_leaves_out_is_no_proof() {
     let d = plate(First::Hole, 130.0, 330.0);
     assert_eq!(live(&d, "Disc"), None, "a drill");
     let drill = model::find_by_name(&d.world, "Drill").expect("tool");
-    drill.entity_view(&d.world).get::<&mut Tool>(|t| t.kind = camcraft_app::tools::ToolKind::Torch);
+    drill.entity_view(&d.world).get::<&mut camcraft_app::schema::ToolDef>(|t| t.tool.kind = camcraft_app::tools::ToolKind::Torch);
     assert_eq!(live(&d, "Disc").map(f64::round), Some(820.0), "a torch");
 }
 
