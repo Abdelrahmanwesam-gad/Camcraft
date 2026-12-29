@@ -702,6 +702,7 @@ fn doosan_dnm_refuses_a_tilted_section_without_rtcp() {
         ("A-90", cut("-90000"), "A-90."),
         ("drill", drill.to_owned(), "A90."),
         ("feed", on_a_feed.to_owned(), "A30."),
+        ("half turn as B", cut("0 B 180000"), "B180."),
     ] {
         let stream = format!("PARAM ClearancePlane 10\nPARAM OperationName Side\nTOOL 1 T1\nPARAM SpindleSpeed 6000\nSECTION\n{moves}ENDSECTION\n");
         for opts in [serde_json::json!({ "rotaryBrake": true }), serde_json::json!({})] {

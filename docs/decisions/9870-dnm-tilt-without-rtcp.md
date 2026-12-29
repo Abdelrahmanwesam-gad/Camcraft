@@ -7,7 +7,8 @@ program had no finding.
 
 **Decided** (by `sarge-coordinator`, issuecomment-8188277661).
 
-- Without RTCP, an A that turns is refused by name. The message has the
+- Without RTCP, an A or a B that turns is refused by name (the half turn of
+  an A table arrives as A0 B180). The message has the
   operation, the angle and the reason. No A word is written.
 - The refusal comes before the check of the brake codes. Else a user states
   the codes first, and the program is refused all the same.

@@ -65,13 +65,12 @@ fn doosan_dnm_refuses_a_tilt_on_a_control_without_rtcp() {
             assert!(why.contains(text), "A{a_deg}, {text}: {why}");
         }
     }
-    // The half turn is the axis A0 B180 of the operation, a letter that the
-    // table does not have: refused too.
+    // The half turn is the axis A0 B180 of the operation: the same words.
     let mut c = dnm_job(&dir, json!(false), 90.0);
     c.ok("edit_operation", json!({ "name": "Flat", "params": { "tilt": { "a_deg": 0.0, "b_deg": 180.0, "origin": [15.0, 0.0, -11.0] } } }));
     c.ok("generate", json!({}));
     let why = posted(&mut c, &nc, "Doosan DNM", [0.0; 3]).expect_err("half turn: refused");
-    assert!(why.contains("tilted move on a machine without a tilting rotary"), "{why}");
+    assert!(why.contains(REFUSED) && why.contains("operation Flat to B180."), "{why}");
     // Upright on the same machine: nothing turns, so it posts.
     let mut c = dnm_job(&dir, json!(false), 0.0);
     let up = posted(&mut c, &nc, "Doosan DNM", [0.0; 3]).expect("upright posts");
@@ -102,7 +101,11 @@ fn each_post_without_tool_tip_control_turns_the_positions_or_refuses() {
     // These turn the positions: the flat at Y-11 of the part is at Z11
     // after the turn to A90.
     for (stem, post) in A_POSTS {
-        let mut c = job(machine(&dir, stem, |m| calibrate(&mut m["kinematics"]["default"])), 90.0);
+        let without_rtcp = machine(&dir, stem, |m| {
+            calibrate(&mut m["kinematics"]["default"]);
+            m["controller"]["rtcp"] = json!(false);
+        });
+        let mut c = job(without_rtcp, 90.0);
         match posted(&mut c, &nc, post, [0.0; 3]) {
             Ok(g) if cuts_at_z11(&g) => {}
             got => wrong.push(format!("{post}: no cut at Z11: {got:?}")),
