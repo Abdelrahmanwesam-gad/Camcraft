@@ -10,7 +10,8 @@ use flecs_ecs::prelude::World;
 use camcraft_app::cl::ThreadHand;
 use camcraft_app::commands::{AddTool, AlignPartToSetup, CreateOperation, CreateSetup, GenerateOperation, History};
 use camcraft_app::drilling::CycleChoice;
-use camcraft_app::geometry::Mesh;
+use camcraft_app::geo2d::Point2;
+use camcraft_app::geometry::{Mesh, Point3, Triangle};
 use camcraft_app::model;
 use camcraft_app::operation::{Height, OpParams, SrcRef};
 use camcraft_app::posting::verification_gate;
@@ -39,21 +40,35 @@ fn add(world: &World, h: &mut History, name: &str, tool: &str, params: OpParams)
 /// and the M8 x 1.25 thread on its axis; only the drill is generated, so
 /// the tap is taken out of the program by `drill_only`.
 fn job_on(mesh: Mesh, diameter: f64, by: By) -> (World, History) {
+    job_at(mesh, [0.0, 0.0], DRILL_FLOOR, diameter, by)
+}
+
+/// [`job_on`] with the part and its hole moved by `at` in the stock, and
+/// the drill down to `floor`.
+fn job_at(mesh: Mesh, at: [f64; 2], floor: f64, diameter: f64, by: By) -> (World, History) {
+    let moved = |p: Point3| Point3::new(p.x + at[0], p.y + at[1], p.z);
+    let mesh = Mesh::from_facets(mesh.facets.iter().map(|t| Triangle::new(moved(t.a), moved(t.b), moved(t.c))).collect());
+    let placed = |mut params: OpParams| {
+        if let OpParams::Drill { holes, .. } | OpParams::Thread { holes, .. } = &mut params {
+            holes.iter_mut().for_each(|h| h.xy = Point2::new(at[0], at[1]));
+        }
+        params
+    };
     let (world, mut h) = bare_world_of(mesh, &[(MULTI, catalog_tool(MULTI)), (MILL, catalog_tool(MILL))]);
     let tap = Tool { kind: ToolKind::Tap, diameter: 8.0, shank_d: 6.0, pitch: 1.25, flute_len: 20.0, ..catalog_tool("DR-0600") };
     h.execute(&world, AddTool::new(&world, "TAP-M8", tap).expect("tap"));
     h.execute(&world, AddTool::new(&world, DRILL, tap_drill(diameter)).expect("drill"));
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
-    add(&world, &mut h, "Drill1", DRILL, drill(diameter * 0.5, DRILL_FLOOR));
+    add(&world, &mut h, "Drill1", DRILL, placed(drill(diameter * 0.5, floor)));
     match by {
         By::Tap => {
             let mut params = drill(R_M8, FLOOR);
             if let OpParams::Drill { cycle, .. } = &mut params {
                 *cycle = CycleChoice::Tap;
             }
-            add(&world, &mut h, "Thread1", "TAP-M8", params);
+            add(&world, &mut h, "Thread1", "TAP-M8", placed(params));
         }
-        By::Mill(r) => add(&world, &mut h, "Thread1", MULTI, thread(r, None, ThreadHand::Right, true)),
+        By::Mill(r) => add(&world, &mut h, "Thread1", MULTI, placed(thread(r, None, ThreadHand::Right, true))),
     }
     for op in ["Drill1", "Thread1"] {
         h.execute(&world, GenerateOperation::new(&world, op).unwrap_or_else(|e| panic!("{op}: {e}")));
@@ -63,6 +78,25 @@ fn job_on(mesh: Mesh, diameter: f64, by: By) -> (World, History) {
 
 fn job(wall: f64, diameter: f64, by: By) -> (World, History) {
     job_on(disc_with_hole(wall), diameter, by)
+}
+
+/// The disc with a through hole of `radius`, open in both faces.
+fn through_disc(radius: f64) -> Mesh {
+    let at = |r: f64, k: usize, z: f64| {
+        let a = std::f64::consts::TAU * (k % 96) as f64 / 96.0;
+        Point3::new(r * a.cos(), r * a.sin(), z)
+    };
+    let mut f = Vec::new();
+    // The profile of the ring, turned about the axis: rim, top, hole, bottom.
+    let ring = [(18.0, BOTTOM), (18.0, TOP), (radius, TOP), (radius, BOTTOM), (18.0, BOTTOM)];
+    for k in 0..96 {
+        for w in ring.windows(2) {
+            let ((r0, z0), (r1, z1)) = (w[0], w[1]);
+            let (a, b, c, d) = (at(r0, k, z0), at(r0, k + 1, z0), at(r1, k + 1, z1), at(r1, k, z1));
+            f.extend([Triangle::new(a, b, c), Triangle::new(a, c, d)]);
+        }
+    }
+    Mesh::from_facets(f)
 }
 
 /// Setup2 holds the part turned over and faces it, on the carried stock.
@@ -101,7 +135,7 @@ fn ring(sim: &ProgramSim, r0: f64, r1: f64) -> (usize, usize) {
         if p.iter().any(|q| (q.z - p[0].z).abs() > 1e-9) {
             continue; // a wall of the sheet
         }
-        let mid = |f: fn(&camcraft_app::geometry::Point3) -> f64| {
+        let mid = |f: fn(&Point3) -> f64| {
             0.5 * (p.iter().map(f).fold(f64::INFINITY, f64::min) + p.iter().map(f).fold(f64::NEG_INFINITY, f64::max))
         };
         let d = mid(|q| q.x).hypot(mid(|q| q.y));
@@ -153,12 +187,15 @@ fn a_drill_over_the_band_stays_a_gouge() {
 
 #[test]
 fn the_credit_follows_the_hole_through_a_turned_setup() {
-    let (world, mut h) = job(R_M8, 6.8, By::Tap);
+    // Off the centre, so the turn moves the axis; the drill goes through
+    // the part, so the face that the turn brings up has the hole too.
+    let (at, floor) = ([1.0, 1.5], BOTTOM - 3.0);
+    let (world, mut h) = job_at(through_disc(R_M8), at, floor, 6.8, By::Tap);
     turned_over(&world, &mut h);
     let dev = sim(&world).dev;
     assert_eq!(dev.gouge_cells, 0, "worst {} at {:?}", dev.max_gouge, dev.max_gouge_at);
     // The gouge of a drawn pilot hole follows it too.
-    let (world, mut h) = job(3.4, 6.9, By::Tap);
+    let (world, mut h) = job_at(through_disc(3.4), at, floor, 6.9, By::Tap);
     turned_over(&world, &mut h);
     assert!(sim(&world).dev.gouge_cells > 0, "the turn hides no gouge");
 }
