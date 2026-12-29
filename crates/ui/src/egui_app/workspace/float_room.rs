@@ -113,17 +113,18 @@ pub(super) fn keep_drawn(engine: &mut Engine, wish: &mut Wish, ctx: &egui::Conte
     let mut changed = false;
     if resized {
         // The window changed: the wish is stored again, and what the host draws of it is stored below.
-        let steps: Vec<Mutation> = drawn_floats(engine)
+        let again: Vec<(SectionId, Rect)> = drawn_floats(engine)
             .iter()
             .filter_map(|(id, _)| {
                 let (stored, user) = (stored_rect(engine, id)?, Wish::at(&wish.user, id)?);
                 (Wish::at(&wish.ours, id).is_some_and(|o| same(o, stored)) && !same(user, stored)).then(|| (id.clone(), user))
             })
-            .map(|(id, user)| {
-                Wish::put(&mut wish.ours, &id, user);
-                set(&id, user)
-            })
             .collect();
+        let mut steps = Vec::new();
+        for (id, user) in again {
+            Wish::put(&mut wish.ours, &id, user);
+            steps.push(set(&id, user));
+        }
         if !steps.is_empty() {
             engine.apply(steps)?;
             engine.prepare(ctx, area, gap)?;
