@@ -63,7 +63,7 @@ undoable commands the window uses. See [Posting](@/guide/check-and-post/posting.
 
 **Mill-turn.** In CamCraft, a lathe (a multitasking turning centre) that
 also mills with live tooling, usually on a C axis, so it mills and turns
-in one setup. Mill-turning on the Setup group shows both the milling and
+in one setup. Mill-turning as the machine type shows both the milling and
 the turning operation groups. The built-in machine is `millturn.mch`
 (Multitasking 5-axis). The same word is sometimes used for turning on a
 mill, which is a different setup: see that entry. See [Setups](@/guide/set-up/setups.md#machines).
@@ -126,7 +126,7 @@ the Passes tab. Auto applies the scallop law where the kind offers it. See
 flute plus the shank, shown on the tool's holder profile. See [Tools and tool libraries](@/guide/set-up/tools.md#holders-and-profiles).
 
 **Stock.** The raw block the part is cut from: a box, a cylinder or a copy
-of a model, set with **Stock** on the Setup group. Verify and simulation cut
+of a model, set with **Stock** under the setup in the Browser. Verify and simulation cut
 into it. See [Setups](@/guide/set-up/setups.md).
 
 **Stock to leave.** Material left on the part for a later operation to
@@ -160,8 +160,8 @@ exceeds a limit the mounted machine states. See [Posting](@/guide/check-and-post
 **WCS.** The work coordinate system the program is written in. Each setup
 owns one, and the post labels it G54 to G59. See [Setups](@/guide/set-up/setups.md#work-offset).
 
-**Work offset.** The placement of the WCS on the stock, set with **Origin**
-on the Setup group. Heights measured from the work offset read the setup's
+**Work offset.** The placement of the WCS on the stock, set with **Work zero**
+under the setup in the Browser. Heights measured from the work offset read the setup's
 offset. See [Setups](@/guide/set-up/setups.md#work-offset).
 
 **Work spindle.** The spindle that holds the chuck on a lathe or mill-turn.

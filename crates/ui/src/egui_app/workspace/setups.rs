@@ -145,15 +145,20 @@ pub(crate) fn keep_at_close(state: &mut State, ws: &Workspace) {
 pub(super) fn apply_ask(state: &mut State, ws: &mut Workspace, ask: PanelSetupAsk) {
     match ask {
         PanelSetupAsk::Save(raw) => {
-            *state.status = match camcraft_app::prefs::setup_name(&raw) {
-                Err(why) => format!("panel setup not saved: {why}"),
-                Ok(name) => match encode_setup(ws) {
-                    Err(why) => format!("panel setup not saved: {why}"),
-                    Ok(json) => match state.save_panel_setup(name, json) {
-                        Ok(()) => format!("panel setup '{name}' saved"),
-                        Err(why) => format!("panel setup not saved: {why}"),
-                    },
-                },
+            let saved = camcraft_app::prefs::setup_name(&raw).and_then(|name| {
+                let json = encode_setup(ws)?;
+                state.save_panel_setup(name, json).map(|()| name)
+            });
+            // The name dialog reads the Issues row to know whether it may close.
+            *state.status = match saved {
+                Ok(name) => {
+                    state.clear_reason(crate::egui_app::panel_setups::SAVE_AREA);
+                    format!("panel setup '{name}' saved")
+                }
+                Err(why) => {
+                    state.fail(crate::egui_app::panel_setups::SAVE_AREA, "panel setup not saved", why.clone());
+                    format!("panel setup not saved: {why}")
+                }
             };
         }
         PanelSetupAsk::Load(name) => {

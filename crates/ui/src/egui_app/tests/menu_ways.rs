@@ -180,3 +180,18 @@ fn each_button_of_the_ribbon_is_an_action() {
         }
     }
 }
+
+/// The guard above lists the Stock and Work zero rows of the Browser as places: they must be
+/// drawn there (a row that is named and not drawn is no place).
+#[test]
+fn the_browser_rows_that_other_places_name_are_drawn() {
+    use egui_kittest::kittest::NodeT;
+    let mut h = super::shell_harness();
+    h.run_steps(3);
+    for (cmd, row) in [(Cmd::Stock, "Browser: Stock"), (Cmd::Origin, "Browser: Work zero")] {
+        let named = OTHER_PLACES.iter().any(|(c, why)| *c == cmd && why.contains("row of the setup in the Browser"));
+        assert!(named, "{cmd:?} is named as a row of the Browser");
+        let drawn = h.query_all_by_label(row).filter(|n| n.accesskit_node().bounding_box().is_some_and(|b| b.x1 > b.x0 && b.y1 > b.y0)).count();
+        assert!(drawn >= 1, "the row {row:?} is drawn in the Browser");
+    }
+}

@@ -321,13 +321,22 @@ pub(in crate::egui_app) fn row(ui: &mut Ui, state: &mut State, pal: &Tokens, ico
     drawn
 }
 
+/// The colour that covers the arrow: the card's own colour over the ground behind the card, so
+/// that a theme whose card colour is not opaque covers it too.
+pub(in crate::egui_app) fn cover_fill(pal: &Tokens) -> egui::Color32 {
+    let (top, under) = (pal.ink, pal.viewport);
+    let keep = 255 - u16::from(top.a());
+    let mix = |t: u8, u: u8| u8::try_from((u16::from(t) + u16::from(u) * keep / 255).min(255)).unwrap_or(u8::MAX);
+    egui::Color32::from_rgba_premultiplied(mix(top.r(), under.r()), mix(top.g(), under.g()), mix(top.b(), under.b()), mix(top.a(), under.a()))
+}
+
 /// The label of a group with no menu (#9760). The kit draws each label with the arrow of a menu
 /// and a little left of the middle, and has no row without one (the pinned kit has no such
 /// switch): the card's own colour covers it, and the word is painted again in the middle.
 fn plain_label(ui: &Ui, pal: &Tokens, label: Rect, text: &str) {
     let kt = solidcraft_theme::Tokens::get();
     let p = ui.painter();
-    p.rect_filled(label, 0.0, pal.ink);
+    p.rect_filled(label, 0.0, cover_fill(pal));
     p.text(label.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(kt.font_caption), kt.text_dim);
 }
 

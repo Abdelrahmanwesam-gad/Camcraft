@@ -75,8 +75,8 @@ fn a_folded_ribbon_keeps_the_names_of_its_groups_and_their_menus() {
     assert!(h.state().viewport_points[1] - open_h >= row - 1.0, "the view gains the row: {row}");
     for (title, cmds) in groups {
         if cmds.is_empty() {
-            // A group with no menu (Setup) is a word, not a button (#9760).
-            assert!(h.query_by_role_and_label(Role::Button, &panes::group_name(title)).is_none(), "{title} has no menu: no button");
+            // A group with one action and no menu (Setup) is that action's button when folded (#9760).
+            assert!(h.query_by_role_and_label(Role::Button, &panes::group_name(title)).is_some(), "{title} has no menu: it is its button");
             continue;
         }
         h.get_by_role_and_label(Role::Button, &panes::group_name(title)).click();

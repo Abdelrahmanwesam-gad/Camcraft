@@ -79,8 +79,8 @@ pub(in crate::egui_app) fn open_save(ctx: &Context, operation: &str) {
 }
 
 pub(in crate::egui_app) fn open_apply(ctx: &Context, state: &State) {
-    let recipes =
-        library_path(ctx).and_then(|path| cut_recipe::load(&path).map_err(|e| e.to_string()));
+    if prompts::is_open(ctx) { return; } // a cut recipe window is open: its draft stays
+    let recipes = library_path(ctx).and_then(|path| cut_recipe::load(&path).map_err(|e| e.to_string()));
     let draft = ApplyDraft {
         recipes,
         selected: None,

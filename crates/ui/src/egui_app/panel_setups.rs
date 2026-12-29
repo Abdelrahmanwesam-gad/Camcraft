@@ -29,27 +29,65 @@ pub(crate) fn window(ctx: &Context, state: &mut State) {
     let closed = super::kit_window::closable(ctx, Id::unique("panel-setups"), ("settings", TITLE), 320.0, |ui| body(ui, state));
     if closed {
         state.panel_setups_open = false;
+        let (waits, refused) = ids();
+        ctx.data_mut(|d| {
+            d.remove::<bool>(waits);
+            d.remove::<String>(refused);
+        });
     }
 }
 
+/// The Issues row of a save that was refused (the file did not write); the dialog shows it.
+pub(crate) const SAVE_AREA: &str = "Panel setup save";
+
+/// The memory of the dialog: a save waits for its answer, and the reason of a refusal.
+fn ids() -> (Id, Id) {
+    (Id::new("camcraft-panel-setup-waits"), Id::new("camcraft-panel-setup-refused"))
+}
+
+/// The dialog does not close before the save is known: a refusal stays under the field.
 fn body(ui: &mut egui::Ui, state: &mut State) {
+    let (waits, refused) = ids();
+    // The answer of the save that this dialog asked for: the shell took the ask in a frame.
+    if state.panel_setup_ask.is_none() && ui.data(|d| d.get_temp::<bool>(waits)).is_some() {
+        ui.data_mut(|d| d.remove::<bool>(waits));
+        match state.issues_view.reasons.get(SAVE_AREA).map(str::to_owned) {
+            Some(why) => ui.data_mut(|d| d.insert_temp(refused, why)),
+            None => {
+                // Saved: the next opening starts with an empty name.
+                state.setup_name_draft.clear();
+                state.panel_setups_open = false;
+                return;
+            }
+        }
+    }
     ui.label("Save the open panels with their sides, sizes and tab order, under a name.");
     ui.add_space(6.0);
-    let named = !state.setup_name_draft.trim().is_empty();
+    let typed = state.setup_name_draft.trim().to_owned();
+    // A name that the save would refuse says why while it is typed.
+    let bad = if typed.is_empty() { None } else { camcraft_app::prefs::setup_name(&typed).err() };
+    let named = !typed.is_empty() && bad.is_none();
+    let asked = state.panel_setup_ask.is_some();
     ui.horizontal(|ui| {
         let lab = ui.label("Name");
         ui.add(TextEdit::singleline(&mut state.setup_name_draft).hint_text("My setup").desired_width(180.0)).labelled_by(lab.id);
         // A saved setup of this name is replaced with no question: the button says so.
-        let replaces = state.panel_setups.find(state.setup_name_draft.trim()).is_some();
+        let replaces = state.panel_setups.find(&typed).is_some();
         let (word, hint) = match (named, replaces) {
             (false, _) => (SAVE, "Type a name for the setup first"),
             (true, false) => (SAVE, "Save the open panels under this name"),
             (true, true) => (REPLACE, "A saved setup has this name: replace it with the open panels"),
         };
-        if ui.add_enabled(named, Button::new(word)).on_hover_text(hint).clicked() {
-            let name = state.setup_name_draft.trim().to_owned();
-            state.panel_setup_ask = Some(PanelSetupAsk::Save(name));
-            state.panel_setups_open = false;
+        if ui.add_enabled(named && !asked, Button::new(word)).on_hover_text(hint).clicked() {
+            ui.data_mut(|d| {
+                d.insert_temp(waits, true);
+                d.remove::<String>(refused);
+            });
+            state.panel_setup_ask = Some(PanelSetupAsk::Save(typed.clone()));
         }
     });
+    let why = bad.or_else(|| ui.data(|d| d.get_temp::<String>(refused)));
+    if let Some(why) = why {
+        super::error_text::error_text(ui, ui.visuals().error_fg_color, &why);
+    }
 }

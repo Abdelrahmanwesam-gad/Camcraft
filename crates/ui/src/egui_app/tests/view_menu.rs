@@ -13,6 +13,7 @@ use crate::state::{LayoutRequest, Panel};
 
 type H = Harness<'static, ShellUi>;
 
+mod library_open;
 mod library_recipes;
 mod name_dialog;
 mod ribbon_no_menu;

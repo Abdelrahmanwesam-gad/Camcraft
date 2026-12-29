@@ -33,7 +33,7 @@ fn arrow_zone(h: &H, label: Rect, word: &str) -> Rect {
 /// Whether the last shape that is no text and touches `zone` is a fill of the card's colour (a
 /// cover) and not the arrow of the kit.
 fn covered(h: &H, zone: Rect) -> bool {
-    let ink = theme::current().ink;
+    let ink = panes::ribbon_row::cover_fill(&theme::current());
     let last = shapes(h).into_iter().filter(|s| !matches!(s, Shape::Text(_))).rfind(|s| s.visual_bounding_rect().intersects(zone));
     matches!(last, Some(Shape::Rect(r)) if r.fill == ink)
 }
@@ -69,13 +69,55 @@ fn a_group_with_no_menu_has_no_arrow_and_no_button_and_opens_nothing() {
     assert_eq!(camcraft_app::setup::names(&h.state().state.world), setups, "the name is no Setup button");
 }
 
+/// The covering colour is opaque also for a theme whose card colour is not.
 #[test]
-fn the_folded_ribbon_shows_a_group_with_no_menu_as_a_word() {
+fn the_cover_of_the_arrow_is_opaque_for_a_card_colour_that_is_not() {
+    let mut pal = theme::Tokens::DARK;
+    for alpha in [0_u8, 60, 128, 254, 255] {
+        pal.ink = egui::Color32::from_rgba_unmultiplied(40, 50, 60, alpha);
+        let fill = panes::ribbon_row::cover_fill(&pal);
+        assert_eq!(fill.a(), 255, "a card colour of alpha {alpha} is covered by {fill:?}");
+    }
+    pal.ink = egui::Color32::from_rgb(40, 50, 60);
+    assert_eq!(panes::ribbon_row::cover_fill(&pal), pal.ink, "an opaque card colour covers as itself");
+}
+
+/// The folded ribbon: a group with one action and no menu is that action's button, and a click on
+/// its name makes the setup (one undo step). A group with a menu still opens its menu.
+#[test]
+fn the_folded_ribbon_acts_with_a_group_with_no_menu() {
     let mut h = shell();
     pick(&mut h, panes::RIBBON);
     h.run_steps(4);
-    assert!(h.query_by_role_and_label(Role::Button, &panes::group_name("Setup")).is_none(), "Setup is no button");
-    assert!(h.query_by_role_and_label(Role::Button, &panes::group_name("2D")).is_some(), "2D is a button");
-    let texts = super::super::structural::painted(&h);
-    assert!(texts.iter().any(|(t, _)| t == "Setup"), "the word Setup is painted");
+    assert!(h.query_by_role_and_label(Role::Button, "Setup").is_none(), "the buttons of the row are gone");
+    let steps = h.state().state.history.done_entry_ids().len();
+    h.get_by_role_and_label(Role::Button, &panes::group_name("Setup")).click();
+    h.run_steps(4);
+    let names = camcraft_app::setup::names(&h.state().state.world);
+    assert_eq!(names, ["Setup1", "Setup2"], "the name Setup made the next setup");
+    assert_eq!(h.state().state.history.done_entry_ids().len(), steps + 1, "one undo step");
+    assert!(matches!(&h.state().state.ui_target, crate::state::UiTarget::SetupNode(n, _) if n == "Setup2"), "its page is open");
+    assert!(h.query_by_role_and_label(Role::Button, &panes::group_name("2D")).is_some(), "2D is a button with a menu");
+}
+
+/// From a document with only the implicit setup: Setup becomes Setup1, the new one is Setup2, one
+/// undo step, and the command runs the way the Browser's New setup does (`State::run`): it resets
+/// the feedback of the command before.
+#[test]
+fn a_click_on_setup_from_the_implicit_setup_runs_the_way_of_the_browser() {
+    let mut h = shell();
+    assert!(camcraft_app::setup::names(&h.state().state.world).is_empty(), "only the implicit setup");
+    h.state_mut().state.feedback_at = Some([1.0, 2.0, 3.0]);
+    let steps = h.state().state.history.done_entry_ids().len();
+    h.get_by_role_and_label(Role::Button, "Setup").click();
+    h.run_steps(4);
+    let st = &h.state().state;
+    assert_eq!(camcraft_app::setup::names(&st.world), ["Setup1", "Setup2"], "Setup becomes Setup1, the new one is Setup2");
+    assert_eq!(camcraft_app::setup::active(&st.world).as_deref(), Some("Setup2"));
+    assert_eq!(st.history.done_entry_ids().len(), steps + 1, "one undo step");
+    assert!(st.feedback_at.is_none(), "the command reset the feedback of the one before it");
+    assert!(matches!(&st.ui_target, crate::state::UiTarget::SetupNode(n, _) if n == "Setup2"), "the page of the new setup is open");
+    let st = &mut h.state_mut().state;
+    assert!(st.history.undo(&st.world));
+    assert!(camcraft_app::setup::names(&st.world).is_empty(), "one Undo gives back the implicit setup only");
 }

@@ -73,7 +73,7 @@ impl State {
 /// library frame's). The Post process window has the same one.
 pub(crate) use super::library_view::frame::card;
 
-fn window_id() -> Id {
+pub(in crate::egui_app) fn window_id() -> Id {
     Id::unique(HOST)
 }
 

@@ -30,15 +30,36 @@ pub(in crate::egui_app) enum Library {
 }
 
 /// Open `library` for the active setup (the implicit one when the document has none).
-pub(in crate::egui_app) fn open(ui: &egui::Ui, state: &mut State, library: Library) {
+pub(in crate::egui_app) fn open(ctx: &egui::Context, state: &mut State, library: Library) {
+    // A window of this library is open already, maybe with a draft in it: the row only brings
+    // that one to the front and changes nothing in it.
+    if raise_if_open(ctx, state, library) {
+        return;
+    }
     let setup = camcraft_app::setup::active(&state.world).unwrap_or_default();
     match library {
         Library::Tools => super::run::run_cmd(super::cmd::Cmd::Tools, state),
         Library::Machines => state.open_machines_window(&setup),
         Library::Posts => state.open_post_window(&setup),
         Library::Fixtures => state.open_fixture_library_insert(setup),
-        Library::Recipes => crate::egui_app::browser_pane::cut_recipe_dialog::open_apply(ui.ctx(), state),
+        Library::Recipes => crate::egui_app::browser_pane::cut_recipe_dialog::open_apply(ctx, state),
     }
+}
+
+/// Bring the open window of `library` to the front. Returns whether one is open.
+fn raise_if_open(ctx: &egui::Context, state: &State, library: Library) -> bool {
+    use crate::egui_app::browser_pane::cut_recipe_dialog;
+    let (open, id) = match library {
+        Library::Tools => (state.tool_library.is_some(), egui::Id::unique("tool-library")),
+        Library::Machines => (state.machines_pane.window.is_some(), crate::egui_app::machines_window::window_id()),
+        Library::Posts => (state.post_window.is_some(), crate::egui_app::post_process_window::window_id()),
+        Library::Fixtures => (state.fixture_lib.is_some(), egui::Id::unique("fixture-library")),
+        Library::Recipes => (cut_recipe_dialog::prompts::is_open(ctx), egui::Id::unique("cut-recipe-dialog")),
+    };
+    if open {
+        ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
+    }
+    open
 }
 
 /// The rows of the Library menu.

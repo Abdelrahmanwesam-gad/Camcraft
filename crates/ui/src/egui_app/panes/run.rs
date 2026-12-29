@@ -33,9 +33,14 @@ pub(in crate::egui_app) fn run_cmd(c: Cmd, state: &mut State) {
         Cmd::Setups => {
             // #7698: the next setup, with its own stock, and its page: one undo step. A
             // document that names no setup gets its first one in the same step.
-            state.add_setup(false);
-            let active = camcraft_app::setup::active(&state.world).unwrap_or_default();
-            actions::target(state, UiTarget::SetupNode(active, crate::state::SetupPage::Settings));
+            // One path with the Browser's New setup (`State::run`: the model groups, the origin
+            // watch, the feedback). A refusal makes no setup: then no page opens.
+            let had = camcraft_app::setup::names(&state.world).len();
+            state.run(crate::state::CommandKind::AddSetup { carry: false });
+            if camcraft_app::setup::names(&state.world).len() > had {
+                let active = camcraft_app::setup::active(&state.world).unwrap_or_default();
+                actions::target(state, UiTarget::SetupNode(active, crate::state::SetupPage::Settings));
+            }
         }
         // The setup's row, and the setup itself, as a click in the Browser does.
         Cmd::Activate(n) => {

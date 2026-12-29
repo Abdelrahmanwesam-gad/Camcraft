@@ -51,7 +51,7 @@ impl State {
     }
 }
 
-fn window_id() -> Id {
+pub(in crate::egui_app) fn window_id() -> Id {
     Id::unique(HOST)
 }
 

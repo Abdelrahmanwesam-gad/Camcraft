@@ -54,19 +54,14 @@ the cards look as if they cannot be docked.
 the owner wants the same behaviour as in SolidCraft, and a setting would be one
 more place for a user to look.
 
-## #9760 - The machine type button is always in the ribbon
-
-**What was decided.** The button (Milling, Turning, Wire EDM, ...) stands at
-the left of the ribbon always. The preference "Show machine type on the
-ribbon" is gone (the row in Settings, the state field, `mode_pref`'s row). A
-stored `showMachineType` key still loads with no note and is not written again.
-
-**Why.** Users did not find how to change to Turning or Wire EDM. The button
-changes the machine of the active setup: an action on the job, which the
-ribbon rule (actions only) allows.
-
-**Considered and dropped.** Keep the preference and turn it on by default: a
-user with `false` stored would still not see the button.
+**Floats and the bottom (#9759).** The default and seed height of a card is 240
+points (it was 600): a float was stored under the window and drawn clamped, and a
+card dropped at the bottom was refused for no room. Bottom cards are 120 to 480
+points high (`set_bottom_heights`, as SolidCraft; the Issues card keeps its own).
+`workspace/float_room.rs` stores the drawn rect of a free float once the pointer is
+up. It runs before `settle`: after it, a clamp on a window resize looked like a move by
+the user and the float was swallowed into the zone below the view. Pins: a float
+survives a window that shrinks and grows, with the width of the side column.
 
 ## #9760 - The machine type button is always in the ribbon
 
@@ -75,6 +70,13 @@ left of the ribbon always. The preference "Show machine type on the ribbon", its
 row in Settings, its state field and its key are gone. A stored `showMachineType`
 key still loads with no note and is not written again. It changes the machine of
 the active setup: an action on the job, which the ribbon rule allows.
+
+**Why.** Users did not find how to change to Turning or Wire EDM. The button
+changes the machine of the active setup: an action on the job, which the
+ribbon rule (actions only) allows.
+
+**Considered and dropped.** Keep the preference and turn it on by default: a
+user with `false` stored would still not see the button.
 
 **The cut label "Chamfer" at 1366 points.** The cause: the width of a button is the
 natural width of its text and no more (`kit::button_width`, for example 55.4). The kit
@@ -90,6 +92,9 @@ to the room. A longer word in another language gets its own width by the same ru
 its page, in one undo step (`State::add_setup(false)`); a document with no setup gets its
 first one in the same step. The menu of the Setup group is gone: Stock, Work zero and a
 setup's row are rows of the Browser, and the commands stay in the command search.
+The click runs `State::run(AddSetup)`, the path of the Browser's New setup; when that makes
+no setup, no page opens. A group with one action and no menu shows its name with no arrow, and
+the folded ribbon shows that name as a button that does the action.
 **Why.** The ribbon has actions only (UI owner, 29 December 2026).
 
 ## #9761 - The Library menu
@@ -100,7 +105,8 @@ Cut recipes…. Each opens the window that exists today, for the active setup (t
 implicit one when the document has none). Fixtures opens the insert dialog of the fixture
 library. **There is no Threads row**: the thread library is a part of the Threading page of
 an operation and has no window of its own, and a library that is not built is not listed
-(UI owner). The Tools button left the ribbon; Setup, Stock, Origin and Tools are found by the command search as before.
+(UI owner). The Tools button left the ribbon; Setup, Stock, Origin and Tools are found by the command search as before. A row of a library whose window is open brings that
+window to the front and changes nothing in it (a draft, a typed note, a rename).
 
 ## The window Panel setups
 
@@ -108,11 +114,5 @@ an operation and has no window of its own, and a library that is not built is no
 (View > Save current setup…). The saved list, Delete, the auto-load switch and Reset are in
 View. The command search "Panels" opens the View menu (`State::bar_menu_ask`).
 
-**Floats and the bottom (#9759).** The default and seed height of a card is 240
-points (it was 600): a float was stored under the window and drawn clamped, and a
-card dropped at the bottom was refused for no room. Bottom cards are 120 to 480
-points high (`set_bottom_heights`, as SolidCraft; the Issues card keeps its own).
-`workspace/float_room.rs` stores the drawn rect of a free float once the pointer is
-up. It runs before `settle`: after it, a clamp on a window resize looked like a move by
-the user and the float was swallowed into the zone below the view. Pins: a float
-survives a window that shrinks and grows, with the width of the side column.
+The dialog closes only after a save that worked. A refused name or a failed write stays under
+the field with its reason; a saved dialog opens again with an empty name.

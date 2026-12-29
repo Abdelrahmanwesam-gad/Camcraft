@@ -431,7 +431,7 @@ are the primary buttons. The guide of the MCP tool leaves the post unset.
 
 ## Machines
 
-The workspace button on the Setup group mounts a built-in machine for
+The machine type button at the left of the ribbon mounts a built-in machine for
 Milling, Turning, Mill-turning, Plasma cutting, Wire EDM, Sinker EDM or
 Laser cutting, and the ribbon shows only the operations that machine can
 run. Mill-turning is a lathe with live tooling, not

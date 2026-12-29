@@ -58,16 +58,17 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
     (Ctrl+G), {{ <icon name="act-simulate" /> }} **Simulate** (Ctrl+M) and
     {{ <icon name="act-post" /> }} **Post** (Ctrl+P). The lower half of
     **Generate** opens a menu with **Regenerate stale** and **Regenerate all**.
-  - Click the name of a group to open a menu of all its commands. Setup then
-    also has **Stock** and **Origin** (the work offset), and Run has
-    **Deviate**.
+  - Click the name of a group to open a menu of all its commands. Run has
+    **Deviate** there. Setup has no menu: its **Stock** and **Work zero** are
+    rows of the setup in the Browser.
   - A document with more than one setup shows the active setup and its machine
-    type as the name of the Setup group, for example "Setup2 · Wire EDM". The
-    menu of that group makes another setup active.
+    type as the name of the Setup group, for example "Setup2 · Wire EDM".
+    The radio on a setup row of the Browser makes another setup active.
   - In a narrow window the last groups move into the **»** menu at the end of
     the row; no command is dropped.
   - **View > Ribbon** folds the ribbon to the names of its groups, so
-    that the view gains the room. Each name still opens its menu. **Open
+    that the view gains the room. Each name still opens its menu, and the name
+    **Setup** adds the next setup, as its button does. **Open
     ribbon** brings the buttons back. CamCraft keeps the choice for the next
     start.
   - The **machine type** button stands at the left of the row, always. It
@@ -101,8 +102,8 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
   - A right-click on an operation, or the "..." button of the row under the
     pointer, opens its menu: edit, generate, simulate from here, duplicate,
     suppress, rename, change kind, move and delete.
-  - The document's tools are the **Tool library** window's - the ribbon's
-    Tools cell, or this Browser's View menu: it lists every tool and opens,
+  - The document's tools are the **Tool library** window's - **Library > Tools…**
+    in the bar, or this Browser's View menu: it lists every tool and opens,
     edits and deletes one. The **Tools** group of a setup lists the tools that
     its operations use, with their tool numbers.
   - A setup without a machine has a warning mark; its page opens at **Choose
@@ -411,9 +412,9 @@ issues go when their causes are fixed.
    **Incomplete** for viewing and setup. Its page names the hole; every
    operation on it is refused at the post. Re-export a sound model or
    import an STL; raising the facet budget does not repair missing walls.
-2. **Set the stock.** Click {{ <icon name="tree-stock" /> }} **Stock**. The stock is a box, a cylinder, or a
+2. **Set the stock.** In the Browser, click {{ <icon name="tree-stock" /> }} **Stock** under the setup. The stock is a box, a cylinder, or a
    copy of a model.
-3. **Place the work offset.** Click {{ <icon name="tree-wcs" /> }} **Origin** to set the work coordinate
+3. **Place the work offset.** In the Browser, click {{ <icon name="tree-wcs" /> }} **Work zero** under the setup to set the work coordinate
    system (WCS) the program is written in.
 4. **Add a tool.** Open **Library > Tools…**, then **New...** and **New tool…**. Fill in the
    cutter's type and size, then choose **Add tool**. See

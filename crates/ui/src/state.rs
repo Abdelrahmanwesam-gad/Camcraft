@@ -1465,13 +1465,11 @@ pub struct State {
     /// Where the saved arrangements are written back; `None` (every
     /// headless State) keeps them in memory only.
     pub panel_setups_store: Option<PathBuf>,
-    /// The Panel setups window's open flag - a frame fact like the doors.
+    /// The name dialog: its open flag (a frame fact like the doors), its name field as typed, the bar
+    /// menu that the command search asks to open (#9758: its key, `view`), its dock ask (`PanelSetupAsk`).
     pub panel_setups_open: bool,
-    /// The window's name field, as typed.
     pub setup_name_draft: String,
-    /// #9758: a way in (the command search) asks a bar menu to open: its key (`view`).
     pub bar_menu_ask: Option<&'static str>,
-    /// The dialog's pending dock ask (see [`PanelSetupAsk`]).
     pub panel_setup_ask: Option<PanelSetupAsk>,
     /// The browser row whose menu was opened last (M9.1, #5952): the kit's
     /// Browser draws and closes the menu itself, so this is the target
