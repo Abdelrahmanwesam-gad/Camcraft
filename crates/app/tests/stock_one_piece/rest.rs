@@ -113,6 +113,31 @@ fn a_linked_setup_is_on_the_piece_that_its_rest_operation_reads() {
     assert!(pieces(&d.w).is_empty());
 }
 
+/// Setup3 is "Same as" Setup1 with a turn, so its page says "What Setup2 leaves behind", and the simulation
+/// brings the stock of Setup1. Each of the two can be the block, so a cut is compared with both.
+#[test]
+fn a_linked_setup_that_is_turned_is_compared_with_both_blocks() {
+    let job = |first, second| {
+        let mut d = Doc::blocks(&[BRASS]);
+        d.part();
+        d.face_to(1, Some(19.0));
+        d.setup(Some(1));
+        d.setup(Some(1));
+        d.h.execute(&d.w, SetSetupRelative::link(&d.w, "Setup3", "Setup1", [180.0, 0.0, 0.0]).expect("same as"));
+        d.face(3);
+        d.own(2);
+        d.material(1, first);
+        d.material(2, second);
+        assert_eq!(setup_stock::describe(&d.w, "Setup3").as_deref(), Some("What Setup2 leaves behind"));
+        d
+    };
+    let d = job(BRASS, STEEL);
+    assert_eq!((one(&d).0.len(), one(&d).facts().as_str()), (3, "Setup3 cuts what Setup2 leaves behind"));
+    let d = job(STEEL, BRASS);
+    assert_eq!((one(&d).0.len(), one(&d).facts().as_str()), (3, "Setup3 cuts what Setup1 leaves behind"));
+    assert!(pieces(&job(BRASS, BRASS).w).is_empty());
+}
+
 /// The own stock of the linked setup itself: the rest operation reads its own block after the pick, also
 /// where the page had that line marked before. So it can cut more.
 #[test]

@@ -313,21 +313,12 @@ impl Piece {
     }
 
     /// The setups that can be another piece, by their places: for each one that this is about, the one that
-    /// its page names as the start of its block, and then itself. Only where the own stock can be picked.
+    /// its page names as the start of its block, and then itself.
     fn others(&self) -> Vec<usize> {
         let wrong = if self.is_held() { self.differing() } else { self.silent() };
-        let mut out = Vec::new();
-        for at in wrong.into_iter().filter_map(|s| self.0.iter().position(|t| t == s)) {
-            let start = self.0.iter().take(at + 1).rposition(|s| s.starts).unwrap_or(0);
-            for i in [start, at] {
-                // A setup that joins nothing here has the pick already.
-                let can = i > 0 && self.0[i].block.is_some() && (self.0[i].joins || self.0[i].past.is_some());
-                if can && !out.contains(&i) {
-                    out.push(i);
-                }
-            }
-        }
-        out
+        let places = wrong.into_iter().filter_map(|s| self.0.iter().position(|t| t == s));
+        let start = |at: usize| self.0.iter().take(at + 1).rposition(|s| s.starts).unwrap_or(0);
+        places.flat_map(|at| [start(at), at]).filter(|i| *i > 0 && self.0[*i].block.is_some()).collect()
     }
 
     /// Do the pieces agree when each setup of `at` starts from its own stock? For a warning also: no warning.
