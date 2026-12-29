@@ -35,11 +35,11 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
   **Feedback**, **Help** and **Settings**. Each menu is built from the same
   command table as the ribbon, so a command is on one menu only, and a row that
   opens a dialog ends with "…". **File** also lists the recent projects (**Open
-  recent**) and models (**Import recent**). **View** stands beside **File**: it has a
-  row for each card (Browser, Properties, AI Chat), **Ribbon** (fold or open
-  the ribbon), the group **Debug** (Operation graph, Debug info),
-  **Panel setups…** and **Reset layout**. It is there with the ribbon folded
-  and with every card closed. The themes are in **Settings**.
+  recent**) and models (**Import recent**). **View** stands beside **File**: a
+  row for each card (Browser, Properties, AI Chat), **Ribbon**, the group
+  **Debug** (Operation graph, Debug info) and the group **Panel setups** (each
+  saved setup by name, **Save current setup…**, **Delete setup**, **Open as at
+  the last close**, **Reset to default**). The themes are in **Settings > Appearance**.
   When the window is too narrow, the menus that do not fit move behind a
   **More** menu.
 - **The ribbon** is a card under the application bar: one row of buttons with
@@ -133,7 +133,7 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
 The browser, the properties pane and the other panes are cards with rounded
 corners, a small gap between them and a soft shadow. The workspace runs on
 SolidCraft's panel host: you can open, close, fold, resize, stack and float
-a card, and save the layout as a panel setup (**View > Panel setups…**). Panel setups
+a card, and save the layout as a panel setup (**View > Save current setup…**). Panel setups
 saved by an older build are converted when they load. A setup that cannot be
 converted is refused by name and the default layout stays; loading never
 rewrites the saved file, so an older build can still read it.
@@ -151,7 +151,7 @@ view. A fold is a view state: it is not a command and adds nothing to Undo.
   holds **Display** and, by default, the view controls: the front, top,
   right and isometric views, orbit, pan, zoom and fit all. Toolpaths and
   the wireframe switch are not on the default bar. Show the toolpaths with
-  **Operations > Paths**, and pick the wireframe look
+  the command search (**S**, "Paths") or a **Paths** button, and pick the wireframe look
   in the Display menu, under **Display mode**. You can put both buttons
   back on the bar. Right-click the toolbar, or open
   **Settings > Viewport toolbar**, to add a button (other views,
@@ -305,7 +305,7 @@ reader or an automated test can name them.
 The theme list on the **Appearance** page of **Settings** has **Dark** and
 **Light** first, then the built-in themes of SolidCraft's look, such as
 Nord, Gruvbox, Tokyo Night and SolidCraft 95. The short theme list
-(**View > Theme**) ends in **More themes…**,
+(**Settings > Appearance**) ends in **More themes…**,
 which opens that page. A theme changes the windows, menus and panels; the
 3D view keeps the ground of Dark or Light, so toolpaths, moves and
 warnings read the same in every theme. **Browse…** loads a theme file in
