@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 
 use super::rapids::RINGS;
+use super::rotary_geom::{Shape, V3, dot, p3, sub};
 use crate::geo2d::Point2;
 use crate::geometry::{Aabb, Point3, Triangle};
 
@@ -142,6 +143,20 @@ impl RoundBar {
     /// The round inside of the mesh, that touches the middle of each side (#9921).
     pub(super) fn inside(&self) -> Self {
         Self { radius: self.radius * (std::f64::consts::PI / self.sides as f64).cos(), ..*self }
+    }
+
+    /// The bar as one solid of the rotary law (#9852).
+    pub(super) fn shape(&self) -> Shape {
+        Shape::Cyl { p0: p3(self.start), ax: p3(self.axis), len: self.length, r: self.radius }
+    }
+
+    /// From where to where the bar goes along the unit `u`, from `o` (#9852).
+    pub(super) fn along(&self, o: V3, u: V3) -> (f64, f64) {
+        let (from, lean) = (dot(sub(p3(self.start), o), u), dot(p3(self.axis), u));
+        // A disc square to the axis goes out along `u` by the part of `u` across the axis.
+        let half = self.radius * (1.0 - lean * lean).max(0.0).sqrt();
+        let to = from + lean * self.length;
+        (from.min(to) - half, from.max(to) + half)
     }
 
     /// The top of the bar over `q`; `None` where no metal is.
