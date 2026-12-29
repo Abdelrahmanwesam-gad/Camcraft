@@ -326,20 +326,18 @@ fn the_clearance_report_says_that_a_way_of_the_machine_is_not_checked() {
     h.execute(&world, ImportModel::from_mesh("jaw", crate::geometry::cube(far.min, far.max)));
     h.execute(&world, TagFixture::new(&world, "jaw", None).expect("a fixture"));
     let e = crate::model::find_by_name(&world, "OP").expect("op");
-    let endless = endless_b_table();
-    let limited = crate::pole_swing::tests::with_travel(endless.clone(), "B", (-360.0, 360.0));
-    let mut why = |m: &Machine| {
-        machine::set(&world, "m.mch", Some(m));
+    let mut why = |to: [f64; 2]| {
+        machine::set(&world, "m.mch", Some(&endless_b_table()));
         h.execute(&world, GenerateOperation::new(&world, "OP").expect("generate"));
-        e.entity_view(&world).set(crate::schema::Toolpath::new(swing(MoveKind::Feed, &[[0.0, 0.0], [90.0, 90.0]]), Vec::new()));
+        e.entity_view(&world).set(crate::schema::Toolpath::new(swing(MoveKind::Feed, &[[0.0, 0.0], to]), Vec::new()));
         let report = crate::fixture_clearance::for_setup(&world, None);
         let op = report.operations.iter().find(|o| o.key == "OP").expect("the row of the operation");
-        assert!(!op.entries.is_empty(), "the distances of the stated way stay");
+        assert!(!op.entries.is_empty(), "the distances of the stated way stay: {op:?}");
         (op.not_checked_reason.clone().unwrap_or_default(), report.status)
     };
-    let (said, status) = why(&endless);
+    let (said, status) = why([90.0, 90.0]);
     assert_ne!(status, crate::fixture_clearance::ClearanceStatus::Pass);
     assert!(said.starts_with("OP: ") && said.contains("on its own way is not computed"), "{said}");
-    let (said, _) = why(&limited);
-    assert!(!said.contains("on its own way") && !said.contains("not current"), "B turns as stated: {said}");
+    let (said, _) = why([45.0, 0.0]);
+    assert!(!said.contains("on its own way") && !said.contains("not current"), "the table turns as stated: {said}");
 }
