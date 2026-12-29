@@ -181,6 +181,15 @@ pub(super) fn eval_path(
     let mut entries = Vec::with_capacity(fix.named_boxes.len());
     let mut op_incomplete: Option<String> = None;
     let mut op_collision = false;
+    // First, so that the row of the operation gives this reason.
+    if let Some(reason) = own_way_not_checked(world, ev.op, ev.path, ev.label) {
+        acc.not_checked.push(ClearanceNotChecked {
+            setup: fix.target.clone(),
+            op_key: Some(ev.key.to_owned()),
+            reason: reason.clone(),
+        });
+        op_incomplete.get_or_insert(reason);
+    }
 
     // #5773: when post smoothing is on, mirror `fixture_struck::op_hits` by
     // growing steel bands on meshed fixtures and growing boxes on unmeshed
@@ -274,14 +283,6 @@ pub(super) fn eval_path(
             below_threshold,
             collision,
         });
-    }
-    if let Some(reason) = own_way_not_checked(world, ev.op, ev.path, ev.label) {
-        acc.not_checked.push(ClearanceNotChecked {
-            setup: fix.target.clone(),
-            op_key: Some(ev.key.to_owned()),
-            reason: reason.clone(),
-        });
-        op_incomplete.get_or_insert(reason);
     }
     if ev.is_turning && !op_collision {
         let reason = format!("{}: turning clearance distance is not computed (collision gate checked)", ev.label);
