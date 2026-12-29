@@ -41,7 +41,7 @@ pub(in crate::egui_app) fn open(ui: &egui::Ui, state: &mut State, library: Libra
         Library::Machines => state.open_machines_window(&setup),
         Library::Posts => state.open_post_window(&setup),
         Library::Fixtures => state.open_fixture_library_insert(setup),
-        Library::Recipes => crate::egui_app::cut_recipe_dialog::open_apply(ui.ctx(), state),
+        Library::Recipes => crate::egui_app::browser_pane::cut_recipe_dialog::open_apply(ui.ctx(), state),
     }
 }
 

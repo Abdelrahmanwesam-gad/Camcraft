@@ -247,14 +247,13 @@ fn a_long_project_name_overlaps_nothing_in_the_bar() {
 /// opens its window; Threads is grey with its reason; the ribbon has no Tools button.
 #[test]
 fn the_library_menu_opens_each_library() {
-    let button = |h: &H| h.get_by_role_and_label(Role::Button, panes::library_menu::LIBRARY_MENU);
     let mut h = shell();
     assert!(h.query_by_role_and_label(Role::Button, "Tools").is_none(), "no Tools button in the ribbon");
     for folded in [false, true] {
         if folded {
             pick(&mut h, panes::RIBBON);
         }
-        button(&h).click();
+        h.get_by_role_and_label(Role::Button, panes::library_menu::LIBRARY_MENU).click();
         h.run_steps(3);
         for row in [panes::library_menu::TOOLS, panes::library_menu::MACHINES, panes::library_menu::POSTS, panes::library_menu::FIXTURES, panes::library_menu::THREADS, panes::library_menu::RECIPES] {
             assert!(h.query_all_by_label(row).count() > 0, "the row {row:?} shows (ribbon folded: {folded})");
@@ -298,7 +297,7 @@ fn a_click_on_setup_makes_the_next_setup_and_opens_its_page() {
     assert_eq!(h.state().state.history.done_entry_ids().len(), steps + 1, "one undo step");
     let active = camcraft_app::setup::active(&h.state().state.world).expect("a setup is active");
     assert!(matches!(&h.state().state.ui_target, crate::state::UiTarget::SetupNode(n, _) if *n == active), "its page is open");
-    let st = h.state_mut();
+    let st = &mut h.state_mut().state;
     assert!(st.history.undo(&st.world));
     assert_eq!(camcraft_app::setup::names(&h.state().state.world), before, "one Undo gives the same setups back");
 }
