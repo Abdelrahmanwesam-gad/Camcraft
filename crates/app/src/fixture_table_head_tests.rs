@@ -10,7 +10,7 @@ use crate::machine::parse_mch;
 use crate::tools::ToolGeom;
 
 /// The built-in tilt head with its B under the part. The B has no travel and unwinds.
-fn endless_b_table() -> Machine {
+pub(crate) fn endless_b_table() -> Machine {
     b_table(Some(false), None)
 }
 
