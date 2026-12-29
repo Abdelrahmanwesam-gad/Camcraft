@@ -83,7 +83,7 @@ pub(super) fn two_tools(h: &mut H) -> (String, String) {
 
 /// Open the window (the ribbon's Tools cell) and `name` in its editor.
 pub(super) fn open_in_window(h: &mut H, name: &str) {
-    crate::egui_app::tests::view_menu::open_tools(&mut h);
+    crate::egui_app::tests::view_menu::open_tools(h);
     h.run_steps(2);
     h.state_mut().state.open_tool_in_library(name);
     h.run_steps(3);

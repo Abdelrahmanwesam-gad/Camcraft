@@ -50,7 +50,7 @@ fn other_tool(h: &H) -> String {
 }
 
 fn ribbon(h: &mut H) {
-    crate::egui_app::tests::view_menu::open_tools(&mut h);
+    crate::egui_app::tests::view_menu::open_tools(h);
     h.run_steps(3);
 }
 

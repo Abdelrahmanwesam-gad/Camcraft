@@ -80,7 +80,7 @@ pub(super) fn holder_shop(h: &mut H) {
 }
 
 pub(super) fn open_holders(h: &mut H) {
-    crate::egui_app::tests::view_menu::open_tools(&mut h);
+    crate::egui_app::tests::view_menu::open_tools(h);
     h.run_steps(2);
     click_window_button(h, HOLDERS_PAGE);
 }

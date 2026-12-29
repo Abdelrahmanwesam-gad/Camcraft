@@ -55,7 +55,7 @@ fn holders_open(h: &mut H) {
 /// The tools of the document, with the search `text` typed.
 fn tools_open(h: &mut H, text: &str) -> (String, String) {
     let (a, b) = two_tools(h);
-    crate::egui_app::tests::view_menu::open_tools(&mut h);
+    crate::egui_app::tests::view_menu::open_tools(h);
     h.run_steps(3);
     click_window_button(h, PAGES[0]);
     h.state_mut().state.tool_search = text.to_owned();

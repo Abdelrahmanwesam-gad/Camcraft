@@ -151,7 +151,7 @@ pub(super) fn redo(h: &mut H) {
 }
 
 pub(super) fn open_library(h: &mut H) {
-    crate::egui_app::tests::view_menu::open_tools(&mut h);
+    crate::egui_app::tests::view_menu::open_tools(h);
     h.run_steps(2);
     open_components(h);
 }
