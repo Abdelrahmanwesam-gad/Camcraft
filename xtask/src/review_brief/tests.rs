@@ -15,7 +15,7 @@ use super::{Args, brief, parse};
 use crate::reviewed_heads::{ReadyPr, parse_pr};
 use crate::reviewed_heads_graphql::{left_out, read_list};
 
-struct Repo(PathBuf);
+pub(super) struct Repo(pub PathBuf);
 
 impl Drop for Repo {
     fn drop(&mut self) {
@@ -23,7 +23,7 @@ impl Drop for Repo {
     }
 }
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).trim().to_string()
@@ -31,7 +31,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 impl Repo {
     /// A repository with one commit of `files`; `edit` then gives the second commit.
-    fn new(name: &str, files: &[(&str, String)], edit: &[(&str, String)]) -> (Repo, String, String) {
+    pub(super) fn new(name: &str, files: &[(&str, String)], edit: &[(&str, String)]) -> (Repo, String, String) {
         let dir = std::env::temp_dir().join(format!("camcraft-review-brief-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -51,9 +51,9 @@ impl Repo {
     }
 }
 
-const LIB: &str = "crates/a/src/lib.rs";
+pub(super) const LIB: &str = "crates/a/src/lib.rs";
 
-fn lib(body: &str) -> String {
+pub(super) fn lib(body: &str) -> String {
     format!("//! Lib.\n\npub fn depth(z: f64) -> f64 {{\n    {body}\n}}\n\nfn near() -> f64 {{\n    depth(1.0)\n}}\n")
 }
 
@@ -63,7 +63,7 @@ fn two_callers(name: &str) -> (Repo, String, String) {
     Repo::new(name, &[(LIB, lib("z")), ("crates/b/src/use.rs", other.into())], &[(LIB, lib("z + 1.0"))])
 }
 
-fn readers(repo: &Repo, base: &str, head: &str, graph: &Result<Graph, String>) -> String {
+pub(super) fn readers(repo: &Repo, base: &str, head: &str, graph: &Result<Graph, String>) -> String {
     let run = |args: &[&str]| crate::exec::git(&repo.0, args);
     let (functions, readers) = Code::read(&run, base, head).unwrap().functions(graph);
     render("t", &[functions, readers])
@@ -121,11 +121,14 @@ fn a_private_function_has_no_reader_in_a_different_crate() {
 #[test]
 fn a_generator_without_a_salt_says_so() {
     let file = |p: &str| FileDiff { path: p.into(), old: p.into(), added: true, ..FileDiff::default() };
-    let first = |files: &[FileDiff]| saved(files).lines[0].clone();
+    let first = |files: &[FileDiff]| {
+        let l = saved(files).lines[0].clone();
+        (l.contains("`app/src/operation`): yes"), l.ends_with("of the stamp: yes"))
+    };
     let generator = file("crates/motion/src/machining2d/a.rs");
-    assert_eq!(first(std::slice::from_ref(&generator)), "generator: yes, salt: no");
-    assert_eq!(first(&[generator, file("crates/app/src/operation/stamp_1.rs")]), "generator: yes, salt: yes");
-    assert_eq!(first(&[file("crates/motion/src/a_tests.rs")]), "generator: no, salt: no", "a test is no generator");
+    assert_eq!(first(std::slice::from_ref(&generator)), (true, false));
+    assert_eq!(first(&[generator, file("crates/app/src/operation/stamp_1.rs")]), (true, true));
+    assert_eq!(first(&[file("crates/motion/src/a_tests.rs")]), (false, false), "a test is no generator");
 }
 
 #[test]
@@ -149,7 +152,7 @@ fn foreign_text_is_one_quoted_line_with_no_html() {
 }
 
 /// GitHub's answers for a PR with this head; the text of the PR is hostile.
-fn answers(base: &str, head: &str, args: &[&str]) -> Result<String, String> {
+pub(super) fn answers(base: &str, head: &str, args: &[&str]) -> Result<String, String> {
     let all = args.join(" ");
     if all.contains("closingIssuesReferences") {
         return Ok(format!(
@@ -164,7 +167,7 @@ fn answers(base: &str, head: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
-fn args() -> Args {
+pub(super) fn args() -> Args {
     parse(&["7".into(), "--repo".into(), "o/r".into()]).unwrap()
 }
 
@@ -185,9 +188,9 @@ fn the_page_quotes_the_text_of_the_pr_and_what_it_cannot_read_is_not_known() {
     assert!(page.contains("> Expected: &lt;b>good&lt;/b>"), "{page}");
     assert!(page.lines().filter(|l| l.starts_with("# ")).count() == 1, "{page}");
     assert!(page.contains("Counted review: not known"), "{page}");
-    assert!(page.contains("`P1` not known for 1 linked issues"), "{page}");
+    assert!(page.contains("Level: not known. Normal by the paths, but NOT READ, so the level can be higher: the `P1` label of 1 linked issues"), "{page}");
     assert!(page.contains("Not known: the reviews"), "{page}");
-    assert!(page.contains("no card for this area: `crates/a`"), "{page}");
+    assert!(page.contains("Area cards: not known ("), "{page}");
     assert!(page.contains(&format!("Tool: `{head}`")), "{page}");
     assert!(page.lines().count() <= PAGE);
 }
@@ -233,7 +236,7 @@ fn each_linked_issue_is_read_or_named_as_not_read() {
 #[test]
 fn an_issue_without_a_done_means_says_how_much_of_it_is_left_out() {
     let body: String = (0..30).map(|i| format!("line {i}\n")).collect();
-    let lines = promises(&Ok(vec![Issue { number: 1, title: "T".into(), body }]), &[], &[]);
+    let lines = promises(&Ok(vec![Issue { number: 1, title: "T".into(), body, comments: Some(0) }]), &[], &[]);
     assert!(lines.last().unwrap().contains("22 more lines of this part are left out"), "{lines:?}");
 }
 
@@ -288,7 +291,7 @@ fn a_list_that_github_cuts_off_is_on_the_page_and_no_absence_is_claimed() {
     let text = page(&pr);
     assert!(text.contains("1 commits (their messages can name more issues)"), "{text}");
     assert!(!text.contains("The PR names no issue"), "{text}");
-    let level = super::github::level(&|_| Err("offline".into()), "o/r", &pr);
+    let level = super::github::level(&|_| Err("offline".into()), "o/r", &pr, &[]).text;
     assert!(level.contains("NOT READ, so the level can be higher: 1 commits"), "{level}");
     let text = page(&cut_off((0, 0), (1, 1)));
     assert!(text.ends_with("The PR names no issue.") && !text.contains("Not read"), "{text}");

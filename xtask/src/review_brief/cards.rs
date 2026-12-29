@@ -46,17 +46,20 @@ pub fn card(name: &str, text: &str) -> Card {
     c
 }
 
-/// The cards of the checkout at `root`, sorted by name. `README.md` is no card.
-pub fn cards(root: &Path) -> Vec<Card> {
-    let Ok(rd) = std::fs::read_dir(root.join(CARDS)) else { return Vec::new() };
-    let mut out: Vec<Card> = rd
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "md") && p.file_stem().is_some_and(|s| s != "README"))
-        .filter_map(|p| Some(card(&p.file_stem()?.to_string_lossy(), &std::fs::read_to_string(&p).ok()?)))
-        .collect();
+/// The cards of the checkout at `root`, sorted by name. `README.md` is no card. One that nobody can read is an error:
+/// without it the page would say that an area has no card.
+pub fn cards(root: &Path) -> Result<Vec<Card>, String> {
+    let bad = |e: std::io::Error| format!("{CARDS}: {e}");
+    let mut out: Vec<Card> = Vec::new();
+    for e in std::fs::read_dir(root.join(CARDS)).map_err(bad)? {
+        let p = e.map_err(bad)?.path();
+        let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        if p.extension().is_some_and(|x| x == "md") && name != "README" {
+            out.push(card(&name, &std::fs::read_to_string(&p).map_err(bad)?));
+        }
+    }
     out.sort_by(|a, b| a.name.cmp(&b.name));
-    out
+    Ok(out)
 }
 
 /// The cards of one path: the glob with the most characters that are not `*` wins; two cards can have it.

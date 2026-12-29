@@ -11,6 +11,8 @@ use regex::Regex;
 use crate::json::{self, Json};
 use crate::reviewed_heads::{self, ReadyPr};
 use crate::reviewed_heads_graphql::{left_out, read_list};
+use crate::review_brief::items::FileDiff;
+use crate::review_brief::page::{list, plain};
 use crate::review_brief::picture::Issue;
 
 pub type Gh<'a> = &'a dyn Fn(&[&str]) -> Result<String, String>;
@@ -57,41 +59,60 @@ pub fn issue_numbers(pr: &ReadyPr) -> (Vec<u32>, Vec<u32>) {
 pub fn issues(gh: Gh, repo: &str, numbers: &[u32]) -> Result<Vec<Issue>, String> {
     let mut out = Vec::new();
     for &number in numbers {
-        let raw = gh(&["issue", "view", &number.to_string(), "--repo", repo, "--json", "title,body"])?;
+        let raw = gh(&["issue", "view", &number.to_string(), "--repo", repo, "--json", "title,body,comments"])?;
         let j = json::parse(raw.trim()).ok_or_else(|| format!("bad JSON for issue #{number}"))?;
-        out.push(Issue { number, title: j.text("title").unwrap_or_default().into(), body: j.text("body").unwrap_or_default().into() });
+        let comments = j.get("comments").map(|c| c.items().len());
+        out.push(Issue { number, comments, title: j.text("title").unwrap_or_default().into(), body: j.text("body").unwrap_or_default().into() });
     }
     Ok(out)
 }
 
-/// The level by the paths and by the `P1` label of the linked issues (**Review tier**).
-pub fn level(gh: Gh, repo: &str, pr: &ReadyPr) -> String {
+/// The level, the linked `P1` issues, and what nobody read that can make the level higher.
+pub struct Level {
+    pub text: String,
+    pub p1: BTreeSet<u32>,
+    pub missing: Vec<String>,
+}
+
+/// The paths that the diff of the printed head changes, with the old ones of renames.
+pub fn paths(files: &[FileDiff]) -> Vec<String> {
+    let all: BTreeSet<&String> = files.iter().flat_map(|f| [&f.path, &f.old]).collect();
+    all.into_iter().cloned().collect()
+}
+
+/// The level by the paths of the diff and by the `P1` label of the linked issues (**Review tier**). `ReadyPr::files`
+/// is the list of the newest head: it is not used here.
+pub fn level(gh: Gh, repo: &str, pr: &ReadyPr, files: &[FileDiff]) -> Level {
     let (read, rest) = issue_numbers(pr);
     let mut unread = rest.len();
-    let mut p1 = Vec::new();
+    let mut p1 = BTreeSet::new();
     for i in read {
         match reviewed_heads::label_events(repo, i, &mut |a: &[&str]| gh(a)) {
-            Ok(ev) if reviewed_heads::issue_is_p1_for_pr(&ev, &pr.created_at) => p1.push(format!("#{i}")),
+            Ok(ev) if reviewed_heads::issue_is_p1_for_pr(&ev, &pr.created_at) => {
+                p1.insert(i);
+            }
             Ok(_) => {}
             Err(_) => unread += 1,
         }
     }
-    let mut s = match (p1.is_empty(), reviewed_heads::is_safety_pr(&pr.files)) {
-        (false, _) => format!("safety floor, two counted reviews (`P1`: {})", p1.join(", ")),
-        (true, true) => "safety floor (by the paths)".to_string(),
-        (true, false) => "normal by the paths. The words of the diff can still make it a safety PR: check that rule yourself".to_string(),
-    };
+    let mut missing = pr.unread.clone();
     if unread > 0 {
-        s += &format!(". `P1` not known for {unread} linked issues");
+        missing.push(format!("the `P1` label of {unread} linked issues"));
     }
-    if !pr.unread.is_empty() {
-        s += &format!(". NOT READ, so the level can be higher: {}", pr.unread.join(", "));
-    }
-    s
+    let names: Vec<String> = p1.iter().map(|n| format!("#{n}")).collect();
+    let higher = plain(&list(&missing, 6));
+    let text = match (p1.is_empty(), reviewed_heads::is_safety_pr(&paths(files))) {
+        (false, _) => format!("safety floor, two counted reviews (`P1`: {})", names.join(", ")),
+        (true, true) if missing.is_empty() => "safety floor (by the paths), no linked issue is `P1`".to_string(),
+        (true, true) => format!("safety floor (by the paths). One or two counted reviews: not known. NOT READ: {higher}"),
+        (true, false) if missing.is_empty() => "normal by the paths. The words of the diff can still make it a safety PR: check that rule yourself".to_string(),
+        (true, false) => format!("not known. Normal by the paths, but NOT READ, so the level can be higher: {higher}"),
+    };
+    Level { text, p1, missing }
 }
 
 /// The head of the last counted review among the heads that `ours` accepts, and its agents.
-pub fn last_counted(gh: Gh, repo: &str, pr: &ReadyPr, ours: &dyn Fn(&str) -> bool) -> Result<Option<(String, Vec<String>)>, String> {
+pub fn last_counted(gh: Gh, repo: &str, pr: &ReadyPr, p1: &BTreeSet<u32>, ours: &dyn Fn(&str) -> bool) -> Result<Option<(String, Vec<String>)>, String> {
     let (collaborators, rule_from) = reviewed_heads::counting_rule(repo, &mut |a: &[&str]| gh(a))?;
     let mut records: Vec<_> = pr.records.iter().filter_map(|r| Some((&r.timestamp, marker(&r.body)?))).collect();
     records.sort_by(|a, b| b.0.cmp(a.0));
@@ -102,7 +123,7 @@ pub fn last_counted(gh: Gh, repo: &str, pr: &ReadyPr, ours: &dyn Fn(&str) -> boo
         }
         let committed = pr.head_committed_date.clone().filter(|_| sha == pr.head);
         let at = ReadyPr { head: sha.clone(), head_committed_date: committed, ..pr.clone() };
-        let c = reviewed_heads::count_pr(&at, &collaborators, &rule_from, &BTreeSet::new());
+        let c = reviewed_heads::count_pr(&at, &collaborators, &rule_from, p1);
         if c.have > 0 {
             return Ok(Some((sha, c.agents)));
         }

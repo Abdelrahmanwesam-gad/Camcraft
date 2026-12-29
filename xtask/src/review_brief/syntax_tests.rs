@@ -79,7 +79,7 @@ fn a_diff_gives_files_hunks_and_renames_and_a_body_line_is_never_a_header() {
     assert_eq!(d[0].hunks.iter().map(|h| (h.old, h.new)).collect::<Vec<_>>(), [((3, 1), (3, 2)), ((9, 2), (10, 0))]);
     assert!(d[0].writes(4) && !d[0].writes(5) && !d[0].writes(10));
     assert!(d[1].only_moved() && d[1].old == "old.rs");
-    assert!(d[2].added && d[2].version_line && !d[0].version_line);
+    assert!(d[2].added && d[2].version == [None, Some("9".into())] && d[0].version == [None, None]);
 }
 
 #[test]

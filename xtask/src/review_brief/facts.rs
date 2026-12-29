@@ -3,13 +3,13 @@
 //! Provenance: parts 2 to 5 of issue #9750; the quick plan of the gate (`quick`); our own code.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use crate::quick::{self, Quick};
 use crate::review_brief::graph::Graph;
 use crate::review_brief::items::{self, FileDiff, Kind, test_file};
-use crate::review_brief::page::{Section, code, list, plain};
+use crate::review_brief::page::{Section, code, list, none, plain};
 use crate::review_brief::readers::{self, Changed};
 use crate::scan;
 
@@ -23,6 +23,8 @@ pub struct Code<'a> {
     pub files: Vec<FileDiff>,
     /// The texts that `git show` gave, by `commit:path`: more than one part of the page reads a file.
     texts: RefCell<HashMap<String, Option<String>>>,
+    /// The changed files that git could not show or the tool could not read: a "none" does not cover them.
+    failed: RefCell<BTreeSet<String>>,
 }
 
 /// An item longer than this shows the changed lines in it.
@@ -59,10 +61,24 @@ struct FileItems {
     in_tests: usize,
 }
 
+/// The files that lose an item, by its name.
+fn gone(all: &[FileItems]) -> HashMap<&str, Vec<String>> {
+    let mut out: HashMap<&str, Vec<String>> = HashMap::new();
+    for (f, i) in all.iter().flat_map(|f| f.removed.iter().map(move |i| (f, i))) {
+        out.entry(&i.name).or_default().push(code(&f.path));
+    }
+    out
+}
+
+/// ` NEW`, and where the diff removes an item with the same name.
+fn new_from(gone: Option<&Vec<String>>) -> String {
+    gone.map_or(" NEW".to_string(), |g| format!(" NEW (moved? {} loses an item with this name)", list(g, 2)))
+}
+
 impl<'a> Code<'a> {
     pub fn read(git: Git<'a>, base: &str, head: &str) -> Result<Code<'a>, String> {
         let text = git(&["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", "-M", base, head])?;
-        Ok(Code { git, base: base.into(), head: head.into(), files: items::parse_diff(&text), texts: RefCell::default() })
+        Ok(Code { git, base: base.into(), head: head.into(), files: items::parse_diff(&text), texts: RefCell::default(), failed: RefCell::default() })
     }
 
     pub fn at_head(&self, path: &str) -> Option<String> {
@@ -84,12 +100,26 @@ impl<'a> Code<'a> {
     }
 
     fn items(&self) -> Vec<FileItems> {
-        self.files.iter().filter(|f| f.path.ends_with(".rs") && !f.hunks.is_empty()).map(|f| self.of_file(f)).collect()
+        self.files.iter().filter(|f| f.path.ends_with(".rs") && !f.hunks.is_empty()).filter_map(|f| self.of_file(f)).collect()
     }
 
-    fn of_file(&self, f: &FileDiff) -> FileItems {
-        let new = if f.deleted { String::new() } else { self.at_head(&f.path).unwrap_or_default() };
-        let old = if f.added { String::new() } else { self.at_base(&f.old).unwrap_or_default() };
+    /// The text of a changed file at the base and at the head, empty where the diff says that it is not there.
+    fn both(&self, f: &FileDiff) -> Option<(String, String)> {
+        let old = if f.added { Some(String::new()) } else { self.at_base(&f.old) };
+        let new = if f.deleted { Some(String::new()) } else { self.at_head(&f.path) };
+        let both = old.zip(new);
+        if both.is_none() {
+            self.failed.borrow_mut().insert(code(&f.path));
+        }
+        both
+    }
+
+    fn failed(&self) -> Vec<String> {
+        self.failed.borrow().iter().cloned().collect()
+    }
+
+    fn of_file(&self, f: &FileDiff) -> Option<FileItems> {
+        let (old, new) = self.both(f)?;
         let (now, before) = (items::items(&new), items::items(&old));
         let ranges = |pick: fn(&items::Hunk) -> (usize, usize)| f.hunks.iter().map(pick).collect::<Vec<_>>();
         let same = |a: &items::Item, b: &items::Item| a.kind == b.kind && a.name == b.name && a.owner == b.owner;
@@ -111,12 +141,13 @@ impl<'a> Code<'a> {
                 out.changed.push((now[i].clone(), !before.iter().any(|b| same(b, &now[i]))));
             }
         }
-        out
+        Some(out)
     }
 
     /// The parts "Changed functions" and "Readers outside the diff". `graph` is the graph, or why there is none.
     pub fn functions(&self, graph: &Result<Graph, String>) -> (Section, Section) {
         let all = self.items();
+        let gone = gone(&all);
         let mut s = Section::new("Changed functions", 30, 2);
         for f in &all {
             let mut names: Vec<String> = f
@@ -129,7 +160,7 @@ impl<'a> Code<'a> {
                         Kind::Const => " const",
                         _ => "",
                     };
-                    format!("{} {}-{}{kind}{}", code(&i.title()), i.start, i.end, if *new { " NEW".to_string() } else { changed_at(i, &f.hunks) })
+                    format!("{} {}-{}{kind}{}", code(&i.title()), i.start, i.end, if *new { new_from(gone.get(i.name.as_str())) } else { changed_at(i, &f.hunks) })
                 })
                 .collect();
             names.extend(f.removed.iter().map(|i| format!("{} REMOVED", code(&i.title()))));
@@ -142,6 +173,10 @@ impl<'a> Code<'a> {
             s.push(format!("{in_tests} changed items are in test code: see the part Tests."));
         }
         self.other_files(&mut s);
+        let failed = self.failed();
+        if !failed.is_empty() {
+            s.lines.insert(0, format!("Not known for files that git could not show: {}", list(&failed, 6)));
+        }
         (s, self.readers(&all, graph))
     }
 
@@ -174,12 +209,18 @@ impl<'a> Code<'a> {
 
     fn readers(&self, all: &[FileItems], graph: &Result<Graph, String>) -> Section {
         let mut s = Section::new("Readers outside the diff", 50, 1);
-        let old = |i: &items::Item, new: bool| !new && (i.kind != Kind::Field || i.public);
-        let mut wanted: Vec<Changed> = Vec::new();
-        for f in all {
-            wanted.extend(f.changed.iter().filter(|(i, new)| old(i, *new)).map(|(i, _)| Changed { path: f.path.clone(), item: i.clone() }));
+        // A new item with the name of a removed one can be a moved one: its readers are searched too.
+        let gone = gone(all);
+        let (mut wanted, mut new, mut narrow): (Vec<Changed>, usize, usize) = (Vec::new(), 0, 0);
+        for (f, (i, is_new)) in all.iter().flat_map(|f| f.changed.iter().map(move |c| (f, c))) {
+            if *is_new && !gone.contains_key(i.name.as_str()) {
+                new += 1;
+            } else if i.kind == Kind::Field && !i.public {
+                narrow += 1;
+            } else {
+                wanted.push(Changed { path: f.path.clone(), item: i.clone() });
+            }
         }
-        let new = all.iter().flat_map(|f| &f.changed).filter(|(_, new)| *new).count();
         let names: HashSet<String> = wanted.iter().map(|c| c.item.name.clone()).collect();
         let edges = match graph {
             Ok(g) => {
@@ -204,12 +245,13 @@ impl<'a> Code<'a> {
         for c in &wanted {
             let key = (c.path.clone(), c.item.name.clone());
             let of_name = hits.get(&c.item.name).map_or(&[][..], Vec::as_slice);
-            let (places, others) = readers::places(c, of_name, edges.get(&key).map_or(&[][..], Vec::as_slice), &files);
+            let (places, others, odd) = readers::places(c, of_name, edges.get(&key).map_or(&[][..], Vec::as_slice), &files);
             if places.is_empty() {
-                silent.push(code(&c.item.title()));
+                let form = if odd.is_empty() { String::new() } else { format!(" ({})", readers::different(&odd)) };
+                silent.push(code(&c.item.title()) + &form);
             } else {
                 // A name that many items have says little: it goes last.
-                lines.push((others, readers::line(c, &places, others)));
+                lines.push((others, readers::line(c, &places, others, &odd)));
             }
         }
         lines.sort_by_key(|l| l.0);
@@ -218,7 +260,10 @@ impl<'a> Code<'a> {
             s.lines.insert(1, format!("No place found outside the diff (a macro can hide one): {}", list(&silent, 20)));
         }
         if new > 0 {
-            s.lines.insert(1, format!("{new} new items have no line here: only the diff can use them."));
+            s.lines.insert(1, format!("{new} new items were not searched: code outside the diff can still reach one, for example through a trait."));
+        }
+        if narrow > 0 {
+            s.lines.insert(1, format!("{narrow} changed fields that are not `pub` for each crate were not searched."));
         }
         s
     }
@@ -229,9 +274,11 @@ impl<'a> Code<'a> {
         let mut gone: Vec<(String, String)> = Vec::new();
         let mut kept: HashSet<String> = HashSet::new();
         for f in self.files.iter().filter(|f| f.path.ends_with(".rs") && !f.hunks.is_empty()) {
-            let of = |t: Option<String>| t.filter(|t| t.contains("#[test]")).and_then(|t| scan::test_fns(&t).ok()).unwrap_or_default();
-            let now = if f.deleted { Vec::new() } else { of(self.at_head(&f.path)) };
-            let before = if f.added { Vec::new() } else { of(self.at_base(&f.old)) };
+            let of = |t: &str| if t.contains("#[test]") { scan::test_fns(t).ok() } else { Some(Vec::new()) };
+            let Some((before, now)) = self.both(f).and_then(|(old, new)| of(&old).zip(of(&new))) else {
+                self.failed.borrow_mut().insert(code(&f.path));
+                continue;
+            };
             kept.extend(now.iter().map(|t| t.name.clone()));
             gone.extend(before.iter().filter(|b| !now.iter().any(|n| n.name == b.name)).map(|b| (f.path.clone(), b.name.clone())));
             let mut names = Vec::new();
@@ -256,8 +303,11 @@ impl<'a> Code<'a> {
         if !gone.is_empty() {
             s.lines.insert(0, format!("REMOVED tests: {}", list(&gone, 8)));
         }
+        let failed = self.failed();
         if s.lines.is_empty() {
-            s.push("The diff adds, changes and removes no `#[test]` function that the brief can see.");
+            s.push(none("Test functions", "the diff adds, changes and removes no `#[test]` function that the brief can see.", &failed));
+        } else if !failed.is_empty() {
+            s.lines.insert(0, format!("Tests not known in: {}", list(&failed, 6)));
         }
         let plan = self.plan(root).unwrap_or_else(|e| vec![format!("Quick plan: not known ({}).", plain(&e))]);
         // The plan stands before the names: a long list of tests must not push it off the page.
@@ -287,26 +337,29 @@ impl<'a> Code<'a> {
     }
 }
 
-/// The part "Saved files": yes or no for each question.
+/// The part "Saved files": yes or no for each question, each from the changed files and lines of the diff.
 pub fn saved(files: &[FileDiff]) -> Section {
     let mut s = Section::new("Saved files", 6, 0);
     let code_of = |f: &&FileDiff| !test_file(&f.path) && !f.only_moved();
     let is_stamp = |p: &str| p.starts_with("crates/app/src/operation/stamp");
-    let paths = |ok: &dyn Fn(&str) -> bool| -> Vec<String> { files.iter().filter(code_of).filter(|f| ok(&f.path)).map(|f| code(&f.path)).collect() };
+    let paths = |ok: &dyn Fn(&str) -> bool| -> Vec<String> { files.iter().filter(code_of).filter(|f| ok(&f.path) || ok(&f.old)).map(|f| code(&f.path)).collect() };
     let generator = paths(&|p| ["crates/motion/src/", "crates/pathkernel/src/", "crates/app/src/operation/"].iter().any(|d| p.starts_with(d)) && !is_stamp(p));
     let post = paths(&|p| p.starts_with("assets/posts/") || p.starts_with("crates/post/src/"));
     let salt = paths(&is_stamp);
-    let version = files.iter().any(|f| f.version_line);
+    // Only the files that own the constant count, and only a new value: a moved line keeps it.
+    let value = |side: usize| files.iter().filter(code_of).filter(|f| is_stamp(&f.path) || is_stamp(&f.old)).find_map(|f| f.version[side].clone());
+    let version = value(0) != value(1);
     let yes = |b: bool| if b { "yes" } else { "no" };
-    s.push(format!("generator: {}, salt: {}", yes(!generator.is_empty()), yes(!salt.is_empty() || version)));
-    s.push(format!("post: {}, `GENERATOR_OUTPUT_VERSION`: {}, `stamp_salts.rs`: {}", yes(!post.is_empty()), yes(version), yes(files.iter().any(|f| f.path.ends_with("/stamp_salts.rs")))));
+    s.push(format!("Changed files of the generator (`motion`, `pathkernel`, `app/src/operation`): {}, of the stamp: {}", yes(!generator.is_empty()), yes(!salt.is_empty())));
+    s.push(format!("Changed files of the post: {}, new value of `GENERATOR_OUTPUT_VERSION`: {}, changed `stamp_salts.rs`: {}", yes(!post.is_empty()), yes(version), yes(files.iter().any(|f| f.path.ends_with("/stamp_salts.rs")))));
     for (what, of) in [("Generator", &generator), ("Post", &post), ("Stamp", &salt)] {
         if !of.is_empty() {
             s.push(format!("{what} files: {}", list(of, 6)));
         }
     }
-    if !generator.is_empty() && salt.is_empty() && !version {
-        s.push("Ask: does a path that a user saved before this change still post? A fix of the output needs a salt or a new version (`stamp.rs`).");
+    if !generator.is_empty() && !version {
+        let stamp = if salt.is_empty() { "" } else { " The stamp files change: check that they do this for each changed output." };
+        s.push(format!("Ask: does a path that a user saved before this change still post? A fix of the output needs a salt or a new version (`stamp.rs`).{stamp}"));
     }
     s
 }

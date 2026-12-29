@@ -85,6 +85,15 @@ pub fn code(text: &str) -> String {
     format!("`{}`", plain(text).replace('`', "'"))
 }
 
+/// The one way to write a "no" or a "none" (review 6542175170 of #9763): the claim stands only when nothing is
+/// `missing`. If not, the line says "not known" and names what was not read.
+pub fn none(what: &str, claim: &str, missing: &[String]) -> String {
+    if missing.is_empty() {
+        return format!("{what}: {claim}");
+    }
+    format!("{what}: not known. Nothing found in the part that was read. NOT READ: {}", plain(&list(missing, 6)))
+}
+
 /// Up to `n` entries, then the number of the others.
 pub fn list(entries: &[String], n: usize) -> String {
     let shown = entries.iter().take(n).cloned().collect::<Vec<_>>().join(", ");

@@ -28,8 +28,8 @@ pub struct FileDiff {
     pub deleted: bool,
     pub binary: bool,
     pub hunks: Vec<Hunk>,
-    /// The diff changes the line that defines `GENERATOR_OUTPUT_VERSION`.
-    pub version_line: bool,
+    /// The value that a removed and an added line give to `GENERATOR_OUTPUT_VERSION`, only from a line that defines it.
+    pub version: [Option<String>; 2],
 }
 
 impl FileDiff {
@@ -61,6 +61,13 @@ fn header_path(s: &str) -> Option<String> {
     (s != "/dev/null").then(|| s.strip_prefix("a/").or_else(|| s.strip_prefix("b/")).unwrap_or(s).to_string())
 }
 
+/// The value of a diff line that defines `GENERATOR_OUTPUT_VERSION`. A line that only quotes the name gives nothing.
+fn version_of(body: &str) -> Option<String> {
+    static RE: OnceLock<Option<Regex>> = OnceLock::new();
+    let c = re(&RE, r"^[+-]\s*(?:pub(?:\s*\([^)]*\))?\s+)?const GENERATOR_OUTPUT_VERSION\b[^=]*=\s*([^;]*)")?.captures(body)?;
+    Some(c[1].trim().to_string())
+}
+
 /// The files of `git diff -U0 -M`. A hunk body is skipped by its line counts, so a changed line that looks like
 /// a header is never read as one.
 pub fn parse_diff(text: &str) -> Vec<FileDiff> {
@@ -78,7 +85,9 @@ pub fn parse_diff(text: &str) -> Vec<FileDiff> {
         if let Some(h) = hunk(line) {
             for _ in 0..h.old.1 + h.new.1 {
                 let Some(body) = lines.next() else { break };
-                f.version_line |= body.contains("const GENERATOR_OUTPUT_VERSION");
+                if let Some(v) = version_of(body) {
+                    f.version[usize::from(body.starts_with('+'))] = Some(v);
+                }
             }
             f.hunks.push(h);
         } else if let Some(p) = line.strip_prefix("rename from ") {

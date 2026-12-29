@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::review_brief::graph::Edge;
 use crate::review_brief::items::{FileDiff, Item, Kind, test_file};
-use crate::review_brief::page::code;
+use crate::review_brief::page::{code, list};
 
 /// At most this number of places for each name; the page gives the number of the others.
 pub const SHOWN: usize = 10;
@@ -67,12 +67,14 @@ pub fn search(git: &dyn Fn(&[&str]) -> Result<String, String>, head: &str, names
         let mut p = rest.splitn(3, ':');
         let (Some(path), Some(line), Some(text)) = (p.next(), p.next().and_then(|n| n.parse().ok()), p.next()) else { continue };
         let t = text.trim_start();
-        if t.starts_with("//") || t.starts_with("use ") || t.starts_with("pub use ") {
+        if t.starts_with("//") {
             continue;
         }
+        let import = t.starts_with("use ") || t.starts_with("pub use ");
         let words: HashSet<&str> = text.split(|c: char| !(c.is_alphanumeric() || c == '_')).collect();
         for w in words {
-            if names.contains(w) {
+            // An import is no use of the name, but `use a::depth as d` hides the uses that follow.
+            if names.contains(w) && (!import || text.contains(&format!("{w} as "))) {
                 let hit = Hit { path: path.to_string(), line, text: text.to_string() };
                 out.entry(w.to_string()).or_default().push(hit);
             }
@@ -97,10 +99,12 @@ fn defines(text: &str, name: &str) -> bool {
     })
 }
 
-/// The places of `c` outside the diff, the best known first, and the number of other definitions of its name.
-pub fn places(c: &Changed, hits: &[Hit], edges: &[Edge], files: &HashMap<&str, &FileDiff>) -> (Vec<Place>, usize) {
+/// The places of `c` outside the diff, the best known first, the number of other definitions of its name, and the
+/// lines that have the name of a field in a different form (`let Cut { feed } = c`): they can be a use of it.
+pub fn places(c: &Changed, hits: &[Hit], edges: &[Edge], files: &HashMap<&str, &FileDiff>) -> (Vec<Place>, usize, Vec<String>) {
     let name = c.item.name.as_str();
     let mut others = 0;
+    let mut odd = Vec::new();
     let mut found: Vec<(Place, u8)> = Vec::new();
     for h in hits {
         let own = h.path == c.path && (c.item.start..=c.item.end).contains(&h.line);
@@ -112,8 +116,11 @@ pub fn places(c: &Changed, hits: &[Hit], edges: &[Edge], files: &HashMap<&str, &
         if own
             || files.get(h.path.as_str()).is_some_and(|f| f.writes(h.line))
             || (!c.item.public && krate(&h.path) != krate(&c.path))
-            || (field && !h.text.contains(&format!(".{name}")) && !h.text.contains(&format!("{name}:")))
         {
+            continue;
+        }
+        if field && !h.text.contains(&format!(".{name}")) && !h.text.contains(&format!("{name}:")) {
+            odd.push(code(&format!("{}:{}", h.path, h.line)));
             continue;
         }
         // The nearest first: named with its type, then the same crate, then the source of others, then tests.
@@ -134,7 +141,7 @@ pub fn places(c: &Changed, hits: &[Hit], edges: &[Edge], files: &HashMap<&str, &
         }
     }
     found.sort_by(|a, b| (a.1, a.0.how, &a.0.path, a.0.line).cmp(&(b.1, b.0.how, &b.0.path, b.0.line)));
-    (found.into_iter().map(|(p, _)| p).collect(), others)
+    (found.into_iter().map(|(p, _)| p).collect(), others, odd)
 }
 
 /// `a.rs:3, 9` for two places of one file that stand together.
@@ -147,8 +154,13 @@ fn by_file(places: &[&Place]) -> String {
     out.join(", ")
 }
 
+/// The words for the lines with the name of a field in a different form.
+pub fn different(odd: &[String]) -> String {
+    if odd.is_empty() { String::new() } else { format!("{} lines have the name in a different form, read them: {}", odd.len(), list(odd, 3)) }
+}
+
 /// The line of one changed item: its places by the way that the brief knows them, ten at most.
-pub fn line(c: &Changed, places: &[Place], others: usize) -> String {
+pub fn line(c: &Changed, places: &[Place], others: usize, odd: &[String]) -> String {
     let mut parts = Vec::new();
     let shown: Vec<&Place> = places.iter().filter(|p| others <= SHARED || p.how != How::NameOnly || p.qualified).take(SHOWN).collect();
     for (how, label) in [(How::Graph, "called at"), (How::Check, "check this"), (How::NameOnly, "by name only")] {
@@ -160,6 +172,9 @@ pub fn line(c: &Changed, places: &[Place], others: usize) -> String {
     let more = places.len() - shown.len();
     if more > 0 {
         parts.push(format!("{more} more places left out"));
+    }
+    if !odd.is_empty() {
+        parts.push(different(odd));
     }
     let same = if others > 0 { format!(" ({others} other definitions have this name)") } else { String::new() };
     format!("- {}{same} - {}", code(&c.item.title()), parts.join("; "))
