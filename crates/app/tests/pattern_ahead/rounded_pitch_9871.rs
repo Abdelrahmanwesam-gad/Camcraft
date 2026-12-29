@@ -7,6 +7,9 @@ use camcraft_app::project;
 
 use super::*;
 
+#[path = "rounded_grid_9871.rs"]
+mod rounded_grid;
+
 /// 1.5748 in for a part of 40 mm.
 const INCHES: f64 = 1.5748 * 25.4;
 /// Two parts: the width, more than it, and less than it by no more than the rounding of a pitch (#9402).

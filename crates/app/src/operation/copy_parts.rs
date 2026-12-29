@@ -36,15 +36,16 @@ use crate::cl::transform::copies;
 use crate::cl::Toolpath;
 use crate::geometry::{Point3, Triangle};
 use crate::machining2d::ARC_FIT_TOL;
-use crate::pattern_folder::{enabled_offsets, folders};
-use crate::rest::stretch_of_one;
-use crate::schema::{Operation, PatternDef, PatternKind};
+use crate::schema::{Operation, PatternDef};
 use crate::verify::{self, Cutter, Warning};
+
+#[path = "copy_plate.rs"]
+mod plate;
+pub(super) use plate::a_step_decides;
+use plate::{Bounds, Rows, on_one_plate};
 
 /// Sample spacing on an arc in a vertical plane, mm (`generate::contain_into`).
 const STEP: f64 = 0.25;
-/// Two boxes are apart when they share no more than this, mm.
-const APART: f64 = 1e-6;
 /// The step between two depths that a message tells apart. No verdict uses it.
 const RATIO: f64 = 1.25;
 /// The most moves of joined copies in one reading.
@@ -62,98 +63,6 @@ struct Part {
     bounds: Bounds,
     /// The operation works on it, so each copy has one.
     own: bool,
-}
-
-/// The least and the greatest X, Y and Z.
-#[derive(Clone, Copy)]
-struct Bounds([f64; 3], [f64; 3]);
-
-impl Bounds {
-    fn of(points: impl Iterator<Item = Point3>) -> Option<Self> {
-        let mut out: Option<Self> = None;
-        for p in points {
-            let p = [p.x, p.y, p.z];
-            let b = out.get_or_insert(Self(p, p));
-            for (k, v) in p.into_iter().enumerate() {
-                b.0[k] = b.0[k].min(v);
-                b.1[k] = b.1[k].max(v);
-            }
-        }
-        out
-    }
-
-    fn moved(self, by: [f64; 3]) -> Self {
-        Self([0, 1, 2].map(|k| self.0[k] + by[k]), [0, 1, 2].map(|k| self.1[k] + by[k]))
-    }
-
-    fn same(self, o: Self) -> bool {
-        (0..3).all(|k| (self.0[k] - o.0[k]).abs() <= GOUGE_TOL && (self.1[k] - o.1[k]).abs() <= GOUGE_TOL)
-    }
-
-    /// Whether the two share more than `slack` on each of the first `axes`.
-    fn shares(self, o: Self, axes: usize, slack: f64) -> bool {
-        (0..axes).all(|k| self.1[k].min(o.1[k]) - self.0[k].max(o.0[k]) > slack)
-    }
-}
-
-/// Does the part `part`, moved by `by`, stand on one plate with one of `own`, the parts that the operation works on? Two that would be
-/// clear of each other with a shift that is `stretch` times as long are two parts beside each other (#9871, the tolerance of #9402).
-fn on_one_plate(own: &[Bounds], part: Bounds, by: [f64; 3], stretch: f64) -> bool {
-    own.iter().any(|p| [1.0, stretch].iter().all(|f| part.moved(by.map(|v| v * f)).shares(*p, 2, APART)))
-}
-
-/// For the stamp: does the rounding of the pitch decide about two finished parts of the member `name` (#9871)? With copy 1 off no part
-/// is made there, and the drawn one is read with the shift as it is.
-pub(super) fn a_step_decides(world: &World, name: &str, setup: Option<&str>, src: &SrcRef) -> bool {
-    let Some((_, def)) = folders(world).into_iter().find(|(_, def)| !def.suppressed && def.members.iter().any(|m| m == name)) else {
-        return false;
-    };
-    let read = each_part(world, src, |e| crate::setup_align::entity_aabb_in(world, e, setup).and_then(|b| Bounds::of([b.min, b.max].into_iter())));
-    let own: Vec<Bounds> = read.into_iter().filter(|(_, own, _)| *own).map(|(_, _, b)| b).collect();
-    let longer = stretch_of_one(&def.kind);
-    let decides = |by: [f64; 3]| own.iter().any(|part| on_one_plate(&own, *part, by, 1.0) && !on_one_plate(&own, *part, by, longer));
-    let drawn = !def.disabled_instances.contains(&1) && enabled_offsets(&def).into_iter().any(|(_, by)| decides(by.map(|v| -v)));
-    drawn || !pairs(&def, decides).is_empty()
-}
-
-/// A distance between two copies that are both cut: the part at copy `hit`, as
-/// copy `cuts` meets it.
-struct Pair {
-    cuts: u32,
-    hit: u32,
-    by: [f64; 3],
-}
-
-/// The distances between the enabled copies, each with the first pair that has
-/// it. Copy 1 as the one that is hit is not here: the model is drawn there.
-fn pairs(def: &PatternDef, read: impl Fn([f64; 3]) -> bool) -> Vec<Pair> {
-    let step = |dir: [f64; 3], by: f64| [dir[0] * by, dir[1] * by, 0.0]; // as `pattern_folder::offsets`
-    let (across, a, down, d) = match def.kind {
-        PatternKind::Linear { dir, count, spacing } => (count, step(dir, spacing), 1, [0.0; 3]),
-        PatternKind::Grid { dir1, count1, spacing1, dir2, count2, spacing2 } => {
-            (count1, step(dir1, spacing1), count2, step(dir2, spacing2))
-        }
-    };
-    let (across, down) = (i64::from(across), i64::from(down));
-    let number = |i: i64, j: i64| {
-        let inside = (0..across).contains(&i) && (0..down).contains(&j);
-        let n = inside.then(|| u32::try_from(j * across + i + 1).ok()).flatten()?;
-        (!def.disabled_instances.contains(&n)).then_some(n)
-    };
-    let mut out = Vec::new();
-    for (dj, di) in (1 - down..down).flat_map(|dj| (1 - across..across).map(move |di| (dj, di))) {
-        let by = [0, 1, 2].map(|k| a[k] * di as f64 + d[k] * dj as f64);
-        if (di, dj) == (0, 0) || !read(by) {
-            continue;
-        }
-        let pair = (0..down).flat_map(|j| (0..across).map(move |i| (i, j))).find_map(|(i, j)| {
-            Some((number(i, j)?, number(i + di, j + dj).filter(|n| *n != 1)?))
-        });
-        if let Some((cuts, hit)) = pair {
-            out.push(Pair { cuts, hit, by });
-        }
-    }
-    out
 }
 
 /// What `read` gives of each finished part, with its name. The flag: an operation on `src` works on it.
@@ -330,22 +239,22 @@ pub(crate) fn copy_part_problems(
     let copy_one_on = !def.disabled_instances.contains(&1);
     let plate_read = matches!(op.params, OpParams::Finish3D { .. }); // its envelope reads the drawn plate (#7262)
     let own: Vec<Bounds> = parts.iter().filter(|p| p.own).map(|p| p.bounds).collect();
-    let longer = stretch_of_one(&def.kind);
+    let rows = Rows::of(def);
     // With copy 1 off a part that stands apart is not read there, so the longer shift would hold less (#9871).
-    let drawn_step = if copy_one_on { longer } else { 1.0 };
+    let lost = |copy: u32| if copy_one_on { rows.lost(rows.steps_of(copy)) } else { [0.0; 3] };
     let mut home: Vec<Triangle> = Vec::new();
     for part in &parts {
         let what = if part.own { format!("the part '{}' at copy 1", part.name) } else { format!("the part '{}'", part.name) };
-        let on_plate = |by: [f64; 3]| on_one_plate(&own, part.bounds, by.map(|v| -v), drawn_step);
-        let shifts: Vec<Shift> = enabled_offsets(def)
-            .into_iter()
+        let on_plate = |(n, by): Shift| on_one_plate(&own, part.bounds, by.map(|v| -v), lost(n));
+        let shifts: Vec<Shift> = rows
+            .copies()
             .filter(|(_, by)| *by != [0.0; 3] && reach.moved(*by).shares(part.bounds, 3, 0.0))
-            .filter(|(_, by)| !part.own || if on_plate(*by) { !plate_read } else { copy_one_on })
+            .filter(|s| !part.own || if on_plate(*s) { !plate_read } else { copy_one_on })
             .collect();
         // A part of its own counts as the plate only where it stands exactly as the copy's part would.
         let stands_in = |by: [f64; 3]| parts.iter().any(|p| p.own && p.bounds.moved(by).same(part.bounds));
         let near: Vec<Shift> = shifts.iter().map(|(n, by)| (*n, turn(*by))).collect();
-        let plated = |copy: u32| shifts.iter().any(|(n, by)| *n == copy && if part.own { on_plate(*by) } else { stands_in(*by) });
+        let plated = |copy: u32| shifts.iter().any(|s| s.0 == copy && if part.own { on_plate(*s) } else { stands_in(s.1) });
         let read = judge.enter(&part.facets, &near).and_then(|found| {
             let (plate, apart): (Vec<Shift>, Vec<Shift>) = found.into_iter().partition(|(n, _)| plated(*n));
             if plate.is_empty() {
@@ -379,8 +288,8 @@ pub(crate) fn copy_part_problems(
 
     // The parts of the other copies, where the folder repeats whole parts.
     for part in parts.iter().filter(|p| p.own) {
-        let apart = |by: [f64; 3]| !on_one_plate(&own, part.bounds, by, longer);
-        for pair in pairs(def, |by| apart(by) && reach.shares(part.bounds.moved(by), 3, 0.0)) {
+        let apart = |by: [f64; 3], lost: [f64; 3]| !on_one_plate(&own, part.bounds, by, lost);
+        for pair in rows.pairs(|by, lost| apart(by, lost) && reach.shares(part.bounds.moved(by), 3, 0.0)) {
             if out.len() >= MOST {
                 return out;
             }
@@ -393,7 +302,3 @@ pub(crate) fn copy_part_problems(
     }
     out
 }
-
-#[cfg(test)]
-#[path = "copy_parts_tests.rs"]
-mod tests;
