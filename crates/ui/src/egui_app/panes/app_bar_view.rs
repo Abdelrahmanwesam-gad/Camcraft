@@ -35,7 +35,7 @@ const MENUS: [BarMenu; 1] = [BarMenu { key: "view", label: "View", name: VIEW_ME
 
 /// The keys of the menus in the bar (the guard of the visible places reads them).
 #[cfg(test)]
-pub(super) fn menu_keys() -> Vec<&'static str> {
+pub(in crate::egui_app) fn menu_keys() -> Vec<&'static str> {
     MENUS.iter().map(|m| m.key).collect()
 }
 
