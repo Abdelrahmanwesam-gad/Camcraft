@@ -94,7 +94,8 @@ pub(super) fn judge(
         start,
         axis: frame.axis,
         clearance,
-        rotaries: machine.as_ref().map_or(&[], |m| &m.axes),
+        axes: machine.as_ref().map_or(&[], |m| &m.axes),
+        reach: machine.as_ref().and_then(|m| m.axis(2)).and_then(AxisLimits::program_travel).map_or(f64::INFINITY, |(lo, hi)| lo.max(hi)),
         top: top_of(metal),
         solids: metal_solids(metal, known),
         boxes: metal_boxes(metal, known),
@@ -121,7 +122,9 @@ struct First<'a> {
     start: Point3,
     axis: [f64; 3],
     clearance: f64,
-    rotaries: &'a [AxisLimits],
+    axes: &'a [AxisLimits],
+    /// The highest Z that the machine can reach, where it states one.
+    reach: f64,
     top: f64,
     solids: Vec<MeshedFixture>,
     boxes: Vec<FixtureBox>,
@@ -150,7 +153,7 @@ impl First<'_> {
         // `traverseZ`: X and Y at the higher of the clearance and the start.
         let over = Point3::new(start.x, start.y, z.max(start.z));
         let mut hits = (false, false);
-        for turn in ways(over, start, self.axis, self.rotaries) {
+        for turn in ways(over, start, self.axis, self.axes) {
             hits.0 = hits.0 || self.solids.iter().any(|m| self.tool.cuts(&turn, &[m.aabb], std::slice::from_ref(m))) || self.tool.cuts(&turn, &self.boxes, &[]);
             hits.1 = hits.1 || self.tool.meets(&turn, self.fixtures, &self.meshes, self.swell);
         }
@@ -158,19 +161,21 @@ impl First<'_> {
     }
 
     /// A clearance height, in whole mm, at which the two reads are clear. It is read
-    /// itself and not worked out; `None` where the search finds none.
+    /// itself and not worked out; `None` where the search finds none that the machine
+    /// can reach.
     fn clear_height(&self) -> Option<f64> {
         let base = self.clearance.floor();
         let clear = |up: u32| {
             let z = base + f64::from(up);
             self.crossing(z).is_none() && self.turn_hits(z) == (false, false)
         };
-        let (mut held, mut free) = (0, 1);
-        while !clear(free) {
-            (held, free) = (free, free * 2);
-            if free > MOST_RAISE {
+        let most = (self.reach - base).floor().clamp(0.0, f64::from(MOST_RAISE)) as u32;
+        let (mut held, mut free) = (0, 1.min(most));
+        while free == held || !clear(free) {
+            if free == most {
                 return None;
             }
+            (held, free) = (free, (free * 2).min(most));
         }
         while free - held > 1 {
             let mid = held + (free - held) / 2;

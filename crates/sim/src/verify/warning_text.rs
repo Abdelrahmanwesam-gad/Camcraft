@@ -133,7 +133,7 @@ impl core::fmt::Display for Warning {
                 )?;
                 match clear_mm {
                     Some(z) => write!(f, "raise the clearance height to {z:.3} mm, which is clear"),
-                    None => write!(f, "no higher clearance was found that is clear: use a different setup or tool"),
+                    None => write!(f, "no higher clearance that the machine can reach is clear: use a different setup or tool"),
                 }
             }
             Warning::FixtureHit { at, fixture_part } => write!(

@@ -15,7 +15,8 @@
      machine file. Where one is not stated, the two ends are read: Z before the
      head, and the head before Z.
 - The finding names a clearance height that is clear, in whole mm. The law reads that
-  height as it reads the one of the user. It is not a formula.
+  height as it reads the one of the user. It is not a formula. A height over the Z
+  travel of the machine is not named.
 - The law runs in the live read (`first_traverse_live`). The post, `verify`, the
   Checks tab and MCP all use that read. Generation does not store the finding, so no
   stamp moves and no saved operation gets stale.

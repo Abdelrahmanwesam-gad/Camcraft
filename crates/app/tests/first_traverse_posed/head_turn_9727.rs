@@ -21,6 +21,7 @@
 use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, LoadMachine, SelectPost, SetPostScriptOptions, SetStock, TagFixture};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, Triangle, cube};
+use camcraft_app::machine::AxisLimits;
 use camcraft_app::machining2d::PocketStrategy;
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::operation::{Height, OpParams, SrcRef, Tilt, first_traverse_entity_warnings};
@@ -214,11 +215,11 @@ fn a_tilt_of_30_degrees_is_held_for_the_upright_tool_only() {
     posted.expect_err("the program must not post");
 }
 
-/// The machine of the job with the rapid rate of its rotaries set.
-fn held_with_rotary_rate(job: &Job<'_>, rapid: Option<f64>) -> Vec<Warning> {
+/// What holds the job on its machine with `change` made to the axes.
+fn held_with(job: &Job<'_>, change: impl Fn(&mut AxisLimits)) -> Vec<Warning> {
     let world = world_of(job);
     let mut head = camcraft_app::machine::of_setup(&world, None).1.expect("machine");
-    head.axes.iter_mut().filter(|a| a.rotary).for_each(|a| a.rapid = rapid);
+    head.axes.iter_mut().for_each(change);
     let mut h = History::default();
     h.execute(&world, LoadMachine::new(&world, "head.mch".into(), Some(head)).expect("machine"));
     held_in(&world)
@@ -229,7 +230,8 @@ fn held_with_rotary_rate(job: &Job<'_>, rapid: Option<f64>) -> Vec<Warning> {
 #[test]
 fn a_head_that_turns_slower_than_z_goes_down_is_held() {
     let job = Job { origin: 40.0, clearance: 47.0, ..JOB };
-    let hit = |rate| held_with_rotary_rate(&job, rate).iter().any(|w| matches!(w, Warning::HeadTurnHit { fixture: false, .. }));
+    let turns_at = |rate: Option<f64>| held_with(&job, |a| a.rapid = if a.rotary { rate } else { a.rapid });
+    let hit = |rate| turns_at(rate).iter().any(|w| matches!(w, Warning::HeadTurnHit { fixture: false, .. }));
     assert!(!hit(Some(1.0e7)), "a fast head");
     assert!(hit(Some(100.0)), "a slow head");
     assert!(hit(None), "a rate that is not stated is read as each of the two");
@@ -266,6 +268,18 @@ fn a_clamp_in_the_way_of_the_first_rapids_is_held() {
     assert!(held.iter().any(|w| matches!(w, Warning::FirstTraverseLow { height_mm: 55.0, top_mm: 60.0, fixture: true, tilted: false, .. })), "{held:?}");
     let (held, _) = run(&Job { clamp: beside(50.0), ..clear });
     assert!(held.iter().any(|w| matches!(w, Warning::HeadTurnHit { fixture: true, .. })), "{held:?}");
+}
+
+/// The finding names no height that is over the Z travel of the machine.
+#[test]
+fn a_clear_height_that_the_machine_cannot_reach_is_not_named() {
+    let job = Job { origin: 40.0, clearance: 43.0, ..JOB };
+    let named = |top: f64| held_with(&job, |a| if a.name == "Z" { a.travel = Some((-500.0, top)) }).iter().find_map(|w| if let Warning::HeadTurnHit { clear_mm, .. } = w { Some(*clear_mm) } else { None }).expect("held");
+    let clear = named(500.0).expect("a clear height");
+    assert_eq!(named(clear), Some(clear));
+    for top in [clear - 0.5, 43.0, 0.0] {
+        assert_eq!(named(top), None, "travel to {top}");
+    }
 }
 
 /// Whether the program turns the head before the first X and Y, or in the rapid that
