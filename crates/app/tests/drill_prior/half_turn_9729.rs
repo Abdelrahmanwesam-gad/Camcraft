@@ -35,9 +35,15 @@ enum Walls {
 /// One step of a 32-bit number at 15 mm: the noise of a wall in an STL file.
 const STL_STEP: f64 = 9.5367431640625e-7;
 
+/// [`run_tapered`] on a part whose two walls run parallel.
+fn run(walls: Walls, clearance: f64, wider: f64) -> (Vec<usize>, Vec<usize>) {
+    run_tapered(walls, clearance, wider, 0.0)
+}
+
 /// The rapids that turn from one of the `walls` to the other, and those of them
 /// that verify names for the holder. The part is `wider` at its bottom on each side.
-fn run(walls: Walls, clearance: f64, wider: f64) -> (Vec<usize>, Vec<usize>) {
+/// Seen from the top, each of the two walls is `taper` farther out at its one end.
+fn run_tapered(walls: Walls, clearance: f64, wider: f64, taper: f64) -> (Vec<usize>, Vec<usize>) {
     let world = camcraft_app::world::new_world();
     let mut h = History::default();
     // The long side is across the two walls.
@@ -53,8 +59,16 @@ fn run(walls: Walls, clearance: f64, wider: f64) -> (Vec<usize>, Vec<usize>) {
     h.execute(&world, AddTool::new(&world, "Ball", ball).expect("tool"));
     let (px, py) = turned(15.0, 10.0);
     let mut part = cube(Point3::new(-px, -py, 0.0), Point3::new(px, py, 20.0));
-    for p in std::sync::Arc::make_mut(&mut part.facets).iter_mut().flat_map(|t| [&mut t.a, &mut t.b, &mut t.c]).filter(|p| p.z == 0.0) {
-        (p.x, p.y) = (p.x + wider * p.x.signum(), p.y + wider * p.y.signum());
+    for p in std::sync::Arc::make_mut(&mut part.facets).iter_mut().flat_map(|t| [&mut t.a, &mut t.b, &mut t.c]) {
+        let (sx, sy) = (p.x.signum(), p.y.signum());
+        if p.z == 0.0 {
+            (p.x, p.y) = (p.x + wider * sx, p.y + wider * sy);
+        }
+        match walls {
+            Walls::X if sy > 0.0 => p.x += taper * sx,
+            Walls::Y if sx > 0.0 => p.y += taper * sy,
+            _ => {}
+        }
     }
     h.execute(&world, ImportModel::from_mesh("part", part));
     let at = |along: f64| {
@@ -120,6 +134,24 @@ fn a_half_turn_between_the_walls_of_an_stl_is_named() {
         let (turns, hits) = run(walls, 40.0, STL_STEP);
         assert_eq!(turns.len(), 10, "{walls:?}: the rapids from wall to wall");
         assert_eq!(hits, turns, "{walls:?}: each turn is named");
+    }
+}
+
+/// #9823: far from the origin the step of a 32-bit number is larger: 3.05e-5 mm at 300 mm,
+/// 6.1e-5 mm at 600 mm. Two walls that are off by it in the plan view have an axis off the
+/// YZ plane, and the program still has A-90. to A90. Off by 1e-3 mm, it has A-89.997 to
+/// A89.997 between two Y walls, one way round. Between two X walls it has B90. to B-90.
+#[test]
+fn a_half_turn_between_walls_that_are_off_in_the_plan_view_is_named() {
+    for taper in [3.0517578125e-5, 6.103515625e-5, 1e-4, 1e-3] {
+        for walls in [Walls::X, Walls::Y] {
+            let (turns, hits) = run_tapered(walls, 40.0, 0.0, taper);
+            assert_eq!(turns.len(), 10, "{walls:?} off by {taper}: the rapids from wall to wall");
+            let one_way = matches!(walls, Walls::Y) && taper > 5e-4;
+            assert_eq!(hits, if one_way { Vec::new() } else { turns }, "{walls:?} off by {taper}");
+            let (turns, hits) = run_tapered(walls, 100.0, 0.0, taper);
+            assert_eq!((turns.len(), hits), (10, Vec::new()), "{walls:?} off by {taper}: clear each way");
+        }
     }
 }
 
