@@ -307,7 +307,7 @@ ENDSECTION
         ("HeadRotary", json!([
             { "letter": "A", "direction": [1, 0, 0], "pivot": [0, 0, 0], "turnsPart": false },
             { "letter": "C", "parent": "A", "direction": [0, 0, 1], "offset": [0, 0, 0], "turnsPart": true }
-        ]), "turnsPart"),
+        ]), "has its A axis in the head"), // #9864
     ];
     for (name, rots, expect_substr) in bad_cases {
         let out = engine::run(&cps, &static_rotaries_mch(name, rots), tilted).expect("runs");

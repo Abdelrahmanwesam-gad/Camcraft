@@ -1078,6 +1078,8 @@ var aNext = null;
 function indexFor(p, what) {
   aNext = null;
   if (missingEntryA) return false;
+  var head = headTilt(p, "Tormach PathPilot", inOp());  // #9864: tip() turns the positions with the part
+  if (head) return aRefuse(head);
   var tilted = has(p.A);
   var ax = aRotary();
   if (!ax) {

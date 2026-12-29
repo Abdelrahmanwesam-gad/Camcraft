@@ -76,6 +76,13 @@ states a direction off Z) and does the following:
 A refused tilt is a counted warning that blocks the post, so it cannot slip
 into a file silently.
 
+The posts that write for a rotary table (`haas.cps`, `tormach.cps`,
+`linuxcnc.cps`, `grbl.cps`, `fluidnc.cps`, `grblhal.cps`, `mach4.cps`) refuse
+a tilt that the head makes: the part stands still there, and these posts
+write the positions of a part that turned. The refusal names the axis and
+the posts for a tilting head, `fanuc.cps` and `doosan-dnm.cps`. An operation
+with no tilt posts as before.
+
 ### When your control has no TCP
 
 Use a post that supports the machine's actual configuration. Without TCP,

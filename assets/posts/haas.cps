@@ -600,6 +600,8 @@ function toolAngle(a0, b0, c0) {
 function indexFor(p, what) {
   aNext = null;
   if (trunnion()) return trunFor(p, what);  // an A carrying a B: the setup's part turn indexes it
+  var head = headTilt(p, "Haas", inOp());  // #9864: tip() turns the positions with the part
+  if (head) return aRefuse(head);
   var tilted = has(p.A);
   var ax = aRotary();
   if (!ax) {
