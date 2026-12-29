@@ -84,8 +84,8 @@ fn toolless_work_offset_switch_into_cycle_retracts_and_resets_xy_z() {
         });
         let i_call = op2.iter().position(|l| *l == "L81 P1").expect("L81 P1");
         assert!(
-            i_ret < i_z && i_z < i_xy && i_xy < i_call,
-            "retract={retract_plane}: expected G53 Z0 -> Z12 -> X10 Y20 -> L81:\n{op2:?}"
+            i_ret < i_xy && i_xy < i_z && i_z < i_call,
+            "retract={retract_plane}: expected G53 Z0 -> X10 Y20 -> Z12 -> L81:\n{op2:?}"
         );
     }
 }
@@ -129,7 +129,7 @@ fn toolless_origin_shifts_x_y_z_into_cycle_retract_and_reset_xy_z() {
         let i_z = op2.iter().position(|l| *l == want_z).unwrap_or_else(|| panic!("{label}: missing {want_z}:\n{op2:?}"));
         let i_xy = op2.iter().position(|l| *l == want_xy).unwrap_or_else(|| panic!("{label}: missing {want_xy}:\n{op2:?}"));
         let i_call = op2.iter().position(|l| *l == "L81 P1").expect("L81 P1");
-        assert!(i_ret < i_z && i_z < i_xy && i_xy < i_call, "{label}: G53 Z0 -> Z -> XY -> L81:\n{op2:?}");
+        assert!(i_ret < i_xy && i_xy < i_z && i_z < i_call, "{label}: G53 Z0 -> XY -> Z -> L81:\n{op2:?}");
     }
 }
 
@@ -169,7 +169,7 @@ fn toolless_work_offset_feed_and_arc_first_and_setup_change_retract_and_reset() 
         let i_z12 = op2.iter().position(|l| *l == "G0 Z12").expect("G0 Z12");
         let i_xy = op2.iter().position(|l| *l == "G0 X10 Y20").expect("G0 X10 Y20");
         let i_cut = op2.iter().position(|l| l.starts_with(if is_arc { "G2 " } else { "G1 " })).expect("cut");
-        assert!(i_ret < i_z12 && i_z12 < i_xy && i_xy < i_cut, "is_arc={is_arc}:\n{op2:?}");
+        assert!(i_ret < i_xy && i_xy < i_z12 && i_z12 < i_cut, "is_arc={is_arc}:\n{op2:?}");
     }
 
     let setup_recs = vec![

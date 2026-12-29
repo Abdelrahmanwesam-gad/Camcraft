@@ -244,7 +244,7 @@ fn every_shipped_mill_post_positions_x_y_z_after_g54_to_g55_with_one_tool() {
             } else if stem == "sinumerik-810m" {
                 let i_ret = pre.iter().position(|l| *l == "G0 G53 Z0 D0").expect("810m safe retract");
                 let i_clr = pre.iter().position(|l| *l == "G0 Z26").expect("810m clearance Z26");
-                assert!(i_ret < i_clr && i_clr < ix && ix == iy && iy <= iz, "{stem}: expected G53 Z0 -> Z26 -> XY -> Z:\n{pre:?}");
+                assert!(i_ret < ix && ix == iy && iy < i_clr && i_clr <= iz, "{stem}: expected G53 Z0 -> XY -> Z26 -> Z:\n{pre:?}");
             }
         }
     }

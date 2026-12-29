@@ -18,6 +18,8 @@ mod script_centroid_cycle_retract;
 mod script_centroid_dry_run;
 #[path = "script_centroid/refusals.rs"]
 mod script_centroid_refusals;
+#[path = "script_centroid/refused_section.rs"]
+mod script_centroid_refused_section;
 #[path = "script_centroid/smoothing.rs"]
 mod script_centroid_smoothing;
 #[path = "script_centroid/trailing_zeroes.rs"]

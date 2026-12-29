@@ -78,7 +78,7 @@ var clearZ = null;
 var coolant = "";
 var coolantAsk = "flood";
 var afterAsk = "";
-var setupNext = "";
+var setupNext = null;         // #1647: null means no marker; a cleaned name may be empty
 var homedAt = -1;
 var coolantOp = "";
 var sectionOpen = false;
@@ -91,8 +91,10 @@ var wearNoted = false;
 var wcsFlip = "";
 var orgX = 0, orgY = 0, orgZ = 0;
 var xyUnknown = true;
-var needOffsetRetract = false;
-var traverseRefused = false;
+var frameChanged = false;     // #9793: a new offset, origin or setup, and no move in it yet
+var dOff = false;             // #9793: a retract wrote D0 - the tool offset comes back before Z goes down
+var statedStart = {};         // #9793: which of StartX, StartY and StartZ this section states
+var sectionRefused = false;   // #9793: one refusal, and no move of the refused section
 var retractRefused = false;
 var nRefused = false;
 var blockRefused = false;
@@ -191,6 +193,12 @@ function rawBlock() {
 function msg(s) {
   note("WARNING: " + clean(s));
   if (typeof message === "function") message(s);
+}
+
+function refuseSection(s) {
+  if (!sectionRefused) msg(coolantWho() + s);
+  sectionRefused = true;
+  compG = ""; compOn = false;
 }
 
 // ------------------------------------------------------------ header & comments
@@ -341,6 +349,7 @@ function retractSafeZ() {
   if (z === null) return;
   block(["G0", "G53", "Z" + fu(z), "D0"]);
   zAtSafe = true;
+  dOff = true;
   curZ = null;
 }
 
@@ -386,6 +395,13 @@ function resetModalPosition() {
   curZ = null;
 }
 
+// #9793: in a new offset, origin or setup no position of the section before
+// is true. The first move of it retracts, goes across and then down.
+function changeFrame() {
+  resetModalPosition();
+  if (secStarted > 0) frameChanged = true;
+}
+
 function onParameter(name, value) {
   commentParam(name, value);
   if (name === "OperationName") coolantOp = clean(value);
@@ -398,8 +414,7 @@ function onParameter(name, value) {
       if (idx !== wcsIndex) {
         wcsIndex = idx;
         wcsWord = wName;
-        resetModalPosition();
-        if (secStarted > 0) needOffsetRetract = true;
+        changeFrame();
       }
     } else {
       msg("Sinumerik 810M supports settable zero offsets G54-G57 only (work offset " + idx + "; G58/G59 are programmable shifts) - refused");
@@ -407,18 +422,19 @@ function onParameter(name, value) {
   }
   else if (name === "OriginX" && has(value)) {
     var ox = Number(value);
-    if (ox !== orgX) { orgX = ox; resetModalPosition(); if (secStarted > 0) needOffsetRetract = true; }
+    if (ox !== orgX) { orgX = ox; changeFrame(); }
   }
   else if (name === "OriginY" && has(value)) {
     var oy = Number(value);
-    if (oy !== orgY) { orgY = oy; resetModalPosition(); if (secStarted > 0) needOffsetRetract = true; }
+    if (oy !== orgY) { orgY = oy; changeFrame(); }
   }
   else if (name === "OriginZ" && has(value)) {
     var oz = Number(value);
-    if (oz !== orgZ) { orgZ = oz; resetModalPosition(); if (secStarted > 0) needOffsetRetract = true; }
+    if (oz !== orgZ) { orgZ = oz; changeFrame(); }
   }
   else if (name === "ClearancePlane" && has(value)) clearZ = Number(value);
   else if (name === "RetractPlane" && has(value)) hopZ = Number(value);
+  else if (name === "StartX" || name === "StartY" || name === "StartZ") statedStart[name] = has(value);
   else if (name === "Coolant") coolantAsk = String(value || "none");
   else if (name === "AfterOperation") afterAsk = String(value || "none");
   else if (name === "SetupChange") setupNext = clean(value);
@@ -452,15 +468,11 @@ function startPreamble() {
   if (optStr("showSequenceNumbers", "off") === "op-start") seqNextForce = true;
   opNotes();
   if (wcsFlip) note("WCS " + wcsFlip.split("").join(" AND ") + " FLIPPED - PROGRAM MIRRORED");
-  if (!toolWait && needOffsetRetract) {
-    needOffsetRetract = false;
-    if (idx > 0 && !zAtSafe) retractSafeZ();
-  }
+  if (!toolWait && frameChanged) retractSafeZ();
   block(["G17", "G71", "G90", "G94", wcsWord, "G40", "G80"]);
   planeG = 17;
   var touchProbe = spindleWait && !(sRpm > 0);
   if (toolWait) {
-    needOffsetRetract = false;
     if (idx > 0 && optBool("optionalStop", false)) {
       retractSafeZ();
       block(["M1"]);
@@ -475,10 +487,22 @@ function startPreamble() {
     // change, before its offset and any move.
     if (touchProbe) block(["M5"]);
     block(["D" + ni(tNo)]);
+    dOff = false;
     toolWait = false;
-  } else if (touchProbe) {
-    block(["M5"]);           // the same tool: no change, still a stated stop
+  } else {
+    if (dOff && tNo > 0) {
+      // As #4144 in sinumerik.cps: the retract left D0 active with the same
+      // tool in the spindle. Select its offset again before any motion.
+      block(["D" + ni(tNo)]);
+      dOff = false;
+      resetModalPosition();
+    } else if (dOff) {
+      refuseSection("the retract cancelled the tool offset and no tool states its D number - refused");
+    }
+    if (touchProbe) block(["M5"]);  // the same tool: no change, still a stated stop
   }
+  // The missing safe Z is named by safeZ().
+  if (frameChanged && !zAtSafe) sectionRefused = true;
   probeSection = touchProbe && kindProbe;
   if (spindleWait && sRpm > 0) {
     block(["S" + ni(sRpm), spinRev ? "M4" : "M3"]);
@@ -517,37 +541,38 @@ function endPreamble() {
   spinRev = false;
   probeSection = false;
   kindProbe = false;
+  sectionRefused = false;
   afterOp();
 }
 
 function afterOp() {
   var ask = afterAsk, next = setupNext;
-  afterAsk = ""; setupNext = "";
-  if (next && (!ask || ask === "none")) ask = "stop";
+  afterAsk = ""; setupNext = null;
+  if (next !== null && (!ask || ask === "none")) ask = "stop";
   if (!ask || ask === "none") return;
   retractSafeZ();
-  if (next) resetModalPosition();
+  if (next !== null) changeFrame();
   if (ask === "home") {
     var z = safeZ();
     if (z === null) return;
     block(["G0", "G53", "X0", "Y0"]);
     xyUnknown = true;
     curX = null; curY = null;
-    if (next) {
-      note("SETUP CHANGE - NEXT: " + next);
+    if (next !== null) {
+      note("SETUP CHANGE - NEXT: " + (next || "UNNAMED SETUP"));
       block(["M0"]);
     }
     homedAt = linesWritten();
     return;
   }
-  if (next) note("SETUP CHANGE - NEXT: " + next);
+  if (next !== null) note("SETUP CHANGE - NEXT: " + (next || "UNNAMED SETUP"));
   if (ask === "optional-stop") block(["M1"]);
   else if (ask === "stop") block(["M0"]);
   else msg("unknown AfterOperation ask: " + ask);
 }
 
 function onSection() { seatKnown = false; startPreamble(); }
-function onSectionEnd() { endPreamble(); hopZ = null; clearZ = null; }
+function onSectionEnd() { endPreamble(); hopZ = null; clearZ = null; statedStart = {}; }
 
 // ------------------------------------------------------------ geometry & comp
 function tiltOk(p) {
@@ -563,6 +588,7 @@ function tiltOk(p) {
 
 function onRadiusCompensation(side) {
   startPreamble();
+  if (sectionRefused) return;
   if (inCycle) { msg("cutter compensation inside a canned-cycle group"); return; }
   if (side === "left" || side === "right") {
     if (planeG !== 17) {
@@ -624,20 +650,29 @@ function traverseZ(z) {
 function xyFirst(x, y, z, descend) {
   if (!xyUnknown) return true;
   if (!has(x) || !has(y)) {
-    msg(coolantWho() + "first X/Y traverse has unknown start coordinates - refused");
+    refuseSection("first X/Y traverse has unknown start coordinates - refused");
     return false;
   }
   var tz = traverseZ(z);
   if (tz === null) {
-    if (!traverseRefused) {
-      traverseRefused = true;
-      msg(coolantWho() + "first X/Y traverse with no clearance height stated (no ClearancePlane or RetractPlane) - refused");
-    }
+    refuseSection("first X/Y traverse with no clearance height stated (no ClearancePlane or RetractPlane) - refused");
     return false;
+  }
+  if (frameChanged && !zAtSafe) {
+    refuseSection("the work offset, the origin or the setup changed with no Z retract before the first move - refused");
+    return false;
+  }
+  var above = frameChanged;
+  if (above) {
+    // #9793: the old X/Y can stand over the part or the vise of the setup
+    // before. Go across at the retract height, then down.
+    block(["G0", wo("X", x, orgX), wo("Y", y, orgY)]);
+    curX = Number(x); curY = Number(y);
+    frameChanged = false;
   }
   block(["G0", wo("Z", tz, orgZ)]);
   curZ = tz; zAtSafe = false;
-  if (descend || !has(z) || Math.abs(Number(z) - tz) > 1e-9) {
+  if (!above && (descend || !has(z) || Math.abs(Number(z) - tz) > 1e-9)) {
     block(["G0", wo("X", x, orgX), wo("Y", y, orgY)]);
     curX = Number(x); curY = Number(y);
   }
@@ -649,8 +684,20 @@ function xyFirst(x, y, z, descend) {
   return true;
 }
 
+// A feed or an arc first goes to the start that its section states. The engine
+// fills StartX/Y/Z with the last end point when the section states none.
+function startFirst(what) {
+  if (!xyUnknown) return true;
+  if (!(statedStart.StartX && statedStart.StartY && statedStart.StartZ)) {
+    refuseSection(what + " first with no stated StartX, StartY and StartZ, and the tool position is not known - refused");
+    return false;
+  }
+  return xyFirst(properties.StartX, properties.StartY, properties.StartZ, true);
+}
+
 function onRapid() {
   startPreamble();
+  if (sectionRefused) return;
   compRefuse("a rapid");
   if (!tiltOk(properties) || chainRapid()) return;
   if (!xyFirst(properties.X, properties.Y, properties.Z, false)) return;
@@ -660,9 +707,10 @@ function onRapid() {
 
 function onLinear() {
   startPreamble();
+  if (sectionRefused) return;
   if (!tiltOk(properties) || chainCut()) return;
   if (spindleStopped("feed move G1")) return;
-  if (!xyFirst(properties.StartX, properties.StartY, properties.StartZ, true)) return;
+  if (!startFirst("a feed")) return;
   var cg = compG;
   compG = "";
   block([cg, "G1"].concat(xyz(properties), [fw(properties.FeedRate)]));
@@ -709,11 +757,12 @@ function centerWords(p, pl) {
 
 function onCircular() {
   startPreamble();
+  if (sectionRefused) return;
   compRefuse("an arc");
   if (!tiltOk(properties) || inCycle) return;
   var g = properties.CircularDirection === "CW" ? "G2" : "G3";
   if (spindleStopped("arc move " + g)) return;
-  if (!xyFirst(properties.StartX, properties.StartY, properties.StartZ, true)) return;
+  if (!startFirst("an arc")) return;
   var pl = planeOf(properties);
   var pw = "";
   if (pl !== planeG) {
@@ -729,7 +778,7 @@ function onCircular() {
 }
 
 function onDwell(seconds) {
-  if (inCycle) return; // cycle dwells ride R04 in L82/L83/L84/L85/L86/L89
+  if (inCycle || sectionRefused) return; // cycle dwells ride R04 in L82/L83/L84/L85/L86/L89
   if (has(seconds) && Number(seconds) > 0) {
     block(["G4", "F" + fu(seconds)]);
   }
@@ -742,6 +791,7 @@ function onCommand(cmd) {
 
 function onCycle() {
   startPreamble();
+  if (sectionRefused) return;
   restorePlane();
   compRefuse("a canned cycle");
   if (!tiltOk(properties)) return;

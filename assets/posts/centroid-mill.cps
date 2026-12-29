@@ -99,7 +99,8 @@ var zKnown = false;
 var zAtSafe = true;
 var needOffsetRetract = false;
 var offsetOrSetupReset = false;
-var setupNext = "";
+var setupNext = null;        // #1647: null means no marker; a cleaned name may be empty
+var sectionRefused = false;  // #9793: one refusal, and no move of the refused section
 var clearZ = null, hopZ = null;
 var statedStart = {};
 var inCycle = false;
@@ -129,6 +130,10 @@ function has(v) { return v !== null && v !== undefined && isFinite(v); }
 function opt(k, def) { return (typeof postOptions !== "undefined" && postOptions && postOptions[k] !== undefined) ? postOptions[k] : def; }
 function who() { return coolantOp ? ("operation " + coolantOp + ": ") : ""; }
 function refuse(reason) { message(who() + reason); }
+function refuseSection(reason) {
+  if (!sectionRefused) refuse(reason);
+  sectionRefused = true;
+}
 
 function workOffsetName(n) {
   if (n >= 1 && n <= 6) return "G" + (53 + n);
@@ -400,7 +405,8 @@ function startPreamble() {
   compD = "";
   if (coolantOp) writeComment(coolantOp);
   if (wcsFlip) writeComment("WCS FLIP " + wcsFlip);
-  if (!checkWcs()) return;
+  // #9793: a refusal here ends the preamble, so the section writes no move.
+  if (!checkWcs()) { sectionRefused = true; return; }
   var probeStop = spindleWait && !(sRpm > 0);
   var needTool = toolWait && tNo > 0 && tNo !== loadedTool;
   if (needTool) {
@@ -408,7 +414,7 @@ function startPreamble() {
       if (spindleOn) emitM05();
       if (coolant) emitM09();
       block(["G49"]);
-      if (!safeRetractZ()) return;
+      if (!safeRetractZ()) { sectionRefused = true; return; }
     }
     // T and M06 on separate lines (Mill-Operator p. 278: one M-function per line).
     // M06 moves Z home first (Mill-Operator p. 278): Z is unknown after M06.
@@ -423,7 +429,7 @@ function startPreamble() {
   } else {
     if (toolWait && tNo > 0) toolWait = false;
     if (!firstSection && needOffsetRetract && !zAtSafe) {
-      if (!safeRetractZ()) return;
+      if (!safeRetractZ()) { sectionRefused = true; return; }
     }
     needOffsetRetract = false;
     if (seqMode === "op-start") {
@@ -438,7 +444,7 @@ function startPreamble() {
     block(["G43", "H" + loadedTool]);
   }
   if (spindleWait && sRpm > 0) {
-    if (!checkSpindleMax(sRpm)) return;
+    if (!checkSpindleMax(sRpm)) { sectionRefused = true; return; }
     var mSpin = (spinRev || tapLeft) ? "M04" : "M03";
     block(["S" + Math.round(sRpm), mSpin]);
     spindleOn = true;
@@ -451,7 +457,7 @@ function startPreamble() {
     spindleWait = false;
   }
   var wantCool = probeStop ? "" : resolveCoolant();
-  if (wantCool === null) return;
+  if (wantCool === null) { sectionRefused = true; return; }
   if (wantCool && wantCool !== coolant) {
     block([wantCool]);
     coolant = wantCool;
@@ -497,29 +503,32 @@ function endPreamble() {
   smoothOff();
   if (sectionOpen) {
     var ask = String(afterAsk || "").toLowerCase().replace(/[\s_]+/g, "-");
-    if (setupNext && (!ask || ask === "none")) ask = "stop";
+    if (setupNext !== null && (!ask || ask === "none")) ask = "stop";
     if (ask === "optional-stop" || ask === "stop" || ask === "home") {
       if (spindleOn) emitM05();
       if (coolant) emitM09();
       if (ask === "home") {
         safeRetractZ();
-        if (setupNext) {
-          writeComment("SETUP CHANGE - NEXT: " + setupNext);
+        if (setupNext !== null) {
+          writeComment("SETUP CHANGE - NEXT: " + (setupNext || "UNNAMED SETUP"));
           block(["M00"]);
         }
         homedAt = linesWritten();
       } else {
-        if (setupNext) safeRetractZ();
-        if (setupNext) writeComment("SETUP CHANGE - NEXT: " + setupNext);
+        if (setupNext !== null) {
+          safeRetractZ();
+          writeComment("SETUP CHANGE - NEXT: " + (setupNext || "UNNAMED SETUP"));
+        }
         block([ask === "optional-stop" ? "M01" : "M00"]);
       }
-      if (setupNext) resetModalPosition(true);
+      if (setupNext !== null) resetModalPosition(true);
     }
   }
   sectionOpen = false;
   coolantAsk = "flood";
   afterAsk = "";
-  setupNext = "";
+  setupNext = null;
+  sectionRefused = false;
   clearZ = null;
   hopZ = null;
   statedStart = {};
@@ -550,6 +559,7 @@ function onRadiusCompensation(side) {
 function onDwell(seconds) {
   if (inCycle) return;
   startPreamble();
+  if (sectionRefused) return;
   var s = Number(seconds);
   if (!(s >= 0.01 && s <= 327.67)) {
     refuse("G04 dwell " + s + " s is outside Centroid CNC12 range 0.01 to 327.67 s (Mill-Operator p. 244)");
@@ -631,7 +641,7 @@ function ensureKnownPosition(kind, p) {
   if (xyKnown && zKnown) return true;
   if (kind === "rapid") {
     if (!has(p.X) || !has(p.Y) || !has(p.Z)) {
-      refuse("rapid move has no known target position - refused");
+      refuseSection("rapid move has no known target position - refused");
       return false;
     }
     return true;
@@ -639,7 +649,7 @@ function ensureKnownPosition(kind, p) {
   if (kind === "linear" || kind === "circular") {
     if (!(statedStart.StartX && statedStart.StartY && statedStart.StartZ) ||
         !has(p.StartX) || !has(p.StartY) || !has(p.StartZ)) {
-      refuse((kind === "linear" ? "feed" : "arc") + " move starts with position unknown in current offset (state StartX, StartY, StartZ or rapid first) - refused");
+      refuseSection((kind === "linear" ? "feed" : "arc") + " move starts with position unknown in current offset (state StartX, StartY, StartZ or rapid first) - refused");
       return false;
     }
     emitRapidTo(Number(p.StartX), Number(p.StartY), Number(p.StartZ), false);
@@ -647,7 +657,7 @@ function ensureKnownPosition(kind, p) {
   }
   if (kind === "cycle") {
     if (!has(p.X) || !has(p.Y) || !has(p.R)) {
-      refuse("canned cycle has no known hole coordinates - refused");
+      refuseSection("canned cycle has no known hole coordinates - refused");
       return false;
     }
     var retractG = String(opt("cycleRetract", "G99")) === "G98" ? "G98" : "G99";
@@ -661,7 +671,7 @@ function ensureKnownPosition(kind, p) {
       return true;
     }
     if (offsetOrSetupReset) {
-      refuse("G98 canned cycle starts with Z unknown in current offset (state ClearancePlane, RetractPlane, or StartZ) - refused");
+      refuseSection("G98 canned cycle starts with Z unknown in current offset (state ClearancePlane, RetractPlane, or StartZ) - refused");
       return false;
     }
     // #9780: in the same offset/setup after M06 or safe retract, G98 returns
@@ -674,6 +684,7 @@ function ensureKnownPosition(kind, p) {
 function onRapid() {
   if (feedRevRefused) return;
   startPreamble();
+  if (sectionRefused) return;
   var p = properties;
   if (checkRotary(p)) return;
   if (leaveCycleIfNeeded(p, true)) return;
@@ -685,6 +696,7 @@ function onRapid() {
 function onLinear() {
   if (feedRevRefused) return;
   startPreamble();
+  if (sectionRefused) return;
   var p = properties;
   if (checkRotary(p)) return;
   if (leaveCycleIfNeeded(p, false)) return;
@@ -714,6 +726,7 @@ function onLinear() {
 function onCircular() {
   if (feedRevRefused) return;
   startPreamble();
+  if (sectionRefused) return;
   var p = properties;
   if (checkRotary(p)) return;
   if (leaveCycleIfNeeded(p, false)) return;
@@ -797,6 +810,7 @@ function onCircular() {
 function onCycle() {
   if (feedRevRefused) return;
   startPreamble();
+  if (sectionRefused) return;
   restorePlane("G17");
   var p = properties;
   if (checkRotary(p)) return;
