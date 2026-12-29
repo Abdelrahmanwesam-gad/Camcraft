@@ -196,9 +196,9 @@ fn read(s: &Scene, f: &mut ViseFact) {
     f.above = Some(s.all.max.z - floor - reach);
     // What the check reads for the seat. A block that is only in the bed, or past a jaw, is
     // not in it: `vise_print::between` has what really reaches between the jaws.
-    // The jaw top is the vise's own jaw height, the top the plain seat reads
-    // (#9733 gave the soft path its own, taller top inside `soft::shims_between`).
-    let shims = shims::in_the_seat(s, shims::between(s, v, p, &plan, p.jaw_height), &plan, jaws);
+    // The heights are those of the plain seat (#9733 gave the soft path its own range
+    // inside `soft::shims_between`).
+    let shims = shims::in_the_seat(s, shims::between(s, v, p, &plan, (0.0, p.jaw_height)), &plan, jaws);
     for t in &shims {
         if !f.steel.contains(&t.steel.name) {
             f.steel.push(t.steel.name.clone());

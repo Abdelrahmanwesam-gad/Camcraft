@@ -11,7 +11,7 @@
 //!   vise has no finding.
 //! - **The depth is a height**: how much of the block stands between the floor and the
 //!   underside of the vise, where it is over the bed.
-//! - **Not read here**: the step of a grip jaw. It is steel of the jaw, not the bed.
+//! - **Not read here**: the jaws, and the step of a grip jaw. `seat_check_jaw` has them.
 //!
 //! Provenance: our own geometry over the profiles of `vise::mesh` and
 //! `vise::self_centering`; the cut at a plane is the one of
@@ -122,7 +122,7 @@ fn depth(p: &ViseParams, at: &Location, [length, width, height]: Sizes, stands: 
 }
 
 /// The part of the convex `poly` on the side `sign` of the plane at `bound` on `axis`.
-fn cut(poly: &[[f64; 3]], axis: usize, bound: f64, sign: f64) -> Vec<[f64; 3]> {
+pub(super) fn cut(poly: &[[f64; 3]], axis: usize, bound: f64, sign: f64) -> Vec<[f64; 3]> {
     let off = |q: &[f64; 3]| sign * (q[axis] - bound);
     let mut out = Vec::with_capacity(poly.len() + 1);
     for (a, b) in poly.iter().zip(poly.iter().cycle().skip(1)) {

@@ -10,6 +10,7 @@
 //! Provenance: our own geometry over `accessory::nest` and the vise frame;
 //! soft jaws bored to the part are plain shop practice.
 
+use super::jaw;
 use super::shims::{self, Kind, Shim};
 use super::{Finding, Scene, Steel, Step, carriers};
 use crate::accessory::Accessory;
@@ -177,9 +178,10 @@ pub(super) fn shims_between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &
     // #9733: the height range of a block is asked against the steel that can
     // meet it: a soft jaw is taller than the vise's own jaw, and a block that
     // reaches into a soft jaw above the top of the vise's jaw is still in the
-    // vise. The top of that steel is the higher of the two.
-    let jaw_top = soft.iter().map(|j| j.steel_box(plan)[2].1 - v.at.pos.z).fold(p.jaw_height, f64::max);
-    let mut all = shims::between(s, v, &ViseParams { width: 2.0 * far, ..p.clone() }, plan, jaw_top);
+    // vise. The range goes over both, also down to a soft jaw that is drawn
+    // under the frame of the vise.
+    let heights = soft.iter().map(|j| j.steel_box(plan)[2]).fold((0.0, p.jaw_height), |r: Range, z| (r.0.min(z.0 - v.at.pos.z), r.1.max(z.1 - v.at.pos.z)));
+    let mut all = shims::between(s, v, &ViseParams { width: 2.0 * far, ..p.clone() }, plan, heights);
     all.retain(|t| {
         // #9669 review, BLOCKER 1: the along span of the real footprint, not
         // the centre and the nominal length, so the same steel is kept
@@ -289,12 +291,6 @@ fn out_of_place(t: &Shim, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft])
         }
     };
     let own = vise_grip::jaws(p);
-    // The faces that it must stand between, and the soft jaw that has them. The
-    // faces of the vise itself count only when it meets the vise's own jaw in
-    // height (#9669 review, SHOULD-FIX): a block that stands on top of a soft
-    // jaw stands over the vise's jaw too, and names no depth in steel it does
-    // not touch.
-    let vise_z = (v.at.pos.z, v.at.pos.z + p.jaw_height);
     // #9721 review of the rework, SHOULD-FIX: a block reads each jaw with that
     // one jaw's along range, and the reading keeps the largest true depth.
     // One joined span read the steel beside the vise as steel beside a
@@ -304,18 +300,23 @@ fn out_of_place(t: &Shim, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft])
         Kind::Block { foot, .. } => shims::block_across_within(t.steel, *foot, t.height, plan, x),
         _ => across,
     };
-    let vise_span = cut(&[(-0.5 * p.width, 0.5 * p.width)]);
-    let (mut deep, mut whose): (f64, Option<&Soft>) = if meet(z, vise_z) {
-        let (plus, minus) = (vise_span.1 - own.1, own.0 - vise_span.0);
-        if plus > minus { (plus, None) } else { (minus, None) }
-    } else {
-        (f64::NEG_INFINITY, None)
-    };
-    let (mut lo, mut hi) = if meet(z, vise_z) {
-        ((own.0, None::<&Soft>), (own.1, None::<&Soft>))
-    } else {
-        ((f64::NEG_INFINITY, None), (f64::INFINITY, None))
-    };
+    let (mut deep, mut whose) = (f64::NEG_INFINITY, None::<&Soft>);
+    // The faces that it must stand between, and the soft jaw that has them. The
+    // steel of the vise itself (`seat_check_jaw`) counts only where it meets it
+    // in height (#9669 review, SHOULD-FIX): a block that stands on top of a soft
+    // jaw stands over the vise's jaw too, and names no depth in steel it does
+    // not touch.
+    let (mut lo, mut hi) = ((f64::NEG_INFINITY, None::<&Soft>), (f64::INFINITY, None::<&Soft>));
+    for part in jaw::steel(p) {
+        let floor = v.at.pos.z;
+        let span = match &t.kind {
+            Kind::Block { foot, .. } => part.span(t.steel, *foot, t.height, plan, floor, around(0.0, p.width)),
+            Kind::Bars { .. } => part.meets(z, floor).then_some(across),
+        };
+        let Some(past) = span.and_then(|on| part.past(on)) else { continue };
+        deep = past.max(deep);
+        if part.plus { hi.0 = part.face().min(hi.0) } else { lo.0 = part.face().max(lo.0) }
+    }
     for j in soft {
         let [jaw_along, jaw_across, jz] = j.steel_box(plan);
         if !meet(along, jaw_along) || !meet(z, jz) {

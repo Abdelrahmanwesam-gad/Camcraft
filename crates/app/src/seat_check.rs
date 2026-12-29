@@ -66,6 +66,8 @@ mod carriers;
 pub mod facts;
 #[path = "seat_check_inside.rs"]
 mod inside;
+#[path = "seat_check_jaw.rs"]
+mod jaw;
 #[path = "seat_check_judged.rs"]
 mod judged;
 #[path = "seat_check_kept.rs"]
