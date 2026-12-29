@@ -1,0 +1,67 @@
+## #9727 - The first rapids of a tilted plane on a machine whose head tilts
+
+**What was decided**
+
+- The check refuses. The program does not change. A new law
+  (`crates/app/src/operation/first_traverse_head.rs`) reads the first rapids of a
+  3+2 plane where each tilting rotary is in the head:
+  1. The upright tool crosses X and Y at the clearance number, as a Z of the
+     machine. That Z must be over the stock and the fixtures. The finding is the
+     known `FirstTraverseLow`, with the world heights.
+  2. One rapid goes to the tilted start and turns the head. The whole tool is swept
+     along it against the start stock and the fixtures. The finding is new:
+     `HeadTurnHit`.
+- The law runs in the live read (`first_traverse_live`). The post, `verify`, the
+  Checks tab and MCP all use that read. Generation does not store the finding, so no
+  stamp moves and no saved operation gets stale.
+- The clearance height counts, not the higher first point, for the traverse. Fanuc
+  writes the clearance in the `G43` block at an unknown X/Y, before it goes to the
+  higher one (the same reason as #9585).
+- A clearance on the exact top is held too, because the posted number is rounded
+  (#9272).
+
+- For the turn, a depth of 0.05 mm or less in the stock is a touch, not a hit. A
+  facing pass starts with the flank on the edge of the stock, and the sweep makes the
+  tool up to 0.25 mm larger between two poses, so an exact touch reads as a hit. A
+  hit that can come from that alone is read again in steps of 0.05 mm. A fixture has
+  no such allowance: it is read as in the fixture check, with the smoothing
+  deviation.
+
+**Why**
+
+- A refusal is safe for each post. A change of the first moves is a change in each
+  post that writes this order (Fanuc and Doosan DNM), and each of them needs its own
+  check on a control.
+- The sweep is the one that the fixture check uses for each posed rapid, so the two
+  cannot disagree.
+
+**What it does not read**
+
+- A machine where a table and a head both tilt. The part then stands at an angle
+  that the program does not state when the head turns. The posed law (#3084) reads
+  the traverse there, not the turn.
+- A rotary that does not state if it turns the part.
+- The multi-axis kinds. Their first pose is a move of its own kind.
+- A post that declares `rotariesBeforeTraverse` (Haas, Tormach PathPilot). It turns
+  the head at the safe Z. A script of the user that declares it is taken at its word,
+  with the note of #3100 on the path.
+- LinuxCNC also turns A first, but its post does not declare it. It is read the
+  strict way, as before on a machine whose table tilts: a job can be held that this
+  post writes safely. A higher clearance clears it.
+
+**Dropped**
+
+- A post that turns the head at the safe Z first. It is the better program, and the
+  way round for the user is a higher clearance until then.
+- A second number for the Z of the upright tool. The user then has two clearances for
+  one plane.
+
+**Limits**
+
+- The turn is read as a control moves it that moves all axes in proportion. A control
+  that does not can take a different way.
+- What stands round the setup's own stock (#9164) is read as one box. A start inside
+  that box is held, also where an earlier cut made it free.
+
+**Cost to change later:** small. If a post turns the head first, it declares
+`rotariesBeforeTraverse`, and the law does not read it.

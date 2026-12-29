@@ -35,6 +35,7 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::RapidInPart { .. }
         | Warning::CenterCutPlunge { .. }
         | Warning::FirstTraverseLow { fixture: false, .. }
+        | Warning::HeadTurnHit { fixture: false, .. }
         | Warning::HolderHit { .. }
         | Warning::Envelope { .. }
         // #1531: stock in a corner tighter than the cutter, measured and held,
@@ -46,6 +47,7 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::UndercutLift { .. } => CheckClass::Collision,
         Warning::FixtureHit { .. }
         | Warning::FirstTraverseLow { fixture: true, .. }
+        | Warning::HeadTurnHit { fixture: true, .. }
         | Warning::FirstTraverseUnderTable { .. } => CheckClass::Fixture,
         // #6030: the station budget stopped before the rapid was probed;
         // not a stock hit, but it holds the post.
@@ -131,6 +133,8 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::BeyondReach { at: 0, mm: 6.0, x: 1.0, y: -10.0 },
         Warning::PlungeNotJudged { at: 0 },
         Warning::CarvesRoundRecess { at: 0 },
+        Warning::HeadTurnHit { at: 0, height_mm: 43.0, fixture: false },
+        Warning::HeadTurnHit { at: 0, height_mm: 43.0, fixture: true },
     ]
 }
 
@@ -196,6 +200,7 @@ mod tests {
             // (GrooveThreadPattern), so PlungeNotJudged takes the next free 39.
             Warning::PlungeNotJudged { .. } => 39,
             Warning::CarvesRoundRecess { .. } => 41,
+            Warning::HeadTurnHit { .. } => 42,
         }
     }
 

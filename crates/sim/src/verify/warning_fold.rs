@@ -30,6 +30,7 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         | Warning::UndercutLift { at }
         | Warning::FirstTraverseLow { at, .. }
         | Warning::FirstTraverseUnderTable { at, .. }
+        | Warning::HeadTurnHit { at, .. }
         | Warning::FixtureHit { at, .. }
         | Warning::AvoidHit { at, .. }
         | Warning::HolderHit { at, .. }
@@ -111,6 +112,8 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             // #3081: a down-pointing tool axis under the table top - the
             // opposite fix (lower the clearance plane), so its own line.
             Warning::FirstTraverseUnderTable { .. } => (224, false),
+            // #9727: the rapid that turns the head, stock and fixture apart.
+            Warning::HeadTurnHit { fixture, .. } => (242, *fixture),
             Warning::NonFinite { .. } => (4, false),
             Warning::Envelope { .. } => (5, false),
             // Fixture hits group by the part that hit (M3.2 stage B): a
@@ -216,6 +219,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::UndercutLift { at }
             | Warning::FirstTraverseLow { at, .. }
             | Warning::FirstTraverseUnderTable { at, .. }
+            | Warning::HeadTurnHit { at, .. }
             | Warning::FixtureHit { at, .. }
             | Warning::AvoidHit { at, .. }
             | Warning::NonFinite { at }

@@ -122,6 +122,12 @@ pub enum Warning {
     /// `limit_mm` or under it - never a raise. The operation layer gives
     /// the two heights in the frame the user sets them in (#3148).
     FirstTraverseUnderTable { at: usize, height_mm: f64, limit_mm: f64 },
+    /// #9727: a 3+2 plane on a machine whose head tilts. The first rapid
+    /// goes from the upright tool at Z `height_mm` to the tilted start in
+    /// one block, and the head turns on the way. The tool, its shank, its
+    /// holder or the spindle housing meets the start stock or a fixture
+    /// (`fixture`) on that way.
+    HeadTurnHit { at: usize, height_mm: f64, fixture: bool },
     /// Move `move` carries a modelled lathe holder body (#369) through
     /// material standing about the spindle: `part` as ShankHit reads
     /// it, `short_mm` the clearance shortfall - the radial depth the
