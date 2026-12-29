@@ -109,17 +109,7 @@ fn read(m: &Machine, tilt: HeadTilt, table: &AxisLimits, path: &Toolpath, pivot:
     if poses.iter().all(|p| p.table == 0.0) {
         return Ok(None);
     }
-    let (table_on, head_on) = match tilt {
-        HeadTilt::A => (1, 0),
-        HeadTilt::B => (0, 1),
-    };
-    if !along(table, table_on) {
-        return Err("the line of its table rotary is not along +X or +Y".to_owned());
-    }
-    // `has_pair` takes a line that stands a little off X or Y; `machine_path` leans the tool about the exact one.
-    if !pair(m).is_some_and(|(a, b)| along(if tilt == HeadTilt::A { a } else { b }, head_on)) {
-        return Err("the line of its head rotary is not along +X or +Y".to_owned());
-    }
+    exact_lines(m, tilt, table)?;
     if index_swing::off_origin(table) {
         return Err("the stated pivot or offset of its table rotary moves the line off the WCS origin".to_owned());
     }
@@ -132,6 +122,21 @@ fn read(m: &Machine, tilt: HeadTilt, table: &AxisLimits, path: &Toolpath, pivot:
         }
     }
     Ok(Some(runs))
+}
+
+/// `has_pair` takes a line that stands a little off X or Y; the readings of this module turn about the exact one.
+fn exact_lines(m: &Machine, tilt: HeadTilt, table: &AxisLimits) -> Result<(), String> {
+    let (table_on, head_on) = match tilt {
+        HeadTilt::A => (1, 0),
+        HeadTilt::B => (0, 1),
+    };
+    if !along(table, table_on) {
+        return Err("the line of its table rotary is not along +X or +Y".to_owned());
+    }
+    if !pair(m).is_some_and(|(a, b)| along(if tilt == HeadTilt::A { a } else { b }, head_on)) {
+        return Err("the line of its head rotary is not along +X or +Y".to_owned());
+    }
+    Ok(())
 }
 
 /// The angles of the table and the head that the post writes at the end of each move.
@@ -271,7 +276,11 @@ fn riding_turns(m: &Machine, path: &Toolpath, reach: f64) -> Result<Vec<PartTurn
     let Some((tilt, table)) = table_and_head(m).filter(|(_, table)| way_unknown(table)) else { return Ok(Vec::new()) };
     let read = || -> Result<Vec<PartTurn>, String> {
         let posted = posted_poses(m, tilt, path)?;
-        other_ways(&posted).iter().map(|way| part_turns(path, &posted, way, tilt, reach)).collect()
+        let ways = other_ways(&posted);
+        if !ways.is_empty() {
+            exact_lines(m, tilt, table)?;
+        }
+        ways.iter().map(|way| part_turns(path, &posted, way, tilt, reach)).collect()
     };
     read().map_err(|why| format!("a fixture that rides the part is not judged: {}: {why} on {}", m.model, other_way(table)))
 }

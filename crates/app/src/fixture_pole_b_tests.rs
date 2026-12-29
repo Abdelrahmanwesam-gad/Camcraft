@@ -280,15 +280,35 @@ fn a_jaw_on_the_part_is_refused_by_name_when_the_table_cannot_be_read() {
     let e = crate::model::find_by_name(&world, "OP").expect("op");
     let op = crate::model::operation_of(&world, &e).expect("operation");
     let h = std::f64::consts::FRAC_1_SQRT_2;
-    let said = |rollover: Option<bool>| {
-        let [_, (_, mut m, path, jaw)] = half_turns(rollover, MoveKind::Rapid, 180.0);
-        m.axes.iter_mut().find(|a| a.rotary && a.name == "B").expect("the B").axis = Some([0.0, h, h]);
-        machine::set(&world, "m.mch", Some(&m));
-        crate::fixture_struck::op_hits(&world, &op, &path, &[jaw], &[], &[])
-    };
-    let why = said(None).expect_err("a table line off X and Y");
-    assert!(why.starts_with("a fixture that rides the part is not judged") && why.contains("table B") && why.contains("rollover false"), "{why}");
-    assert!(said(Some(false)).is_ok(), "one way: as before");
+    // The table is B and the head is A. A line 2.3 deg off is one that the solver of the post takes as exact.
+    for (name, line) in [("B", [0.0, h, h]), ("B", [0.04, 0.9992, 0.0]), ("A", [0.9992, 0.04, 0.0])] {
+        let said = |rollover: Option<bool>, to: f64| {
+            let [_, (_, mut m, mut path, jaw)] = half_turns(rollover, MoveKind::Rapid, 180.0);
+            path.moves[1].axis = angles_to_axis([30.0, to, 0.0]);
+            m.axes.iter_mut().find(|a| a.rotary && a.name == name).expect("a rotary").axis = Some(line);
+            machine::set(&world, "m.mch", Some(&m));
+            crate::fixture_struck::op_hits(&world, &op, &path, &[jaw], &[], &[])
+        };
+        let why = said(None, -120.0).expect_err("a line off X and Y");
+        assert!(why.starts_with("a fixture that rides the part is not judged") && why.contains("table B") && why.contains("rollover false"), "{why}");
+        assert!(said(Some(false), -120.0).is_ok(), "{name} {line:?}: one way, as before");
+        if line[2] == 0.0 {
+            assert!(said(None, 60.0).is_ok(), "{name} {line:?}: a turn with one way, as before");
+        }
+    }
+}
+
+/// The head tilts while the table turns: halfway, at A 40 B 180, the jaw is on the shank. And from B 160
+/// to B -160 the posted way is 320 deg, and the other one is 40 deg through B 180.
+#[test]
+fn a_jaw_is_found_in_a_turn_that_tilts_and_in_a_short_one() {
+    for (poses, jaw) in [([[30.0, 120.0], [50.0, -120.0]], on_the_tool(15.0, 40.0, 180.0)), ([[30.0, 160.0], [30.0, -160.0]], on_the_tool(15.0, 30.0, 180.0))] {
+        let path = swing(MoveKind::Rapid, &poses);
+        for (rollover, struck) in [(None, vec![1]), (Some(false), vec![])] {
+            let got = struck_on(&a_head_b_table(rollover), &path, (&[jaw], &[]), 3.0);
+            assert_eq!(got, (struck.clone(), struck), "{poses:?} {rollover:?}");
+        }
+    }
 }
 
 /// The B along each path, by the machine: held, zero, or as stated.

@@ -22,8 +22,8 @@ also for the path with the posted B (#9840): the angles of the table are the
 same for the two.
 
 **A table that cannot be read is refused by name.** When the table can wrap and
-its line is not along X or Y, the gate cannot know the turn. The text names the
-table and `rollover`. Before, such a job with only a riding fixture had no
+its line, or that of the head, is not exactly along X or Y, the gate cannot
+know the turn. The text names the table and `rollover`. Before, such a job with only a riding fixture had no
 message. `rollover: false` ends the hold.
 
 **Considered and dropped.**
@@ -38,8 +38,11 @@ message. `rollover: false` ends the hold.
 
 - The posted way of an A table under a B head is still read by the letters of
   the path. For a turn from A120 to A-120 they do not go where the table goes,
-  and a jaw at A30 to A90 is not found. This was so before this change, and has
-  its own issue.
+  and a jaw at A30 to A90 is not found. This was so before this change: #9934.
+- A feed on the other way is read wider than the tool. The law of a leaning feed
+  puts the tool in a vertical column, and here each piece gets one. A jaw
+  beside the tool can be held with some mm of air. It never passes one that is
+  struck. The steel that stands still is read the same way.
 - A machine that states for one rotary only whether it turns the part gets no
   reading of its other way for a riding fixture.
 - The laws of the part itself (gouge, contact) are not read on the other way.

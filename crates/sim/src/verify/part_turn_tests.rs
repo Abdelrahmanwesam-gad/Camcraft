@@ -3,7 +3,8 @@
 //! Provenance: plane rotations of single directions; our own fixtures.
 
 use super::*;
-use crate::cl::angles_to_axis;
+use crate::cl::{ArcMove, ArcPlane, angles_to_axis};
+use crate::geo2d::Point2;
 
 const REACH: f64 = 60.0;
 
@@ -56,6 +57,34 @@ fn the_head_tilts_with_the_table() {
     let near = turn.path.moves.iter().map(|m| apart(m.axis.expect("stated"), [0.5, 0.0, -0.75f64.sqrt()])).fold(f64::INFINITY, f64::min);
     assert!(near < 0.01, "{near}");
     assert_eq!(turn.path.moves.last().expect("a piece").to, q);
+    // The pad has the turn of the head in it: with the head near 0 the two turns are square to each other.
+    let real: Vec<_> = (0..turn.path.moves.len()).filter(|i| turn.source(*i).is_some()).collect();
+    for (j, i) in real.iter().enumerate() {
+        let held = turn.path.moves[*i].axis.expect("stated");
+        for s in [0.0, 1.0] {
+            let done = (j as f64 + s) / real.len() as f64;
+            let ((sa, ca), (sb, cb)) = ((120.0 + 120.0 * done).to_radians().sin_cos(), (60.0 * done).to_radians().sin_cos());
+            assert!(apart(held, [sb, -sa * cb, ca * cb]) * REACH <= turn.pad + 1e-9, "piece {j}");
+        }
+    }
+}
+
+/// On an arc the tip stands off its chord. With a tool of no length the pad is that distance alone.
+#[test]
+fn the_pad_has_the_bulge_of_an_arc() {
+    let (p, q) = (Point3::new(50.0, 0.0, 0.0), Point3::new(0.0, 50.0, 0.0));
+    let arc = ArcMove { center: Point2::new(0.0, 0.0), ccw: true, plane: ArcPlane::Xy };
+    let mut path = a_table(&[120.0, -120.0]);
+    (path.moves[0].from, path.moves[0].to) = (p, p);
+    (path.moves[1].from, path.moves[1].to, path.moves[1].arc) = (p, q, Some(arc));
+    let turn = part_turns(&path, &[at(120.0, 0.0), at(-120.0, 0.0)], &[at(120.0, 0.0), at(240.0, 0.0)], HeadTilt::B, 0.0).expect("read");
+    let real: Vec<_> = (0..turn.path.moves.len()).filter(|i| turn.source(*i).is_some()).collect();
+    for (j, i) in real.iter().enumerate() {
+        let m = &turn.path.moves[*i];
+        let truth = arc.point_at(p, q, (j as f64 + 0.5) / real.len() as f64).expect("an arc");
+        let off = ((m.from.x + m.to.x) / 2.0 - truth.x).hypot((m.from.y + m.to.y) / 2.0 - truth.y);
+        assert!(off > 1e-4 && off <= turn.pad + 1e-9, "piece {j}: {off} past {}", turn.pad);
+    }
 }
 
 /// Only the move that goes another way is read; one that is the same on both is not.
