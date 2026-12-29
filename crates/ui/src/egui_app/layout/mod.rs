@@ -6,7 +6,7 @@
 //! immediate-mode, never a command, never written to the project file.
 //! Provenance: our own code; no HSMWorks material involved.
 //! The property-page form helpers (`prop_row`, `group`, `auto_value`,
-//! `status_banner`, `action_bar`, ...) live in `form` and are re-exported
+//! `status_banner`, ...) live in `form` and are re-exported
 //! here: one layout module for the dock and the pages alike. The Auto row
 //! over the app's seed law (`auto_opt`, #6888) lives in `auto_row` and is
 //! re-exported the same way, so the pages' call path did not change.
@@ -56,7 +56,7 @@ pub(crate) use kit_icons::ensure_installed as ensure_kit_icons;
 pub(crate) use kit_text::KIT_CLOSE;
 pub(crate) use scroll_gutter::{band_reserve, keep_scroll_gutter, note_band, pane_cut};
 pub(crate) use solidcraft::{
-    kit_button, kit_checkbox, kit_choice, kit_danger, kit_dropdown, kit_frame_start, kit_menu,
+    kit_button, kit_checkbox, kit_choice, kit_dropdown, kit_frame_start, kit_menu,
     kit_menu_compact, kit_number_field_preserving, kit_primary, solidcraft_check_row,
 };
 #[cfg(test)]
