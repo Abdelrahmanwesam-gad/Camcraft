@@ -8,7 +8,7 @@
 
 use flecs_ecs::prelude::World;
 
-use super::bodies::{naming_sources, stock_at};
+use super::bodies::{Stocks, naming_sources, stock_at};
 use super::tag::turn_with_setup;
 use super::{Changes, CommandError, Frame};
 use crate::schema::{Location, Operation};
@@ -138,5 +138,5 @@ pub(super) fn turns_under(world: &World, op: &Operation, before: Location, after
 fn on_block_of_fixture(world: &World, op: &Operation, had: bool) -> bool {
     Frame::of(world, op) != Frame::Document
         && (had || turn_with_setup(world, op).1)
-        && naming_sources(world, op).iter().any(|n| stock_at(world, n).is_some())
+        && naming_sources(world, op, Stocks::All).iter().any(|n| stock_at(world, n).is_some())
 }

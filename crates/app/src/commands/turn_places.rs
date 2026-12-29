@@ -67,7 +67,7 @@ pub struct Places {
     /// stock shows.
     part: Part,
     /// Where each body lay that the operation can cut.
-    lay: bodies::Lay,
+    lay: [bodies::Lay; 2],
     /// How the block of its setup stood there.
     block: Location,
     holes: holes::Recognised,
@@ -79,7 +79,7 @@ impl Places {
     pub fn copy(world: &World, op: &Operation) -> Self {
         let part = bodies::part_of(world, op, op.setup.as_deref());
         let pose = pose(world, op, &part);
-        Self { pose, part, lay: bodies::Lay::of(world, op), block: block::turn_in(world, op.setup.as_deref(), &Next::default()), holes: holes::Recognised::of(world, op), shapes: shapes::Shapes::of(world, op) }
+        Self { pose, part, lay: bodies::Lay::each(world, op), block: block::turn_in(world, op.setup.as_deref(), &Next::default()), holes: holes::Recognised::of(world, op), shapes: shapes::Shapes::of(world, op) }
     }
 
     /// Re-express a copy before validating it in the target setup.
@@ -89,7 +89,7 @@ impl Places {
         self.shapes.check(world, op, (&self.part, &part), notes);
         // A body moved since the copy, or the operation goes to another one
         // that nothing names: no list of fields says what went along.
-        let mut asks = self.lay.moved(world, op) || self.lay.differs(world, op, &self.part, &part);
+        let mut asks = self.lay.iter().any(|lay| lay.moved(world, op) || lay.differs(world, op, &self.part, &part));
         // A profile rides its stock: that needs no part.
         if asks && matches!(part, Part::Unknown(_)) && Frame::of(world, op) != Frame::Stock {
             bodies::ask(notes);
@@ -107,7 +107,7 @@ impl Places {
             }
             asks |= tag::some_stay(world, op, &part);
         }
-        asks |= block::turns_under(world, op, self.block, block::turn_in(world, op.setup.as_deref(), &Next::default()), self.lay.had_fixture());
+        asks |= block::turns_under(world, op, self.block, block::turn_in(world, op.setup.as_deref(), &Next::default()), self.lay.iter().any(bodies::Lay::had_fixture));
         if asks {
             bodies::ask(notes);
         }

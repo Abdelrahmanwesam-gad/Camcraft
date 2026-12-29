@@ -3,7 +3,11 @@
 **Decided.** A new version of a fixture asks each operation that a move of the fixture
 asks: also one whose setup takes the casting from another setup and holds it turned. A
 jaw in the casting as that setup holds it is away from the casting of the first setup.
-Before, there was no note, and the old program posted.
+Before, there was no note.
+
+**Not in this change: #9842.** Only the old shape of the fixture is read. A new version
+that comes into the stock, or that grows into it, asks nothing, and the job posts. A move
+to the same place asks.
 
 **How.** `turn_places::version::placed_on` reads `castings::in_carried_stock` at the
 place of the fixture, as `Changes::model` does.

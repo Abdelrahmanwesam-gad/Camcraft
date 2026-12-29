@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use flecs_ecs::prelude::{Entity, World};
 
-use super::bodies::{self, Part, can_cut, naming_sources, part_in, source_of, stock_at, tagged_now};
+use super::bodies::{self, Part, Stocks, can_cut, naming_sources, part_in, source_of, stock_at, tagged_now};
 use super::castings;
 use super::in_block::{self, Moved, is_at_one_of, meets};
 use super::{Changes, CommandError, Folders, Frame, Ride, pattern};
@@ -81,7 +81,7 @@ pub(super) fn turn_of(world: &World, op: &Operation, part: &Part) -> Location {
 /// Whether the places went along with a turn that a fixture under the operation
 /// does not make: nothing shows the part, and only some of the bodies turn.
 pub(super) fn some_stay(world: &World, op: &Operation, part: &Part) -> bool {
-    let unnamed = || matches!(part, Part::Unknown(_)) || !castings::in_castings(world, op, |_| Moved::Nothing).is_empty();
+    let unnamed = || matches!(part, Part::Unknown(_)) || !castings::in_castings(world, op, Stocks::All, |_| Moved::Nothing).is_empty();
     unnamed() && Frame::of(world, op) == Frame::Setup && turn_with_setup(world, op) == (true, true)
 }
 
@@ -90,9 +90,9 @@ pub(super) fn some_stay(world: &World, op: &Operation, part: &Part) -> bool {
 /// of the setup can name a fixture while the part is in the carried box, so the
 /// bodies in that box are read too, and so are those in a casting (#9722).
 pub(super) fn turn_with_setup(world: &World, op: &Operation) -> (bool, bool) {
-    let mut names = can_cut(world, op);
+    let mut names = can_cut(world, op, Stocks::All);
     names.extend(bodies::in_carried_box(world, op));
-    names.extend(castings::in_castings(world, op, |_| Moved::Nothing));
+    names.extend(castings::in_castings(world, op, Stocks::All, |_| Moved::Nothing));
     let fixtures = names.iter().filter(|n| tagged_now(world, n)).count();
     (fixtures == 0 || fixtures < names.len(), fixtures > 0)
 }
@@ -158,7 +158,7 @@ pub(super) fn carried_turn(world: &World, setup: Option<&str>, block: &str) -> O
 /// of the setup can name the wrong one of the bodies in the carried box (#8952), so
 /// each of them asks, as at its move.
 fn can_be_cut(world: &World, op: &Operation, body: &str, loose: &[String]) -> bool {
-    bodies::cuts_unnamed(world, op, loose, false) || naming_sources(world, op).iter().any(|source| {
+    bodies::cuts_unnamed(world, op, loose, false) || naming_sources(world, op, Stocks::All).iter().any(|source| {
         source == body || stock_at(world, source).is_some() && match part_in(world, source) {
             Part::One(name) => name == body,
             Part::Unknown(list) => list.iter().any(|n| n == body),

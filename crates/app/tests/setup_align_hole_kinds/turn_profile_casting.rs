@@ -292,3 +292,54 @@ fn a_paste_after_a_turn_that_gives_the_setup_the_casting_asks() {
     places.place(&world, "Pasted", &mut copy, &mut pasted).expect("the paste is not refused");
     assert_eq!((own_notes(&world, "Slot"), pasted), (Vec::new(), vec![LOOSE.to_owned()]));
 }
+
+/// A casting with three corners goes to the other half of its box when the setup is turned
+/// over. The box stays, and the profile on it. Only the place before the turn shows that
+/// the jaw was in the casting.
+#[test]
+fn a_setup_turned_over_that_takes_a_casting_off_a_jaw_asks_where_the_profile_stays() {
+    for (x, y, asks) in [(20.0, -22.0, true), (20.0, -80.0, false)] {
+        let (world, mut h) = job();
+        let p = |x: f64, y: f64, z: f64| Point3::new(x * 50.0, y * 30.0, z * 10.0);
+        let corners = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0)];
+        let mut wedge: Vec<Triangle> = Vec::new();
+        for (z, [a, b, c]) in [(1.0, corners), (-1.0, [corners[0], corners[2], corners[1]])] {
+            wedge.push(Triangle::new(p(a.0, a.1, z), p(b.0, b.1, z), p(c.0, c.1, z)));
+        }
+        let side = 1.0 / 34.0_f64.sqrt();
+        for (i, normal) in [[0.0, -1.0, 0.0], [3.0 * side, 5.0 * side, 0.0], [-1.0, 0.0, 0.0]].into_iter().enumerate() {
+            let (a, b) = (corners[i], corners[(i + 1) % 3]);
+            quad(&mut wedge, [p(a.0, a.1, -1.0), p(b.0, b.1, -1.0), p(b.0, b.1, 1.0), p(a.0, a.1, 1.0)], normal);
+        }
+        update(&world, &mut h, "blank", wedge);
+        let jaw = moved(block(8.0, 8.0, 30.0), Point3::new(x, y, 0.0), [0.0, 0.0, 0.0, 1.0]);
+        h.execute(&world, ImportFixture::new(&world, ImportModel::from_mesh("jaw", Mesh::from_facets(jaw)), Some("Setup2")).expect("the jaw"));
+        reviewed(&world, &mut h);
+        let ends = || model::operation_of(&world, &model::find_by_name(&world, "Slot").expect("op")).expect("params").params;
+        let before = ends();
+        turn(&world, &mut h, [180.0, 0.0, 0.0]);
+        assert!(ends() == before, "the box stays, and the profile on it");
+        assert_eq!(own_notes(&world, "Slot").iter().any(|n| n == LOOSE), asks, "the jaw at X{x} Y{y}");
+    }
+}
+
+/// The setup goes from a half turn to a quarter turn. The jaw stands where the casting is
+/// in the document, and at neither of the two places in the setup. A fixture can be the
+/// part also there, so the turn asks, as for an operation on the casting itself. This is
+/// the strict side.
+#[test]
+fn a_turn_between_two_turned_places_asks_for_a_jaw_at_the_place_in_the_document() {
+    for profile in [true, false] {
+        for (x, asks) in [(0.0, true), (400.0, false)] {
+            let (world, mut h) = if profile { job() } else { casting() };
+            let to = |x, y| Location { pos: Point3::new(x, y, 0.0), ..Default::default() };
+            h.execute(&world, MoveModel::new(&world, "blank", to(0.0, 200.0)).expect("move the casting"));
+            turn(&world, &mut h, HALF);
+            let jaw = moved(block(8.0, 8.0, 30.0), Point3::new(x, 200.0, 0.0), [0.0, 0.0, 0.0, 1.0]);
+            h.execute(&world, ImportFixture::new(&world, ImportModel::from_mesh("jaw", Mesh::from_facets(jaw)), Some("Setup2")).expect("the jaw"));
+            reviewed(&world, &mut h);
+            turn(&world, &mut h, [0.0, 0.0, 90.0]);
+            assert_eq!(own_notes(&world, "Slot").iter().any(|n| n == LOOSE), asks, "profile={profile}, the jaw at X{x} Y200");
+        }
+    }
+}

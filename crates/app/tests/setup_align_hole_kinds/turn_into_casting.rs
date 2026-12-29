@@ -303,7 +303,8 @@ pub(super) fn carried(angle: f64, z: f64) -> (World, History, Point3) {
 }
 
 /// #9827: a new version of the jaw asks where its move asks: in the casting as the setup
-/// of the operation holds it. Before, a turned Setup2 posted the old program.
+/// of the operation holds it. Before, a turned Setup2 gave no note. In the clear rows of
+/// Setup2 the gouge check holds the post, so the Slot of Setup1 shows that a clear job posts.
 #[test]
 fn a_new_version_of_a_jaw_in_a_carried_casting_asks() {
     let mut bad = Vec::new();
@@ -324,6 +325,15 @@ fn a_new_version_of_a_jaw_in_a_carried_casting_asks() {
         }
     }
     assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
+
+    let (world, mut h) = casting();
+    tag(&world, &mut h);
+    jaw_to(&world, &mut h, 400.0, 400.0);
+    floor(&world, 6.0);
+    reviewed(&world, &mut h);
+    update(&world, &mut h, "part", turned(180.0));
+    assert!(own_notes(&world, "Slot").is_empty(), "a jaw clear of the casting");
+    program(&world, &mut h).expect("a clear job posts");
 }
 
 /// #9827: the paste and the move of the casting read a jaw in the casting as the turned
