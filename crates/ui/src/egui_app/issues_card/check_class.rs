@@ -133,8 +133,8 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::BeyondReach { at: 0, mm: 6.0, x: 1.0, y: -10.0 },
         Warning::PlungeNotJudged { at: 0 },
         Warning::CarvesRoundRecess { at: 0 },
-        Warning::HeadTurnHit { at: 0, height_mm: 43.0, fixture: false },
-        Warning::HeadTurnHit { at: 0, height_mm: 43.0, fixture: true },
+        Warning::HeadTurnHit { at: 0, height_mm: 43.0, fixture: false, clear_mm: Some(47.0) },
+        Warning::HeadTurnHit { at: 0, height_mm: 43.0, fixture: true, clear_mm: None },
     ]
 }
 

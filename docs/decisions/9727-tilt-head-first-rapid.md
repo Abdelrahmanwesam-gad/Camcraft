@@ -10,7 +10,12 @@
      known `FirstTraverseLow`, with the world heights.
   2. One rapid goes to the tilted start and turns the head. The whole tool is swept
      along it against the start stock and the fixtures. The finding is new:
-     `HeadTurnHit`.
+     `HeadTurnHit`. A control can move all axes in proportion, or each axis at its
+     own rapid rate, and the law reads the two ways. The rates are the ones of the
+     machine file. Where one is not stated, the two ends are read: Z before the
+     head, and the head before Z.
+- The finding names a clearance height that is clear, in whole mm. The law reads that
+  height as it reads the one of the user. It is not a formula.
 - The law runs in the live read (`first_traverse_live`). The post, `verify`, the
   Checks tab and MCP all use that read. Generation does not store the finding, so no
   stamp moves and no saved operation gets stale.
@@ -45,21 +50,25 @@
 - A post that declares `rotariesBeforeTraverse` (Haas, Tormach PathPilot). It turns
   the head at the safe Z. A script of the user that declares it is taken at its word,
   with the note of #3100 on the path.
-- LinuxCNC also turns A first, but its post does not declare it. It is read the
-  strict way, as before on a machine whose table tilts: a job can be held that this
-  post writes safely. A higher clearance clears it.
+- LinuxCNC also turns A first, but it refuses a tilted operation on the shipped
+  machine whose head tilts. It does not declare its order, so a machine of the user
+  is read the strict way.
+- Haas and Tormach PathPilot turn the head first, but they write the positions of a
+  part that a table turned. That is a different fault (#9864).
 
 **Dropped**
 
-- A post that turns the head at the safe Z first. It is the better program, and the
-  way round for the user is a higher clearance until then.
+- A post that turns the head at the safe Z first. It is the better program and has its
+  own issue (#9861). The way round for the user is a higher clearance until then.
 - A second number for the Z of the upright tool. The user then has two clearances for
   one plane.
 
 **Limits**
 
-- The turn is read as a control moves it that moves all axes in proportion. A control
-  that does not can take a different way.
+- The tip stays over the start in X and Y while the head turns, as with tool centre
+  point control. A control that starts one axis later, or an override of one axis, can
+  take a way between or outside the two that are read.
+- The multi-axis kinds: a Rotary Contour can have the same fault (a comment on #9727).
 - What stands round the setup's own stock (#9164) is read as one box. A start inside
   that box is held, also where an earlier cut made it free.
 

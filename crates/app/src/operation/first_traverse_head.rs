@@ -8,9 +8,11 @@
 //! 1. The upright tool comes from an unknown X/Y at that Z, so the Z has to be
 //!    over the stock and the fixtures in the world.
 //! 2. The rapid that turns the head is swept with the whole tool (flutes, shank,
-//!    holder, spindle housing) against the start stock and the fixtures. The tip
-//!    goes on a line and the head turns in proportion, as in each posed rapid
-//!    (`verify::midpose`).
+//!    holder, spindle housing) against the start stock and the fixtures. A control
+//!    can move all axes in proportion, or each axis at its own rapid rate, so the
+//!    two ways are read ([`ways`]).
+//!
+//! A finding of the second read names a clearance height at which both are clear.
 //!
 //! It does not read a machine whose table tilts too, nor a post that turns the
 //! rotaries first (`docs/decisions/9727-tilt-head-first-rapid.md`).
@@ -40,6 +42,8 @@ const SURE: f64 = 0.3;
 /// The step of the second read, mm at the far end of the tool, and the most steps.
 const FINE_STEP: f64 = 0.05;
 const FINE_MAX: usize = 20_000;
+/// The most that the search for a clear height goes up, mm.
+const MOST_RAISE: u32 = 1024;
 
 /// The metal that stands when the operation starts, in the world.
 pub(super) struct Metal<'a> {
@@ -82,52 +86,164 @@ pub(super) fn judge(
     if frame.is_upright() {
         return;
     }
-    // The posted number is rounded and can go under a top that it is on (#9272).
-    let low = Toolpath::new(vec![rapid(Point3::new(start.x, start.y, clearance - POSTED_ROUNDING), start, None)]);
-    if let Some(Warning::FirstTraverseLow { at, top_mm, fixture, tilted, .. }) = verify::first_traverse_low(&low, top_of(metal), fixtures, |p| p.z, Z_TOL) {
-        // The turn starts in or beside that metal: it is read when the height is over it.
-        warns.push(Warning::FirstTraverseLow { at, height_mm: clearance, top_mm, fixture, tilted });
-        return;
-    }
-    // `traverseZ`: X and Y at the higher of the clearance and the start.
-    let height_mm = clearance.max(start.z);
-    let over = Point3::new(start.x, start.y, height_mm);
-    let turn = Toolpath::new(vec![
-        rapid(Point3::new(over.x, over.y, over.z + 1.0), over, Some([0.0, 0.0, 1.0])),
-        rapid(over, start, Some(frame.axis)),
-    ]);
     let Some(tool) = Assembly::of(world, op) else { return };
     let setup = op.setup.as_deref();
-    // A fixture is read as the fixture law reads it, with the way that the control
-    // can leave the path.
     let known = crate::model_fidelity::stock_fidelity_known(world, setup);
-    if metal_solids(metal, known).iter().any(|m| tool.cuts(&turn, &[m.aabb], std::slice::from_ref(m))) || tool.cuts(&turn, &metal_boxes(metal, known), &[]) {
-        warns.push(Warning::HeadTurnHit { at: 0, height_mm, fixture: false });
+    let machine = crate::machine::of_setup(world, setup).1;
+    let first = First {
+        start,
+        axis: frame.axis,
+        clearance,
+        rotaries: machine.as_ref().map_or(&[], |m| &m.axes),
+        top: top_of(metal),
+        solids: metal_solids(metal, known),
+        boxes: metal_boxes(metal, known),
+        fixtures,
+        meshes: crate::fixture::meshes_for(world, setup),
+        // A fixture is read as the fixture law reads it, with the way that the
+        // control can leave the path.
+        swell: crate::smoothing::deviation_of(world, op),
+        tool,
+    };
+    warns.extend(first.crossing(clearance));
+    let (stock, fixture) = first.turn_hits(clearance);
+    if !stock && !fixture {
+        return;
     }
-    let swell = crate::smoothing::deviation_of(world, op);
-    if tool.meets(&turn, fixtures, &crate::fixture::meshes_for(world, setup), swell) {
-        warns.push(Warning::HeadTurnHit { at: 0, height_mm, fixture: true });
+    let (height_mm, clear_mm) = (clearance.max(start.z), first.clear_height());
+    let found = [(stock, false), (fixture, true)].into_iter().filter(|(hit, _)| *hit);
+    warns.extend(found.map(|(_, fixture)| Warning::HeadTurnHit { at: 0, height_mm, fixture, clear_mm }));
+}
+
+/// The first rapids of one operation and the metal round them.
+struct First<'a> {
+    /// The start at the clearance that the user set, and the tilted tool there.
+    start: Point3,
+    axis: [f64; 3],
+    clearance: f64,
+    rotaries: &'a [AxisLimits],
+    top: f64,
+    solids: Vec<MeshedFixture>,
+    boxes: Vec<FixtureBox>,
+    fixtures: &'a [FixtureBox],
+    meshes: Vec<MeshedFixture>,
+    swell: f64,
+    tool: Assembly,
+}
+
+impl First<'_> {
+    /// The finding of the upright tool that crosses at the clearance height `z`.
+    fn crossing(&self, z: f64) -> Option<Warning> {
+        // The posted number is rounded and can go under a top that it is on (#9272).
+        let low = Toolpath::new(vec![rapid(Point3::new(self.start.x, self.start.y, z - POSTED_ROUNDING), self.start, None)]);
+        match verify::first_traverse_low(&low, self.top, self.fixtures, |p| p.z, Z_TOL)? {
+            Warning::FirstTraverseLow { at, top_mm, fixture, tilted, .. } => Some(Warning::FirstTraverseLow { at, height_mm: z, top_mm, fixture, tilted }),
+            _ => None,
+        }
     }
+
+    /// Whether the turn from the clearance height `z` hits the stock, and a fixture.
+    /// The start goes along the tilted tool with the height.
+    fn turn_hits(&self, z: f64) -> (bool, bool) {
+        let up = z - self.clearance;
+        let start = Point3::new(self.start.x + up * self.axis[0], self.start.y + up * self.axis[1], self.start.z + up * self.axis[2]);
+        // `traverseZ`: X and Y at the higher of the clearance and the start.
+        let over = Point3::new(start.x, start.y, z.max(start.z));
+        let mut hits = (false, false);
+        for turn in ways(over, start, self.axis, self.rotaries) {
+            hits.0 = hits.0 || self.solids.iter().any(|m| self.tool.cuts(&turn, &[m.aabb], std::slice::from_ref(m))) || self.tool.cuts(&turn, &self.boxes, &[]);
+            hits.1 = hits.1 || self.tool.meets(&turn, self.fixtures, &self.meshes, self.swell);
+        }
+        hits
+    }
+
+    /// A clearance height, in whole mm, at which the two reads are clear. It is read
+    /// itself and not worked out; `None` where the search finds none.
+    fn clear_height(&self) -> Option<f64> {
+        let base = self.clearance.floor();
+        let clear = |up: u32| {
+            let z = base + f64::from(up);
+            self.crossing(z).is_none() && self.turn_hits(z) == (false, false)
+        };
+        let (mut held, mut free) = (0, 1);
+        while !clear(free) {
+            (held, free) = (free, free * 2);
+            if free > MOST_RAISE {
+                return None;
+            }
+        }
+        while free - held > 1 {
+            let mid = held + (free - held) / 2;
+            if clear(mid) {
+                free = mid;
+            } else {
+                held = mid;
+            }
+        }
+        Some(base + f64::from(free))
+    }
+}
+
+/// The ways from the upright tool at `over` to the tilted start, each with a move
+/// before it that holds the tool upright. X and Y stand still. The control moves Z,
+/// A and B in proportion, or each at its own rapid rate, and then the first one that
+/// is there waits. Where the machine does not state each rate, the two ends are
+/// read: Z before the head, and the head before Z.
+fn ways(over: Point3, start: Point3, axis: [f64; 3], axes: &[AxisLimits]) -> Vec<Toolpath> {
+    const DONE: [f64; 3] = [1.0; 3];
+    let letters = crate::cl::axis_to_angles(axis);
+    let way = |stops: &[[f64; 3]]| {
+        let mut moves = vec![rapid(Point3::new(over.x, over.y, over.z + 1.0), over, Some([0.0, 0.0, 1.0]))];
+        let mut from = over;
+        for s in stops {
+            let to = Point3::new(over.x, over.y, over.z + (start.z - over.z) * s[0]);
+            let pose = if *s == DONE { Some(axis) } else { crate::cl::angles_to_axis([letters[0] * s[1], letters[1] * s[2], letters[2]]) };
+            moves.push(rapid(from, to, pose));
+            from = to;
+        }
+        Toolpath::new(moves)
+    };
+    let rate = |rotary: bool, k: usize| {
+        let along = |a: &&AxisLimits| a.rotary == rotary && a.axis.map_or(!rotary && a.name.eq_ignore_ascii_case("Z"), |v| v[k].abs() > 0.9);
+        axes.iter().find(along).and_then(|a| a.rapid).filter(|r| r.is_finite() && *r > 0.0)
+    };
+    // The time of each axis; an axis that stands still needs no rate.
+    let time = |travel: f64, rate: Option<f64>| if travel.abs() < 1e-9 { Some(0.0) } else { rate.map(|r| travel.abs() / r) };
+    let times = [time(start.z - over.z, rate(false, 2)), time(letters[0], rate(true, 0)), time(letters[1], rate(true, 1))];
+    let mut out = vec![way(&[DONE])];
+    if let [Some(z), Some(a), Some(b)] = times {
+        let mut ends = [z, a, b];
+        ends.sort_by(f64::total_cmp);
+        let stops: Vec<[f64; 3]> = ends.iter().filter(|t| **t > 0.0).map(|t| [z, a, b].map(|own| if own <= *t { 1.0 } else { t / own })).collect();
+        out.push(way(&stops));
+    } else {
+        out.extend([way(&[[1.0, 0.0, 0.0], DONE]), way(&[[0.0, 1.0, 1.0], DONE])]);
+    }
+    out
 }
 
 fn rapid(from: Point3, to: Point3, axis: Option<[f64; 3]>) -> Move {
     Move { axis, ..Move::new(MoveKind::Rapid, from, to, None) }
 }
 
-/// `turn` with its last move cut into steps of [`FINE_STEP`]. Each letter goes on its
-/// own straight line, as in the sweep, so the way of the tool is the same.
+/// `turn` with each move after the first cut into steps of [`FINE_STEP`]. Each letter
+/// goes on its own straight line, as in the sweep, so the way of the tool is the same.
 fn in_small_steps(turn: &Toolpath, reach: f64) -> Toolpath {
-    let Some((last, before)) = turn.moves.split_last() else { return turn.clone() };
     let letters = |m: &Move| crate::cl::axis_to_angles(m.axis.unwrap_or([0.0, 0.0, 1.0]));
-    let (a, b) = (before.last().map_or([0.0; 3], letters), letters(last));
-    let swing: f64 = a.iter().zip(b).map(|(a, b)| (b - a).abs()).sum::<f64>().to_radians();
-    let run = last.to - last.from;
-    let span = run.x.hypot(run.y).hypot(run.z) + reach * swing;
-    let n = if span.is_finite() { ((span / FINE_STEP).ceil() as usize).clamp(1, FINE_MAX) } else { 1 };
-    let at = |k: usize, a: f64, b: f64| a + (b - a) * (k as f64 / n as f64);
-    let tip = |k| Point3::new(at(k, last.from.x, last.to.x), at(k, last.from.y, last.to.y), at(k, last.from.z, last.to.z));
-    let pose = |k| if k == n { last.axis } else { crate::cl::angles_to_axis([at(k, a[0], b[0]), at(k, a[1], b[1]), at(k, a[2], b[2])]) };
-    Toolpath::new(before.iter().cloned().chain((0..n).map(|k| rapid(tip(k), tip(k + 1), pose(k + 1)))).collect())
+    let mut moves: Vec<Move> = turn.moves.first().cloned().into_iter().collect();
+    for pair in turn.moves.windows(2) {
+        let [before, m] = pair else { continue };
+        let (a, b) = (letters(before), letters(m));
+        let swing: f64 = a.iter().zip(b).map(|(a, b)| (b - a).abs()).sum::<f64>().to_radians();
+        let run = m.to - m.from;
+        let span = run.x.hypot(run.y).hypot(run.z) + reach * swing;
+        let n = if span.is_finite() { ((span / FINE_STEP).ceil() as usize).clamp(1, FINE_MAX) } else { 1 };
+        let at = |k: usize, a: f64, b: f64| a + (b - a) * (k as f64 / n as f64);
+        let tip = |k| Point3::new(at(k, m.from.x, m.to.x), at(k, m.from.y, m.to.y), at(k, m.from.z, m.to.z));
+        let pose = |k| if k == n { m.axis } else { crate::cl::angles_to_axis([at(k, a[0], b[0]), at(k, a[1], b[1]), at(k, a[2], b[2])]) };
+        moves.extend((0..n).map(|k| rapid(tip(k), tip(k + 1), pose(k + 1))));
+    }
+    Toolpath::new(moves)
 }
 
 /// The highest Z of the metal in the world.
@@ -211,5 +327,59 @@ impl Assembly {
     fn meets(&self, path: &Toolpath, boxes: &[FixtureBox], meshes: &[MeshedFixture], swell: f64) -> bool {
         let steel = Workholding { turning: boxes, fixed: &[], axis: None, a_turn_short: false, chain: None };
         !boxes.is_empty() && !crate::fixture_struck::swollen_hits(path, (&self.geom, &self.stack), &steel, self.spindle, meshes, swell).is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn axis(name: &str, axis: [f64; 3], rapid: Option<f64>) -> AxisLimits {
+        AxisLimits { name: name.into(), rotary: name != "Z", axis: Some(axis), rapid, ..AxisLimits::default() }
+    }
+
+    /// The end of each move of a way: the height, and the A and B of the head.
+    fn stops(way: &Toolpath) -> Vec<[f64; 3]> {
+        way.moves[1..]
+            .iter()
+            .map(|m| {
+                let l = crate::cl::axis_to_angles(m.axis.unwrap());
+                [m.to.z, l[0], l[1]].map(|v| (v * 1e6).round() / 1e6)
+            })
+            .collect()
+    }
+
+    /// Z goes 20 mm down, A turns 30 degrees and B 60.
+    fn ways_at(z: Option<f64>, a: Option<f64>, b: Option<f64>) -> Vec<Vec<[f64; 3]>> {
+        let axes = [axis("Z", [0.0, 0.0, 1.0], z), axis("A", [1.0, 0.0, 0.0], a), axis("B", [0.0, 1.0, 0.0], b)];
+        let pose = crate::cl::angles_to_axis([30.0, 60.0, 0.0]).unwrap();
+        ways(Point3::new(0.0, 0.0, 50.0), Point3::new(0.0, 0.0, 30.0), pose, &axes).iter().map(stops).collect()
+    }
+
+    #[test]
+    fn each_axis_at_its_own_rate_stops_when_it_is_there() {
+        // Z needs 1 s, A 2 s and B 4 s.
+        let read = ways_at(Some(20.0), Some(15.0), Some(15.0));
+        assert_eq!(read, [vec![[30.0, 30.0, 60.0]], vec![[30.0, 15.0, 15.0], [30.0, 30.0, 30.0], [30.0, 30.0, 60.0]]]);
+    }
+
+    #[test]
+    fn a_rate_that_is_not_stated_reads_the_two_ends() {
+        let ends = [vec![[30.0, 30.0, 60.0]], vec![[30.0, 0.0, 0.0], [30.0, 30.0, 60.0]], vec![[50.0, 30.0, 60.0], [30.0, 30.0, 60.0]]];
+        for (z, a, b) in [(None, Some(15.0), Some(15.0)), (Some(20.0), None, Some(15.0)), (Some(20.0), Some(15.0), Some(0.0)), (Some(f64::NAN), Some(1.0), Some(1.0))] {
+            assert_eq!(ways_at(z, a, b), ends);
+        }
+    }
+
+    #[test]
+    fn small_steps_end_where_the_way_ends() {
+        let pose = crate::cl::angles_to_axis([90.0, 0.0, 0.0]).unwrap();
+        for way in ways(Point3::new(0.0, 0.0, 43.0), Point3::new(0.0, 0.0, 20.0), pose, &[]) {
+            let fine = in_small_steps(&way, 100.0);
+            let (last, end) = (fine.moves.last().unwrap(), way.moves.last().unwrap());
+            assert_eq!((last.to, last.axis), (end.to, end.axis));
+            assert!(fine.moves.len() > 3000, "{}", fine.moves.len());
+            assert!(fine.moves.windows(2).all(|m| m[0].to == m[1].from));
+        }
     }
 }

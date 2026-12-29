@@ -10,16 +10,21 @@
 //!   through its top edge.
 //! - 15 mm off the face, and at the default clearance (Z65), the way is free.
 //!
+//! A slot on the stock gives the same reads for a head that turns in B, and for a
+//! tilt of 30 degrees.
+//!
 //! Provenance: the job of the issue, our own synthetic block; no vendor material.
 //!
 //! Gate map (#9727): covers app::operation (first_traverse_head,
 //! first_traverse_live), sim::verify (warning).
 
-use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, LoadMachine, SelectPost, SetStock, TagFixture};
+use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, LoadMachine, SelectPost, SetPostScriptOptions, SetStock, TagFixture};
+use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, Triangle, cube};
 use camcraft_app::machining2d::PocketStrategy;
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::operation::{Height, OpParams, SrcRef, Tilt, first_traverse_entity_warnings};
+use camcraft_app::post::options::OptionValue;
 use camcraft_app::schema::PostRef;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::{Tool, catalog};
@@ -45,11 +50,13 @@ struct Job<'a> {
     /// The height of the plane's origin on the face.
     origin: f64,
     clearance: f64,
+    /// The A and B of the plane: A on the front face, B on the right one.
+    tilt: (f64, f64),
     /// The box of a clamp.
     clamp: Option<(Point3, Point3)>,
 }
 
-const JOB: Job<'static> = Job { machine: HEAD, post: "Fanuc", origin: 20.0, clearance: 65.0, clamp: None };
+const JOB: Job<'static> = Job { machine: HEAD, post: "Fanuc", origin: 20.0, clearance: 65.0, tilt: (90.0, 0.0), clamp: None };
 
 fn world_of(job: &Job<'_>) -> World {
     let world = camcraft_app::world::new_world();
@@ -60,18 +67,60 @@ fn world_of(job: &Job<'_>) -> World {
     let em = catalog().into_iter().map(|(_, t)| t).find(|t| t.kind == camcraft_app::tools::ToolKind::EndMill).expect("a flat end mill");
     let em = Tool { diameter: 16.0, flute_len: 40.0, shank_d: 16.0, shank_len: 20.0, holder_d: 40.0, holder_len: 60.0, rpm: 8000.0, ..em };
     h.execute(&world, AddTool::new(&world, "EM16", em).expect("tool"));
-    h.execute(&world, ImportModel::from_mesh("part", part()));
+    if job.tilt == JOB.tilt {
+        h.execute(&world, ImportModel::from_mesh("part", part()));
+    }
     if let Some((lo, hi)) = job.clamp {
         h.execute(&world, ImportModel::from_mesh("clamp", cube(lo, hi)));
         h.execute(&world, TagFixture::new(&world, "clamp", None).expect("fixture"));
     }
-    let params = OpParams::Pocket {
+    let (a_deg, b_deg) = job.tilt;
+    let origin = if b_deg == 0.0 { [0.0, -20.0, job.origin] } else { [30.0, 0.0, job.origin] };
+    let tilt = Some(Tilt { basis_version: 1, a_deg, b_deg, origin });
+    let (source, params) = if job.tilt == JOB.tilt { (SrcRef::Entity("part".into()), pocket(job, tilt)) } else { (SrcRef::Stock, slot(job, tilt)) };
+    h.execute(&world, CreateOperation::new(&world, "P", "EM16", source, params).expect("create"));
+    h.execute(&world, GenerateOperation::new(&world, "P").expect("generate"));
+    world
+}
+
+fn slot(job: &Job<'_>, tilt: Option<Tilt>) -> OpParams {
+    // The local X of the B plane goes down the face.
+    let (a, b) = if job.tilt.1 == 0.0 { (-10.0, 10.0) } else { (10.0, 30.0) };
+    OpParams::Slot {
+        a: Point2::new(a, 0.0),
+        b: Point2::new(b, 0.0),
+        width: 16.0,
+        stock_to_leave: 0.0,
+        clearance_z: Height::fixed(job.clearance),
+        retract_z: None,
+        top_z: Height::fixed(job.origin),
+        bottom_z: Height::fixed(job.origin - 0.5),
+        stepdown: 0.5,
+        stepover: 4.0,
+        feed: 400.0,
+        plunge_feed: 100.0,
+        climb: true,
+        entry: Entry3D::Plunge,
+        helix_radius: 1.0,
+        blend_turns: false,
+        blend_radius: None,
+        links: camcraft_app::links::Links::PLANAR,
+        tilt,
+        extend_start: 0.0,
+        extend_end: 0.0,
+        floor_radius: 0.0,
+        picks: Default::default(),
+    }
+}
+
+fn pocket(job: &Job<'_>, tilt: Option<Tilt>) -> OpParams {
+    OpParams::Pocket {
         floor_stock: 0.0,
         pass_start: Default::default(),
         rest: None,
         blend_radius: None,
         links: camcraft_app::links::Links::PLANAR,
-        tilt: Some(Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [0.0, -20.0, job.origin] }),
+        tilt,
         stepover: 4.0,
         stock_to_leave: 0.0,
         clearance_z: Height::fixed(job.clearance),
@@ -89,37 +138,101 @@ fn world_of(job: &Job<'_>) -> World {
         blend_turns: false,
         corner_relief: Default::default(),
         picks: Default::default(),
-    };
-    h.execute(&world, CreateOperation::new(&world, "P", "EM16", SrcRef::Entity("part".into()), params).expect("create"));
-    h.execute(&world, GenerateOperation::new(&world, "P").expect("generate"));
-    world
+    }
 }
 
 /// The findings that hold the post, as the user reads them, and the program.
 fn run(job: &Job<'_>) -> (Vec<Warning>, Result<String, String>) {
     let world = world_of(job);
-    let op = model::find_by_name(&world, "P").expect("op");
-    let held = first_traverse_entity_warnings(&world, &op).into_iter().filter(Warning::blocks_post).collect();
-    (held, posting::post_setup_unwritten(&world).map(|p| p.program).map_err(|e| e.to_string()))
+    (held_in(&world), posting::post_setup_unwritten(&world).map(|p| p.program).map_err(|e| e.to_string()))
+}
+
+fn held_in(world: &World) -> Vec<Warning> {
+    let op = model::find_by_name(world, "P").expect("op");
+    first_traverse_entity_warnings(world, &op).into_iter().filter(Warning::blocks_post).collect()
+}
+
+/// The clear height of a held job. The job with it has no finding, and it posts.
+fn cleared(job: &Job<'_>, held: &[Warning]) -> f64 {
+    let named = held.iter().find_map(|w| if let Warning::HeadTurnHit { clear_mm, .. } = w { *clear_mm } else { None });
+    let clearance = named.unwrap_or_else(|| panic!("no clear height: {held:?}"));
+    assert!(clearance > job.clearance, "{clearance} is no raise");
+    let (held, posted) = run(&Job { clearance, ..*job });
+    assert!(held.is_empty(), "{clearance}: {held:?}");
+    posted.unwrap_or_else(|e| panic!("{clearance}: {e}"));
+    clearance
 }
 
 #[test]
 fn the_upright_tool_under_the_top_of_the_block_is_held() {
-    let (held, posted) = run(&Job { clearance: 25.0, ..JOB });
-    assert!(matches!(held[..], [Warning::FirstTraverseLow { at: 0, height_mm: 25.0, top_mm: 40.0, fixture: false, tilted: false }]), "{held:?}");
+    let job = Job { clearance: 25.0, ..JOB };
+    let (held, posted) = run(&job);
+    let [low, turn] = held[..] else { panic!("{held:?}") };
+    assert!(matches!(low, Warning::FirstTraverseLow { at: 0, height_mm: 25.0, top_mm: 40.0, fixture: false, tilted: false }), "{low:?}");
+    assert!(matches!(turn, Warning::HeadTurnHit { at: 0, height_mm: 25.0, fixture: false, .. }), "{turn:?}");
     let refusal = posted.expect_err("the program must not post");
     assert!(refusal.contains("the first rapid (move 0)") && refusal.contains("Z25.000, under the stock top at Z40.000"), "{refusal}");
+    assert!(cleared(&job, &held) > 40.0);
 }
 
 #[test]
 fn the_rapid_that_turns_the_head_through_the_edge_is_held() {
     // 3 mm and 5 mm off the face: 2.66 mm and 1.00 mm deep.
     for clearance in [43.0, 45.0] {
-        let (held, posted) = run(&Job { origin: 40.0, clearance, ..JOB });
-        assert!(matches!(held[..], [Warning::HeadTurnHit { at: 0, height_mm, fixture: false }] if height_mm == clearance), "{clearance}: {held:?}");
+        let job = Job { origin: 40.0, clearance, ..JOB };
+        let (held, posted) = run(&job);
+        assert!(matches!(held[..], [Warning::HeadTurnHit { at: 0, height_mm, fixture: false, .. }] if height_mm == clearance), "{clearance}: {held:?}");
+        let clear = cleared(&job, &held);
         let refusal = posted.expect_err("the program must not post");
         assert!(refusal.contains("turns the head on the way") && refusal.contains("goes through the stock"), "{clearance}: {refusal}");
+        assert!(refusal.contains(&format!("raise the clearance height to {clear:.3} mm")), "{clearance}: {refusal}");
     }
+}
+
+/// The same on the right face, for the B of the head.
+#[test]
+fn a_head_that_turns_in_b_is_read_the_same() {
+    let near = Job { origin: 40.0, clearance: 43.0, tilt: (0.0, 90.0), ..JOB };
+    let (held, posted) = run(&near);
+    assert!(matches!(held[..], [Warning::HeadTurnHit { at: 0, fixture: false, .. }]), "{held:?}");
+    posted.expect_err("the program must not post");
+    cleared(&near, &held);
+}
+
+/// At 30 degrees the start is over the block and the way is free. A tall clamp
+/// behind the block is under the clearance plane, and it is in the way of the upright
+/// tool.
+#[test]
+fn a_tilt_of_30_degrees_is_held_for_the_upright_tool_only() {
+    let near = Job { origin: 40.0, clearance: 43.0, tilt: (30.0, 0.0), ..JOB };
+    let (held, posted) = run(&near);
+    assert!(held.is_empty(), "{held:?}");
+    posted.expect("the program posts");
+    let clamp = Some((Point3::new(-10.0, 22.0, 0.0), Point3::new(10.0, 28.0, 60.0)));
+    let (held, posted) = run(&Job { clamp, ..near });
+    assert!(held.iter().any(|w| matches!(w, Warning::FirstTraverseLow { height_mm: 43.0, top_mm: 60.0, fixture: true, tilted: false, .. })), "{held:?}");
+    posted.expect_err("the program must not post");
+}
+
+/// The machine of the job with the rapid rate of its rotaries set.
+fn held_with_rotary_rate(job: &Job<'_>, rapid: Option<f64>) -> Vec<Warning> {
+    let world = world_of(job);
+    let mut head = camcraft_app::machine::of_setup(&world, None).1.expect("machine");
+    head.axes.iter_mut().filter(|a| a.rotary).for_each(|a| a.rapid = rapid);
+    let mut h = History::default();
+    h.execute(&world, LoadMachine::new(&world, "head.mch".into(), Some(head)).expect("machine"));
+    held_in(&world)
+}
+
+/// 7 mm off the face, the flank of an upright tool that goes down first is 1 mm in
+/// the block. A slow head does that. A fast head is turned before Z is down.
+#[test]
+fn a_head_that_turns_slower_than_z_goes_down_is_held() {
+    let job = Job { origin: 40.0, clearance: 47.0, ..JOB };
+    let hit = |rate| held_with_rotary_rate(&job, rate).iter().any(|w| matches!(w, Warning::HeadTurnHit { fixture: false, .. }));
+    assert!(!hit(Some(1.0e7)), "a fast head");
+    assert!(hit(Some(100.0)), "a slow head");
+    assert!(hit(None), "a rate that is not stated is read as each of the two");
 }
 
 /// The first rapids of the program: each line up to the one that turns the head.
@@ -155,21 +268,51 @@ fn a_clamp_in_the_way_of_the_first_rapids_is_held() {
     assert!(held.iter().any(|w| matches!(w, Warning::HeadTurnHit { fixture: true, .. })), "{held:?}");
 }
 
-/// The posts that turn the head at the safe Z before they go to X/Y do not write
-/// this rapid. The law does not read a machine that turns the part.
+/// Whether the program turns the head before the first X and Y, or in the rapid that
+/// goes down.
+fn turns_first(program: &str) -> Option<bool> {
+    let motion = |l: &&str| !l.starts_with(['(', ';', '%']);
+    let has = |l: &str, axis: char| l.split_whitespace().any(|w| w.starts_with(axis));
+    let lines: Vec<&str> = program.lines().map(str::trim).filter(motion).collect();
+    let turn = lines.iter().position(|l| has(l, 'A') && l.contains("90"))?;
+    let xy = lines.iter().position(|l| has(l, 'X') && has(l, 'Y'))?;
+    Some(turn < xy)
+}
+
+/// One row for each shipped post that writes a tilted plane on this machine: the law
+/// reads the order that the program has.
 #[test]
-fn another_order_and_a_table_that_tilts_keep_their_verdict() {
-    let near = Job { origin: 40.0, clearance: 43.0, ..JOB };
-    for post in ["Haas", "Tormach PathPilot"] {
-        let (held, _) = run(&Job { post, ..near });
-        assert!(!held.iter().any(|w| matches!(w, Warning::HeadTurnHit { .. })), "{post}: {held:?}");
+fn each_shipped_post_is_read_in_the_order_that_it_writes() {
+    let (clear, near) = (world_of(&JOB), world_of(&Job { origin: 40.0, clearance: 43.0, ..JOB }));
+    let mut rows = Vec::new();
+    for (name, _) in posting::BUILTINS {
+        let post = PostRef::Named((*name).into());
+        for world in [&clear, &near] {
+            // A post for a different kind of machine does not go on the mill.
+            let Ok(select) = SelectPost::new(world, post.clone()) else { continue };
+            History::default().execute(world, select);
+            if *name == "Doosan DNM" {
+                // It turns no rotary without the codes of the brake.
+                let brake = [("rotaryBrake".to_owned(), OptionValue::Bool(true))].into();
+                History::default().execute(world, SetPostScriptOptions::for_post(world, &post, brake).expect("option"));
+            }
+        }
+        let Some(first) = posting::post_setup_unwritten(&clear).ok().and_then(|p| turns_first(&p.program)) else { continue };
+        rows.push((*name, first, held_in(&near).iter().any(|w| matches!(w, Warning::HeadTurnHit { .. }))));
     }
+    rows.sort_unstable();
+    assert_eq!(rows, [("Doosan DNM", false, true), ("Fanuc", false, true), ("Haas", true, false), ("Tormach PathPilot", true, false)]);
+}
+
+/// The law does not read a machine that turns the part.
+#[test]
+fn a_table_that_tilts_keeps_its_verdict() {
+    let near = Job { origin: 40.0, clearance: 43.0, ..JOB };
     let world = world_of(&near);
     let mut table = camcraft_app::machine::of_setup(&world, None).1.expect("machine");
     table.axes.iter_mut().filter(|a| a.rotary).for_each(|a| a.turns_part = Some(true));
     let mut h = History::default();
     h.execute(&world, LoadMachine::new(&world, "table.mch".into(), Some(table)).expect("machine"));
-    let op = model::find_by_name(&world, "P").expect("op");
-    let held = first_traverse_entity_warnings(&world, &op);
+    let held = held_in(&world);
     assert!(!held.iter().any(|w| matches!(w, Warning::HeadTurnHit { .. })), "{held:?}");
 }
