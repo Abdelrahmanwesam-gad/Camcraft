@@ -45,8 +45,8 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
 - **The ribbon** is a card under the application bar: one row of buttons with
   their names. It has no tabs. The machine of the active setup decides what is
   in it, so it stays the same while you select operations.
-  - **Setup** has {{ <icon name="tree-setup" /> }} **Setup** (the page of the
-    active setup) and {{ <icon name="tools" /> }} **Tools** (the Tool library).
+  - **Setup** has {{ <icon name="tree-setup" /> }} **Setup**: it adds the next
+    setup and opens its page. The libraries are in the **Library** menu.
   - **The operation groups** come next. A mill has 2D, Drill, 3D and Probe, and
     also Multi-axis when the machine file has a rotary axis. A lathe has
     Turning and Drill. A wire EDM machine has Wire EDM. One click on a button
@@ -419,7 +419,7 @@ issues go when their causes are fixed.
    copy of a model.
 3. **Place the work offset.** Click {{ <icon name="tree-wcs" /> }} **Origin** to set the work coordinate
    system (WCS) the program is written in.
-4. **Add a tool.** Click {{ <icon name="tools" /> }} **Tools**, then **New...** and **New tool…**. Fill in the
+4. **Add a tool.** Open **Library > Tools…**, then **New...** and **New tool…**. Fill in the
    cutter's type and size, then choose **Add tool**. See
    [Tools and tool libraries](@/guide/set-up/tools.md) for holders, tool numbers,
    and import and export of `.camtools` libraries.
