@@ -290,6 +290,27 @@ pub(super) fn block_across_within(steel: &Steel, foot: Foot, height: f64, plan: 
     (lo, hi)
 }
 
+/// Those of `all` that the seat of a vise with no soft jaws reads: each pair of parallels,
+/// and each block that can carry the part. The facts of a hold read the same ones.
+///
+/// #9669: this path reads a block for no place, and a shim with no stock
+/// over it carries nothing: it stays out of the seat, as the soft path
+/// keeps it out in its `spare`. #9669 review, BLOCKER 3: until #9674 gives
+/// the plain vise its full answer, it keeps the centre rule of main - a
+/// block whose footprint centre is past a jaw does not carry the part.
+pub(super) fn in_the_seat<'a>(s: &Scene, all: Vec<Shim<'a>>, plan: &Plan, jaws: Range) -> Vec<Shim<'a>> {
+    all.into_iter()
+        .filter(|t| match &t.kind {
+            Kind::Bars { .. } => true,
+            Kind::Block { foot, .. } => {
+                let spans = block_spans(t.steel, *foot, t.height, plan);
+                let mid = 0.5 * (spans[1].0 + spans[1].1);
+                mid > jaws.0 && mid < jaws.1 && lowest(&s.held, &[t], plan, jaws).is_some()
+            }
+        })
+        .collect()
+}
+
 /// The highest ones that carry the part: the part lies on these. A block that
 /// only stands in a jaw of the vise carries nothing, and it says nothing of
 /// the height at which the part lies (#9674, #9721).

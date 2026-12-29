@@ -137,11 +137,11 @@ fn floors(s: &Scene, but: &Steel) -> Vec<(Plan, Foot)> {
 
 /// How far the faces `on` stand inside the jaws at `jaws`, on each side:
 /// positive when the jaw does not touch.
-fn gaps(jaws: Range, on: Range) -> (f64, f64) {
+pub(super) fn gaps(jaws: Range, on: Range) -> (f64, f64) {
     (on.0 - jaws.0, jaws.1 - on.1)
 }
 
-fn touches(g: (f64, f64), tol: f64) -> bool {
+pub(super) fn touches(g: (f64, f64), tol: f64) -> bool {
     g.0.abs() <= tol && g.1.abs() <= tol
 }
 
@@ -186,8 +186,9 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     // whole contact class: `between` keeps a block only where it meets the
     // vise in height and reaches a jaw steel band, the opening, or stock over
     // it, and `highest` keeps the non-carriers out of the seat by the same
-    // reading. The centre rule of #9669 (BLOCKER 3) was the stopgap until this
-    // push; it is gone with the stopgap.
+    // reading. The centre rule of #9669 (BLOCKER 3) was the stopgap until
+    // this push; the seat no longer reads it (the hold facts still do, in
+    // `shims::in_the_seat`).
     let on_top = shims::highest(&shims);
     let under = on_top.first().map_or(0.0, |t| t.height);
     // Where the vise floor goes: the part comes down on the floor or on the
