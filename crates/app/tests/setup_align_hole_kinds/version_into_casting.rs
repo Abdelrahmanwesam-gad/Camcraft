@@ -9,8 +9,8 @@ use super::turn_profile_casting::on_the_line;
 use super::version_places::{own_notes, update};
 use super::version_places_stock::block;
 use super::*;
-use camcraft_app::commands::turn_places::VERSION;
-use camcraft_app::commands::{ImportFixture, InsertPlate, InsertVise, PlatePlacement, SetPlate, SetVise, VisePlacement};
+use camcraft_app::commands::turn_places::{LOOSE, VERSION};
+use camcraft_app::commands::{ActivateSetup, ImportFixture, InsertPlate, InsertVise, PlaceModVisePair, PlatePlacement, RefitModVise, SetPlate, SetVise, VisePlacement};
 use camcraft_app::plate::{self, PlateParams};
 use camcraft_app::vise::{self, ViseParams};
 
@@ -21,18 +21,18 @@ fn at(x: f64, y: f64, tris: Vec<Triangle>) -> Vec<Triangle> {
 /// The new version comes in, then the path and the post. A version that asks nothing, and
 /// the undo, give the first answer of the post again. A row that is wrong gives its text.
 fn wrong(world: &World, h: &mut History, body: &str, new: Vec<Triangle>, asks: bool) -> Option<String> {
-    wrong_after(world, h, |w, h| update(w, h, body, new), asks)
+    wrong_after(world, h, |w, h| update(w, h, body, new), asks, &[VERSION])
 }
 
-/// [`wrong`], for each step that gives a body a new shape.
-fn wrong_after(world: &World, h: &mut History, step: impl FnOnce(&World, &mut History), asks: bool) -> Option<String> {
+/// [`wrong`], for each step that gives a body a new shape. Only the notes `by` can hold it.
+fn wrong_after(world: &World, h: &mut History, step: impl FnOnce(&World, &mut History), asks: bool, by: &[&str]) -> Option<String> {
     reviewed(world, h);
     let first = program(world, h);
     step(world, h);
     let said = own_notes(world, "Slot");
     let end = program(world, h);
-    let held = end.as_ref().is_err_and(|why| why.contains("Slot") && why.contains(VERSION));
-    let right = if asks { said == [VERSION] && held } else { said.is_empty() && end == first };
+    let held = end.as_ref().is_err_and(|why| why.contains("Slot") && by.iter().any(|note| why.contains(note)));
+    let right = if asks { !said.is_empty() && said.iter().all(|note| by.contains(&note.as_str())) && held } else { said.is_empty() && end == first };
     // The path, then the version.
     let back = h.undo(world) && h.undo(world) && own_notes(world, "Slot").is_empty() && program(world, h) == first;
     (!right || !back).then(|| format!("{said:?}, {}, undo={back}", end.err().unwrap_or_else(|| "it posts".into())))
@@ -114,7 +114,7 @@ fn a_jaw_in_the_place_of_a_plate_or_a_vise_asks_in_the_casting() {
             // The shape is in the frame of the old body.
             let jaw = at(x - far.x, -far.y, block(8.0, 8.0, 14.0));
             let step = |w: &World, h: &mut History| if whole { import_over(w, h, &body, jaw) } else { update(w, h, &body, jaw) };
-            if let Some(why) = wrong_after(&world, &mut h, step, asks) {
+            if let Some(why) = wrong_after(&world, &mut h, step, asks, &[VERSION]) {
                 bad.push(format!("plate={plate}, import={whole}, X{x}: {why}"));
             }
         }
@@ -152,8 +152,65 @@ fn a_larger_plate_or_vise_of_camcraft_asks_nothing_in_the_casting() {
             (true, false) => h.execute(w, SetVise::new(w, &body, vise_of("8 in")).expect("the larger vise")),
             _ => import_over(w, h, &body, large.expect("the large mesh")),
         };
-        if let Some(why) = wrong_after(&world, &mut h, step, !own) {
+        if let Some(why) = wrong_after(&world, &mut h, step, !own, &[VERSION]) {
             bad.push(format!("plate={plate}, own edit={own}: {why}"));
+        }
+    }
+    assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The box of Setup2 between its two jaws, on the -Y side of the casting.
+fn deep_box(world: &World, h: &mut History, depth: f64, shift: f64) {
+    h.execute(world, ActivateSetup::new(world, Some("Setup2")).expect("activate"));
+    let at = Location { pos: Point3::new(0.0, depth / 2.0 - 30.0 + shift, 0.0), ..Default::default() };
+    h.execute(world, SetStock::new(world, StockShape::Box { dx: 60.0, dy: depth, dz: 20.0 }, at).expect("the box"));
+    h.execute(world, ActivateSetup::new(world, Some("Setup1")).expect("activate"));
+}
+
+/// The rig of `mod_vise_edit.rs`, moved by `shift` along Y. Then the box gets deeper.
+/// The result is the adjustable jaw, which is not fitted again yet.
+fn pair_at_a_deeper_box(world: &World, h: &mut History, (from, to): (f64, f64), shift: f64) -> String {
+    deep_box(world, h, from, shift);
+    let row = camcraft_app::modvise::preset("1 in grid 3/8-16").expect("preset");
+    let (fixed, adjustable) = (row.fixed(), row.adjustable());
+    let p = plate_of("770MX table 28 x 15 in");
+    let (x, y) = p.grid().locate("C14").expect("hole");
+    let at = Location { pos: Point3::new(-fixed.centre_x() - x, -30.0 - fixed.face_offset - y + shift, 0.0), ..Default::default() };
+    let cmd = InsertPlate::new(world, &p, Some("Setup2"), PlatePlacement::At(at)).expect("the plate of Setup2");
+    let plate = cmd.name().to_owned();
+    h.execute(world, cmd);
+    let cmd = PlaceModVisePair::new(world, &plate, &fixed, &adjustable, "C14", 0.0).expect("the pair");
+    let jaw = cmd.names().1.to_owned();
+    h.execute(world, cmd);
+    deep_box(world, h, to, shift);
+    jaw
+}
+
+/// `RefitModVise` gives the jaw another slide (its shape) and another hole (its place) in
+/// one step. The update read the new shape at the old place, and the move read the old
+/// shape at the new place, so a jaw that got longer came into the casting with no note.
+/// The end of the jaw is so many mm behind the side of the casting, or 2 mm clear of it.
+#[test]
+fn a_jaw_that_is_fitted_again_into_the_casting_asks() {
+    let refit = |w: &World, h: &mut History, jaw: &str| h.execute(w, RefitModVise::to_partner(w, jaw).expect("the refit"));
+    let mut bad = Vec::new();
+    for depths in [(60.0, 70.0), (60.0, 76.0), (60.0, 85.0), (60.0, 100.0), (52.0, 80.0), (52.0, 100.0)] {
+        // Where the jaw ends with no shift.
+        let (world, mut h) = casting();
+        let jaw = pair_at_a_deeper_box(&world, &mut h, depths, 0.0);
+        refit(&world, &mut h, &jaw);
+        let e = model::find_by_name(&world, &jaw).expect("the jaw");
+        let end = model::world_facets(&world, &e).expect("its facets").iter().flat_map(|t| [t.a, t.b, t.c]).fold(f64::NEG_INFINITY, |y, p| y.max(p.y));
+        for deep in [-2.0, 1.0, 3.0, 6.0, 10.0, 15.0] {
+            let (world, mut h) = casting();
+            floor(&world, 6.0);
+            let jaw = pair_at_a_deeper_box(&world, &mut h, depths, deep - 30.0 - end);
+            program(&world, &mut h).expect("posts before");
+            // The old shape at the new place is in the casting: one question too many.
+            let asks = deep > 0.0 || depths == (52.0, 100.0);
+            if let Some(why) = wrong_after(&world, &mut h, |w, h| refit(w, h, &jaw), asks, &[VERSION, LOOSE]) {
+                bad.push(format!("box {depths:?}, {deep} mm in: {why}"));
+            }
         }
     }
     assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));

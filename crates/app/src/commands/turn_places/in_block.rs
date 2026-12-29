@@ -22,8 +22,9 @@ pub(super) enum Moved<'a> {
     /// The block, by this step in the document. A setup that holds the part turned
     /// sees the step turned too (`MoveModel`, #326).
     Block(Location),
-    /// Nothing moves. The body gets this shape, in its own frame (#9842).
-    Shape(&'a [Triangle]),
+    /// The body gets this shape, in its own frame (#9842). It stands at this place then,
+    /// or where it is now.
+    Shape(&'a [Triangle], Option<Location>),
 }
 
 /// Whether the body lies in the block, where a setup of the block holds it.
@@ -92,7 +93,7 @@ fn is_placed(world: &World, body: &Entity, name: &str, stock: &Entity, moved: Mo
 /// Where the body is after the move. The block stays in the test: a step back of the
 /// body gives the same result as the step of the block.
 fn after(world: &World, body: &Entity, name: &str, moved: Moved) -> (Location, Location) {
-    let at = if let Moved::Body(to) = moved { to } else { now(world, body) };
+    let at = if let Moved::Body(to) | Moved::Shape(_, Some(to)) = moved { to } else { now(world, body) };
     let back = if let Moved::Block(step) = moved {
         let a = aligned_owner(world, name).unwrap_or_default();
         compose(a, compose(inverse(step), inverse(a)))
@@ -121,7 +122,7 @@ pub(super) fn is_at_one_of(world: &World, body: &Entity, turns: Vec<Location>, s
 /// The test for the body at each of `poses`, with the shape that it has after the change.
 fn posed(world: &World, body: &Entity, moved: Moved, poses: impl Iterator<Item = Location>, stock: &Entity, test: fn(&[Triangle], &[Triangle]) -> bool) -> Vec<bool> {
     let stands = model::facets_of(world, body);
-    let shape = if let Moved::Shape(new) = moved { Some(new) } else { stands.as_deref() };
+    let shape = if let Moved::Shape(new, _) = moved { Some(new) } else { stands.as_deref() };
     let (Some(raw), Some(block)) = (shape, model::world_facets(world, stock)) else { return Vec::new() };
     poses.map(|pose| test(&raw.iter().map(|t| place(*t, pose)).collect::<Vec<_>>(), &block)).collect()
 }

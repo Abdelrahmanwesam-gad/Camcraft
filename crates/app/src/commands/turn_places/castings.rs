@@ -31,7 +31,7 @@ pub(super) fn shares(world: &World, body: &str, stock: &str, moved: Moved) -> bo
 /// that marker still when an import brings a new shape for it, but the new shape is steel
 /// of the user: it can be the part (#9842).
 fn holds_work(world: &World, body: &str, moved: Moved) -> bool {
-    !matches!(moved, Moved::Shape(_)) && is_workholding(world, body)
+    !matches!(moved, Moved::Shape(..)) && is_workholding(world, body)
 }
 
 /// Whether the solid of the fixture `body` is in the block `stock`. A casting (a
