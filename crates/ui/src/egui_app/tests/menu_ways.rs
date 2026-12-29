@@ -154,8 +154,12 @@ fn each_command_has_a_visible_place_or_stands_in_the_search_only_list() {
 fn each_button_of_the_ribbon_is_an_action() {
     use camcraft_app::machine::Kind;
     for kind in [Kind::Mill, Kind::Lathe, Kind::WireEdm] {
-        for cmd in panes::ribbon_cmds(kind, &[]) {
-            let action = matches!(cmd, Cmd::Setups | Cmd::Create(_) | Cmd::More(_) | Cmd::Run | Cmd::Simulate | Cmd::Post | Cmd::RegenerateStale | Cmd::RegenerateAll | Cmd::Paths | Cmd::Deviate);
+        let h = super::ribbon_kit_row::shell_on(1366.0, 768.0, kind);
+        let row = super::ribbon_kit_row::drawn(&h);
+        assert!(!row.cells.is_empty());
+        for cell in &row.cells {
+            let cmd = cell.cmd;
+            let action = matches!(cmd, Cmd::Setups | Cmd::Create(_) | Cmd::More(_) | Cmd::Run | Cmd::Simulate | Cmd::Post);
             assert!(action, "{cmd:?} on {kind:?} only opens a place or changes the window: it does not belong in the ribbon");
         }
     }
