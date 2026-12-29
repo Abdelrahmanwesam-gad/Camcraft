@@ -315,6 +315,31 @@ pub fn all() -> Vec<(String, Doc)> {
     d.face(3);
     d.delete_setup(1);
     job("hostile read, 8: the setup before is deleted", d);
+    // A file in which Setup2 has brass and Setup3 steel, and both take over the steel of Setup1.
+    let old = || {
+        let mut d = three(STEEL, [STEEL, BRASS, STEEL]);
+        d.face(2);
+        d.face(3);
+        d.takes(2);
+        d.takes(3);
+        Doc::open(&d.text())
+    };
+    job("steel, brass, steel: as the file is", old());
+    let mut d = old();
+    d.delete_setup(1);
+    job("steel, brass, steel: Setup1 is deleted", d);
+    let mut d = old();
+    d.own(2);
+    job("steel, brass, steel: Setup2 to its own stock", d);
+    // Setup2 is a copy that nobody uses. Its page says that it has its own stock, and Setup3 takes that.
+    let mut d = Doc::blocks(&[BRASS]);
+    d.setup(Some(1));
+    d.material(1, STEEL);
+    d.setup(Some(2));
+    d.takes(3);
+    d.face(1);
+    d.face(3);
+    job("a copy without a cut between", d);
     // Two loose parts of the same size, and nobody picked a source.
     let mut d = Doc::blocks(&[STEEL, BRASS]);
     d.face(1);

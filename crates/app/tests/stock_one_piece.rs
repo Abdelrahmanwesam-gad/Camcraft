@@ -2,9 +2,9 @@
 //! setup leaves behind and the two state different materials. Each other program is the one of
 //! `main`, byte for byte: no command and no number changes.
 //!
-//! Gate map: covers app::stock_one_piece, app::stock_sim (route::block_setups), app::commands
-//! (SetPieceMaterial, KeepOwnStock, SetStockMaterial::of), app::posting (the gate kind
-//! one_piece_two_materials).
+//! Gate map: covers app::stock_one_piece, app::commands
+//! (piece_material, SetStockMaterial::of), app::posting (the gate kind
+//! one_piece_two_materials, the warning one_piece_no_material).
 //! Provenance: our own tests.
 
 #[path = "stock_one_piece/random.rs"]

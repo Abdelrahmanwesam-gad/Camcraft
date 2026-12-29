@@ -1,6 +1,7 @@
-//! The Issues row of a piece with two materials (#9632, `camcraft_app::stock_one_piece`): the post
-//! is held, and each button is one answer in one undo step: a material for each stock of the piece,
-//! or the own stock for a setup that is another piece.
+//! The Issues row of a piece whose setups do not say one material (#9632,
+//! `camcraft_app::stock_one_piece`). With two materials the post is held. With a setup that states
+//! none it is a review, and nothing is held. Each button is one answer in one undo step: a material
+//! for the piece, or the own stock for a setup that is another piece.
 //!
 //! The pieces are read once for each change of the document (the #2238 frame-cost rule in
 //! `crates/ui/AGENTS.md`). An answer names the piece that the user saw. The live session can change
@@ -9,8 +10,8 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use camcraft_app::commands::piece_material::CHANGED;
-use camcraft_app::commands::{CommandError, KeepOwnStock, SetPieceMaterial};
+use camcraft_app::commands::CommandError;
+use camcraft_app::commands::piece_material::{CHANGED, give_material, keep_own_stock};
 use camcraft_app::stock_one_piece::{self, Piece};
 use camcraft_app::tools::WorkMaterial;
 use egui::Ui;
@@ -19,14 +20,14 @@ use super::rows::{Fix, IssueRow, Level, Say};
 use crate::egui_app::layout::kit_button;
 use crate::state::{ErrorScope, State};
 
-/// The document, its revision, and its pieces with two materials.
+/// The document, its revision, and its pieces with a row.
 type Found = (u64, u64, Arc<Vec<Piece>>);
 
 /// The one reading, replaced when the document changes.
 #[derive(Default)]
 pub(crate) struct Pieces(Mutex<Option<Found>>);
 
-/// The pieces of the document with two materials.
+/// The pieces of the document with a row, those without a hold too.
 pub(crate) fn pieces(state: &State) -> Arc<Vec<Piece>> {
     let key = (state.history.identity(), state.doc_version);
     let mut slot = state.checks_cache.pieces.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -66,7 +67,7 @@ pub(crate) struct Ask {
 impl Ask {
     /// The setup that the block is of.
     pub(crate) fn setup(&self) -> &str {
-        self.piece.first().map_or("", |s| &s.setup)
+        self.piece.first()
     }
 
     /// The answers, in the order that they are read.
@@ -77,17 +78,18 @@ impl Ask {
 
     fn words(&self, answer: Answer) -> String {
         match answer {
-            Answer::Material(m) => format!("{} for {}", m.label(), if self.piece.0.len() == 2 { "both" } else { "all" }),
+            Answer::Material(m) if self.piece.is_held() => {
+                let all = self.piece.said.iter().filter(|s| s.material.is_some()).count();
+                format!("{} for {}", m.label(), if all == 2 { "both" } else { "all" })
+            }
+            Answer::Material(m) => format!("{} for {}", m.label(), stock_one_piece::list(&self.piece.silent())),
             Answer::OwnStock => format!("{} has its own stock", self.piece.with_own_stock().unwrap_or_default()),
         }
     }
 
     fn hover(&self, answer: Answer) -> String {
         match answer {
-            Answer::Material(m) => {
-                let on: Vec<&str> = self.piece.to_change(m).iter().map(|s| s.setup.as_str()).collect();
-                format!("State {} on the stock of {} (one undo step)", m.label(), on.join(" and "))
-            }
+            Answer::Material(m) => format!("{} (one undo step)", self.piece.way(m).replacen("state", "State", 1)),
             Answer::OwnStock => format!("It is another piece: {} starts from its own stock (one undo step)", self.piece.with_own_stock().unwrap_or_default()),
         }
     }
@@ -105,9 +107,17 @@ pub(crate) fn in_document(ask: &Ask, document: &str) -> Ask {
 
 pub(crate) fn rows(state: &State) -> Vec<IssueRow> {
     let row = |piece: &Piece| {
-        let say = Say { title: Some(format!("{}.", piece.title())), facts: piece.cut(), ..Say::stops() };
         let ask = Ask { document: state.document_key(), piece: piece.clone(), answer: None };
-        IssueRow { level: Level::Failed, cause: format!("{}.", piece.problem().replacen("one", "One", 1)), fix: Fix::OnePiece(Box::new(ask)), op: None, say }
+        // A setup without a stock has no place for the material: the row opens its stock.
+        let bare = piece.silent().first().map(|s| s.setup.clone()).filter(|_| ask.answers().is_empty());
+        let (level, say) = if piece.is_held() { (Level::Failed, Say::stops()) } else { (Level::Review, Say::default()) };
+        IssueRow {
+            level,
+            cause: format!("{}.", piece.problem().replacen("one", "One", usize::from(piece.is_held()))),
+            fix: bare.map_or_else(|| Fix::OnePiece(Box::new(ask)), Fix::CheckStock),
+            op: None,
+            say: Say { title: Some(format!("{}.", piece.title())), facts: piece.facts(), ..say },
+        }
     };
     pieces(state).iter().map(row).collect()
 }
@@ -143,15 +153,8 @@ pub(super) fn run(state: &mut State, ask: Ask) {
         Err(CommandError::Invalid(CHANGED.to_owned()))
     } else {
         match answer {
-            Answer::Material(m) => SetPieceMaterial::new(&state.world, &ask.piece, m).map(|command| {
-                let seeded = command.seeded();
-                state.history.execute(&state.world, command);
-                seeded
-            }),
-            Answer::OwnStock => KeepOwnStock::new(&state.world, &ask.piece, ask.piece.with_own_stock().unwrap_or_default()).map(|command| {
-                state.history.execute(&state.world, command);
-                0
-            }),
+            Answer::Material(m) => give_material(&state.world, &mut state.history, &ask.piece, m),
+            Answer::OwnStock => keep_own_stock(&state.world, &mut state.history, &ask.piece, ask.piece.with_own_stock().unwrap_or_default()).map(|()| 0),
         }
     };
     match made {

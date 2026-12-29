@@ -12,8 +12,7 @@ struct Setup {
     name: String,
     /// Its own word, else the one of the document.
     says: Option<String>,
-    /// Its own stock: the shape, and whether a user set it.
-    stock: Option<(Value, bool)>,
+    has_stock: bool,
     source: Option<String>,
     hold: Value,
     cuts: bool,
@@ -31,7 +30,7 @@ fn setups(file: &Value) -> Vec<Setup> {
             let row = Setup {
                 name: e["name"].as_str().expect("a name").to_owned(),
                 says: word.as_str().map(str::to_owned),
-                stock: stock.map(|s| (s["stock"].clone(), s["copied_stock"] != Value::Bool(true))),
+                has_stock: stock.is_some(),
                 source: setup["stock_source"].as_str().map(str::to_owned),
                 hold: setup["part_alignment"].clone(),
                 cuts: false,
@@ -54,44 +53,44 @@ fn setups(file: &Value) -> Vec<Setup> {
 
 /// Each setup that cuts the block of an earlier one in another material, with that one.
 pub fn pairs(d: &Doc) -> BTreeSet<(String, String)> {
-    pairs_in(&serde_json::from_str(&d.text()).expect("json"))
+    law(d).0
 }
 
-pub fn pairs_in(file: &Value) -> BTreeSet<(String, String)> {
-    let rows = setups(file);
-    let mut out = BTreeSet::new();
-    // The setup that the metal in the machine is of; the last one that cut it; whether a new
-    // block came after that cut.
-    let (mut metal, mut cut, mut new): (usize, Option<usize>, bool) = (0, rows.first().and_then(|r| r.cuts.then_some(0)), false);
+/// The pairs, and each setup that cuts such a block and states no material where the other one of
+/// the two states one.
+pub fn law(d: &Doc) -> (BTreeSet<(String, String)>, BTreeSet<String>) {
+    let rows = setups(&serde_json::from_str(&d.text()).expect("json"));
+    let (mut pairs, mut silent) = (BTreeSet::new(), BTreeSet::new());
+    // The setup that the metal in the machine is of: a setup with its own stock brings another piece.
+    let mut metal = 0;
     for (i, row) in rows.iter().enumerate().skip(1) {
-        let same_hold = |other: usize| rows[other].hold == row.hold;
         let takes = match row.source.as_deref() {
             Some(word) => word == "from_previous",
-            None => !same_hold(i - 1),
+            None => rows[i - 1].hold != row.hold,
         };
-        if takes {
-            let (a, b) = (&rows[metal], row);
-            if b.cuts && a.stock.is_some() && a.says.is_some() && b.says.is_some() && a.says != b.says {
-                out.insert((b.name.clone(), a.name.clone()));
-            }
-        } else {
-            // Its own stock. After a cut in the same hold it is a clip: the metal stays, but for
-            // another block that the user set.
-            let before = &rows[if metal_taken(&rows, i - 1) { metal } else { i - 1 }];
-            let other = !same_hold(i - 1) || row.stock.as_ref().is_some_and(|(shape, set)| *set && before.stock.as_ref().is_some_and(|(s, _)| s != shape || before.hold != row.hold));
-            let direct = row.cuts && (cut == Some(i - 1) || row.source.is_some() || cut.is_some_and(same_hold));
-            if cut.is_none() || other || new || direct {
-                (metal, new) = (i, true);
-            }
+        if !takes {
+            metal = i;
+            continue;
         }
-        if row.cuts {
-            (cut, new) = (Some(i), false);
+        let first = &rows[metal];
+        if !row.cuts || !first.has_stock {
+            continue;
+        }
+        match (&first.says, &row.says) {
+            (Some(a), Some(b)) if a != b => drop(pairs.insert((row.name.clone(), first.name.clone()))),
+            (Some(_), None) => drop(silent.insert(row.name.clone())),
+            (None, Some(_)) if first.cuts => drop(silent.insert(first.name.clone())),
+            _ => {}
         }
     }
-    out
+    // A piece with a hold has no second row.
+    silent.retain(|s| !pairs.iter().any(|(_, first)| s == first || on_piece(&rows, s, first)));
+    (pairs, silent)
 }
 
-/// Does the setup `i` take over what the one before it leaves?
-fn metal_taken(rows: &[Setup], i: usize) -> bool {
-    i > 0 && rows[i].source.as_deref().map_or(rows[i].hold != rows[i - 1].hold, |s| s == "from_previous")
+/// Does `s` work on the block of `first`?
+fn on_piece(rows: &[Setup], s: &str, first: &str) -> bool {
+    let at = |name: &str| rows.iter().position(|r| r.name == name).expect("a setup");
+    let takes = |i: usize| rows[i].source.as_deref().map_or(rows[i].hold != rows[i - 1].hold, |s| s == "from_previous");
+    at(first) < at(s) && (at(first) + 1..=at(s)).all(takes)
 }

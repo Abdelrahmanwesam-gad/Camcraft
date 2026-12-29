@@ -24,7 +24,6 @@ mod old_copy;
 
 use flecs_ecs::prelude::World;
 
-use super::{Cut, cut_of};
 use crate::setup_stock::{self, StockSource};
 
 /// How a setup gets its stock from a setup before it.
@@ -119,56 +118,4 @@ fn between(world: &World, from: &str, name: &str) -> Option<Vec<String>> {
         _ => true,
     };
     (own_stock_between || last_differs()).then(|| names[a + 1..=b].to_vec())
-}
-
-/// A setup, and whose metal it works on.
-pub(crate) struct OnBlock {
-    pub(crate) name: String,
-    /// The place in the program of the setup that the block is of: its own one, or an earlier one.
-    pub(crate) block: usize,
-    /// An operation of it that is not suppressed takes material away. A laser, a torch, a wire
-    /// and a jet do; a probe does not.
-    pub(crate) cuts: bool,
-}
-
-/// Each setup in the order of the program with the setup whose block it works on (#9632).
-///
-/// A setup that starts from its own stock has that one. For each other setup it is the way of
-/// the simulation, from the last setup before it that cuts ([`route`]): a carry keeps the block,
-/// a new block is another one, and a clip keeps the piece, but the setup of the clip has the word
-/// of its own stock. Each step goes back in the program, so there is no ring.
-pub(crate) fn block_setups(world: &World) -> Vec<OnBlock> {
-    let names = crate::setup::names(world);
-    let mut cuts = vec![false; names.len()];
-    for (_, e) in crate::setup::operation_order(world) {
-        let Some(op) = crate::model::operation_of(world, &e).filter(|op| !op.suppressed) else { continue };
-        let of = crate::setup::effective(world, op.setup.as_deref());
-        if let Some(i) = names.iter().position(|n| Some(n) == of.as_ref())
-            && cut_of(world, &op) != Cut::Nothing
-        {
-            cuts[i] = true;
-        }
-    }
-    let takes = |i: usize| i > 0 && setup_stock::between(world, &names[i - 1], &names[i]) == StockSource::FromPrevious;
-    let own_block = |from: usize, to: usize| match kind(world, &names[from], &names[to]) {
-        Kind::NewBlock => true,
-        Kind::Clip => !takes(to),
-        Kind::Carry => false,
-    };
-    let mut held: Vec<usize> = Vec::with_capacity(names.len());
-    for to in 0..names.len() {
-        held.push(match (0..to).rev().find(|i| cuts[*i]) {
-            Some(from) => {
-                let place = |name: Option<String>| names.iter().position(|n| Some(n) == name.as_ref());
-                let steps = route(world, Some(&names[from]), Some(&names[to])).into_iter().filter_map(place);
-                let way: Vec<usize> = std::iter::once(from).chain(steps).collect();
-                way.windows(2).rev().find(|step| own_block(step[0], step[1])).map_or(held[from], |step| step[1])
-            }
-            None if takes(to) => held[to - 1],
-            None => to,
-        });
-    }
-    let block = |i: usize| if takes(i) { held[i] } else { i };
-    let blocks: Vec<usize> = (0..names.len()).map(block).collect();
-    names.into_iter().zip(blocks).zip(cuts).map(|((name, block), cuts)| OnBlock { name, block, cuts }).collect()
 }

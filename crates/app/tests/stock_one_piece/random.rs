@@ -4,8 +4,9 @@
 //! Provenance: our own tests.
 
 use camcraft_app::commands::CreateSetup;
+use camcraft_app::commands::piece_material::{give_material, keep_own_stock};
 use camcraft_app::commands::operation::ReorderSetup;
-use camcraft_app::commands::{AlignPartToSetup, DeleteEntity, DeleteOperation, DeleteSetup, EditOperationParams, KeepOwnStock, SetOperationSetup, SetPieceMaterial, SetSetupStockSource};
+use camcraft_app::commands::{AlignPartToSetup, DeleteEntity, DeleteOperation, DeleteSetup, EditOperationParams, SetOperationSetup, SetSetupStockSource};
 use camcraft_app::operation::SrcRef;
 use camcraft_app::setup_stock::StockSource;
 use camcraft_app::stock_one_piece::pieces;
@@ -108,16 +109,18 @@ fn step(d: &mut Doc, dice: &mut Dice, made: &mut usize) -> Option<String> {
         }
         _ => {
             let piece = pieces(&d.w).into_iter().next()?;
-            let material = piece.materials()[dice.roll(2)];
+            let (first, m) = (piece.first().to_owned(), piece.materials()[dice.roll(piece.materials().len())]);
             if let (0, Some(own)) = (dice.roll(3), piece.with_own_stock()) {
-                run!(KeepOwnStock::new(&d.w, &piece, own));
-                assert!(pieces(&d.w).iter().all(|p| p.0.iter().skip(1).all(|s| s.setup != own)), "{own} is still on a piece of another setup");
+                keep_own_stock(&d.w, &mut d.h, &piece, own).expect("its own stock");
+                assert!(pieces(&d.w).iter().all(|p| p.said.iter().skip(1).all(|s| s.setup != own)), "{own} is still on a piece of another setup");
                 format!("{own} has its own stock")
+            } else if piece.can_be(m) {
+                give_material(&d.w, &mut d.h, &piece, m).expect("one material");
+                assert!(pieces(&d.w).iter().all(|p| p.first() != first || !p.is_held()), "the piece of {first} is still held");
+                format!("{m:?} for the piece of {first}")
             } else {
-                run!(SetPieceMaterial::new(&d.w, &piece, material));
-                let first = &piece.first().expect("a first").setup;
-                assert!(pieces(&d.w).iter().all(|p| p.first().is_none_or(|f| f.setup != *first)), "the piece of {first} still asks");
-                format!("{material:?} for the piece of {first}")
+                assert!(give_material(&d.w, &mut d.h, &piece, m).is_err());
+                return None;
             }
         }
     })
@@ -125,12 +128,12 @@ fn step(d: &mut Doc, dice: &mut Dice, made: &mut usize) -> Option<String> {
 
 /// Held exactly where a pair is, and the lines name each one.
 fn judge(d: &Doc, said: &[String]) -> bool {
-    let (pairs, pieces) = (oracle::pairs(d), pieces(&d.w));
-    let here = pieces
-        .iter()
-        .flat_map(|p| p.0.iter().filter(|s| s.differs).map(|s| (s.setup.clone(), p.first().expect("a first").setup.clone())))
-        .collect();
+    let ((pairs, silent), pieces) = (oracle::law(d), pieces(&d.w));
+    let here = pieces.iter().flat_map(|p| p.differing().into_iter().map(|s| (s.setup.clone(), p.first().to_owned()))).collect();
     assert_eq!(pairs, here, "after {said:#?}");
+    let quiet = pieces.iter().filter(|p| !p.is_held()).flat_map(|p| p.silent().into_iter().map(|s| s.setup.clone())).collect();
+    assert_eq!(silent, quiet, "no material, after {said:#?}");
+    assert_eq!(camcraft_app::stock_one_piece::warnings(&d.w).len(), silent.len());
     let lines: Vec<String> = camcraft_app::stock_one_piece::problems(&d.w);
     assert_eq!(lines.is_empty(), pairs.is_empty());
     assert!(pairs.iter().all(|(a, b)| lines.iter().any(|l| l.contains(a.as_str()) && l.contains(b.as_str()))), "{lines:?}, {pairs:?}");
