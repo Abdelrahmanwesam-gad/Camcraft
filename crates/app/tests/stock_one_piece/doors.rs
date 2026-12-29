@@ -5,10 +5,11 @@
 use std::path::Path;
 use std::process::Command;
 
-use camcraft_app::commands::{History, SetSetupMachine};
+use camcraft_app::commands::{History, SetPostOptions, SetSetupMachine};
 use camcraft_app::document_copy::Staged;
 use camcraft_app::mcp::{ApprovedCall, LiveGate, LiveOptions, Server, answer_live_with};
 use camcraft_app::posting::{self, job};
+use camcraft_app::schema::{BetweenSetups, PostOptions};
 use camcraft_app::{program_time, project, script, setup_sheet};
 use serde_json::{Value, json};
 
@@ -40,15 +41,25 @@ fn cps() -> String {
     posting::script_of(&camcraft_app::schema::PostRef::Builtin).expect("the script").1
 }
 
+/// The same document, with "One file per setup".
+fn several(d: &Doc) -> Doc {
+    let mut d = Doc::open(&d.text());
+    let options = PostOptions { between_setups: BetweenSetups::FilePerSetup, ..posting::post_options(&d.w) };
+    d.h.execute(&d.w, SetPostOptions::new(&d.w, options).expect("the option"));
+    d
+}
+
 /// Each door: what it says for the document, with a folder to write in.
 type Door = (&'static str, fn(&Doc, &Path) -> Result<(), String>);
 
-const DOORS: [Door; 17] = [
+const DOORS: [Door; 19] = [
     ("one file", |d, dir| posting::post_setup(&d.w, &dir.join("a.nc")).map(drop)),
     ("one file, not written", |d, _| posting::post_setup_unwritten(&d.w).map(drop)),
     ("one file by a named post", |d, dir| posting::post_script(&d.w, &dir.join("a.nc"), &cps()).map(drop)),
     ("all setups", |d, dir| posting::post_mounts(&d.w, &dir.join("a.nc")).map(drop)),
     ("all setups by a named post", |d, dir| posting::post_mounts_script(&d.w, &dir.join("a.nc"), &cps()).map(drop)),
+    ("a file for each setup", |d, dir| posting::post_mounts(&several(d).w, &dir.join("a.nc")).map(drop)),
+    ("a file for each setup by a named post", |d, dir| posting::post_mounts_script(&several(d).w, &dir.join("a.nc"), &cps()).map(drop)),
     ("a file for each operation", |d, dir| posting::post_per_op(&d.w, dir, "a").map(drop)),
     ("a file for each operation by a named post", |d, dir| posting::post_per_op_script(&d.w, dir, "a", &cps()).map(drop)),
     ("the hold of the window", |d, _| posting::post_hold(&d.w, false).map(drop)),
