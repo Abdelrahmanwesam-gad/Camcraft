@@ -130,8 +130,7 @@ const SEARCH_ONLY: &[(Cmd, &str)] = &[
 
 /// #9758: each command of the table has a visible place, read from the live surfaces: the
 /// buttons and the menus of the ribbon groups (`left_groups`, `run_group`), the File menu, the
-/// quick actions, the menus of the bar (`app_bar_view::MENUS`: View is Cmd::View and its row
-/// Toolpaths), the DEFAULT buttons of the viewport bar (not its catalogue: a button that a person
+/// quick actions, the menus of the bar (`app_bar_view::MENUS`: View is Cmd::View), the Display menu (its row Toolpaths), the DEFAULT buttons of the viewport bar (not its catalogue: a button that a person
 /// may add is no place that is drawn; that is why Paths, in the catalogue only, was counted
 /// as visible while only the search and the Browser's drop-down reached it), and the controls of `OTHER_PLACES`; or it stands in `SEARCH_ONLY` with a
 /// reason. A command that loses its last place turns this test red, also View out of the bar and
@@ -164,9 +163,9 @@ fn each_command_has_a_visible_place_or_stands_in_the_search_only_list() {
         visible.push(Cmd::Tools);
     }
     visible.extend(DEFAULT.iter().filter_map(|n| cmd_of(*n)));
-    // The View menu of the bar has the row Toolpaths.
-    let menu = panes::view_menu_rows(&h.state().state);
-    if menu.iter().any(|i| i.label == panes::TOOLPATHS) {
+    // The Display menu of the bar has the row Toolpaths.
+    let menu = crate::egui_app::display_menu::rows_for_tests(&h.state().state, false);
+    if menu.iter().any(|i| i.label == crate::egui_app::display_menu::TOOLPATHS) {
         visible.push(Cmd::Paths);
     }
     visible.extend(OTHER_PLACES.iter().map(|(c, _)| *c));
@@ -213,5 +212,52 @@ fn the_browser_rows_that_other_places_name_are_drawn() {
         assert!(named, "{cmd:?} is named as a row of the Browser");
         let drawn = h.query_all_by_label(row).filter(|n| n.accesskit_node().bounding_box().is_some_and(|b| b.x1 > b.x0 && b.y1 > b.y0)).count();
         assert!(drawn >= 1, "the row {row:?} is drawn in the Browser");
+    }
+}
+
+/// The rule of the UI owner (30 Dec, `docs/ui/design.md`): what changes the 3D view stands in
+/// the bottom bar of the view, as a button or as a row of its Display menu, and nowhere else.
+/// Each switch of the view is named here with the label of its row; a switch that is not a row
+/// of the Display menu (or a button of the default bar) fails, and so does a switch that another
+/// menu of the bar also has. The Browser has none (its eye of one object is no switch of the
+/// view; a lasting preference stands in Settings).
+const VIEW_SWITCHES: &[&str] = &[
+    "Toolpaths",
+    "Grid",
+    "Origin axes",
+    "Show machine",
+    "Show work envelope",
+    "Show operator side",
+    "Display mode",
+    "Projection",
+    "Measure features",
+    "Look at a face",
+];
+
+fn labels_of(items: &[solidcraft_ui_kit::Item], out: &mut Vec<String>) {
+    for i in items {
+        out.push(i.label.clone());
+        labels_of(&i.children, out);
+    }
+}
+
+#[test]
+fn each_switch_of_the_view_is_in_the_bottom_bar_and_in_no_other_menu() {
+    let h = file_only();
+    let state = &h.state().state;
+    let mut display = Vec::new();
+    labels_of(&crate::egui_app::display_menu::rows_for_tests(state, false), &mut display);
+    for switch in VIEW_SWITCHES {
+        assert!(display.iter().any(|l| l == switch), "{switch} is not a row of the Display menu: {display:?}");
+    }
+    let mut elsewhere = Vec::new();
+    labels_of(&panes::view_menu_rows_for_tests(state), &mut elsewhere);
+    for switch in VIEW_SWITCHES {
+        assert!(!elsewhere.iter().any(|l| l == switch), "{switch} is also a row of the View menu of the top bar");
+    }
+    // The Browser has no switch of the view: its header is Expand all and Collapse all.
+    let browser = ["Show all toolpaths", "Show world origin axes", "Show work envelope", "Projection"];
+    for label in browser {
+        assert!(h.query_all_by_label(label).all(|n| n.rect().center().y > 600.0 || n.rect().center().x > 500.0), "{label} in the Browser");
     }
 }

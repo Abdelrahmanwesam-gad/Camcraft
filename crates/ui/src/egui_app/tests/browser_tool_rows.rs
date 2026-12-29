@@ -66,7 +66,7 @@ fn fifteen_tools_build_no_browser_row_per_tool() {
     assert!(!rows.iter().any(|row| row.label == "Project tools"), "no project tools section");
 }
 
-/// The tools' one door: the View menu's "Tool library…" opens the window,
+/// The tools' one door: the Library menu's "Tools…" opens the window,
 /// the window opens the tool, edits it (Apply) and deletes it after a named
 /// confirm - every access the Browser's row gave before #7697.
 #[test]
@@ -76,11 +76,12 @@ fn the_window_is_the_one_door_to_open_edit_and_delete() {
     let names = fifteen_tools(&mut h);
     let tool = names.iter().find(|name| name.as_str() != TOOL).expect("an unused tool").as_str();
 
-    // The door from the Browser stays.
-    open_view_menu(&mut h);
-    h.get_by_label("Tool library…").click();
+    // The door from the Library menu of the bar.
+    h.get_by_label("Library menu").click();
     h.run_steps(3);
-    assert!(h.state().state.tool_library.is_some(), "the View menu opens the tool library window");
+    h.get_by_label("Tools…").click();
+    h.run_steps(3);
+    assert!(h.state().state.tool_library.is_some(), "the Library menu opens the tool library window");
 
     // Open: the row's click's access.
     h.state_mut().state.open_tool_in_library(tool);

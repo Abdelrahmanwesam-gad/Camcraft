@@ -94,7 +94,10 @@ fn entries(state: &State) -> Vec<Entry> {
         }
         let name = text_of(r.cmd);
         // The bar has the File menu only: another title is the group of the command.
-        let path = if matches!(menu, table::Menu::File | table::Menu::View) { format!("{} › {}", menu.title(), r.menu_label.unwrap_or(r.label)) } else { menu.title().to_owned() };
+        let path = if r.cmd == Cmd::Paths {
+            // The switch of the toolpaths is a row of the Display menu of the bottom bar (#9962).
+            "Display › Toolpaths".to_owned()
+        } else if menu == table::Menu::File { format!("{} › {}", menu.title(), r.menu_label.unwrap_or(r.label)) } else { menu.title().to_owned() };
         let words = format!(
             "{name} {} {} {} {}",
             menu.title(),

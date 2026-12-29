@@ -119,8 +119,8 @@ fn assert_shell_skeleton(h: &Harness<'static, ShellUi>) {
     assert!(shows_prefix("no machine", ""), "the setup's machine stands under its name");
     assert!(shows_prefix("Contour1", ""), "the seed's operation row must show in the browser");
     assert!(shows("G54 \u{b7} Top front right"), "the view compass's caption names the WCS and the view");
-    // View switches live behind the browser's View door now.
-    assert!(h.query_by_label("View").is_some(), "browser View door");
+    // The view switches are in the bottom bar's Display menu (#9962): the Browser has no View door.
+    assert!(h.query_by_label("View").is_none(), "no View drop-down in the Browser");
     // Properties: the seed's page, its sections, and the draft law's
     // disabled Apply (nothing staged on a fresh frame).
     for label in ["Operation: Contour1", "Type: 2D Contour", "Tool group", "Geometry", "Heights", "Passes", "Entry and exit", "Accuracy and output"] {

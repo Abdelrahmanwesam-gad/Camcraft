@@ -11,7 +11,6 @@ use solidcraft_ui_kit::Item;
 use crate::egui_app::layout::{self, ViewRow};
 use crate::state::{CommandKind, LayoutRequest, Panel, State};
 
-use super::Cmd;
 use super::menu_rows::{Act, Rows};
 
 /// The menu text of a row label: a trailing "..." is the one-character "…"
@@ -31,10 +30,6 @@ pub(in crate::egui_app) const RIBBON: &str = "Ribbon";
 
 /// The Colour vision group title of View > Theme.
 pub(in crate::egui_app) const COLOUR_VISION: &str = "Colour vision";
-
-/// The group title of what the view shows, and its row: the switch of all toolpaths (#9962).
-pub(in crate::egui_app) const SHOW: &str = "Show";
-pub(in crate::egui_app) const TOOLPATHS: &str = "Toolpaths";
 
 /// The group title of the debug cards in the View menu (#9758).
 pub(in crate::egui_app) const DEBUG: &str = "Debug";
@@ -67,9 +62,6 @@ pub(super) fn panels(rows: &mut Rows, state: &State) -> Vec<Item> {
         out.push(rows.item(label, Act::Layout(LayoutRequest::Toggle(p))).checked(state.panels_open.get(p)));
     }
     out.push(rows.item(RIBBON, Act::FoldRibbon).checked(!state.ribbon_view.folded));
-    out.push(Item::sep());
-    out.push(Item::heading(SHOW));
-    out.push(rows.item(TOOLPATHS, Act::Run(Cmd::Paths)).checked(state.show_all_paths));
     out.push(Item::sep());
     out.push(Item::heading(DEBUG));
     let graph = Panel::OperationGraph;

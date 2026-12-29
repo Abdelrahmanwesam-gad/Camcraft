@@ -36,9 +36,9 @@ fn props_spins(h: &Harness<'static, ShellUi>) -> usize {
 #[test]
 fn browser_library_door_opens_the_window_and_tool_selection_focuses_properties() {
     let mut h = shell_harness();
-    h.get_by_label("View").click();
+    h.get_by_label("Library menu").click();
     h.run_steps(2);
-    h.get_by_label("Tool library…").click();
+    h.get_by_label("Tools…").click();
     h.run_steps(3);
     assert!(h.query_by_label(crate::egui_app::tool_library_dialog::item_actions::IMPORT).is_some(), "the browser door opens the catalog");
     select_tool(&mut h);

@@ -723,12 +723,23 @@ fn wheel(h: &mut Harness<'static, ShellUi>, pos: egui::Pos2, dy: f32) {
     h.run_steps(2);
 }
 
-/// The browser header's View door: since the compact header the
-/// global switches live inside its popup, so a test that wants one opens
-/// the door first - a real click, not a state poke.
+/// #9962: the view switches (the toolpaths, and the machine, its envelope and operator side)
+/// are rows of the Display menu of the bottom bar. A test that wants one opens the menu and
+/// the Machine flyout first - real clicks, not a state poke. Opens only what is not open.
 fn open_view_menu(harness: &mut Harness<'static, ShellUi>) {
-    harness.get_by_label("View").click();
-    harness.run_steps(3);
+    use crate::egui_app::display_menu as dm;
+    if harness.query_by_label(dm::TOOLPATHS).is_none() {
+        let p = hud(harness.state()).nav_rect(viewport_hud::Nav::Display).center();
+        click_viewport(harness, p);
+    }
+    if harness.query_by_label(dm::ENVELOPE).is_none() {
+        let at = harness
+            .query_all_by_label(dm::GROUP_MACHINE)
+            .map(|n| n.rect())
+            .max_by(|a, b| a.min.y.total_cmp(&b.min.y))
+            .expect("the Machine flyout row");
+        click_viewport(harness, at.center());
+    }
 }
 
 /// Port of the spike's `click_toggles_view_state` (M-b's browser pane):
@@ -739,41 +750,19 @@ fn click_toggles_view_state() {
     let mut harness = shell_harness();
     open_view_menu(&mut harness);
     assert!(!harness.state().state.show_all_paths);
-    harness.get_by_label("Show all toolpaths").click();
+    harness.get_by_label(crate::egui_app::display_menu::TOOLPATHS).click();
     harness.run();
     assert!(harness.state().state.show_all_paths);
     // The display mode follows the same law through its own door since
     // #2818, the viewport's Display menu: a real pointer event, view state
     // (never a command, never the undo stack).
     assert_eq!(harness.state().state.display, crate::state::DisplayMode::ShadedEdges);
-    let p = hud(harness.state()).nav_rect(viewport_hud::Nav::Display).center();
-    click_viewport(&mut harness, p);
     display_mode_pick::pick_mode(&mut harness, crate::state::DisplayMode::Wireframe);
     assert_eq!(harness.state().state.display, crate::state::DisplayMode::Wireframe);
     assert!(harness.state().state.pending.is_empty(), "a view toggle queues nothing");
 }
 
-/// #434: the Projection radios flip the viewport's projection mode -
-/// view state on the same law as the Solids radios (never a command,
-/// never the undo stack), reached through a real pointer event.
-#[test]
-fn projection_radios_flip_the_viewport_mode() {
-    let mut harness = shell_harness();
-    assert_eq!(
-        harness.state().state.cam.projection,
-        crate::viewport::ProjectionMode::Perspective,
-        "the house default stays perspective"
-    );
-    open_view_menu(&mut harness);
-    harness.get_by_label("Ortho").click();
-    harness.run();
-    assert_eq!(harness.state().state.cam.projection, crate::viewport::ProjectionMode::Orthographic);
-    open_view_menu(&mut harness);
-    harness.get_by_label("Perspective").click();
-    harness.run();
-    assert_eq!(harness.state().state.cam.projection, crate::viewport::ProjectionMode::Perspective);
-    assert!(harness.state().state.pending.is_empty(), "a mode switch queues nothing");
-}
+// #434: the projection rows are in the Display menu (`tests/display_menu.rs` flips and pins them).
 
 #[test]
 fn browser_show_and_hide_all_toolpaths_update_operation_eyes() {
@@ -786,14 +775,14 @@ fn browser_show_and_hide_all_toolpaths_update_operation_eyes() {
     assert!(!operation_names.is_empty());
 
     open_view_menu(&mut harness);
-    harness.get_by_label("Show all toolpaths").click();
+    harness.get_by_label(crate::egui_app::display_menu::TOOLPATHS).click();
     harness.run();
     let state = &harness.state().state;
     assert!(state.show_all_paths);
     assert!(state.hidden_paths.is_empty());
 
     open_view_menu(&mut harness);
-    harness.get_by_label("Show all toolpaths").click();
+    harness.get_by_label(crate::egui_app::display_menu::TOOLPATHS).click();
     harness.run();
     let state = &harness.state().state;
     assert!(!state.show_all_paths);
