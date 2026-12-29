@@ -91,26 +91,36 @@ material picks the speeds and feeds of the tools.
 
 A setup that takes what the setup before it leaves behind cuts the same piece
 of metal. A new setup, or a copy of a setup, that holds the part in the same
-way cuts that piece too, when an earlier setup of the piece has a cut and nobody
-picked its stock source: the simulation keeps the material as the earlier setup
-left it. The size and the place of the stock do not matter for this. If the two state different materials, one of them has the speeds of
-the wrong metal, so the post is held. The Issues card then has a row, for
-example "One piece, two materials: Setup1 says Mild steel, Setup2 says Brass."
+way cuts that piece too, as long as nobody picked its stock source: the
+simulation brings the material in as the last cut before it left it, also past
+an empty setup. The size and the place of the stock do not matter for this. A
+first blank that nothing cuts is not on the piece.
+
+If the two state different materials, one of them has the speeds of the wrong
+metal, so the post is held. The Issues card then has a row, for example "One
+piece, two materials: Setup1 says Mild steel, Setup2 says Brass."
 A row shows "(document)" where the document states the material. Choose one
 answer:
 
 - **Mild steel for both** or **Brass for both** states that material on each
   stock of the piece that has another one. With three setups or more, the
   buttons say **for all**.
-- **Setup2 has its own stock** is for a second part. The setup then starts from
-  its own stock and keeps its material. A click on **Its own stock** in the
-  **Stock** group does the same, also where that line is marked already. With
-  three parts, do this for each later part. Then generate the operations of the
-  setup again. A rest operation in a setup that is placed **Same as** an earlier
-  one can cut more after it.
+- **Setup2 has its own stock** is for another part in Setup2. A click on **Its
+  own stock** in the **Stock** group does the same: that line can be marked
+  already, because it is in force, and then the note under the material says to
+  click it. With three parts, do this for each later part. Then generate the
+  operations of the setup again.
 
-A setup is not compared with the ones before it when somebody picked **Its own
-stock** for it.
+The pick says that another part lies there, also in the same hold. The material
+is not compared with the setups before, and rest operations read the whole own
+stock, so they can cut more. The simulation still shows the part as the earlier
+setup cut it. So two more checks hold the post after the pick:
+
+- **Probe work offset** expects the height that the earlier cut left. On another
+  part it sets a wrong Z, so the post is held where that height is not the top
+  of the own stock. If it is the same part, pick **What Setup1 leaves behind**.
+  If it is another part, turn **Probe work offset** off in that setup.
+- A fixture that is drawn inside the own stock is refused, as in a first setup.
 
 Each answer is one undo step and changes only the setups of the piece. The row
 goes when the setups agree. A setup without a cut does not hold the post, but
