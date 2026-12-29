@@ -2,7 +2,7 @@
 //! for a review, as a move out of it does. The share of the body was read at the old
 //! place only, so a body that came back to a different place gave no note.
 //! Provenance: the steps of the issue, over the job of `turn_fixture_casting`.
-use super::turn_casting::{HALF, floor, reviewed, tag};
+use super::turn_casting::{floor, reviewed, tag};
 use super::turn_fixture_casting::{casting, program, vise};
 use super::version_places::own_notes;
 use super::version_places_stock::stock_from;
@@ -23,24 +23,32 @@ fn to(world: &World, h: &mut History, name: &str, x: f64, y: f64) {
     h.execute(world, MoveModel::new(world, name, at(x, y)).expect("move"));
 }
 
+fn turn(world: &World, h: &mut History, name: &str, angle: f64) {
+    h.execute(world, AlignPartToSetup::angles(world, name, [0.0, 0.0, angle]).expect("turn the setup"));
+}
+
 fn half_turn(world: &World, h: &mut History) {
-    h.execute(world, AlignPartToSetup::angles(world, "Setup1", HALF).expect("turn Setup1"));
+    turn(world, h, "Setup1", 180.0);
 }
 
 /// A jaw that is clear of the casting now, at the place where a turn of the setup puts
-/// the casting.
-fn jaw_where_the_turn_goes(world: &World, h: &mut History) {
+/// the casting. The setup can hold the part turned before that turn.
+fn jaw_where_the_turn_goes(world: &World, h: &mut History, from: Option<f64>, angle: f64) {
     tag(world, h);
     let middle = || {
         let b = model::stock_world_aabb_for(world, Some("Setup1")).expect("the casting");
         ((b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0)
     };
     to(world, h, "blank", 0.0, 200.0);
+    if let Some(from) = from {
+        turn(world, h, "Setup1", from);
+    }
     let old = middle();
-    half_turn(world, h);
+    turn(world, h, "Setup1", angle);
     let new = middle();
     assert!(h.undo(world), "turn back");
-    assert!((new.0 - old.0).hypot(new.1 - old.1) > 150.0, "clear of it: {old:?}, {new:?}");
+    // The casting is 100 by 60, so it reaches 59 mm from its middle, and the jaw less.
+    assert!((new.0 - old.0).hypot(new.1 - old.1) > 120.0, "clear of it: {old:?}, {new:?}");
     jaw_to(world, h, new.0, new.1);
 }
 
@@ -50,13 +58,14 @@ type Step = fn(&World, &mut History);
 /// second one brings it in at a place that nobody confirmed.
 #[test]
 fn a_move_into_a_casting_holds_the_operation_on_that_stock() {
-    let rows: [(&str, Step, Step); 6] = [
+    let rows: [(&str, Step, Step); 7] = [
         ("jaw", |w, h| { tag(w, h); jaw_to(w, h, 0.0, 200.0) }, |w, h| jaw_to(w, h, 5.0, 0.0)),
         ("part", |w, h| to(w, h, "part", 0.0, 200.0), |w, h| to(w, h, "part", 5.0, 0.0)),
         ("a different part", |_, _| {}, |w, h| to(w, h, "next part", -300.0, 0.0)),
         ("casting onto the part", |w, h| to(w, h, "blank", 0.0, 200.0), |w, h| to(w, h, "blank", 5.0, 0.0)),
         ("casting onto a jaw", |w, h| { tag(w, h); to(w, h, "blank", 0.0, 200.0) }, |w, h| to(w, h, "blank", 5.0, 0.0)),
-        ("turn of the setup onto a jaw", jaw_where_the_turn_goes, half_turn),
+        ("turn of the setup onto a jaw", |w, h| jaw_where_the_turn_goes(w, h, None, 180.0), half_turn),
+        ("second turn of the setup onto a jaw", |w, h| jaw_where_the_turn_goes(w, h, Some(37.0), 90.0), |w, h| turn(w, h, "Setup1", 90.0)),
     ];
     let mut bad = Vec::new();
     for ((what, out, into), z) in rows.into_iter().flat_map(|r| [6.0, 2.0].map(|z| (r, z))) {
@@ -133,13 +142,18 @@ fn a_paste_after_a_move_into_the_casting_asks() {
 }
 
 /// The same, and the paste goes into another setup with an equal casting at the same
-/// place. The review of the copied operation does not answer for the pasted one.
+/// place. The review of the copied operation does not answer for the pasted one. That
+/// setup can hold the part turned: then its own stock is at another place.
 #[test]
 fn a_paste_into_a_setup_with_an_equal_casting_asks() {
-    for (tagged, y) in [(true, 0.0), (false, 0.0), (true, 150.0), (false, 150.0)] {
+    let bodies = [(true, 0.0), (false, 0.0), (true, 150.0), (false, 150.0)];
+    for ((tagged, y), angle) in bodies.into_iter().flat_map(|b| [0.0, 90.0, 180.0].map(|a| (b, a))) {
         let (world, mut h) = casting();
         h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup3"));
         h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+        if angle != 0.0 {
+            turn(&world, &mut h, "Setup2", angle);
+        }
         stock_from(&world, &mut h, "blank");
         h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("activate"));
         if tagged {
@@ -153,7 +167,7 @@ fn a_paste_into_a_setup_with_an_equal_casting_asks() {
         op.setup = Some("Setup2".into());
         let mut notes = Vec::new();
         places.place(&world, "Pasted", &mut op, &mut notes).expect("the paste is not refused");
-        assert_eq!(notes.iter().filter(|n| *n == LOOSE).count(), usize::from(y == 0.0), "tagged={tagged}, Y{y}: {notes:?}");
+        assert_eq!(notes.iter().filter(|n| *n == LOOSE).count(), usize::from(y == 0.0), "tagged={tagged}, Y{y}, Setup2 at {angle}: {notes:?}");
     }
 }
 

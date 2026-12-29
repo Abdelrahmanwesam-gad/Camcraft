@@ -245,13 +245,13 @@ impl Lay {
             || self.brought_in(world, op)
     }
 
-    /// Whether a body came into the stock of the copy since then (#9754). An equal
-    /// block at the same place is the same one, also in another setup, as in
-    /// [`Self::differs`]: that one asks for each other block.
+    /// Whether a body came into the stock of the copy since then (#9754). A block of the
+    /// same shape is the same one, also in another setup: a setup that holds the part
+    /// turned has its own one at another place, and the carried one with it.
     fn brought_in(&self, world: &World, op: &Operation) -> bool {
         let now = Self::of(world, op);
         let same = now.stocks.iter().map(|s| &s.0).eq(self.stocks.iter().map(|s| &s.0))
-            || now.stocks.iter().map(|s| (&s.1, &s.2)).eq(self.stocks.iter().map(|s| (&s.1, &s.2)));
+            || now.stocks.iter().all(|s| self.stocks.iter().any(|copied| copied.1 == s.1));
         same && now.others.iter().any(|body| !self.all.contains(body))
     }
 

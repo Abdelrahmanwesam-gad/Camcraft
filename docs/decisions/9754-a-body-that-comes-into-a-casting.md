@@ -10,7 +10,7 @@ confirmed and moved back to a different place gave no note, and the job posted.
 | A jaw or a part comes into the casting | none; the old program posted | asks |
 | The casting comes onto a part or a jaw that stands still | none | the places go along, and it asks |
 | A turn of the setup puts the casting onto a jaw | none | the places turn, and it asks |
-| A paste, when a body came into that stock after the copy | none | asks, also in another setup with an equal stock |
+| A paste, when a body came into that stock after the copy | none | asks, also in another setup with an equal stock, turned or not |
 | A jaw comes into a casting that a turned setup takes from the setup before it | none | asks |
 
 In the tests of the second and the third row the gouge check held the post before
@@ -26,9 +26,9 @@ that holds a different part asks also. Before, only its next move asked.
 **How.** `in_block::Moved` says what a command moves. The test takes the body, or the
 block, at the place after the command, and nothing is written for the test.
 
-**A stock is known by what it is and where it stands**, and not by its name or its setup
-only. An equal block at the same place is the same one at a paste (`Lay::brought_in`, as
-`Lay::differs` does). A setup that takes the casting over holds it in its own way, so a
+**A stock is known by what it is**, and not by its name or its setup only. At a paste a
+block of the same shape is the same one (`Lay::brought_in`): a setup that holds the part
+turned has its own copy of it at another place. A setup that takes the casting over holds it in its own way, so a
 fixture is tested at that place too (`carried_turns`).
 
 **Dropped.** To read only the end place: a body that leaves the stock must ask too.
