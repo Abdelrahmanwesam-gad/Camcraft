@@ -288,7 +288,8 @@ fn holes_before_a_narrower_own_stock_free_no_place() {
                 if let Some(floor) = floor {
                     d.activate("Setup1");
                     let mut holes = drill(0.0, 35.0, 3.0);
-                    if let OpParams::Drill { holes: at, .. } = &mut holes {
+                    if let OpParams::Drill { holes: at, top_z, .. } = &mut holes {
+                        *top_z = Height::fixed(35.0);
                         *at = [(-42.0, -14.0), (42.0, -14.0), (-42.0, 14.0), (42.0, 14.0)].iter().map(|(x, y)| camcraft_app::drilling::Hole { xy: Point2::new(*x, *y), radius: 3.0, entry_z: 30.0, floor_z: floor, through: floor < 0.0, stepped: false }).collect();
                     }
                     let w = &d.world;
@@ -366,7 +367,12 @@ fn a_reamed_hole_leaves_one_block() {
         d.activate("Setup1");
         let w = &d.world;
         d.history.execute(w, AddTool::new(w, "Ream", Tool { kind: ToolKind::Reamer, diameter: 6.0, flute_len: 60.0, ..catalog_tool("DR-0600") }).expect("tool"));
-        d.add("Hole", "Ream", SrcRef::Entity("part".into()), drill(14.0, 35.0, 3.0));
+        let mut hole = drill(14.0, 35.0, 3.0);
+        if let OpParams::Drill { holes, top_z, .. } = &mut hole {
+            *top_z = Height::fixed(35.0);
+            holes.iter_mut().for_each(|h| (h.entry_z, h.floor_z) = (30.0, 10.0));
+        }
+        d.add("Hole", "Ream", SrcRef::Entity("part".into()), hole);
         d.activate("Setup2");
         d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
         let _ = hop(&mut d, [(-61.0, -35.0), (61.0, -35.0)]);
