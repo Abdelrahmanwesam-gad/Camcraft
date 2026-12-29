@@ -12,8 +12,10 @@
 //!
 //! Both kinds ride the cutter's centre ON a line of the part, so they
 //! enter the part by design and the tangency law stands down
-//! (`Mode::Mark`; the outline of the stock is `Mode::Engrave`, which
-//! the reach laws judge, #9814). What they may remove is a MARK: under the cutter,
+//! (`Mode::Engrave`; with no stock to read, and on a drawn sketch,
+//! `Mode::Mark`). The raw stock that stands over the part is not this
+//! law's: the reach laws judge the neck, the shank and the holder there
+//! (#9814, #9822). What they may remove is a MARK: under the cutter,
 //! the part's own surface lowered by at most the mark budget:
 //!
 //! `budget = min(Top - Bottom, cutter radius)`

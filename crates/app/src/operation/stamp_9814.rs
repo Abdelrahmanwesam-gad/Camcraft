@@ -1,7 +1,10 @@
-//! The scoped salt of #9814. The laws (c), (c4) and (c5) did not read a Trace or an Engrave of the outline of the stock. So a cache
-//! made before can hold a neck, a shank or a holder that goes through solid stock on a feed, with a clean verdict. It reads Stale
-//! once and cannot post. Only an op on the stock whose shank or holder can go under the top of that stock is salted. The heights
-//! and the unknown cases are those of [`super::stamp_9000`]. An op on a part or on a sketch keeps its stamp: the mark law judges it.
+//! The scoped salt of #9814 and #9822. The laws (c), (c4) and (c5) did not read a Trace or an Engrave of the outline of the stock,
+//! or of a part with raw stock over it. So a cache made before can hold a neck, a shank or a holder that goes through solid stock on a
+//! feed, with a clean verdict. It reads Stale once and cannot post. Only an op whose shank or holder can go under the top of its stock
+//! is salted. The heights and the unknown cases are those of [`super::stamp_9000`]. An edge follow takes its depth from its edge, not
+//! from Bottom, so each one with a shank or a holder is salted. So is each one that is read at the copies of a folder or beside a block
+//! of another folder (#9342): that block can stand higher along the tool than the stock of the op. An op on a sketch, and one in a setup with no stock, keeps its stamp:
+//! the mark law alone judges its stack.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #9000 pattern); no vendor material.
 
 use std::hash::Hasher;
@@ -10,25 +13,34 @@ use flecs_ecs::prelude::World;
 
 use super::{OpParams, SrcRef};
 
-/// Whether `src` is the stock or a pick on it, as `boundary_ctx::part_solid_of` tells it from a part, and no drawn profile.
-fn on_the_stock(world: &World, setup: Option<&str>, src: &SrcRef) -> bool {
-    let stock = crate::setup::stock_entity_name(world, setup);
-    let named = match src {
-        SrcRef::Stock => return true,
-        SrcRef::Entity(name) => *name == stock,
-        SrcRef::Selection(items) => items.is_empty() || items.iter().any(|g| g.entity == stock),
-    };
-    named && crate::sketch_model::source_profiles(world, src).is_empty()
+/// Whether the reach laws read the stock under this op, as `generate` selects the mode: no drawn profile, and a stock in the setup.
+/// A stock source without a stock is refused at generation; it is salted all the same.
+fn judged_on_stock(world: &World, setup: Option<&str>, src: &SrcRef) -> bool {
+    let stock = matches!(src, SrcRef::Stock) || crate::setup_stock::uses_carried_stock(world, setup) || crate::setup::stock_entity(world, setup).is_some();
+    stock && crate::sketch_model::source_profiles(world, src).is_empty()
 }
 
-/// Write the salt into `h` where a band of the shank or the holder can enter the stock that a Trace or an Engrave follows.
-pub(in crate::operation) fn write(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams, h: &mut std::hash::DefaultHasher) {
-    if !skip_salt()
-        && matches!(params, OpParams::Trace { edge: None, .. } | OpParams::Engrave { .. })
-        && on_the_stock(world, setup, src)
-        && super::stamp_9000::under_the_top(world, tool_name, setup, src, params, |_, _| true)
-    {
-        h.write(b"mark-of-the-stock-9814");
+/// Write the salt into `h` where a band of the shank or the holder can enter the stock that stands round a Trace or an Engrave. `beside`: its feeds
+/// are read at a copy too, or beside a block of another folder ([`super::stamp_9001`]).
+pub(in crate::operation) fn write(
+    world: &World,
+    tool_name: &str,
+    setup: Option<&str>,
+    src: &SrcRef,
+    params: &OpParams,
+    beside: bool,
+    h: &mut std::hash::DefaultHasher,
+) {
+    if skip_salt() || !matches!(params, OpParams::Trace { .. } | OpParams::Engrave { .. }) || !judged_on_stock(world, setup, src) {
+        return;
+    }
+    let enters = if beside || matches!(params, OpParams::Trace { edge: Some(_), .. }) {
+        super::stamp_9000::has_band(world, tool_name, params)
+    } else {
+        super::stamp_9000::under_the_top(world, tool_name, setup, src, params, |_, _| true)
+    };
+    if enters {
+        h.write(b"mark-in-the-stock-9814-9822");
     }
 }
 

@@ -75,6 +75,11 @@ pub(in crate::operation) fn under_the_top(world: &World, tool_name: &str, setup:
     }
 }
 
+/// Whether the tool has a shank, a neck or a holder that a law can read (#9822).
+pub(in crate::operation) fn has_band(world: &World, tool_name: &str, params: &OpParams) -> bool {
+    lowest_band(world, tool_name, params, |_, _| true).is_some()
+}
+
 /// Write the salt into `h` where a band wider than the cutter [`enters`] the stock.
 pub(in crate::operation) fn write(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams, h: &mut std::hash::DefaultHasher) {
     if !skip_salt() && enters(world, tool_name, setup, src, params, |band, cutter| band > cutter) {

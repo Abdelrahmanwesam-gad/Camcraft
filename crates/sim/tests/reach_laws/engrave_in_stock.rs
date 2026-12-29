@@ -1,15 +1,16 @@
 //! #9814: a path in `Mode::Engrave` rides its centre on a line of the stock and cuts it as a slot does, so its neck, its shank and
-//! its holder answer to the laws (c), (c4) and (c5). `Mode::Mark` is the same ride on a part or on a drawn line: the mark law of
-//! the operation judges the stack there, and these laws are silent.
+//! its holder answer to the laws (c), (c4) and (c5). #9822: so does a ride on a part with raw stock over it. `Mode::Mark` is the same
+//! ride on a drawn line, or on a part in a setup with no stock: the mark law of the operation alone judges the stack there.
 //!
 //! Provenance: our own fixtures, from the shop rule that the shank stays clear of standing stock; no vendor material.
 //!
-//! Gate map (#9814): covers camcraft_sim::verify (kerf_reach, wide_reach, reach, engine, types).
+//! Gate map (#9814): covers camcraft_sim::verify (kerf_reach, wide_reach, reach, engine, types, kerf_stock_top, stock_top_shell).
 
 use camcraft_sim::cl::{Move, MoveKind};
-use camcraft_sim::verify::{Mode, Warning};
+use camcraft_sim::geometry::{Point3, Triangle, cube};
+use camcraft_sim::verify::{Mode, VerifyContext, Warning, acquit_kerf_by_stock_top, verify};
 
-use super::kerf_reach::{TOP, judge_with, mill, mv, shank_hits};
+use super::kerf_reach::{TOP, judge_with, mill, mv, over_the_tray, shank_hits, short, slab};
 
 /// Down in air beside the block, then a level feed through its middle at each of `levels`: move 1 of each four.
 fn feeds(levels: &[f64]) -> Vec<Move> {
@@ -63,4 +64,31 @@ fn a_ride_on_the_edge_of_the_block_is_no_gouge() {
         let w = judge_with(&edge, &mill(15.0, 5.0), mode, false, None);
         assert!(!w.iter().any(|w| matches!(w, Warning::Gouge { .. } | Warning::ShankHit { .. })), "{mode:?}: {w:?}");
     }
+}
+
+/// #9822: a level feed 1 mm into a floor at Z 8. The stock's highest point is Z 16, that of a tower far from the feed. The stock is a
+/// slab and a tower: two closed shells, apart or one in the other. A tower over the feed, and a shell that proves nothing, keep the hit.
+#[test]
+fn a_stock_of_more_than_one_shell_is_read_under_the_shank() {
+    let tower = |x0: f64, x1: f64, z0: f64| cube(Point3::new(x0, -10.0, z0), Point3::new(x1, 10.0, 16.0)).facets.to_vec();
+    let turned = |f: Vec<Triangle>| f.iter().map(|t| Triangle::new(t.a, t.c, t.b)).collect::<Vec<_>>();
+    let after = |more: Vec<Triangle>| {
+        let stock = [slab(8.0), more].concat();
+        let down = mv(MoveKind::Plunge, (0.0, -5.0, 10.0), (0.0, -5.0, 7.0));
+        let feed = mv(MoveKind::Feed, (0.0, -5.0, 7.0), (0.0, 5.0, 7.0));
+        over_the_tray(vec![down, feed], &short(4.5, 40.5), 0.0, |p, cx| {
+            let cx = VerifyContext { mode: Mode::Engrave, ..cx.clone() };
+            let mut w = verify(p, &cx);
+            assert_eq!(shank_hits(&w), vec![1], "read at the highest point of the stock");
+            acquit_kerf_by_stock_top(p, &cx, &[], &[&stock], 0.05, &mut w);
+            shank_hits(&w)
+        })
+    };
+    assert_eq!(after(tower(30.0, 40.0, 9.0)), NONE, "apart");
+    assert_eq!(after(tower(30.0, 40.0, 0.0)), NONE, "one in the other");
+    assert_eq!(after(tower(3.0, 13.0, 0.0)), vec![1], "over the shank");
+    assert_eq!(after(turned(tower(30.0, 40.0, 0.0))), vec![1], "wound inwards");
+    let mut open = tower(30.0, 40.0, 0.0);
+    open.pop();
+    assert_eq!(after(open), vec![1], "open");
 }

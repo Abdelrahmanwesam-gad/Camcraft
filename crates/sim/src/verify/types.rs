@@ -14,9 +14,10 @@ pub enum Mode {
     /// assume tangency do not apply. The neck, the shank and the holder
     /// answer to the reach laws (c), (c4) and (c5), as in a slot (#9814).
     Engrave,
-    /// [`Self::Engrave`] on a finished part or on a drawn line (#9814):
-    /// the mark law of the operation judges the whole stack against that
-    /// solid, so the reach laws (c), (c4) and (c5) stand down.
+    /// [`Self::Engrave`] on a drawn line, or on a part with no stock to
+    /// read (#9814, #9822): the mark law of the operation judges the whole
+    /// stack against that solid alone, so the reach laws (c), (c4) and
+    /// (c5) stand down.
     Mark,
     /// V-carve (#1443): a cone's tip rides the medial axis of the
     /// region, and each branch of the axis is ridden two times, one
