@@ -53,9 +53,9 @@ pub(super) const MAX_HEIGHT: f32 = 4000.0;
 /// a usual operation name stands whole beside its state glyph and its eye.
 pub(super) const BROWSER_WIDTH: f32 = 246.0;
 pub(super) const PROPERTIES_WIDTH: f32 = 296.0;
-/// A card's default height, for a float and for the bottom row (SolidCraft: 320). It is at
+/// A card's default height, for a float and for the bottom row (SolidCraft: 320; 240 keeps a card dropped at the middle off the snap band of #7534). It is at
 /// most what a 640 point window can hold, so a float is drawn where it is stored (#9759).
-const DEFAULT_HEIGHT: f32 = 320.0;
+const DEFAULT_HEIGHT: f32 = 240.0;
 /// The tallest a card at the bottom may be.
 const BOTTOM_MAX_HEIGHT: f32 = 480.0;
 /// The Issues card (#5503): header, tab row and three rows high; the host's
