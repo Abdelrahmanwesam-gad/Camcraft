@@ -336,3 +336,40 @@ fn the_block_of_an_empty_first_setup_proves_nothing() {
         }
     }
 }
+
+/// Setup1 cuts one side, Setup2 has the slot and its own stock in the same hold, and Setup3 is turned a quarter about X. The copies of the
+/// slot are above each other along its tool. Copy 2 is on the plate, and copy 3 is past its end.
+#[test]
+fn the_copies_on_one_plate_are_no_second_one_in_a_turned_setup() {
+    for (copy_3, hit) in [(false, false), (true, true)] {
+        let mut d = Doc::new(30.0, None);
+        d.activate("Setup1");
+        let mut slot = slot_across(-17.5, 60.0);
+        if let OpParams::Slot { width, .. } = &mut slot {
+            *width = 15.0;
+        }
+        d.add("Trim", "Mill", SrcRef::Stock, slot);
+        stock_from(&mut d, "Setup2", StockSource::Own);
+        d.activate("Setup2");
+        d.declare(StockShape::Box { dx: 100.0, dy: 40.0, dz: 30.0 });
+        d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
+        let w = &d.world;
+        let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: 20.001 };
+        d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Slot".to_owned()]).expect("folder"));
+        if !copy_3 {
+            switch_of(&mut d, "Slot", 3, false);
+        }
+        d.generate("Slot");
+        let w = &d.world;
+        d.history.execute(w, CreateSetup::new(w, Some("Setup3"), Some("Setup2")).expect("Setup3"));
+        stock_from(&mut d, "Setup3", StockSource::FromPrevious);
+        let (mut d, top) = drilled_in(d, "Setup3", -90.0, 10.0, false);
+        // The block of copy 3 is new to the first cut.
+        ["Trim", "Slot", "Drill1"].into_iter().for_each(|op| d.generate(op));
+        if hit {
+            held("copy 3", &d, "Drill1", top + 40.002);
+        } else {
+            posts("copy 2", &d, "Drill1");
+        }
+    }
+}
