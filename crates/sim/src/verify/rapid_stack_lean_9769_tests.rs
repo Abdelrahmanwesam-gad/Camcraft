@@ -2,11 +2,12 @@
 //! flute volume and acquit leaning rapids only inside swept air.
 
 use super::*;
-use crate::cl::{Move, MoveKind, Toolpath};
+use crate::cl::{ArcMove, ArcPlane, Move, MoveKind, Toolpath};
 use crate::geo2d::{Loop, Point2, Region};
 use crate::geometry::{Mesh, Point3, cube};
 use crate::tools::ToolGeom;
 use crate::verify::probe::Cutter;
+use crate::verify::rapid_stack_lean_sweep::READS;
 use crate::verify::types::{Mode, VerifyContext, Warning};
 
 fn block_30() -> (Mesh, Region) {
@@ -41,7 +42,7 @@ fn go(kind: MoveKind, from: (f64, f64, f64), to: (f64, f64, f64), axis: [f64; 3]
 fn verify_one(moves: Vec<Move>, tool: &ToolGeom, ball: bool) -> Vec<Warning> {
     let path = Toolpath::new(moves);
     let (solid, outline) = block_30();
-    let cutter = ball.then(|| Cutter { corner_r: tool.radius, ..Cutter::flat(tool) });
+    let cutter = Some(Cutter { corner_r: if ball { tool.radius } else { 0.0 }, ..Cutter::flat(tool) });
     let cx = VerifyContext {
         stock: Some(&outline),
         region: &outline,
@@ -102,4 +103,50 @@ fn a_ball_nose_leaning_cut_and_turning_cut_model_exact_flute_volume() {
     let mut hit = cuts;
     hit.push(rapid_above_kerf);
     assert_eq!(verify_one(hit, &t, true), vec![Warning::ShankHit { at: 3, part: false, point: None, short_mm: 0.0 }]);
+}
+
+/// A cut clears a rapid after it, and no rapid before it.
+#[test]
+fn a_leaning_cut_after_the_rapid_clears_nothing() {
+    let t = tool_with(20.0, 2.0, 8.0, 4.0);
+    let cuts = [-7.0, -5.0, -3.0].map(|x| go(MoveKind::Feed, (x, -20.0, 10.0), (x, 20.0, 10.0), lean_x(45.0)));
+    let rapid = go(MoveKind::Rapid, (-14.0, -5.0, 1.0), (-14.0, 5.0, 1.0), lean_x(45.0));
+    let mut seq = vec![rapid];
+    seq.extend(cuts);
+    assert_eq!(verify_one(seq, &t, false), vec![Warning::ShankHit { at: 0, part: false, point: None, short_mm: 0.0 }]);
+}
+
+/// The pre-read of PR #9812: a leaning arc before a leaning rapid. Three arcs of a large
+/// circle cut the swath that three lines cut above. A rapid in it is still clear, so the
+/// law refuses no good program for the tolerance that an arc gives away. One 3 mm
+/// higher up the tool is in metal.
+#[test]
+fn a_leaning_rapid_in_air_that_leaning_arcs_cut_is_clear() {
+    let t = tool_with(20.0, 2.0, 8.0, 4.0);
+    // Radius 200 about X 193, 195, 197: 0.13 mm from its line at Y 7.
+    let arcs = [-7.0, -5.0, -3.0].map(|x: f64| {
+        let dx = 200.0 - (200.0f64 * 200.0 - 100.0).sqrt();
+        let arc = ArcMove { center: Point2::new(x + 200.0, 0.0), ccw: false, plane: ArcPlane::Xy };
+        Move { arc: Some(arc), ..go(MoveKind::Feed, (x + dx, -10.0, 10.0), (x + dx, 10.0, 10.0), lean_x(45.0)) }
+    });
+    let with = |z: f64| {
+        let mut seq = arcs.to_vec();
+        seq.push(go(MoveKind::Rapid, (-14.0, -2.0, z), (-14.0, 2.0, z), lean_x(45.0)));
+        verify_one(seq, &t, false)
+    };
+    assert_eq!(with(1.0), vec![], "in the swath");
+    assert_eq!(with(4.0), vec![Warning::ShankHit { at: 3, part: false, point: None, short_mm: 0.0 }], "over it");
+}
+
+/// The pre-read of PR #9812: a corner of the lattice is read one time and not for each
+/// of the four cells round it, with the same verdict.
+#[test]
+fn a_clear_rapid_reads_each_corner_of_its_lattice_one_time() {
+    let t = tool_with(20.0, 2.0, 8.0, 4.0);
+    let mut seq = [-7.0, -5.0, -3.0].map(|x| go(MoveKind::Feed, (x, -20.0, 10.0), (x, 20.0, 10.0), lean_x(45.0))).to_vec();
+    seq.push(go(MoveKind::Rapid, (-14.0, -5.0, 1.0), (-14.0, 5.0, 1.0), lean_x(45.0)));
+    READS.with(|r| r.set(0));
+    assert_eq!(verify_one(seq, &t, false), vec![]);
+    let reads = READS.with(std::cell::Cell::get);
+    assert!(reads > 0 && reads <= 20_000, "{reads} readings");
 }

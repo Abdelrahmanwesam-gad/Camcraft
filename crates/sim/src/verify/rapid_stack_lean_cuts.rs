@@ -7,20 +7,31 @@
 //! flutes actually swept (cylinder plus ball tip when applicable), never
 //! over-clearing standing metal above the tool.
 //!
+//! **Never more than the real cut.** What a cut clears here hides metal, so each
+//! doubt makes it smaller. A piece of an arc or of a turn is one straight sweep
+//! at one pose, less the farthest that the real tool can stand off it: the
+//! sagitta of the chord, and the proven swing of the pose. Where the way between
+//! the two ends is not known (a turn that a machine can make either way round,
+//! an arc at the limit of its chords) the cut clears the tool at its two ends
+//! alone. A cutter that is not known clears nothing.
+//!
 //! Provenance: our own swept-cylinder / swept-sphere coverage math for `Rest`
 //! separation; no vendor material consulted.
 
 use super::midpose::{self, Pose};
 use super::probe::Cutter;
-use super::rapid_stack_lean_sweep::{swept_ball_span, swept_cyl_span};
+use super::rapid_stack_lean_sweep::{Reading, swept_ball_span, swept_cyl_span};
+use super::rapid_stack_lean_turn::{two_ways, unit};
 use super::types::{Mode, VerifyContext};
 use super::upright::is_upright;
 
-use crate::cl::{MoveKind, Toolpath, normalize_axis};
+use crate::cl::{MAX_ARC_CHORDS, Move, MoveKind, Toolpath, normalize_axis};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
 const MAX_GRID_CELLS: usize = 250_000;
+/// The least height that the cuts must clear at a band, mm.
+const GRAZE: f64 = 1e-9;
 
 fn pose_is_upright(p: Pose) -> bool {
     p.is_none_or(|v| normalize_axis(v).is_some_and(|a| is_upright(&a)))
@@ -59,17 +70,22 @@ struct CutShape {
 }
 
 impl CutShape {
+    /// `None` for a tool whose cutting shape is not known. The square cylinder that
+    /// [`Cutter::judged`] puts in the place of a cutter it can not read is larger
+    /// than the real one: safe where steel must not hit, wrong where it clears. A
+    /// drawn outline is an outer bound too.
     fn from_context(cx: &VerifyContext<'_>) -> Option<Self> {
         if cx.mode == Mode::Undercut {
             return None;
         }
-        let c = Cutter::judged(cx.tool, cx.cutter);
-        if c.undercut.is_some() || !c.radius.is_finite() || c.radius <= 0.0 || !c.flute_len.is_finite() || c.flute_len <= 0.0 {
+        let real = cx.cutter?;
+        let c = Cutter::judged(cx.tool, Some(real));
+        let cutting = |c: Cutter| Cutter { body: None, neck: None, ..c };
+        if cutting(c) != cutting(real) || c.outline.is_some() || c.undercut.is_some() || !c.radius.is_finite() || c.radius <= 0.0 || !c.flute_len.is_finite() || c.flute_len <= 0.0 {
             return None;
         }
         let r = c.radius;
-        let is_ball = c.outline.is_none()
-            && c.pilot.is_none()
+        let is_ball = c.pilot.is_none()
             && c.tip_angle == 0.0
             && (c.corner_r - r).abs() <= 1e-6
             && c.flute_len >= 2.0 * r;
@@ -98,6 +114,8 @@ struct Piece {
     max_x: f64,
     min_y: f64,
     max_y: f64,
+    min_z: f64,
+    max_z: f64,
 }
 
 impl Piece {
@@ -113,39 +131,81 @@ impl Piece {
         }
         let (r, s0, s1) = if cyl_ok { (r, s0, s1) } else { (0.0, 0.0, 0.0) };
         let (mut min_x, mut max_x, mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
-        let mut expand = |cx: f64, cy: f64, rad: f64| {
+        let (mut min_z, mut max_z) = (f64::INFINITY, f64::NEG_INFINITY);
+        let mut expand = |p: Point3, s: f64, rad: f64| {
+            let (cx, cy, cz) = (p.x + s * a[0], p.y + s * a[1], p.z + s * a[2]);
             min_x = min_x.min(cx - rad);
             max_x = max_x.max(cx + rad);
             min_y = min_y.min(cy - rad);
             max_y = max_y.max(cy + rad);
+            min_z = min_z.min(cz - rad);
+            max_z = max_z.max(cz + rad);
         };
         for p in [p0, p1] {
             if cyl_ok {
-                expand(p.x + s0 * a[0], p.y + s0 * a[1], r);
-                expand(p.x + s1 * a[0], p.y + s1 * a[1], r);
+                expand(p, s0, r);
+                expand(p, s1, r);
             }
             if let Some((off, br)) = ball {
-                expand(p.x + off * a[0], p.y + off * a[1], br);
+                expand(p, off, br);
             }
         }
-        (min_x.is_finite() && max_x.is_finite() && min_y.is_finite() && max_y.is_finite())
-            .then_some(Self { at, p0, p1, a, r, s0, s1, ball, min_x, max_x, min_y, max_y })
+        [min_x, max_x, min_y, max_y, min_z, max_z]
+            .iter()
+            .all(|v| v.is_finite())
+            .then_some(Self { at, p0, p1, a, r, s0, s1, ball, min_x, max_x, min_y, max_y, min_z, max_z })
     }
 
-    fn z_span(&self, q: Point2, out: &mut Vec<(f64, f64)>) {
-        if q.x < self.min_x || q.x > self.max_x || q.y < self.min_y || q.y > self.max_y {
-            return;
+    /// Whether the box round this piece holds a part of the vertical line `q` in one
+    /// of the heights `open`.
+    fn near(&self, q: Point2, open: &[(f64, f64)]) -> bool {
+        q.x >= self.min_x && q.x <= self.max_x && q.y >= self.min_y && q.y <= self.max_y && open.iter().any(|&(lo, hi)| self.min_z < hi && self.max_z > lo)
+    }
+
+    /// The heights on the vertical line `q` that this piece clears: its flutes, its ball.
+    fn spans(&self, q: Point2, how: Reading) -> [Option<(f64, f64)>; 2] {
+        let flutes = (self.r > 0.0 && self.s1 > self.s0).then(|| swept_cyl_span(self.p0, self.p1, self.a, self.s0, self.s1, self.r, q, how)).flatten();
+        [flutes, self.ball.and_then(|(off, br)| swept_ball_span(self.p0, self.p1, self.a, off, br, q, how))]
+    }
+}
+
+/// The pieces that the leaning cut `m`, move `at`, clears.
+fn pieces_of(at: usize, m: &Move, (p0, p1): (Pose, Pose), shape: CutShape, gouge_tol: f64, out: &mut Vec<Piece>) {
+    let (Some(a0), Some(a1)) = (unit(p0), unit(p1)) else { return };
+    let held = midpose::change(p0, p1).is_none();
+    if m.arc.is_none() && held {
+        out.extend(Piece::new(at, m.from, m.to, a0, shape, 0.0, 0.0));
+        return;
+    }
+    // The tool stands at the two ends, whatever the way between them.
+    out.extend(Piece::new(at, m.from, m.from, a0, shape, 0.0, 0.0));
+    out.extend(Piece::new(at, m.to, m.to, a1, shape, 0.0, 0.0));
+    // The tolerance that `midpose` cuts the chords by.
+    let tol = if gouge_tol.is_finite() && gouge_tol > 0.0 { gouge_tol } else { 0.01 };
+    if two_ways(a0, a1) || (m.arc.is_some() && m.segments3(tol).len() >= MAX_ARC_CHORDS) {
+        return;
+    }
+    // How far a place of a chord is from the arc. At a held pose the nearest place of
+    // the arc counts: the sagitta. In a turn the place of the same pose counts, and that
+    // one also slips along the arc: less than 1.24 sagittas on a chord of up to a half
+    // circle, and no more than the diameter, 2 `tol`, on a longer one.
+    let off = match (m.arc, held) {
+        (None, _) => 0.0,
+        (Some(_), true) => tol,
+        (Some(_), false) => 2.0 * tol,
+    };
+    let ivs = midpose::even_intervals(m, a0, a1, shape.s1, tol);
+    let last = ivs.len().saturating_sub(1);
+    for (k, iv) in ivs.iter().enumerate() {
+        if !held && k < last {
+            out.extend(Piece::new(at, iv.p1, iv.p1, iv.a1, shape, off, off));
         }
-        if self.r > 0.0 && self.s1 > self.s0
-            && let Some(span) = swept_cyl_span(self.p0, self.p1, self.a, self.s0, self.s1, self.r, q)
-        {
-            out.push(span);
-        }
-        if let Some((off, br)) = self.ball
-            && let Some(span) = swept_ball_span(self.p0, self.p1, self.a, off, br, q)
-        {
-            out.push(span);
-        }
+        // `swing` bounds each pose of the interval, not its ends alone. A place `s` up
+        // the axis goes sideways by `s` swing or less, and along the axis by a radius
+        // times swing and a term of the second order. No number gives no piece.
+        let shrink_r = off + shape.s1 * iv.swing;
+        let shrink_s = off + (shape.r + shape.s0 * iv.swing) * iv.swing;
+        out.extend(Piece::new(at, iv.p0, iv.p1, iv.am, shape, shrink_r, shrink_s));
     }
 }
 
@@ -175,30 +235,8 @@ impl LeaningCuts {
         };
         let mut pieces = Vec::new();
         for (at, (m, &(p0, p1))) in path.moves.iter().zip(poses).enumerate() {
-            if m.kind == MoveKind::Rapid || (pose_is_upright(p0) && pose_is_upright(p1)) || !(m.from.is_finite() && m.to.is_finite()) {
-                continue;
-            }
-            let axis = |p: Pose| p.map_or(Some([0.0, 0.0, 1.0]), normalize_axis);
-            let (Some(a0), Some(a1)) = (axis(p0), axis(p1)) else {
-                continue;
-            };
-            if m.arc.is_none() && midpose::change(p0, p1).is_none() {
-                if let Some(piece) = Piece::new(at, m.from, m.to, a0, shape, 0.0, 0.0) {
-                    pieces.push(piece);
-                }
-                continue;
-            }
-            for iv in midpose::even_intervals(m, a0, a1, shape.s1, cx.gouge_tol) {
-                for (pt, ax) in [(iv.p0, iv.a0), (iv.p1, iv.a1)] {
-                    if let Some(p) = Piece::new(at, pt, pt, ax, shape, 0.0, 0.0) {
-                        pieces.push(p);
-                    }
-                }
-                let sag = dist3([iv.pm.x, iv.pm.y, iv.pm.z], [0.5 * (iv.p0.x + iv.p1.x), 0.5 * (iv.p0.y + iv.p1.y), 0.5 * (iv.p0.z + iv.p1.z)]);
-                let da = dist3(iv.a0, iv.am).max(dist3(iv.a1, iv.am));
-                if let Some(p) = Piece::new(at, iv.p0, iv.p1, iv.am, shape, sag + shape.s1 * da, sag + shape.r * da) {
-                    pieces.push(p);
-                }
+            if m.kind != MoveKind::Rapid && !(pose_is_upright(p0) && pose_is_upright(p1)) && m.is_finite() {
+                pieces_of(at, m, (p0, p1), shape, cx.gouge_tol, &mut pieces);
             }
         }
         if pieces.is_empty() {
@@ -245,65 +283,69 @@ impl LeaningCuts {
         z_tol: f64,
         standing_top: f64,
     ) -> bool {
-        let mut intervals = Vec::new();
-        self.collect_spans(q, at, &mut intervals);
-        let mut matched = false;
-        for (lo, hi) in spans {
-            matched = true;
-            let b_lo = lo - excess + z_tol;
-            if standing_top > b_lo && !intervals_cover(&mut intervals, b_lo, (hi + excess).min(standing_top)) {
+        let mut spans = spans.peekable();
+        let fallback = spans.peek().is_none().then_some(fallback);
+        let mut open = Vec::new();
+        for (lo, hi) in spans.chain(fallback) {
+            let (lo, hi) = (lo - excess + z_tol, (hi + excess).min(standing_top));
+            if !(lo.is_finite() && hi.is_finite()) {
                 return false;
             }
-        }
-        if matched {
-            return true;
-        }
-        intervals_cover(&mut intervals, fallback.0 - excess + z_tol, (fallback.1 + excess).min(standing_top))
-    }
-
-    fn collect_spans(&self, q: Point2, at: usize, out: &mut Vec<(f64, f64)>) {
-        if self.pieces.is_empty() || !(q.x.is_finite() && q.y.is_finite()) {
-            return;
-        }
-        let (fx, fy) = ((q.x - self.x0) / self.cell, (q.y - self.y0) / self.cell);
-        if fx < 0.0 || fy < 0.0 || fx >= self.nx as f64 || fy >= self.ny as f64 {
-            return;
-        }
-        let cell_idx = (fy as usize) * self.nx + (fx as usize);
-        for &idx in &self.cells[cell_idx] {
-            let piece = &self.pieces[idx];
-            if piece.at < at {
-                piece.z_span(q, out);
+            if lo < standing_top {
+                // A graze has no height: the cuts must go past it.
+                open.push((lo, hi.max(lo + GRAZE)));
             }
         }
-    }
-}
-
-fn dist3(a: [f64; 3], b: [f64; 3]) -> f64 {
-    let (dx, dy, dz) = (a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-    (dx * dx + dy * dy + dz * dz).sqrt()
-}
-
-fn intervals_cover(intervals: &mut [(f64, f64)], lo: f64, hi: f64) -> bool {
-    if intervals.is_empty() || !lo.is_finite() || !hi.is_finite() {
-        return false;
-    }
-    if hi <= lo {
-        return intervals.iter().any(|&(c_lo, c_hi)| c_lo <= lo && c_hi > lo);
-    }
-    intervals.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut reach = lo;
-    for &(c_lo, c_hi) in intervals.iter() {
-        if !(c_lo.is_finite() && c_hi.is_finite()) || c_hi <= reach {
-            continue;
-        }
-        if c_lo > reach {
-            return false;
-        }
-        reach = reach.max(c_hi);
-        if reach >= hi {
+        let mut open = merged(open);
+        if open.is_empty() {
             return true;
         }
+        // The newest cuts first: a rapid mostly goes where its tool just cut. The inner
+        // spans are cheap and never too large, so a point in open air ends in that round.
+        for how in [Reading::Inner, Reading::Exact] {
+            for piece in self.at(q).iter().rev().filter_map(|&i| self.pieces.get(i)) {
+                if piece.at >= at || !piece.near(q, &open) {
+                    continue;
+                }
+                for span in piece.spans(q, how).into_iter().flatten() {
+                    open = less(&open, span);
+                }
+                if open.is_empty() {
+                    return true;
+                }
+            }
+        }
+        false
     }
-    reach >= hi
+
+    /// The pieces in the grid cell of `q`.
+    fn at(&self, q: Point2) -> &[usize] {
+        let (fx, fy) = ((q.x - self.x0) / self.cell, (q.y - self.y0) / self.cell);
+        if !(fx >= 0.0 && fy >= 0.0 && fx < self.nx as f64 && fy < self.ny as f64) {
+            return &[];
+        }
+        self.cells.get((fy as usize) * self.nx + (fx as usize)).map_or(&[], Vec::as_slice)
+    }
 }
+
+/// `spans` in order, those that touch as one.
+fn merged(mut spans: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (lo, hi) in spans {
+        match out.last_mut() {
+            Some(l) if lo <= l.1 => l.1 = l.1.max(hi),
+            _ => out.push((lo, hi)),
+        }
+    }
+    out
+}
+
+/// What is left of the heights `open` without `(lo, hi)`.
+fn less(open: &[(f64, f64)], (lo, hi): (f64, f64)) -> Vec<(f64, f64)> {
+    open.iter().flat_map(|&(a, b)| [(a, b.min(lo)), (a.max(hi), b)]).filter(|(a, b)| a < b).collect()
+}
+
+#[cfg(test)]
+#[path = "rapid_stack_lean_cuts_tests.rs"]
+mod tests;

@@ -31,14 +31,17 @@
 //! for the pose count) proves nothing: the rapid is named.
 //!
 //! Limits. A sliver of stock that is thinner than half a cell can pass between
-//! the points of the lattice. A cut of this path is a vertical disc of the
-//! cutter's radius about its tip, also where the feed leaned, as law (c) reads
-//! it. The flutes are not read: they are the cutter, law (d)'s. Raw stock under
+//! the points of the lattice. An upright cut of this path is a vertical disc of
+//! the cutter's radius about its tip, as law (c) reads it. A cut that leaned
+//! clears the place of its flutes alone ([`super::rapid_stack_lean_cuts`],
+//! #9769), and never more than that. The flutes are not read: they are the cutter, law (d)'s. Raw stock under
 //! an overhang of the part is read as air also where nothing cut it: a column
 //! can not tell the two apart. Law (d) has the same limit.
 
 use super::midpose::{self, Pose};
 use super::probe::Cutter;
+use super::rapid_stack_lean_cuts::{upright_only_path, LeaningCuts};
+use super::rapid_stack_lean_turn::{half_turn_about_x, half_turn_in_b, unit};
 use super::rapid_stack::StandingStock;
 use super::rest::Rest;
 use super::sliced_stock::SlicedStock;
@@ -47,7 +50,7 @@ use super::tilt_band;
 use super::types::{Mode, VerifyContext, Warning};
 use super::upright::is_upright;
 
-use crate::cl::{axis_to_angles, normalize_axis, Move, MoveKind, Toolpath};
+use crate::cl::{normalize_axis, Move, MoveKind, Toolpath};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
@@ -63,12 +66,6 @@ const STEP: f64 = 0.5;
 const PLANE: f64 = 0.5;
 /// Off-axis travel that a withdrawal along the axis may carry, mm: rounding.
 const LIFT_TOL: f64 = 1e-6;
-/// The least turn in B, or about X, that a machine can make either way round, degrees: 180
-/// less the step of an angle in a program. The posts write three decimals, so each of the
-/// two letters is up to 0.0005 off. The walls of an STL (32-bit numbers) are some 1e-6
-/// degrees off the vertical, and the program then has the same half turn.
-const HALF_TURN: f64 = 180.0 - 1e-3;
-
 /// A band `(bottom over the tip, radius, length)`.
 type Band = (f64, f64, f64);
 /// The tip and the unit axis at one place of the rapid.
@@ -119,34 +116,6 @@ fn far_ends(bands: &[Band], run: f64) -> Vec<Band> {
         (to > end).then_some((end, r, to - end))
     };
     bands.iter().filter_map(far).collect()
-}
-
-/// The unit axis of a pose, `None` for one that is no direction.
-fn unit(a: Pose) -> Option<[f64; 3]> {
-    a.map_or(Some([0.0, 0.0, 1.0]), normalize_axis)
-}
-
-/// Whether the turn from `a` to `b` is a half turn in B or more.
-fn half_turn_in_b(a: [f64; 3], b: [f64; 3]) -> bool {
-    (axis_to_angles(b)[1] - axis_to_angles(a)[1]).abs() >= HALF_TURN
-}
-
-/// The angles about X of a turn between two poses in the YZ plane that is a half turn
-/// or more: B does not show it.
-fn half_turn_about_x(a: [f64; 3], b: [f64; 3]) -> Option<(f64, f64)> {
-    midpose::turn_about_x(a, b).filter(|(from, to)| (to - from).abs() >= HALF_TURN)
-}
-
-/// Whether move `at` is a rapid that turns the tool axis by a half turn or more, so that a
-/// machine can go either way round and this law reads the two ways (#9729). The words of a
-/// finding on it name the turn and the way out.
-#[must_use]
-pub fn turns_two_ways(path: &Toolpath, at: usize) -> bool {
-    let Some(m) = path.moves.get(at).filter(|m| m.kind == MoveKind::Rapid) else { return false };
-    // The modal pose, as `midpose::poses` reads it: the first move starts on its own.
-    let held = path.moves.iter().take(at).rev().find_map(|m| m.axis).or(if at == 0 { m.axis } else { None });
-    let (Some(a), Some(b)) = (unit(held), unit(m.axis.or(held))) else { return false };
-    half_turn_in_b(a, b) || half_turn_about_x(a, b).is_some()
 }
 
 /// The tip and the axis along `m`, both ends included, and the most travel of
@@ -311,13 +280,9 @@ pub fn leaning_stack_hits(
         return;
     }
     let (bands, poses) = (bands(cx), midpose::poses(path));
-    let upright_path = super::rapid_stack_lean_cuts::upright_only_path(path, &poses, cx.mode);
+    let upright_path = upright_only_path(path, &poses, cx.mode);
     let rest = Rest::new(upright_path.as_ref().unwrap_or(path), cx, cx.gouge_tol, bodies);
-    let lean_cuts = if upright_path.is_some() {
-        super::rapid_stack_lean_cuts::LeaningCuts::new(path, &poses, cx)
-    } else {
-        super::rapid_stack_lean_cuts::LeaningCuts::empty()
-    };
+    let lean_cuts = if upright_path.is_some() { LeaningCuts::new(path, &poses, cx) } else { LeaningCuts::empty() };
     // An open shell bounds nothing: the raw stock then stands to its cap.
     let stock = &StandingStock { solid: stock.solid.filter(|s| stock.prior.is_none() && closed_shell(s)), ..*stock };
     for i in open {
@@ -334,13 +299,7 @@ pub fn leaning_stack_hits(
 }
 
 /// Whether one of the `placed` bands meets stock that stands before move `at`.
-fn meets(
-    rest: &Rest,
-    lean_cuts: &super::rapid_stack_lean_cuts::LeaningCuts,
-    stock: &StandingStock<'_>,
-    at: usize,
-    placed: &[Placed],
-) -> bool {
+fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<'_>, at: usize, placed: &[Placed]) -> bool {
     let cx = rest.cx();
     let l = match Lattice::under(placed, stock) {
         Err(()) => return true,
@@ -404,19 +363,18 @@ fn meets(
         let cell = (ix as usize, iy as usize);
         struck(Point2::new(low.x, low.y), span, top_of(cell.0, cell.1))
     });
-    rim || (0..l.ny).any(|iy| {
-        (0..l.nx).any(|ix| {
-            let top = top_of(ix, iy);
-            if top == f64::NEG_INFINITY {
-                return false; // no stock in this cell
-            }
-            let of = |p: &Points, px: usize, py: usize| {
-                let span = p.span.get(py * p.nx + px).copied().unwrap_or((f64::NAN, f64::NAN));
-                struck(p.at(px, py), span, top)
-            };
-            of(&centres, ix, iy) || [(0, 0), (1, 0), (0, 1), (1, 1)].iter().any(|&(dx, dy)| of(&corners, ix + dx, iy + dy))
-        })
-    })
+    // Each centre under its own cell, and each corner one time under the highest of the
+    // cells round it: a higher top is never less stock. No number is stock to the cap.
+    let cell = |ix: usize, iy: usize| if ix < l.nx && iy < l.ny { top_of(ix, iy) } else { f64::NEG_INFINITY };
+    let round = |ix: usize, iy: usize| {
+        let of = |dx: usize, dy: usize| ix.checked_sub(dx).zip(iy.checked_sub(dy)).map_or(f64::NEG_INFINITY, |(x, y)| cell(x, y));
+        [of(0, 0), of(1, 0), of(0, 1), of(1, 1)].into_iter().map(|z| if z.is_nan() { f64::INFINITY } else { z }).fold(f64::NEG_INFINITY, f64::max)
+    };
+    let point = |p: &Points, ix: usize, iy: usize, top: f64| {
+        // Without stock in its cells a point is air.
+        top != f64::NEG_INFINITY && struck(p.at(ix, iy), p.span.get(iy * p.nx + ix).copied().unwrap_or((f64::NAN, f64::NAN)), top)
+    };
+    rim || (0..=l.ny).any(|iy| (0..=l.nx).any(|ix| point(&centres, ix, iy, cell(ix, iy)) || point(&corners, ix, iy, round(ix, iy))))
 }
 
 #[cfg(test)]
