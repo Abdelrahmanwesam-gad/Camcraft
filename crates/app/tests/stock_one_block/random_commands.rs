@@ -9,7 +9,8 @@
 //!   states for the material of the block, or the one that the user typed. `main` reads the word
 //!   of the setup's own stock, else the document's, and moves a feed at a pick only.
 //!
-//! - no speed is above the one of `main`, but where the last pick for the piece says so.
+//! - no speed and no feed is above the one of `main`, but where the last pick for the piece says
+//!   another material; the feed is at most the one that the tool states for that.
 //!
 //! Undo and redo come between the commands. At the end undo gives the first document back and redo the last one.
 //! Provenance: our own tests.
@@ -329,11 +330,14 @@ fn sequence(seed: u64, seen: &mut Seen) {
                 assert!(typed[&key].number[at].is_none_or(|top| now <= top.max(pair(m)[at]) + TINY), "over the typed one: {}", tell());
                 let bound = (pair(m)[at] / on_main).max(typed[&key].turn[at]).max(if at == 0 { row.feed / (row.rpm * edges(&t)) } else { 0.0 });
                 let theirs = pair(m)[at];
-                assert!(now <= theirs + TINY, "above the F{theirs} of `main`: {}", tell());
-                assert!(now / rpm <= bound + TINY || now <= theirs + TINY && rpm <= on_main + TINY, "over {bound}: {}", tell());
+                // Above `main` only where the last pick gives another material, and then at most the
+                // feed that the tool states for that one.
+                let picked = at == 0 && d.reads(setup[5..].parse().expect("a number")) != main.reads(&setup) && now <= row.feed + TINY;
+                assert!(now <= theirs + TINY || picked, "above the F{theirs} of `main`: {}", tell());
+                assert!(now / rpm <= bound + TINY || now <= theirs + TINY && rpm <= on_main + TINY || picked, "over {bound}: {}", tell());
                 if let Some(was) = before.get(&key).filter(|_| states.as_ref() != Some(&key) && !named.contains(&key)) {
                     let was = pair(&was.params)[at];
-                    assert!(now <= was + TINY && (edited || now / rpm <= was / ran[&key] + TINY || now <= theirs + TINY), "from F{was} at {} edges a minute: {}", ran[&key], tell());
+                    assert!(now <= was + TINY && (edited || now / rpm <= was / ran[&key] + TINY || now <= theirs + TINY || picked), "from F{was} at {} edges a minute: {}", ran[&key], tell());
                     seen.lowered += usize::from(now < was);
                 }
             }
