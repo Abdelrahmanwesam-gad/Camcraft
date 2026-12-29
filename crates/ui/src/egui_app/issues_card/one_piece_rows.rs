@@ -42,12 +42,6 @@ pub(crate) fn pieces(state: &State) -> Arc<Vec<Piece>> {
     found
 }
 
-/// Whether a click on the own stock that is in force says something: nobody picked it, and a piece with a
-/// hold or a warning is about this setup.
-pub(crate) fn can_pick(state: &State, setup: &str) -> bool {
-    pieces(state).iter().any(|piece| piece.can_pick(setup))
-}
-
 /// The lines of the stock page of `setup`: the other material, and how to say that it is another piece.
 pub(crate) fn page_note(state: &State, setup: &str) -> Option<String> {
     let ask = pieces(state).iter().find_map(|piece| piece.pick_line(setup));

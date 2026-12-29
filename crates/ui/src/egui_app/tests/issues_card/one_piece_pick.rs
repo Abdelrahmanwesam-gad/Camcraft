@@ -105,23 +105,45 @@ fn the_stock_page_says_that_nobody_picked() {
     assert!(row(&h.state().state).is_none() && line(&h, "for the same piece").is_none());
 }
 
-/// Without a hold and a warning a click on the marked line does nothing, as before: no step, nothing stale.
+/// With one material too the click is a pick, as over MCP: the checks of the probe and of the clamps need it.
+/// The page says which of the two is the case, and a second click does nothing: no step, nothing stale.
 #[test]
-fn a_click_on_the_own_stock_says_nothing_where_the_two_agree() {
+fn the_page_says_if_another_part_lies_there() {
+    const STAYS: &str = "The part of 'Setup1' stays where it is.";
+    const OTHER: &str = "Another part than in 'Setup1'.";
     let mut st = in_one_hold(&[STEEL, STEEL]);
     let cube = camcraft_app::geometry::cube(camcraft_app::geometry::Point3::new(-20.0, -20.0, 0.0), camcraft_app::geometry::Point3::new(20.0, 20.0, 35.0));
     st.history.execute(&st.world, camcraft_app::commands::ImportModel::from_mesh("part", cube));
-    let made = camcraft_app::commands::GenerateOperation::new(&st.world, "Op2").expect("a path");
-    st.history.execute(&st.world, made);
     active(&mut st, "Setup2");
     let mut h = window(st);
-    let (text, steps) = (camcraft_app::project::save_text(&h.state().state.world).expect("save"), h.state().state.history.done_len());
-    h.get_by_role_and_label(Role::RadioButton, "Its own stock").click();
+    let lines = |h: &H| (h.query_by_label(STAYS).is_some(), h.query_by_label(OTHER).is_some());
+    let own = |h: &mut H| {
+        h.get_by_role_and_label(Role::RadioButton, "Its own stock").click();
+        h.run_steps(3);
+    };
+    assert_eq!(lines(&h), (true, false));
+    let steps = h.state().state.history.done_len();
+    own(&mut h);
+    let st = &mut h.state_mut().state;
+    assert_eq!((setup_stock::stored(&st.world, "Setup2"), st.history.done_len()), (Some(StockSource::Own), steps + 1));
+    let made = camcraft_app::commands::GenerateOperation::new(&st.world, "Op2").expect("a path");
+    st.history.execute(&st.world, made);
+    st.doc_version += 1;
     h.run_steps(3);
+    assert_eq!(lines(&h), (false, true));
+    let (text, steps) = (camcraft_app::project::save_text(&h.state().state.world).expect("save"), h.state().state.history.done_len());
+    own(&mut h);
     let st = &h.state().state;
     assert_eq!((camcraft_app::project::save_text(&st.world).expect("save"), st.history.done_len()), (text, steps));
     let op = camcraft_app::model::find_by_name(&st.world, "Op2").expect("Op2");
     assert_eq!(camcraft_app::operation::status_of(&st.world, &op), camcraft_app::operation::OpStatus::Ok);
+    // The part is taken over, or this is the first setup: no line.
+    h.get_by_role_and_label(Role::RadioButton, "What Setup1 leaves behind").click();
+    h.run_steps(3);
+    assert_eq!(lines(&h), (false, false));
+    active(&mut h.state_mut().state, "Setup1");
+    h.run_steps(3);
+    assert_eq!(lines(&h), (false, false));
 }
 
 /// A warning asks the same on the page, and the page has no mark: the post does not wait.
