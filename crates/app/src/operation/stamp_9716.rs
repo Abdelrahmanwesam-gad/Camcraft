@@ -1,7 +1,8 @@
 //! The scoped salt of #9716. Law (c4) read a column that the edge of the cutter had passed as cleared whole. A path of short moves
 //! could thus take a neck through stock over the flutes with no finding. A cache made before can hold such a path with a clean
 //! verdict, so it reads Stale once and cannot post. Only an op whose shank or holder is no wider than the cutter ([`in_the_kerf`])
-//! and can go under the top of its stock is salted. The kinds, the heights and the unknown cases are those of [`super::stamp_9000`].
+//! and can go under the top of its stock is salted. A neck that is drawn on the tool counts as the law reads it, also under a wide
+//! stated shank. The kinds, the heights and the unknown cases are those of [`super::stamp_9000`].
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #9000 pattern); no vendor material.
 
 use std::hash::Hasher;
@@ -86,3 +87,7 @@ mod tests {
         assert!(src.contains("stamp_9716::write(world, tool_name, setup, src, params, &mut h)"));
     }
 }
+
+#[cfg(test)]
+#[path = "stamp_9716_neck_tests.rs"]
+mod neck_tests;

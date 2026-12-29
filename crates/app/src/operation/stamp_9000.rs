@@ -19,17 +19,22 @@ use crate::model;
 use crate::verify::{Cutter, Mode};
 
 /// The height over the tip where the lowest band of `tool_name` starts whose
-/// radius `which` takes against that of the cutter. `None`: no such band, or
-/// no such tool.
-fn lowest_band(world: &World, tool_name: &str, which: fn(f64, f64) -> bool) -> Option<f64> {
+/// radius `which` takes against that of the cutter. The bands are those that
+/// the laws read: the stated ones, and the drawn neck of the tool (#852) that
+/// stands in for its shank. The cutter is the stated one, and the one that the
+/// op plans with (a Face takes its widest sweep, #8826). In doubt a band
+/// counts. `None`: no such band, or no such tool.
+fn lowest_band(world: &World, tool_name: &str, params: &OpParams, which: fn(f64, f64) -> bool) -> Option<f64> {
     let entity = model::find_by_name(world, tool_name)?;
     let tool = model::tool_of(world, &entity)?;
     if crate::tool_body::body_of(world, &entity).is_some() {
         return Some(tool.flute_len);
     }
     let cutter = Cutter::of(&tool);
-    let bands = cutter.shank_bands().into_iter().chain(cutter.holder_bands());
-    bands.filter(|b| b.2 > 0.0 && b.1 > 0.0 && which(b.1, cutter.radius)).map(|b| b.0).reduce(f64::min)
+    let neck = crate::tool_cutter::neck_of(world, &entity, &tool);
+    let planned = super::planned_tool(tool, params).geom().radius;
+    let bands = cutter.shank_bands().into_iter().chain(cutter.holder_bands()).chain(neck.iter().map(|b| (b.above, b.r, b.len)));
+    bands.filter(|b| b.2 > 0.0 && b.1 > 0.0 && (which(b.1, cutter.radius) || which(b.1, planned))).map(|b| b.0).reduce(f64::min)
 }
 
 /// How far under the stated bottom the tip goes: the run past a through
@@ -55,7 +60,7 @@ pub(in crate::operation) fn enters(world: &World, tool_name: &str, setup: Option
     if !judged || matches!(params, OpParams::Drill { .. }) {
         return false;
     }
-    let Some(above) = lowest_band(world, tool_name, which) else { return false };
+    let Some(above) = lowest_band(world, tool_name, params, which) else { return false };
     // A tilted op's heights are in a different frame, and a multi-axis op
     // leans: the rim of its band dips under the height it has upright.
     if params.tilt().is_some() || params.kind().info().section == super::Section::MultiAxis {

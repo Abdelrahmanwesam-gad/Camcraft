@@ -14,6 +14,10 @@
 
 **What is out of date:** An operation whose shank or holder is no wider than the cutter, or wider by no more than the tolerance (law (c5) asks the same question of such a band), and can go under the top of its stock is made again one time (`stamp_9716.rs`, the conditions of #9000). No other stamp moves.
 
+- The stamp reads the cutter that the laws read, not only the stated numbers. A neck that is drawn on a tool (#852) counts, also under a stated shank that is wider than the cutter. The second pre-check of the PR found this: a path saved by `main` with a 10 mm shank and a 4 mm drawn neck stayed current and posted.
+- The same fault was in a Face. It plans with the widest sweep of its mill (#8826), so a shank between the typed diameter and that sweep is in the kerf. It counts now.
+- The two readings only add bands to the stated ones, so an operation that had the salt keeps it. The salt of #9000 uses the same function. A band that is wider than the sweep is wider than the typed diameter too, and a drawn neck is not wider than its shank, so no stamp of #9000 moves. (The neck of a T-slot can be wider than its shank, up to its head. Its own operation has no such salt.)
+
 **Saved examples:** 12 stamps in 6 example projects are renewed. For each one the old stamp is the digest without this salt, so nothing else changed. Each one generates again with the same moves and the same findings (the five-axis case to 4e-15 mm).
 
 **Considered and dropped:**
