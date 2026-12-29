@@ -5,7 +5,8 @@
 //! band can go under the top of its stock is salted: its lowest level plus
 //! the height of that band over the tip is under the top. A tool with an
 //! imported body is read from its flutes up. An op with no known bottom or
-//! top is salted, and so is each tilted or multi-axis op with a wide band. A Drill (its cycle law reads the depth), and each kind
+//! top is salted, and so is each tilted or multi-axis op with a wide band, and
+//! each op with one on a round bar that its setup takes (#9920). A Drill (its cycle law reads the depth), and each kind
 //! that the law does not judge, keep their stamp.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #8959
 //! pattern); no vendor material.
@@ -50,6 +51,16 @@ fn run_past_bottom(params: &OpParams) -> Option<f64> {
     }
 }
 
+/// Whether `setup` takes a round bar from the setup before. With a side of its
+/// mesh on top, `judged_top` is under the true top that the laws read (#9412), so
+/// the height test says nothing there (#9920).
+fn on_a_carried_round(world: &World, setup: Option<&str>) -> bool {
+    crate::setup_stock::uses_carried_stock(world, setup)
+        && crate::setup_stock::effective_stock_entity(world, setup)
+            .and_then(|e| model::stock_def_of(world, &e))
+            .is_some_and(|shape| matches!(shape, crate::stock::StockShape::Cylinder { .. }))
+}
+
 /// Whether a feed of this op can take a band that `which` picks ([`lowest_band`])
 /// under the top of its stock.
 pub(in crate::operation) fn enters(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams, which: fn(f64, f64) -> bool) -> bool {
@@ -66,6 +77,9 @@ pub(in crate::operation) fn under_the_top(world: &World, tool_name: &str, setup:
     // A tilted op's heights are in a different frame, and a multi-axis op
     // leans: the rim of its band dips under the height it has upright.
     if params.tilt().is_some() || params.kind().info().section == super::Section::MultiAxis {
+        return true;
+    }
+    if on_a_carried_round(world, setup) {
         return true;
     }
     let bottom = super::resolve_params(world, setup, Some(src), params).ok().and_then(|h| h.bottom);
@@ -211,3 +225,7 @@ mod tests {
         assert!(src.contains("stamp_9000::write(world, tool_name, setup, src, params, &mut h)"));
     }
 }
+
+#[cfg(test)]
+#[path = "stamp_9920_tests.rs"]
+mod carried_round_tests;
