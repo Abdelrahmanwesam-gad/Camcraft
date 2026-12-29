@@ -221,7 +221,7 @@ fn a_stop_in_the_bed_is_held_with_each_kind_of_jaws() {
                         }
                         Some(deep) => {
                             let hold = j.in_the_bed(&stop, deep, &case);
-                            assert_eq!(hold.refusal.as_deref(), Some("stand the block on the floor of the vise"), "{case}");
+                            assert_eq!(hold.refusal.as_deref(), Some("lift the block out of the bed of the vise"), "{case}");
                             assert!(!hold.seats() && hold.hang.is_none(), "{case}: {hold:?}");
                             assert!(j.hole().expect_err(&case).contains(&stop), "{case}");
                         }

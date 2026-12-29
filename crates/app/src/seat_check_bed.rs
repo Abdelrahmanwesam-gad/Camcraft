@@ -14,8 +14,8 @@
 //! - **Not read here**: the step of a grip jaw. It is steel of the jaw, not the bed.
 //!
 //! Provenance: our own geometry over the profiles of `vise::mesh` and
-//! `vise::self_centering`; the cut at a plane is Sutherland and Hodgman, "Reentrant polygon
-//! clipping" (1974), as in `seat_check_shims`.
+//! `vise::self_centering`; the cut at a plane is the one of
+//! `seat_check_shims`.
 
 use flecs_ecs::prelude::World;
 
@@ -68,7 +68,7 @@ pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, out: &mut
     }
 }
 
-const ADVICE: &str = "stand the block on the floor of the vise";
+const ADVICE: &str = "lift the block out of the bed of the vise";
 
 /// Does the block stand in the bed after `steps` too?
 fn still_in(steps: &[Step], vise: (&String, &ViseParams, &Location), block: (&String, Sizes, &Location)) -> bool {

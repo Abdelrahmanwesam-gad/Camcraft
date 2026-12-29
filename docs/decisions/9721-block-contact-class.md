@@ -296,8 +296,8 @@ the block does not touch, and it posted most jobs of the class.
 - **The seat.** The words join the hold that the vise has, else they are one
   of their own. A seat whose steps take the block out of the bed is still
   offered: the block that carries the part and is drawn low, and a vise that
-  stands too high over a stop. Each other seat is refused, "stand the block on
-  the floor of the vise", and the word that the part hangs does not cover it.
+  stands too high over a stop. Each other seat is refused, "lift the block out
+  of the bed of the vise", and the word that the part hangs does not cover it.
 - **A grip step.** The frame of such a vise is on its step, and the floor is
   lower. A stop on that floor is right. The step itself is steel of the jaw
   and is not read here.
@@ -312,6 +312,10 @@ the block does not touch, and it posted most jobs of the class.
   `a_block_in_the_bed_keeps_the_not_judged_line`, both named in the decision.
   The second is now `a_block_in_the_bed_has_the_words_of_the_seat_check`. The
   not-judged line keeps a pin of its own, with steel of a file.
+- `what_shared_a_space_before_stops_nothing` raised a part over a block in the
+  side of the bed. The seat check now stops that raise, by the name of the
+  block. The test keeps its rule with steel of a file, which the seat check
+  does not judge, and has the block as its second row.
 - The controls "fully under the vise floor" of the two #9733 tests, and the row
   75 mm under of `the_low_block_rows_match_main_by_number`, stood inside the
   bed. The row is held now, with its depth. The controls stand against the

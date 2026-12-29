@@ -60,7 +60,7 @@ fn a_part_that_hangs_does_not_lie_on_the_stop_beside_it() {
 fn no_good_word_with_a_block_in_the_steel_of_the_vise() {
     for (what, width, to, words, advice) in [
         ("a jaw", 40.0, at(65.0, 45.0, 0.0), "stands 35.000 mm in a jaw", "stand the block between the jaws"),
-        ("the bed", 10.0, at(65.0, 0.0, -5.0), "stands 5.000 mm in the bed of the vise", "stand the block on the floor of the vise"),
+        ("the bed", 10.0, at(65.0, 0.0, -5.0), "stands 5.000 mm in the bed of the vise", "lift the block out of the bed of the vise"),
     ] {
         let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
         let name = block(&mut j, width, to);
