@@ -76,7 +76,7 @@ fn the_post_of_a_laser_job_is_held() {
         }
         let mut cut = seed_params(KindInfo::ALL.iter().position(|k| k.label == "Laser Profile").expect("kind"));
         let OpParams::LaserProfile(op) = &mut cut else { panic!("a laser") };
-        (op.top_z, op.bottom_z, op.power) = (Height::fixed(3.0), Height::fixed(0.0), 80.0);
+        (op.clearance_z, op.top_z, op.bottom_z, op.power) = (Height::fixed(10.0), Height::fixed(3.0), Height::fixed(0.0), 80.0);
         d.on(2);
         d.h.execute(&d.w, CreateOperation::new(&d.w, "Laser2", "Beam", SrcRef::Entity("plate".into()), cut).expect("operation"));
         let mut file: Value = serde_json::from_str(&d.text()).expect("json");

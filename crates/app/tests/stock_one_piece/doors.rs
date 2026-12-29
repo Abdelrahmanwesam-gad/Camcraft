@@ -151,14 +151,21 @@ fn an_agent_reads_the_kind_of_the_hold() {
     for (tool, args) in [("activate_setup", json!({ "name": "Setup1" })), ("activate_setup", json!({ "name": "Setup2" })), ("set_stock_material", json!({ "material": "mild_steel" })), ("generate", json!({}))] {
         assert!(answer(&called(&mut s, tool, &args)).is_ok(), "{tool}");
     }
-    let text = called(&mut s, "verify", &json!({}));
-    assert!(!text.contains("one_piece_two_materials"), "{text}");
+    let verify = |s: &mut Server| {
+        let text = called(s, "verify", &json!({}));
+        assert!(text.contains("\"gate\":{"), "the gate ran: {text}");
+        text.contains("one_piece_two_materials")
+    };
+    assert!(!verify(&mut s));
     // The other one.
-    called(&mut s, "undo", &json!({}));
-    called(&mut s, "set_stock_material", &json!({ "material": "brass" }));
-    assert!(called(&mut s, "verify", &json!({})).contains("one_piece_two_materials"));
-    assert!(answer(&called(&mut s, "set_setup_stock_source", &json!({ "setup": "Setup2", "source": "own" }))).is_ok());
-    assert!(!called(&mut s, "verify", &json!({})).contains("one_piece_two_materials"));
+    for (tool, args) in [("set_stock_material", json!({ "material": "brass" })), ("generate", json!({}))] {
+        assert!(answer(&called(&mut s, tool, &args)).is_ok(), "{tool}");
+    }
+    assert!(verify(&mut s));
+    for (tool, args) in [("set_setup_stock_source", json!({ "setup": "Setup2", "source": "own" })), ("generate", json!({}))] {
+        assert!(answer(&called(&mut s, tool, &args)).is_ok(), "{tool}");
+    }
+    assert!(!verify(&mut s));
 }
 
 /// A setup sheet and an estimate are no program. They are made on `main` while the gate holds the

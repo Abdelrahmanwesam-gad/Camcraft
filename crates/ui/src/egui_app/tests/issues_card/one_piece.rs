@@ -74,7 +74,8 @@ fn press(h: &mut H, pos: egui::Pos2, pressed: bool) {
 
 /// The rectangle of a button of the row.
 fn button(h: &H, words: &str) -> egui::Rect {
-    h.get_by_role_and_label(Role::Button, words).rect()
+    // Each row has its own Report; this row is the first one.
+    h.get_all_by_role_and_label(Role::Button, words).map(|b| b.rect()).min_by(|a, b| a.top().total_cmp(&b.top())).expect("the button")
 }
 
 #[test]
@@ -240,6 +241,8 @@ fn a_still_frame_reads_no_piece() {
 #[test]
 fn the_window_posts_nothing() {
     let mut st = piece(&TWO);
+    let cube = camcraft_app::geometry::cube(camcraft_app::geometry::Point3::new(-20.0, -20.0, 0.0), camcraft_app::geometry::Point3::new(20.0, 20.0, 35.0));
+    st.history.execute(&st.world, camcraft_app::commands::ImportModel::from_mesh("part", cube));
     let made = camcraft_app::commands::GenerateOperation::new(&st.world, "Op2").expect("generate");
     st.history.execute(&st.world, made);
     st.doc_version += 1;
