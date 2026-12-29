@@ -140,14 +140,16 @@ impl Dice {
 /// Every number of every kind, against the law of `main`: a pick there gives `reseeded_params`, else
 /// `turn_feed`, and no other command moves a number. Ours makes the same picks, and between them it
 /// stands on materials that the one of `main` reads or does not read. After each pick both read the
-/// same material, and no number is above that of `main`. Some numbers are typed.
+/// same material, and no number is above that of `main`, but where it is the one that the tool states
+/// for the material that was picked: `main` can have lost that start value, and ours has it still.
+/// Some numbers are typed.
 #[test]
 fn no_number_of_any_kind_ends_above_main() {
     use crate::tool_cutting_rows::CuttingRow;
     let m = [None, Some(WorkMaterial::MildSteel), Some(WorkMaterial::Brass), Some(WorkMaterial::Stainless304), Some(WorkMaterial::Copper)];
     let row = |m, s, f, down, over| CuttingRow { stepdown: down, stepover: over, ..CuttingRow::plain(m, s, f) };
     let rows = [vec![row(m[1], 1500.0, 120.0, Some(1.0), Some(2.0)), row(m[2], 5000.0, 600.0, Some(4.0), None), row(m[3], 900.0, 1200.0, None, Some(1.5))], vec![row(m[1], 1500.0, 700.0, None, None), row(m[2], 5000.0, 90.0, None, None)]];
-    let (mut picks, mut less, mut kinds) = (0, 0, std::collections::BTreeSet::new());
+    let (mut picks, mut less, mut given, mut kinds) = (0, 0, 0, std::collections::BTreeSet::new());
     for (i, kind) in KindInfo::ALL.iter().enumerate() {
         for seed in 0..120 {
             let mut dice = Dice(9632 + 1000 * i as u64 + seed);
@@ -191,14 +193,16 @@ fn no_number_of_any_kind_ends_above_main() {
                 }
                 (on, main.1) = (to, to);
                 said.push(format!("{to:?} is picked: {:?}, main {:?}", numbers(&mut op.params), numbers(&mut main.0.params)));
-                for ((what, ours), (_, theirs)) in numbers(&mut op.params).into_iter().zip(numbers(&mut main.0.params)) {
-                    assert!(*ours <= *theirs + 1e-9, "seed {seed}, {what} {ours} above {theirs}: {said:#?}");
+                for ((what, ours), (_, theirs)) in numbers(&mut op.params.clone()).into_iter().zip(numbers(&mut main.0.params)) {
+                    let states = cutting_rows::start_value(&op.params, &tool, to, what).flatten() == Some(*ours);
+                    assert!(*ours <= *theirs + 1e-9 || states, "seed {seed}, {what} {ours} above {theirs}: {said:#?}");
+                    given += usize::from(*ours > *theirs + 1e-9);
                     (picks, less) = (picks + 1, less + usize::from(*ours < *theirs));
                     kinds.insert(kind.label);
                 }
             }
         }
     }
-    println!("{picks} numbers after a pick, {less} under main, {} kinds", kinds.len());
+    println!("{picks} numbers after a pick, {less} under main, {given} the row of the pick where main lost it, {} kinds", kinds.len());
     assert!(picks > 20_000 && less > 500 && kinds.len() > 30, "{picks} {less} {kinds:?}");
 }
