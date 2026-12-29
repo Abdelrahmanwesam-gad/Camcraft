@@ -42,6 +42,8 @@ use serde_json::{json, Value};
 mod common;
 use common::solid_part::{cap, circle, rect, walls};
 
+#[path = "through_drill_counterbore/carried_range.rs"]
+mod carried_range;
 #[path = "through_drill_counterbore/named_setups.rs"]
 mod named_setups;
 #[path = "through_drill_counterbore/snapshot_credits.rs"]

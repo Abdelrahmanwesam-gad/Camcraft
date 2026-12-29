@@ -25,21 +25,21 @@ use camcraft_app::stock::StockShape;
 use camcraft_app::stock_sim::simulate_document;
 use camcraft_app::tools::{catalog, Tool};
 
-const SIDE_ON: f64 = -90.0;
+pub(super) const SIDE_ON: f64 = -90.0;
 const FLIP: f64 = 180.0;
-const FACE_TOOL: &str = "EM-0600-4FL";
+pub(super) const FACE_TOOL: &str = "EM-0600-4FL";
 
-fn tool(name: &str) -> Tool {
+pub(super) fn tool(name: &str) -> Tool {
     catalog().into_iter().find(|(n, _)| *n == name).expect("catalog tool").1
 }
 
-fn first_setup(mesh: Mesh) -> (World, History) {
+pub(super) fn first_setup(mesh: Mesh) -> (World, History) {
     let (world, mut h) = world_with(mesh);
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
     (world, h)
 }
 
-fn generate(world: &World, h: &mut History, name: &str, cutter: &str, params: OpParams) {
+pub(super) fn generate(world: &World, h: &mut History, name: &str, cutter: &str, params: OpParams) {
     let source = SrcRef::Entity("part".into());
     h.execute(world, CreateOperation::new(world, name, cutter, source, params).expect("create"));
     h.execute(world, GenerateOperation::new(world, name).expect("generate"));
@@ -47,7 +47,7 @@ fn generate(world: &World, h: &mut History, name: &str, cutter: &str, params: Op
     assert!(model::has_toolpath(world, &entity), "{name} has a generated path");
 }
 
-fn start_second(world: &World, h: &mut History, angles: [f64; 3], source: StockSource) {
+pub(super) fn start_second(world: &World, h: &mut History, angles: [f64; 3], source: StockSource) {
     h.execute(world, CreateSetup::new(world, None, Some("Setup1")).expect("Setup2"));
     h.execute(world, AlignPartToSetup::angles(world, "Setup2", angles).expect("turn the part"));
     h.execute(world, SetSetupWorkOffset::new(world, "Setup2", Some(1)).expect("G55"));
@@ -348,4 +348,8 @@ fn the_root_case_a_68_tap_drill_in_the_modelled_m8_thread_posts() {
         bores.iter().any(|b| (b.0 - centre.0).abs() < 0.01 && (b.1 - centre.1).abs() < 0.01),
         "the modelled through bore is found at the chord band: {bores:?}"
     );
+    // The test is named "posts": the program it builds must post, and the
+    // post carries the report's note (8183189469).
+    let posted = post_setup_unwritten(&world).expect("the tap drill program posts");
+    assert_eq!(posted.not_judged.as_deref(), report.not_judged.as_deref(), "the post carries the report's note");
 }
