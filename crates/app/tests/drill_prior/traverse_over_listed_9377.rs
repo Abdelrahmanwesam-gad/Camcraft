@@ -98,7 +98,7 @@ fn a_bar_that_was_turned_thin_is_no_proof() {
         let d = bar(Bar::Turned, apart, 65.0);
         // The two setups have a post each, so each one has a file. A refusal writes none.
         let out = std::env::temp_dir().join(format!("turned-9377-{}-{apart}.nc", std::process::id()));
-        let why = posting::post_mounts(&d.world, &out).err().expect("held");
+        let why = posting::post_mounts(&d.world, &out).expect_err("held");
         assert!(why.contains("under the stock top"), "{apart}: {why}");
         assert_eq!(why.contains("the cut of 'Turn' in an earlier setup cannot be followed"), named, "{apart}: {why}");
         assert_eq!(why.contains("raise the clearance height"), !named, "{apart}: {why}");
