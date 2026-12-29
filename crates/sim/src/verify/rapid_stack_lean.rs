@@ -267,7 +267,13 @@ pub fn leaning_stack_hits(
         return;
     }
     let (bands, poses) = (bands(cx), midpose::poses(path));
-    let rest = Rest::new(path, cx, cx.gouge_tol, bodies);
+    let upright_path = super::rapid_stack_lean_cuts::upright_only_path(path, &poses, cx.mode);
+    let rest = Rest::new(upright_path.as_ref().unwrap_or(path), cx, cx.gouge_tol, bodies);
+    let lean_cuts = if upright_path.is_some() {
+        super::rapid_stack_lean_cuts::LeaningCuts::new(path, &poses, cx)
+    } else {
+        super::rapid_stack_lean_cuts::LeaningCuts::empty()
+    };
     // An open shell bounds nothing: the raw stock then stands to its cap.
     let stock = &StandingStock { solid: stock.solid.filter(|s| stock.prior.is_none() && closed_shell(s)), ..*stock };
     for i in open {
@@ -275,7 +281,7 @@ pub fn leaning_stack_hits(
         let hit = match read(m, pose, &bands, cx) {
             Reading::Clear => false,
             Reading::Unread => true,
-            Reading::Low(placed) => meets(&rest, stock, i, &placed),
+            Reading::Low(placed) => meets(&rest, &lean_cuts, stock, i, &placed),
         };
         if hit {
             warns.push(Warning::ShankHit { at: i, part: false, point: None, short_mm: 0.0 });
@@ -284,7 +290,13 @@ pub fn leaning_stack_hits(
 }
 
 /// Whether one of the `placed` bands meets stock that stands before move `at`.
-fn meets(rest: &Rest, stock: &StandingStock<'_>, at: usize, placed: &[Placed]) -> bool {
+fn meets(
+    rest: &Rest,
+    lean_cuts: &super::rapid_stack_lean_cuts::LeaningCuts,
+    stock: &StandingStock<'_>,
+    at: usize,
+    placed: &[Placed],
+) -> bool {
     let cx = rest.cx();
     let l = match Lattice::under(placed, stock) {
         Err(()) => return true,
@@ -310,14 +322,27 @@ fn meets(rest: &Rest, stock: &StandingStock<'_>, at: usize, placed: &[Placed]) -
         if low == f64::INFINITY {
             return false; // no band stands on this point
         }
-        let low = low - excess + cx.z_tol;
-        let over = |z: f64| z.partial_cmp(&low).is_none_or(|o| o.is_gt());
+        let low_eff = low - excess + cx.z_tol;
+        let over = |z: f64| z.partial_cmp(&low_eff).is_none_or(|o| o.is_gt());
         let (top, left) = (top.min(cx.stock_top_z), rest.surface_before(q, at));
-        if !over(top) || !over(left) || (stock.prior.is_none() && !in_stock(q, low, top.min(left))) {
+        if !over(top) || !over(left) || (stock.prior.is_none() && !in_stock(q, low_eff, top.min(left))) {
             return false;
         }
         let plane = (high.min(cx.stock_top_z) / PLANE).ceil() * PLANE;
-        cx.model.is_none() || rest.part_over(q, plane, at) != Some(true)
+        if cx.model.is_some() && rest.part_over(q, plane, at) == Some(true) {
+            return false;
+        }
+        if lean_cuts.is_empty() {
+            return true;
+        }
+        let standing_top = top.min(left);
+        if !standing_top.is_finite() {
+            return true;
+        }
+        let spans = placed
+            .iter()
+            .filter_map(|p| tilt_band::line_span(&p.a, p.band.0, p.band.1, p.band.2, q.x - p.tip.x, q.y - p.tip.y).map(|(lo, hi)| (p.tip.z + lo, p.tip.z + hi)));
+        !lean_cuts.covers_bands(q, at, spans, (low, high), excess, cx.z_tol, standing_top)
     };
     let top_of = |ix: usize, iy: usize| match (stock.prior, &raw) {
         (Some(p), _) => p.top_at(l.ix + ix, l.iy + iy),
@@ -330,9 +355,10 @@ fn meets(rest: &Rest, stock: &StandingStock<'_>, at: usize, placed: &[Placed]) -
         if !(ix >= 0.0 && iy >= 0.0 && ix < l.nx as f64 && iy < l.ny as f64) {
             return false; // beside the grid of the program ahead
         }
-        let col = tilt_band::lean(&p.a, p.band.0, p.band.1, p.band.2);
+        let span = tilt_band::line_span(&p.a, p.band.0, p.band.1, p.band.2, low.x - p.tip.x, low.y - p.tip.y)
+            .map_or((low.z, low.z), |(u_lo, u_hi)| (low.z.min(p.tip.z + u_lo), (p.tip.z + u_hi).max(low.z)));
         let cell = (ix as usize, iy as usize);
-        struck(Point2::new(low.x, low.y), (low.z, p.tip.z + col.hi + col.dip), top_of(cell.0, cell.1))
+        struck(Point2::new(low.x, low.y), span, top_of(cell.0, cell.1))
     });
     rim || (0..l.ny).any(|iy| {
         (0..l.nx).any(|ix| {
@@ -352,3 +378,7 @@ fn meets(rest: &Rest, stock: &StandingStock<'_>, at: usize, placed: &[Placed]) -
 #[cfg(test)]
 #[path = "rapid_stack_lean_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "rapid_stack_lean_9769_tests.rs"]
+mod tests_9769;

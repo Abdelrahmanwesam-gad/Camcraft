@@ -273,8 +273,10 @@ mod rapids;
 mod rapids_capsule;
 // #9001: the shank and the holder on a lateral rapid.
 mod rapid_shadow; mod rapid_stack; mod sliced_stock; pub use sliced_stock::{SlicedStock, outline_is_exact}; // #9360: metal that the outline misses
-// #9056: the shank and the holder on a leaning rapid.
+// #9056, #9769: the shank and the holder on a leaning rapid.
 mod rapid_stack_lean;
+mod rapid_stack_lean_cuts;
+mod rapid_stack_lean_sweep;
 mod rapids_posed;
 mod rapids_radial;
 // #9289: the true circle of a round stock.
