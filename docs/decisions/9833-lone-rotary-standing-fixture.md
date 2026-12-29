@@ -18,7 +18,10 @@ the frame of the part, and a rotary operation keeps the line of #9702.
 - a rotary that does not state if it turns the part or tilts the head (a job
   saved before #804). It is judged only when the two cases agree: clear in
   both posts, and struck in both reports the strike. The message says to load
-  the machine again, which states it.
+  the machine again, which states it. When the setup does not state its WCS
+  origin from the rotary pivot either, the job is refused, clear or not: the
+  line of the table is not known, and the pivot refusal of the post (#5455)
+  does not see a rotary that states nothing.
 
 **From the reviews of #9810** (a table under a tilting head): the line of the
 head must stand on +X or +Y, as the line of the table does. Before, a head
@@ -44,8 +47,9 @@ clamp posted, and the clearance report said "pass".
   also stop a job that has no clamp.
 - A machine with two or more rotaries that do not nest and are not an A/B pair
   of a table and a head keeps its reading.
-- The clearance report says "not computed" for a rotary that states nothing.
-  The post gate still judges the two cases.
+- The clearance report says "not computed" for a rotary that states nothing,
+  and for a table whose setup does not state its pivot. The post gate still
+  judges the two cases of the first, and refuses the second.
 
 **Cost to change later.** Low: `fixture_lone_table` (app) selects the machine
 and says the refusals; `verify::unstated_on_line` (sim) finds the pose.

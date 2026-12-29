@@ -49,7 +49,8 @@ enum Lone {
     /// It turns the part, and its line cannot be read: why.
     Unread(&'static str),
     /// It does not state what it turns (a job saved before #804). The line
-    /// that it has if it turns the part.
+    /// that it has if it turns the part; None when that line cannot be read
+    /// or when the setup does not state its pivot.
     Unstated(Option<RotaryAxis>),
 }
 
@@ -78,22 +79,39 @@ fn read(a: &AxisLimits, [x, y, z]: [f64; 3]) -> Option<Lone> {
     }
 }
 
+/// The only rotary of a machine, as an operation finds it.
+struct Found {
+    machine: Machine,
+    /// The name of the rotary.
+    name: String,
+    lone: Lone,
+    /// The setup states its WCS origin from the rotary pivot. If not, the
+    /// line of [`Lone::Turns`] goes through the WCS origin, and the post
+    /// refuses the program by name (`swing_pivot::not_stated`).
+    pivot_stated: bool,
+}
+
 /// The machine of `op`, its only rotary and the reading of it.
-fn of(world: &World, op: &Operation) -> Option<(Machine, String, Lone)> {
+fn of(world: &World, op: &Operation) -> Option<Found> {
     if turns_about_its_own_line(&op.params) {
         return None;
     }
     let m = machine::of_setup(world, op.setup.as_deref()).1?;
     let a = only_rotary(&m)?;
-    let lone = read(a, swing_pivot::about(world, op.setup.as_deref()).point)?;
+    let about = swing_pivot::about(world, op.setup.as_deref());
+    let lone = match read(a, about.point)? {
+        // `swing_pivot::not_stated` does not refuse such a rotary: no reading as a table exists.
+        Lone::Unstated(_) if !about.stated => Lone::Unstated(None),
+        lone => lone,
+    };
     let name = a.name.clone();
-    Some((m, name, lone))
+    Some(Found { machine: m, name, lone, pivot_stated: about.stated })
 }
 
 /// The line that the only rotary of the machine turns the part about, for an
 /// operation that has no line of its own.
 pub(crate) fn line_of(world: &World, op: &Operation) -> Option<RotaryAxis> {
-    match of(world, op)?.2 {
+    match of(world, op)?.lone {
         Lone::Turns(line) => Some(line),
         Lone::Unread(_) | Lone::Unstated(_) => None,
     }
@@ -109,10 +127,18 @@ fn unread(m: &Machine, name: &str, why: &str) -> String {
     format!("a fixture that stands still is not judged: {} turns the part on {name}, and {why}", m.model)
 }
 
-fn unstated(m: &Machine, name: &str) -> String {
+/// What to do about the pivot, after another step.
+const STATE_PIVOT: &str = ", then state the pivot on the setup's Machine page (or set_setup_wcs_from_pivot)";
+
+fn unstated(m: &Machine, name: &str, pivot_stated: bool) -> String {
+    let (why, also) = if pivot_stated {
+        ("the fixture is not clear in both cases", "")
+    } else {
+        ("the setup does not state its WCS origin from the rotary pivot", STATE_PIVOT)
+    };
     format!(
         "a fixture that stands still is not judged: {} does not state whether its rotary {name} turns the part or tilts the head, \
-         and the fixture is not clear in both cases - load the machine again",
+         and {why} - load the machine again{also}",
         m.model
     )
 }
@@ -134,7 +160,7 @@ pub(crate) fn judged(
     if wh.fixed.is_empty() || !leans(path) || on_spindle_c(path) {
         return Ok(());
     }
-    let Some((m, name, lone)) = of(world, op) else { return Ok(()) };
+    let Some(Found { machine: m, name, lone, pivot_stated }) = of(world, op) else { return Ok(()) };
     let off = |line: &RotaryAxis| unstated_on_line(path, geom, holder, line, spindle, GOUGE_TOL, wh.a_turn_short);
     match lone {
         Lone::Turns(line) => match off(&line) {
@@ -149,7 +175,7 @@ pub(crate) fn judged(
             };
             let as_table = line.filter(|l| off(l).is_none()).map(|l| clear(Some(l)));
             // Struck in both cases: the law of the caller reports the strike.
-            if as_table == Some(clear(None)) { Ok(()) } else { Err(unstated(&m, &name)) }
+            if as_table == Some(clear(None)) { Ok(()) } else { Err(unstated(&m, &name, pivot_stated)) }
         }
     }
 }
@@ -160,14 +186,19 @@ pub(crate) fn not_measured(world: &World, op: &Operation, path: &Toolpath) -> Op
     if !leans(path) || on_spindle_c(path) {
         return None;
     }
-    let (m, name, lone) = of(world, op)?;
+    let Found { machine: m, name, lone, pivot_stated } = of(world, op)?;
+    let not_computed = "clearance to a fixture that stands still is not computed";
     match lone {
-        Lone::Turns(_) => None,
+        Lone::Turns(_) if pivot_stated => None,
+        Lone::Turns(_) => Some(format!(
+            "{not_computed}: {} - state the WCS origin from the rotary pivot on the setup's Machine page (or set_setup_wcs_from_pivot)",
+            swing_pivot::PIVOT_NOT_STATED
+        )),
         Lone::Unread(why) => Some(unread(&m, &name, why)),
         Lone::Unstated(_) => Some(format!(
-            "clearance to a fixture that stands still is not computed: {} does not state whether its rotary {name} turns the part or \
-             tilts the head - load the machine again",
-            m.model
+            "{not_computed}: {} does not state whether its rotary {name} turns the part or tilts the head - load the machine again{}",
+            m.model,
+            if pivot_stated { "" } else { STATE_PIVOT }
         )),
     }
 }

@@ -29,8 +29,8 @@ fn with(mut m: Machine, change: impl Fn(&mut AxisLimits)) -> Machine {
     m
 }
 
-/// A face op `OP` on `m`, with the pivot stated.
-fn job(m: &Machine, from_pivot: [f64; 3]) -> (World, Operation) {
+/// A face op `OP` on `m`. `from_pivot` None: the setup states no pivot.
+fn job(m: &Machine, from_pivot: impl Into<Option<[f64; 3]>>) -> (World, Operation) {
     let world = crate::world::new_world();
     let mut h = History::default();
     let stock = crate::stock::StockShape::Box { dx: 60.0, dy: 60.0, dz: 20.0 };
@@ -38,7 +38,9 @@ fn job(m: &Machine, from_pivot: [f64; 3]) -> (World, Operation) {
     let (name, tool) = crate::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0600-4FL").expect("catalog mill");
     h.execute(&world, AddTool::new(&world, name, tool).expect("tool"));
     h.execute(&world, CreateSetup::new(&world, Some("Setup1"), None).expect("setup"));
-    h.execute(&world, SetSetupWcsFromPivot::new(&world, "Setup1", Some(from_pivot)).expect("pivot"));
+    if let Some(v) = from_pivot.into() {
+        h.execute(&world, SetSetupWcsFromPivot::new(&world, "Setup1", Some(v)).expect("pivot"));
+    }
     let face = OpParams::Face {
         floor_stock: 0.0,
         holes: Default::default(),
@@ -198,6 +200,20 @@ fn a_rotary_that_does_not_state_what_it_turns_is_refused_unless_both_cases_agree
     refused(fixed_at_a90(&no_line, far()), &words);
 }
 
+/// The pivot is not stated either (a job saved before #5455): the reading as
+/// a table would turn about the WCS origin, and would find this clamp clear.
+#[test]
+fn a_rotary_that_states_nothing_in_a_setup_with_no_pivot_is_refused() {
+    let m = with(shipped(TABLES[1]), |a| a.turns_part = None);
+    let unstated = job(&m, None::<[f64; 3]>);
+    let words = ["does not state its WCS origin from the rotary pivot", "load the machine again", "set_setup_wcs_from_pivot"];
+    for clamp in [block_at(90.0, FROM_PIVOT), far()] {
+        refused(said(&unstated, lean(90.0), &[], &[clamp]), &words);
+    }
+    assert_eq!(said(&unstated, [0.0, 0.0, 1.0], &[], &[far()]), Ok(0), "an upright path has one reading");
+    assert_eq!(said(&job(&m, [0.0; 3]), lean(90.0), &[], &[far()]), Ok(0), "a stated zero is a statement");
+}
+
 #[test]
 fn a_table_line_that_cannot_be_read_is_refused_by_name() {
     let of = |change: &dyn Fn(&mut AxisLimits)| fixed_at_a90(&with(shipped(TABLES[1]), change), far());
@@ -223,4 +239,17 @@ fn the_line_goes_to_each_reader_and_the_report_names_what_it_cannot_measure() {
     let why = not_measured(&world, &op, &path).expect("not computed");
     assert!(why.contains("is not computed") && why.contains("load the machine again"), "{why}");
     assert_eq!(not_measured(&world, &op, &moves([0.0, 0.0, 1.0])), None, "an upright path has one reading");
+}
+
+/// The post refuses a table with no stated pivot; the report gives no
+/// distance about the WCS origin.
+#[test]
+fn the_report_gives_no_distance_about_a_pivot_that_is_not_stated() {
+    let path = moves(lean(90.0));
+    for turns_part in [Some(true), None] {
+        let m = with(shipped(TABLES[1]), |a| a.turns_part = turns_part);
+        let (world, op) = job(&m, None::<[f64; 3]>);
+        let why = not_measured(&world, &op, &path).expect("not computed");
+        assert!(why.contains("is not computed") && why.contains("set_setup_wcs_from_pivot"), "{turns_part:?}: {why}");
+    }
 }
