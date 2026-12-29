@@ -51,6 +51,12 @@ fn word(own: Option<WorkMaterial>, block: Option<Option<WorkMaterial>>, document
     }
 }
 
+/// The word of the block that `setup` takes over from an earlier one, for a new stock of its own.
+pub(crate) fn of_block_taken_over(world: &World, setup: &str) -> Option<WorkMaterial> {
+    let source = source_setup(world, Some(setup)).filter(|source| source != setup && !keeps_its_own(world, Some(setup)))?;
+    crate::setup::stock_entity(world, Some(&source)).and_then(|e| of_entity(world, &e))
+}
+
 /// Does `setup` run its own material on a block that it takes over (`SetupDef::own_material`)?
 #[must_use]
 pub fn keeps_its_own(world: &World, setup: Option<&str>) -> bool {

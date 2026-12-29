@@ -8,7 +8,10 @@
 //!   states for the material of the block, or the one that the user typed. `main` reads the word
 //!   of the setup's own stock, else the document's, and moves a feed at a pick only.
 //!
-//! At the end undo gives the first document back and redo the last one.
+//! - no speed is above the one of `main`, but where the block that the setup takes over is there and
+//!   its last pick says so, or where that block states no material and the document does.
+//!
+//! Undo and redo come between the commands. At the end undo gives the first document back and redo the last one.
 //! Provenance: our own tests.
 
 use std::collections::BTreeMap;
@@ -38,12 +41,18 @@ struct Main {
     document: Option<WorkMaterial>,
     /// The word of the own stock of each setup.
     own: BTreeMap<String, Option<WorkMaterial>>,
+    /// The same, where a pick is for the stock of the active setup alone: `main` as it is.
+    plain: BTreeMap<String, Option<WorkMaterial>>,
     params: BTreeMap<String, OpParams>,
 }
 
 impl Main {
     fn reads(&self, setup: &str) -> Option<WorkMaterial> {
         self.own.get(setup).copied().flatten().or(self.document)
+    }
+
+    fn plainly(&self, setup: &str) -> Option<WorkMaterial> {
+        self.plain.get(setup).copied().flatten().or(self.document)
     }
 
     /// A pick moves the feeds of the operations whose material `then` changes.
@@ -95,17 +104,27 @@ struct Typed {
     turn: [f64; 2],
 }
 
-#[test]
-fn no_command_makes_a_feed_or_a_chip_greater() {
-    let mut lowered = 0;
-    for seed in 0..60 {
-        lowered += sequence(seed);
-    }
-    println!("{lowered} numbers went down");
-    assert!(lowered > 100, "{lowered}");
+/// What the sequences met.
+#[derive(Default, Debug)]
+struct Seen {
+    lowered: usize,
+    /// A speed above the one of `main`, by the word that says so.
+    picked: usize,
+    document: usize,
+    undone: usize,
 }
 
-fn sequence(seed: u64) -> usize {
+#[test]
+fn no_command_makes_a_feed_or_a_chip_greater() {
+    let mut seen = Seen::default();
+    for seed in 0..60 {
+        sequence(seed, &mut seen);
+    }
+    println!("{seen:?}");
+    assert!(seen.lowered > 100 && seen.picked > 20 && seen.undone > 60, "{seen:?}");
+}
+
+fn sequence(seed: u64, seen: &mut Seen) {
     let mut dice = Dice(9632 + seed);
     let mut d = Doc::empty((4000.0, 1200.0), &[(STEEL, 1500.0, 120.0), (BRASS, 5000.0, 600.0)]);
     d.tool("T2", (3000.0, 1200.0), &[(BRASS, 4000.0, 240.0)]);
@@ -120,8 +139,24 @@ fn sequence(seed: u64) -> usize {
         done += 3;
         main.own.insert(name(i), None);
     }
-    let (mut said, mut lowered, mut made) = (Vec::new(), 0, 0);
+    let (mut said, mut made) = (Vec::new(), 0);
+    let mut last: Option<(usize, Main, BTreeMap<String, Typed>, String)> = None;
     for _ in 0..40 {
+        // Undo the last command, whole; redo gives it back, or the chain goes on without it.
+        if let Some((count, was, turns, text)) = last.take().filter(|_| dice.roll(6) == 0) {
+            let after = project::save_text(&d.w).expect("save");
+            (count..done).for_each(|_| assert!(d.h.undo(&d.w)));
+            assert_eq!(project::save_text(&d.w).expect("save"), text, "seed {seed}: undo after {said:#?}");
+            seen.undone += 1;
+            if dice.roll(2) == 0 {
+                (count..done).for_each(|_| assert!(d.h.redo(&d.w)));
+                assert_eq!(project::save_text(&d.w).expect("save"), after, "seed {seed}: redo after {said:#?}");
+            } else {
+                (done, main, typed) = (count, was, turns);
+                said.push("undo".to_owned());
+            }
+        }
+        last = Some((done, main.clone(), typed.clone(), project::save_text(&d.w).expect("save")));
         let (before, i) = (ops(&d), 1 + dice.roll(3));
         let ran: BTreeMap<String, f64> = before.iter().map(|(n, op)| (n.clone(), teeth(&d, op))).collect();
         let some = before.keys().nth(dice.roll(before.len().max(1))).cloned();
@@ -141,6 +176,7 @@ fn sequence(seed: u64) -> usize {
                 let of: Vec<String> = setup::names(&d.w).into_iter().filter(|s| stock_material::block_of(&d.w, Some(s)) == pick.stock_name()).collect();
                 let take = |main: &mut Main| main.own.extend(of.iter().map(|s| (s.clone(), m)));
                 main.pick(&d, take, Some(&of));
+                main.plain.insert(name(i), m);
                 named = before.iter().filter(|(_, op)| setup::stock_entity_name(&d.w, op.setup.as_deref()) == pick.stock_name()).map(|(n, _)| n.clone()).collect();
                 d.h.execute(&d.w, pick);
                 done += 1;
@@ -166,12 +202,13 @@ fn sequence(seed: u64) -> usize {
                 if setup::stock_entity(&d.w, Some(&name(i))).is_some() {
                     d.delete_stock(i);
                     main.own.insert(name(i), None);
+                    main.plain.insert(name(i), None);
                     done += 1;
                     format!("the stock of Setup{i} is deleted")
                 } else {
                     d.on(i);
                     d.stock();
-                    // A piece that is made again keeps the word that was picked for it.
+                    // A new own stock on a block that is there has the word of that block.
                     main.own.insert(name(i), setup::stock_entity(&d.w, Some(&name(i))).and_then(|e| stock_material::of_entity(&d.w, &e)));
                     done += 2;
                     format!("a stock for Setup{i}")
@@ -254,6 +291,20 @@ fn sequence(seed: u64) -> usize {
             }
         };
         said.push(what);
+        for i in 1..=3 {
+            let (setup, t) = (name(i), tool(&d, "T"));
+            let speed = |m| cutting_rows::row_in(&t, m).expect("a row").rpm;
+            if speed(d.reads(i)) <= speed(main.plainly(&setup)) {
+                continue;
+            }
+            let source = stock_material::source_setup(&d.w, Some(&setup)).expect("a setup");
+            let block = setup::stock_entity(&d.w, Some(&source));
+            let word = block.as_ref().and_then(|e| stock_material::of_entity(&d.w, e));
+            let own = source == setup && main.own[&setup] == d.reads(i);
+            assert!(own || block.is_some() && source != setup, "seed {seed}, {setup} is faster than `main` after {said:#?}");
+            assert!(word.or(main.document) == d.reads(i), "seed {seed}, {setup} reads {:?} after {said:#?}", d.reads(i));
+            *(if word.is_some() { &mut seen.picked } else { &mut seen.document }) += 1;
+        }
         for (key, op) in ops(&d) {
             let t = tool(&d, &op.tool);
             let (rpm, now) = (teeth(&d, &op), pair(&op.params));
@@ -274,7 +325,7 @@ fn sequence(seed: u64) -> usize {
                 if let Some(was) = before.get(&key).filter(|_| states.as_ref() != Some(&key) && !named.contains(&key)) {
                     let was = pair(&was.params)[at];
                     assert!(now <= was + TINY && (edited || now / rpm <= was / ran[&key] + TINY), "from F{was} at {} edges a minute: {}", ran[&key], tell());
-                    lowered += usize::from(now < was);
+                    seen.lowered += usize::from(now < was);
                 }
             }
         }
@@ -286,5 +337,4 @@ fn sequence(seed: u64) -> usize {
     assert_eq!(project::save_text(&d.w).expect("save"), first, "seed {seed}: undo");
     while d.h.redo(&d.w) {}
     assert_eq!(project::save_text(&d.w).expect("save"), last, "seed {seed}: redo");
-    lowered
 }
