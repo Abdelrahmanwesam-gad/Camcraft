@@ -50,6 +50,9 @@ mod low_hop_stack_8959;
 // #9056: a leaning link whose tip rides over the stock and whose holder does not.
 #[path = "drill_prior/leaning_link_9056.rs"]
 mod leaning_link_9056;
+// #9103: a drill beside the stock in a setup turned 30 degrees about Z.
+#[path = "drill_prior/r_plane_turn_9103.rs"]
+mod r_plane_turn_9103;
 
 #[path = "drill_prior/half_turn_9729.rs"]
 mod half_turn_9729;
@@ -94,6 +97,9 @@ mod faced_side_9365;
 // #9392: the same, where cusps or a slope stand at that side.
 #[path = "drill_prior/cusped_side_9392.rs"]
 mod cusped_side_9392;
+// #9670: steep flanks, thin crossing teeth, fine cusps, and non-quarter thin posts.
+#[path = "drill_prior/edge_cases_9670.rs"]
+mod edge_cases_9670;
 // #9373: a low rapid through a rib of a carried model that no grid column shows.
 #[path = "drill_prior/carried_rib_9373.rs"]
 mod carried_rib_9373;
