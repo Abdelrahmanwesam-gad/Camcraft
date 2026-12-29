@@ -184,8 +184,8 @@ fn document(setups: usize) -> Doc {
     d
 }
 
-/// All chains with the four sources of the same hold and of a turn that nobody picked for. Chains of two
-/// and three setups have all five. Each answer is pressed there, and on each 16th chain of four.
+/// All chains of two and three setups with the five sources, and each answer. All chains of four setups
+/// without the own stock that is turned, and the answers on each 16th of them.
 #[test]
 fn all_chains_of_up_to_four_setups() {
     let sum = walk(false);
@@ -210,7 +210,7 @@ fn walk(whole: bool) -> [usize; 4] {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(16));
     let run = || {
-        let (mut chains, mut held, mut warned, mut pressed) = (0, 0, 0, 0);
+        let (mut chains, mut held, mut warned, mut pressed) = (0_usize, 0, 0, 0);
         let mut docs: Vec<(Doc, Vec<Option<Link>>)> = (2..=4).map(|n| (document(n), vec![None; n])).collect();
         while let Some((a, b)) = heads.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
             let mut one = |chain: &[Link]| {
@@ -222,7 +222,7 @@ fn walk(whole: bool) -> [usize; 4] {
                 chains += 1;
                 held += usize::from(!says.0.is_empty());
                 warned += usize::from(!says.1.is_empty());
-                if whole || chain.len() < 4 || chains % 16 == 0 {
+                if whole || chain.len() < 4 || chains.is_multiple_of(16) {
                     pressed += answers(d, &all, chain);
                 }
             };

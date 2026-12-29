@@ -66,49 +66,6 @@ fn made_again(document: M, pick: M, between: impl FnOnce(&mut Doc)) -> Doc {
     d
 }
 
-/// #9854: brass on Setup1 and a Face; Setup2 is a copy of it with a deeper Face, and nobody picks a
-/// source. Then steel is picked on the stock of Setup1.
-pub fn copy_in_the_same_hold() -> Doc {
-    let mut d = Doc::blocks(&[BRASS]);
-    d.face_to(1, Some(19.0));
-    d.setup(Some(1));
-    d.face_to(2, Some(18.0));
-    d.material(1, STEEL);
-    d
-}
-
-/// #9854: two blocks in the same hold, steel and brass, set by hand. Nobody picks a source.
-pub fn second_block(dz: f64, x: f64) -> Doc {
-    let mut d = Doc::blocks(&[STEEL]);
-    d.setup(None);
-    d.block_at(2, dz, x);
-    d.material(2, BRASS);
-    d.face_to(1, Some(19.0));
-    d.face_to(2, Some(dz - 2.0));
-    d
-}
-
-/// #9854: Setup3 is a copy of Setup2, which takes over what Setup1 leaves behind. Then brass is
-/// picked in Setup3.
-pub fn copy_of_the_second() -> Doc {
-    let mut d = Doc::blocks(&[STEEL]);
-    d.face_to(1, Some(19.0));
-    d.setup(Some(1));
-    d.takes(2);
-    d.face_to(2, Some(18.0));
-    d.setup(Some(2));
-    d.face_to(3, Some(17.0));
-    d.material(3, BRASS);
-    d
-}
-
-/// #9854: three blocks of three metals in the same hold. Nobody picks a source.
-pub fn three_metals() -> Doc {
-    let mut d = Doc::blocks(&[STEEL, BRASS, Some(WorkMaterial::Copper)]);
-    (1..=3).for_each(|i| d.face(i));
-    d
-}
-
 /// Undo until the project is `text` again.
 fn undo_to(d: &mut Doc, text: &str) {
     while d.text() != text {
@@ -423,27 +380,6 @@ pub fn all() -> Vec<(String, Doc)> {
     job("two parts, the second one turned", Doc::open(&d.text()));
     d.own(2);
     job("two parts, the second one turned, its own stock", d);
-    // #9854: nobody picked a source, in the same hold. Then the user says that it is another piece.
-    for (name, make) in [
-        ("a copy in the same hold", copy_in_the_same_hold as fn() -> Doc),
-        ("an equal second block by hand", || second_block(20.0, 0.0)),
-        ("a higher second block", || second_block(30.0, 0.0)),
-        ("a second block beside the first one", || second_block(20.0, 100.0)),
-        ("Setup3 is a copy of Setup2", copy_of_the_second),
-        ("three metals in one hold", three_metals),
-    ] {
-        job(name, make());
-        job(&format!("{name}, saved and opened"), Doc::open(&make().text()));
-        let mut d = make();
-        d.own(2);
-        d.own(3);
-        job(&format!("{name}, each its own stock"), d);
-    }
-    let mut d = copy_in_the_same_hold();
-    d.material(2, STEEL);
-    job("a copy in the same hold, the same material", d);
-    let mut d = copy_in_the_same_hold();
-    d.material(2, None);
-    job("a copy in the same hold, its material is gone", d);
+    super::same_hold_jobs::add(&mut job);
     out
 }

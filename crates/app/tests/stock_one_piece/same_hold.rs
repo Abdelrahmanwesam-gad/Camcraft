@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::doc::*;
 use super::held::{held, one, problems};
-use super::jobs::{copy_in_the_same_hold, copy_of_the_second, second_block, three_metals};
+use super::same_hold_jobs::{copy_in_the_same_hold, copy_of_the_second, second_block, three_metals};
 
 const LINE: &str = "one piece, two materials: Setup1 says Mild steel, Setup2 says Brass, and Setup2 cuts what Setup1 leaves behind - \
     state Mild steel on the stock of Setup2, or state Brass on the stock of Setup1, or let Setup2 start from its own stock if it is another piece";

@@ -28,5 +28,7 @@ mod oracle;
 mod table;
 #[path = "stock_one_piece/same_hold.rs"]
 mod same_hold;
+#[path = "stock_one_piece/same_hold_jobs.rs"]
+mod same_hold_jobs;
 #[path = "stock_one_piece/chains.rs"]
 mod chains;

@@ -34,7 +34,7 @@ fn files(dir: &Path) -> Vec<String> {
 
 /// The same with a copy of Setup1 in the same hold, and nobody picks a source (#9854).
 fn copy_with(second: M) -> Doc {
-    let mut d = super::jobs::copy_in_the_same_hold();
+    let mut d = super::same_hold_jobs::copy_in_the_same_hold();
     d.material(2, second);
     assert_eq!(camcraft_app::setup_stock::stored(&d.w, "Setup2"), None);
     d.generated()
