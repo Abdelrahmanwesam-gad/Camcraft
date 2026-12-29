@@ -178,5 +178,20 @@ fn up_goes_round_with_the_table_and_not_with_the_head() {
     }
     let mut half = b_table.clone();
     half.axes.iter_mut().filter(|a| a.name == "A").for_each(|a| a.turns_part = None);
-    assert!(up_at_end(&half, &at_x10(&[[0.0, 120.0]])).is_err(), "a pair that is half stated is not read");
+    let why = |m: &Machine, pose: [f64; 2]| up_at_end(m, &at_x10(&[pose])).map_err(|(what, _)| what);
+    assert_eq!(why(&half, [0.0, 120.0]), Err(InTheWay::PoseNotRead), "a pair that is half stated is not read");
+    // A line along -Y is stated in full: the machine file is not what is wrong.
+    let mut minus = b_table.clone();
+    minus.axes.iter_mut().filter(|a| a.name == "B").for_each(|a| a.axis = Some([0.0, -1.0, 0.0]));
+    assert_eq!(why(&minus, [0.0, 120.0]), Err(InTheWay::LineNotRead));
+    assert_eq!(why(&minus, [30.0, 0.0]), Ok([0.0, 0.0, 1.0]), "the head reaches it with the table at 0");
+}
+
+/// #9847: only a tilting rotary that states nothing asks for the machine file.
+#[test]
+fn a_rotary_that_states_nothing_is_known() {
+    let mut m = endless_b_table();
+    assert!(!unstated(&m));
+    m.axes.iter_mut().filter(|a| a.name == "A").for_each(|a| a.turns_part = None);
+    assert!(unstated(&m));
 }

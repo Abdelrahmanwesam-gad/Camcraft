@@ -53,36 +53,57 @@ pub(super) fn judge(world: &World, op_name: &str, op: &Operation, path: &Toolpat
     let at = path.len() - 1;
     let up = match machine.as_ref().map_or(Ok(UP), |m| crate::fixture_table_head::up_at_end(m, path)) {
         Ok(up) => up,
-        Err(why) => {
+        Err((what, why)) => {
             let from_z = WayOut { tip, axis, up: UP }.tilt_deg();
-            return vec![unread(op_name, at, InTheWay::PoseNotRead, from_z, &why)];
+            return vec![unread(op_name, at, what, from_z, &why)];
         }
     };
     let way = WayOut { tip, axis, up };
     if axis.iter().zip(up).map(|(a, u)| a * u).sum::<f64>() >= ALONG_ITSELF {
         return Vec::new();
     }
-    let found = |what| Warning::TiltedRetract { at, what, tilt_deg: way.tilt_deg() };
-    let mut out = Vec::new();
+    let mut met = Vec::new();
+    let mut why_not = None;
     match in_metal(world, op_name, op, &way) {
-        Ok(None) => {}
-        Ok(Some(what)) => out.push(found(what)),
-        Err(why) => out.push(unread(op_name, at, InTheWay::NotJudged, way.tilt_deg(), &why)),
+        Ok(what) => met.extend(what),
+        Err(why) => why_not = Some(why),
     }
     match in_fixture(world, op_name, op, path, &way) {
-        Ok(false) => {}
-        Ok(true) => out.push(found(InTheWay::Fixture)),
-        Err(why) if out.is_empty() => out.push(unread(op_name, at, InTheWay::NotJudged, way.tilt_deg(), &why)),
-        Err(_) => {}
+        Ok(struck) => met.extend(struck.then_some(InTheWay::Fixture)),
+        // What is met holds the post by itself.
+        Err(why) => why_not = why_not.or_else(|| met.is_empty().then_some(why)),
+    }
+    // A rotary that states nothing is read as a head: the first repair is the machine file.
+    if !met.is_empty() && machine.as_ref().is_some_and(crate::fixture_table_head::unstated) {
+        return vec![unread(op_name, at, InTheWay::PoseNotRead, way.tilt_deg(), "a rotary does not state what it turns, and it is read as a head")];
+    }
+    let raise_clears = !met.is_empty() && raise_clears(world, op_name, op, path, &way);
+    let mut out: Vec<Warning> = met.into_iter().map(|what| Warning::TiltedRetract { at, what, tilt_deg: way.tilt_deg(), raise_clears }).collect();
+    if let Some(why) = why_not {
+        out.push(unread(op_name, at, InTheWay::NotJudged, way.tilt_deg(), &why));
     }
     out
+}
+
+/// Is a larger clearance height a way round? The same way up is read from further out along the tool, by up to the size of the
+/// work. The tool goes out from under it by the sine of its angle: near 180 degrees that is almost nothing, and it goes down.
+fn raise_clears(world: &World, op_name: &str, op: &Operation, path: &Toolpath, way: &WayOut) -> bool {
+    let setup = op.setup.as_deref();
+    let stock = crate::setup_stock::effective_stock_facets(world, setup).unwrap_or_default();
+    let part = finished_part(world, op).unwrap_or_default();
+    let Some(b) = crate::setup_align::bounds(stock.iter().chain(&part).flat_map(|t| [t.a, t.b, t.c])) else { return false };
+    let size = (b.max.x - b.min.x).hypot(b.max.y - b.min.y).hypot(b.max.z - b.min.z);
+    [0.25, 0.5, 1.0].iter().map(|k| way.axis.map(|a| a * k * size)).any(|out| {
+        let from = WayOut { tip: moved(way.tip, out), ..*way };
+        in_metal(world, op_name, op, &from) == Ok(None) && in_fixture(world, op_name, op, path, &from) == Ok(false)
+    })
 }
 
 /// The way out is not known to be clear. `what` says which repair helps (no
 /// clearance height does), and the log says why.
 fn unread(op_name: &str, at: usize, what: InTheWay, tilt_deg: f64, why: &str) -> Warning {
     tracing::warn!(op = %op_name, "the posted way out cannot be judged: {why}");
-    Warning::TiltedRetract { at, what, tilt_deg }
+    Warning::TiltedRetract { at, what, tilt_deg, raise_clears: false }
 }
 
 /// Where the tool stands when the last move of `path` ends, and the angle that
@@ -169,14 +190,16 @@ fn in_stock(way: &WayOut, stock: &[Triangle], cutter: &Cutter, allow: f64) -> Op
 }
 
 /// The cuts ahead in the program took the stock over the tool away. Only a
-/// grid that can be read proves it, on a machine whose up is the grid's.
+/// grid that can be read proves it, on a machine whose up is the grid's. A cut that
+/// is not in the program clears nothing ([`crate::rest::posted_plan`]).
 fn cut_away(world: &World, op_name: &str, setup: Option<&str>, way: &WayOut, (cutter, allow, floor): (&Cutter, f64, f64)) -> bool {
-    let plan = crate::rest::prior_plan(world, op_name, setup, cutter.radius).ok().flatten();
+    let plan = crate::rest::posted_plan(world, op_name, setup, cutter.radius).ok().flatten();
     let grid = plan.and_then(|plan| plan.simulate_sure().ok());
     way.up == UP && grid.is_some_and(|grid| !way.meets_columns(&Columns::of_grid(&grid), floor, cutter, allow))
 }
 
 /// [`cut_away`] for the stock that stands round a setup in the hold of the one before (#9164).
+/// Its walk reads the program that posts, with no suppressed operation.
 fn standing_clear(world: &World, op_name: &str, setup: Option<&str>, way: &WayOut, (cutter, allow, floor): (&Cutter, f64, f64)) -> bool {
     let grid = crate::rest::standing_stock(world, op_name, setup, cutter.radius, crate::stock_sim::TiltRead::Covering);
     way.up == UP && matches!(grid, Ok(Some(grid)) if !way.meets_columns(&Columns::of_grid(&grid), floor, cutter, allow))

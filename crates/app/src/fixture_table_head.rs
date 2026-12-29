@@ -22,7 +22,7 @@ use crate::posting::index_swing::{self, RotaryLine};
 use crate::posting::swing_pivot;
 use crate::operation;
 use crate::schema::Operation;
-use crate::verify::{HeadTilt, MachinePath, TablePose, Warning, machine_path};
+use crate::verify::{HeadTilt, InTheWay, MachinePath, TablePose, Warning, machine_path};
 
 /// `path` in the frame of the machine, when the op's machine has one
 /// rotary of the A/B pair under the part and the other over the head and
@@ -154,30 +154,38 @@ fn level(m: &Machine, tilt: HeadTilt, table: &AxisLimits) -> Result<(), String> 
 /// It is +Z until a table under a tilting head turns the part.
 ///
 /// # Errors
-/// By name, when the pose of the machine cannot be read.
-pub(crate) fn up_at_end(m: &Machine, path: &Toolpath) -> Result<[f64; 3], String> {
+/// When the pose of the machine cannot be read: which repair helps, and why by name.
+pub(crate) fn up_at_end(m: &Machine, path: &Toolpath) -> Result<[f64; 3], (InTheWay, String)> {
     const UP: [f64; 3] = [0.0, 0.0, 1.0];
     if !leans(path) {
         return Ok(UP);
     }
     if let Some(a) = half_stated(m) {
-        return Err(format!("{} does not state for {} whether it turns the part - load the machine again", m.model, a.name));
+        return Err((InTheWay::PoseNotRead, format!("{} does not state for {} whether it turns the part - load the machine again", m.model, a.name)));
     }
+    // The machine says all of it from here on: to load it again changes nothing.
+    let not_read = |why: String| (InTheWay::LineNotRead, why);
     let Some((tilt, table)) = table_and_head(m) else {
         let turns = |a: &&AxisLimits| a.rotary && a.turns_part == Some(true) && index_swing::rotary_line(a) != RotaryLine::Vertical;
         return match m.axes.iter().find(turns) {
-            Some(a) => Err(format!("{} turns the part on {}, and no head on A or B goes with it", m.model, a.name)),
+            Some(a) => Err(not_read(format!("{} turns the part on {}, and no head on A or B goes with it", m.model, a.name))),
             None => Ok(UP),
         };
     };
-    let Some(turn) = poses(m, tilt, path)?.last().map(|p| p.table).filter(|t| *t != 0.0) else { return Ok(UP) };
-    level(m, tilt, table)?;
+    let Some(turn) = poses(m, tilt, path).map_err(not_read)?.last().map(|p| p.table).filter(|t| *t != 0.0) else { return Ok(UP) };
+    level(m, tilt, table).map_err(not_read)?;
     // The table takes the part round by minus the letter, so up goes the other way on the part.
     let (s, c) = turn.to_radians().sin_cos();
     Ok(match tilt {
         HeadTilt::A => [s, 0.0, c],
         HeadTilt::B => [0.0, -s, c],
     })
+}
+
+/// #9847: a tilting rotary of `m` states nothing, as in a file from before that
+/// field. It is read as a head, and the first repair is the machine file.
+pub(crate) fn unstated(m: &Machine) -> bool {
+    m.axes.iter().any(|a| a.rotary && a.turns_part.is_none() && index_swing::rotary_line(a) != RotaryLine::Vertical)
 }
 
 /// Two reports of a fixture struck by one move.

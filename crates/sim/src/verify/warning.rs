@@ -332,7 +332,9 @@ pub enum Warning {
     /// Z home while the head still stands `tilt_deg` off the upright, and
     /// that straight way up meets `what`. It holds the post: no move of the
     /// path shows the way, and past 90 degrees the tool comes from below.
-    TiltedRetract { at: usize, what: InTheWay, tilt_deg: f64 },
+    /// `raise_clears`: a larger clearance height was read, and it is a way
+    /// round. Near 180 degrees it only takes the tool further down.
+    TiltedRetract { at: usize, what: InTheWay, tilt_deg: f64, raise_clears: bool },
 }
 
 /// What the straight way up of a tilted tool meets (#9847).
@@ -345,6 +347,8 @@ pub enum InTheWay {
     NotJudged,
     /// What the rotaries of the machine turn cannot be read, so up is not known.
     PoseNotRead,
+    /// The machine says it, and this check does not read a rotary on that line.
+    LineNotRead,
 }
 
 impl Warning {

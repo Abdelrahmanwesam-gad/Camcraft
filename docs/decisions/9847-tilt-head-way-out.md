@@ -24,6 +24,32 @@
   (`fixture_table_head::up_at_end`).
 - **The stock is first the uncut stock.** If the way up meets it, the stock grid
   of the program ahead can clear it. A grid that cannot be read clears nothing.
+- **A cut that is not in the program clears nothing.** `rest::prior_plan` keeps the
+  cut of a suppressed operation, because a path was planned with it. That is safe
+  only where the post gate names the suppressed cut
+  (`active_program::suppressed_dependencies`, #9475), and the gate does not name it
+  for a usual tilted operation. So each reader that judges at the post, and not at
+  Generate, asks `rest::posted_plan`. It refuses the plan by name while an operation
+  ahead with a cut on record is suppressed. A deleted, a moved and a not generated
+  operation is not in the chain, which is read live. The readers of the program
+  ahead, as they were read for this rule:
+
+  | Reader | A suppressed cut ahead |
+  |---|---|
+  | `tilted_retract::cut_away` (this law) | was credited; now `posted_plan` |
+  | `cutting_bite::bitten` (the spindle power estimate of the post) | was credited, and the gate does not name it for a 3+2 operation; now `posted_plan` |
+  | `rest::standing_stock` (`standing_clear`, `standing_top`, `standing_way`, the setup probe) | left out by its own walk |
+  | The body that is carried into a setup (`carried_stock`, `entered_body`) | named by the gate for each operation (#9143) |
+  | The readers at Generate (`drill_prior`, the rest grids, `CutsThere`, `SharedCuts`, `DrillsAhead`) | named by the gate where the operation is not tilted, and for a tilted 3D Pocket and Drill; another tilted operation does not get these cuts |
+  | `rest::opened`, `wall_passes`, `prior_cuts` | left out by their own walk |
+
+- **The text names a repair that can work.** On a hit the law reads the way up again
+  from further out along the tool, by a quarter, a half and the whole size of the
+  work. Only if one of these is clear does the text ask for a larger clearance
+  height. Near 180 degrees the tool then only goes further down, so the text asks for
+  a smaller head angle at the end, or for a table that turns the part. A rotary that
+  states nothing is still read as a head, and the text then asks for the machine
+  file.
 - **A tool that points down or to the side and stands in the uncut stock already**
   is not held for the stock by this law. It stands where the program cut before,
   and the laws of the path judge that place. They also hold it where stock stands
@@ -43,9 +69,11 @@
   and `a_rotary_pass_that_ends_in_a_wide_block_is_held_by_the_laws_of_the_path` pin
   the laws by name, so a change that takes one of them away is seen.
 - What cannot be read holds the post as "cannot be judged". The text does not ask
-  for a larger clearance height, which does not help. It has two forms: what the
+  for a larger clearance height, which does not help. It has three forms: what the
   rotaries of the machine turn is not known (load the machine again, or correct
-  its file), and the tool or a shape cannot be read (check them).
+  its file), the machine says it and this law does not read the line of its table,
+  for example along -X or -Y (use a direction that needs no turn of the table), and
+  the tool or a shape cannot be read (check them).
 
 **Why.** The retract is written by the post, so no law of the path saw it. In
 the job of the issue the tool goes 4.7 mm into the part, and `verify` said ok.
@@ -61,6 +89,11 @@ the job of the issue the tool goes 4.7 mm into the part, and `verify` said ok.
   stands in the uncut stock. The grid keeps the stock over a side slot, so it holds
   these jobs too, but no job was found that needs it, and it is one more way to
   hold a job that is clear.
+- A plan that leaves the suppressed operations out and keeps the others. It holds
+  fewer right jobs, but it is a second reading of the chain with its own stock keys.
+  An operation that is not tilted is refused by the gate in the same case.
+- An angle over which the text does not ask for a larger clearance height. The angle
+  depends on the size of the work, so the way round itself is read.
 - A finding that is made at Generate and kept with the path. A saved path would
   then go round it.
 
@@ -71,6 +104,23 @@ the job of the issue the tool goes 4.7 mm into the part, and `verify` said ok.
 - The cut of the operation itself does not clear its stock, and a member of a
   pattern folder is read against the uncut stock. The two can hold a job that is
   clear. A larger clearance height posts it.
+- A leaning operation ahead in the same setup makes the stock grid unreadable, so
+  nothing clears the uncut stock then. This held 1 right job of 700 random ones in
+  the review of PR #9885: an upright cut takes the side away, then two equal leaning
+  slots follow, and the second one is held. 5 mm more clearance posts it.
+- A suppressed operation with a cut ahead stops the credit of each cut ahead, also of
+  the ones that are in the program. A larger clearance height posts the job, and so
+  does a deleted operation in place of a suppressed one. The text of the hold does not
+  name the suppressed operation.
+  `a_second_suppressed_operation_stops_the_credit_only_with_a_cut` pins this.
+- A tool at 90 degrees or less that stands in the space of a suppressed cut is held by
+  the laws of the path, not by this law.
+  `a_tool_that_stands_in_the_space_of_a_suppressed_cut_is_held_by_the_laws_of_the_path`
+  pins this for one job.
+- In a setup that takes its stock from the setup before it, no cut of the same setup
+  clears the stock: a carried stock has no sure grid.
+- Whether a larger clearance height is a way round is read for the size of the work
+  only. A still larger one can be clear where the text does not ask for it.
 - The way up is read as a straight move of Z only, as the posted words say.
 
 **Cost to change later:** low. The law is one module and one call. A post with a

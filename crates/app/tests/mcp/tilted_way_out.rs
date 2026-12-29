@@ -19,6 +19,11 @@ use super::fixture_fixed::write_box;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
+#[path = "tilted_way_out_ahead.rs"]
+mod ahead;
+#[path = "tilted_way_out_words.rs"]
+mod words;
+
 const KIND: &str = "tilted_retract";
 const HEAD: &str = "Tilt-head 5-axis";
 
@@ -185,6 +190,17 @@ impl Job {
         if err { Err(body.to_string()) } else { Ok(std::fs::read_to_string(&nc).expect("program")) }
     }
 
+    /// Saves the job, changes the file with `edit` and opens it again.
+    fn reopened(&mut self, edit: impl FnOnce(&mut Value)) {
+        let file = self.dir.join("job.camproj");
+        self.c.ok("save_project", json!({ "path": file.display().to_string() }));
+        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&file).expect("saved")).expect("JSON");
+        edit(&mut v);
+        std::fs::write(&file, v.to_string()).expect("write the job");
+        self.c = Client::new();
+        self.c.ok("open_project", json!({ "path": file.display().to_string() }));
+    }
+
     /// `verify` names `op` alone, and `post` refuses with the way round.
     fn assert_held(&mut self, op: &str, post: &str) -> String {
         let found = self.found();
@@ -331,29 +347,17 @@ fn a_clamp_beside_the_way_up_is_read() {
     clamp("clamp_far", 90.0).assert_posts("Fanuc");
 }
 
-/// A block that is wider than the part stands over the tool, until a cut
-/// ahead in the program takes it away.
+/// A block that is wider than the part stands over the tool. [`ahead`] has the job
+/// where a cut ahead takes it away.
 #[test]
-fn the_stock_that_stands_is_read_and_not_what_is_cut_away() {
+fn the_stock_that_stands_is_read() {
     let part = Part { top: 45.0, under: 40.0, lean: 30.0 };
-    let job = |tag: &str, slot: bool| {
-        let mut job = Job::new(tag, json!({ "builtin": HEAD }), part);
-        job.c.ok("set_stock", json!({ "box": { "dx": 50.0, "dy": 60.0, "dz": 45.0 }, "origin": [5.0, 0.0, 0.0] }));
-        if slot {
-            let params = json!({
-                "a": [28.5, -30.0], "b": [28.5, 30.0], "width": 16.0, "stepdown": 5.0, "extend_start": 10.0, "extend_end": 10.0,
-                "top_z": { "reference": "fixed", "offset": 45.0 }, "bottom_z": { "reference": "fixed", "offset": 0.0 }
-            });
-            job.c.ok("add_operation", json!({ "kind": "slot", "tool": "T16", "name": "S1", "source": "stock", "params": params }));
-            job.c.ok("generate", json!({ "name": "S1" }));
-        }
-        // Just over the corner of the box along the tool: the part is clear there.
-        job.pocket("P1", "T16", part, json!({ "clearance_z": { "reference": "fixed", "offset": 39.0 } }));
-        job
-    };
-    let text = job("stock", false).found();
+    let mut job = Job::new("stock", json!({ "builtin": HEAD }), part);
+    job.c.ok("set_stock", json!({ "box": { "dx": 50.0, "dy": 60.0, "dz": 45.0 }, "origin": [5.0, 0.0, 0.0] }));
+    // Just over the corner of the box along the tool: the part is clear there.
+    job.pocket("P1", "T16", part, json!({ "clearance_z": { "reference": "fixed", "offset": 39.0 } }));
+    let text = job.found();
     assert!(text.len() == 1 && text[0].1.contains("through the stock that stands"), "{text:?}");
-    assert_eq!(job("stock_cut", true).found(), Vec::new());
 }
 
 /// The head and the table together: only the angle that the head has counts.
@@ -383,21 +387,6 @@ fn undo_a_loaded_file_and_an_old_path_do_not_get_round_the_hold() {
     job.c.ok("save_project", json!({ "path": file.display().to_string() }));
     let saved = std::fs::read_to_string(&file).expect("saved");
     assert!(!saved.contains("TiltedRetract"), "the finding is live only");
-    job.c = Client::new();
-    job.c.ok("open_project", json!({ "path": file.display().to_string() }));
-    job.assert_held("P1", "Fanuc");
-}
-
-/// A saved job whose machine does not say what its rotaries turn is read as a
-/// head: only a stated table clears it.
-#[test]
-fn a_machine_that_does_not_state_its_rotaries_is_held() {
-    let mut job = Job::issue("unstated", ISSUE, json!({}));
-    let file = job.dir.join("job.camproj");
-    job.c.ok("save_project", json!({ "path": file.display().to_string() }));
-    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&file).expect("saved")).expect("JSON");
-    assert_eq!(super::fixture_fixed_saved::strip(&mut v), 2, "A and B stated it");
-    std::fs::write(&file, v.to_string()).expect("write the old job");
     job.c = Client::new();
     job.c.ok("open_project", json!({ "path": file.display().to_string() }));
     job.assert_held("P1", "Fanuc");
@@ -475,42 +464,4 @@ fn a_rotary_pass_that_ends_in_a_wide_block_is_held_by_the_laws_of_the_path() {
     let why = c.refused("post", json!({ "output": nc.display().to_string(), "post": "Fanuc" }));
     assert!(why.contains("travels through stock") && !nc.exists(), "{why}");
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// Takes `turns_part` from each axis `name` of the saved file; how many had it.
-fn strip_one(v: &mut Value, name: &str) -> usize {
-    match v {
-        Value::Object(m) => {
-            let mine = m.get("name").and_then(Value::as_str) == Some(name) && m.remove("turns_part").is_some();
-            usize::from(mine) + m.values_mut().map(|v| strip_one(v, name)).sum::<usize>()
-        }
-        Value::Array(a) => a.iter_mut().map(|v| strip_one(v, name)).sum(),
-        _ => 0,
-    }
-}
-
-/// A machine that states one rotary of the pair only: up is not known, so the job
-/// is held, also where the way up is clear. A larger clearance height does not
-/// help there, so the text must not ask for one.
-#[test]
-fn a_way_up_that_cannot_be_judged_does_not_ask_for_a_larger_clearance() {
-    for (tag, more) in [("half", json!({})), ("half_clear", over_stock(ISSUE, 15.0))] {
-        let mut job = Job::issue(tag, ISSUE, more);
-        let file = job.dir.join("job.camproj");
-        job.c.ok("save_project", json!({ "path": file.display().to_string() }));
-        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&file).expect("saved")).expect("JSON");
-        assert_eq!(strip_one(&mut v, "B"), 1, "B stated it");
-        std::fs::write(&file, v.to_string()).expect("write the old job");
-        job.c = Client::new();
-        job.c.ok("open_project", json!({ "path": file.display().to_string() }));
-        let found = job.found();
-        assert!(found.len() == 1 && found[0].0.contains("P1"), "{tag}: {found:?}");
-        let why = job.post("Fanuc").expect_err("up is not known");
-        assert!(found[0].1.contains("cannot be judged"), "{tag}: {found:?}");
-        // The post stops at the fixture law first: it cannot read the table for the
-        // same reason, and asks for the same repair.
-        for text in [&found[0].1, &why] {
-            assert!(text.contains("load the machine again") && !text.contains("raise the clearance"), "{tag}: {text}");
-        }
-    }
 }

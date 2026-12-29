@@ -297,7 +297,7 @@ impl core::fmt::Display for Warning {
                 "the V-Carve goes round a shape that is lower than the picked face, from move {at}: it cuts the face and not \
                  the shape - to carve the shape, pick its edges and not the face (the post is not held)"
             ),
-            Warning::TiltedRetract { at, what, tilt_deg } => {
+            Warning::TiltedRetract { at, what, tilt_deg, raise_clears } => {
                 // Where nothing was read, no clearance height is a way out.
                 let met = match what {
                     InTheWay::Part => "goes through the part",
@@ -317,12 +317,24 @@ impl core::fmt::Display for Warning {
                              machine does not say in full what its rotaries turn: load the machine again, or correct its machine file"
                         );
                     }
+                    InTheWay::LineNotRead => {
+                        return write!(
+                            f,
+                            "the Z retract after move {at} goes straight up while the head still leans, and it cannot be judged, because this \
+                             check does not read the line that the table of this machine turns about: give the operation a direction that \
+                             the head reaches with the table at 0"
+                        );
+                    }
                 };
                 let below = if *tilt_deg > 90.0 { ", past upright, so the tool comes from below" } else { "" };
                 write!(
                     f,
-                    "the Z retract after move {at} goes straight up with the head still at {tilt_deg:.1} degrees{below}, and it {met}: \
-                     raise the clearance height, so that the tool goes further out along its axis first"
+                    "the Z retract after move {at} goes straight up with the head still at {tilt_deg:.1} degrees{below}, and it {met}: {}",
+                    if *raise_clears {
+                        "raise the clearance height, so that the tool goes further out along its axis first"
+                    } else {
+                        "a clearance height that is larger by the size of the work does not clear it, so end the operation at a smaller head angle, or turn the part with a table"
+                    }
                 )
             }
         }
@@ -337,9 +349,12 @@ mod tests {
     /// height, which does not help. It names what does.
     #[test]
     fn a_way_up_that_is_not_read_names_its_own_way_out() {
-        let text = |what| Warning::TiltedRetract { at: 7, what, tilt_deg: 120.0 }.to_string();
+        let read = |what, raise_clears| Warning::TiltedRetract { at: 7, what, tilt_deg: 120.0, raise_clears }.to_string();
+        let text = |what| read(what, false);
         for what in [InTheWay::Part, InTheWay::Stock, InTheWay::Fixture] {
-            assert!(text(what).ends_with("raise the clearance height, so that the tool goes further out along its axis first"), "{what:?}");
+            assert!(read(what, true).ends_with(": raise the clearance height, so that the tool goes further out along its axis first"), "{what:?}");
+            let no_way = ": a clearance height that is larger by the size of the work does not clear it, so end the operation at a smaller head angle, or turn the part with a table";
+            assert!(text(what).ends_with(no_way), "{what:?}");
         }
         assert_eq!(
             text(InTheWay::NotJudged),
@@ -350,6 +365,12 @@ mod tests {
             text(InTheWay::PoseNotRead),
             "the Z retract after move 7 goes straight up while the head still leans, and it cannot be judged, because the machine \
              does not say in full what its rotaries turn: load the machine again, or correct its machine file"
+        );
+        assert_eq!(
+            text(InTheWay::LineNotRead),
+            "the Z retract after move 7 goes straight up while the head still leans, and it cannot be judged, because this check does \
+             not read the line that the table of this machine turns about: give the operation a direction that the head reaches with the \
+             table at 0"
         );
     }
 
