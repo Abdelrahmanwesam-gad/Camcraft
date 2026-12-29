@@ -116,7 +116,6 @@ const OTHER_PLACES: &[(Cmd, &str)] = &[
     (Cmd::ApplyCutRecipe, "the Operations row of the Browser"),
     (Cmd::Stock, "the Stock row of the setup in the Browser"),
     (Cmd::Origin, "the Work zero row of the setup in the Browser"),
-    (Cmd::Tools, "the Library menu of the bar (#9761)"),
 ];
 
 /// Commands that only the command search and a key reach, each with its
@@ -147,8 +146,13 @@ fn each_command_has_a_visible_place_or_stands_in_the_search_only_list() {
     }
     visible.extend(panes::TABLE.iter().filter(|r| r.menu == Some(panes::Menu::File)).map(|r| r.cmd));
     visible.extend(panes::QUICK.iter().map(|q| q.cmd));
-    if panes::menu_keys().contains(&"view") {
+    let keys = panes::menu_keys();
+    if keys.contains(&"view") {
         visible.push(Cmd::View);
+    }
+    // The Library menu has Tools… (#9761).
+    if keys.contains(&"library") {
+        visible.push(Cmd::Tools);
     }
     visible.extend(CATALOGUE.iter().filter_map(|n| cmd_of(*n)));
     visible.extend(OTHER_PLACES.iter().map(|(c, _)| *c));
