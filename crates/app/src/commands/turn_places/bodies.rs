@@ -9,7 +9,7 @@
 
 use flecs_ecs::prelude::World;
 
-use super::castings::{in_castings, made_from, shares, sunk_for};
+use super::castings::{in_castings, made_from, shares, shares_in_one, sunk_for};
 use super::in_block::{Moved, lies_in, share_in_each};
 use super::source_profiles;
 use crate::model;
@@ -358,9 +358,10 @@ pub(super) fn cuts(world: &World, op: &Operation, body: &str, stocks: &[String])
 
 /// Whether the places of the operation can come from the part `body` (#8811): it
 /// cuts the body, or a stock that is made from it or from no model. A stock that is
-/// made from another model (a casting) counts when the body has a share of it.
-pub(super) fn places_from(world: &World, op: &Operation, body: &str) -> bool {
-    let holds = |stock: &str| made_from(world, stock).is_none_or(|source| source == body || shares(world, body, stock, Moved::Nothing));
+/// made from another model (a casting) counts when the body has a share of it, as it is
+/// now or after the change `to` (#9842).
+pub(super) fn places_from(world: &World, op: &Operation, body: &str, to: Moved) -> bool {
+    let holds = |stock: &str| made_from(world, stock).is_none_or(|source| source == body || shares_in_one(world, body, stock, to));
     sources(world, op).iter().any(|n| n == body || (stock_at(world, n).is_some() && holds(n)))
 }
 

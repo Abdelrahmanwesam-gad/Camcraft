@@ -31,7 +31,7 @@ impl Asked {
         if turned_exempt(world, name, entity) {
             return Self::default();
         }
-        let asked = Self { folders: each_folder(world), places: placed_on(world, name, entity) };
+        let asked = Self { folders: each_folder(world), places: placed_on(world, name, entity, &mesh.facets) };
         if asked.folders.is_empty() && asked.places.is_empty() {
             return asked;
         }

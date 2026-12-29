@@ -16,7 +16,7 @@ use camcraft_app::setup_stock::StockSource;
 const LINE: &str = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\ncut\n10\n-34\n20\n0\n11\n-26\n21\n0\n0\nENDSEC\n0\nEOF\n";
 
 /// The Slot is on the line, 3 mm deep in the plate.
-fn on_the_line(world: &World, h: &mut History) {
+pub(super) fn on_the_line(world: &World, h: &mut History) {
     h.execute(world, ImportDxf::from_bytes(world, None, "line.dxf", LINE.as_bytes(), &Default::default()).expect("the line"));
     let e = model::find_by_name(world, "Slot").expect("the slot");
     let mut op = model::operation_of(world, &e).expect("params");

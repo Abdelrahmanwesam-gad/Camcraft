@@ -8,7 +8,9 @@
 
 use flecs_ecs::prelude::{Entity, World};
 
+use super::in_block::Moved;
 use super::{bodies, castings, finds_its_target, holds_place};
+use crate::geometry::Triangle;
 use crate::{model, setup};
 
 /// The review note of the operation. Only the user can clear it
@@ -21,10 +23,11 @@ pub(crate) type Placed = Vec<(String, Vec<String>)>;
 /// The operations that store a place which can come from the body `e`, named
 /// `name`. A fixture can be the part too (a soft jaw), so its new version asks
 /// where its turn asks (`Changes::model`), also in a stock that the setup of the
-/// operation takes from another setup (#9827).
-pub(crate) fn placed_on(world: &World, name: &str, e: &Entity) -> Placed {
-    let stocks = model::is_fixture(world, e).then(|| castings::stocks_of(world, name, None));
-    let at = model::transform_of(world, e).unwrap_or_default();
+/// operation takes from another setup (#9827). The world has the old shape still, so the
+/// `new` one is read too: a shape that comes into a casting asks as one that is in it (#9842).
+pub(crate) fn placed_on(world: &World, name: &str, e: &Entity, new: &[Triangle]) -> Placed {
+    let new = Moved::Shape(new);
+    let stocks = model::is_fixture(world, e).then(|| castings::stocks_of(world, name, new));
     let rows = setup::operation_order(world).into_iter();
     rows.filter_map(|(key, e)| {
         let op = model::operation_of(world, &e)?;
@@ -34,8 +37,8 @@ pub(crate) fn placed_on(world: &World, name: &str, e: &Entity) -> Placed {
             return None;
         }
         let on = match &stocks {
-            Some(stocks) => bodies::cuts(world, &op, name, stocks) || castings::in_carried_stock(world, &op, name, at),
-            None => bodies::places_from(world, &op, name),
+            Some(stocks) => bodies::cuts(world, &op, name, stocks) || castings::in_carried_stock(world, &op, name, new),
+            None => bodies::places_from(world, &op, name, new),
         };
         on.then_some((key, meta.needs_review))
     })
