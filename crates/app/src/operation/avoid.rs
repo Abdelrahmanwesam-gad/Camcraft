@@ -289,14 +289,15 @@ pub(super) fn protect_path(
         let notes = route_links(path, spec, z_ceiling);
         path.notes.extend(notes);
     }
-    let problems = clearance_problems(path, spec);
+    let problems = clearance_problems(path, spec, Some);
     if !problems.is_empty() {
         return Err(GenError::Invalid(format!("{kind}: {}", problems.join("; "))));
     }
     Ok(())
 }
 
-fn clearance_problems(path: &Toolpath, spec: &AvoidSpec) -> Vec<String> {
+/// The first hit on each protected item, in words. `source` gives the move that a move of `path` is from.
+pub(super) fn clearance_problems(path: &Toolpath, spec: &AvoidSpec, source: impl Fn(usize) -> Option<usize>) -> Vec<String> {
     let hits = match spec.hits_named(path, AVOID_VERIFY_TOL) {
         Ok(hits) => hits,
         Err(e) => return vec![format!("cannot verify 'Do not touch' on {}: {e}", spec.names_list())],
@@ -305,6 +306,7 @@ fn clearance_problems(path: &Toolpath, spec: &AvoidSpec) -> Vec<String> {
     let mut seen = HashSet::new();
     for (w, label) in hits {
         if let Warning::AvoidHit { at, part, short_mm, .. } = w
+            && let Some(at) = source(at)
             && seen.insert(label.clone())
         {
             problems.push(format!(
@@ -383,7 +385,7 @@ fn avoid_problems(world: &World, script: Option<&ScriptOf<'_>>) -> Vec<String> {
         let cutter = Cutter::of(&tool).with_body(&geom, &holder);
         let spec = spec_of(items, op.area.do_not_touch.clearance, &op.params, cutter);
         if text.is_none() {
-            problems.extend(clearance_problems(&cache.path, &spec).into_iter().map(|why| format!("{name}: {why}")));
+            problems.extend(super::part_pole_b::clearance_problems(world, &op, &cache.path, &spec).into_iter().map(|why| format!("{name}: {why}")));
         }
         let approach = super::avoid_approach::live_problems(world, op.setup.as_deref(), &op.params, &cache.path, &spec, text.as_deref());
         problems.extend(approach.into_iter().map(|why| format!("{name}: {why}")));

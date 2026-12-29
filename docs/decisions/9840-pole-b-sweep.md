@@ -10,7 +10,8 @@ counts.
 
 - A table that turns without end keeps the B that it held.
 - A chain with A outside (an A table under a B head) goes to B 0, if the
-  travel of A has A 90. If it has only A -90, see the limits.
+  travel of A has A 90. If it has only A -90, it goes to A -90 B 180. #9846
+  reads the joints, so the tool is read on its own side there too.
 - A machine with two rotaries whose B has a travel writes the letters as they
   come. The path is read one time there, as before.
 - A machine whose one rotary is an A table has no B. #9863 reads its turns as
@@ -46,19 +47,10 @@ was held for that before this change too.
 
 **Limits that stay.** Each of them can miss a strike. `main` has them too.
 
-- A chain with A outside whose travel has A -90 and not A 90, for example
-  -120 to 30. The solver takes A -90 B 180, and the tool swings on a different
-  side. The reading here joins A 90 with B 180. #9846 reads the joints.
-- A half turn of a table that turns without end, in a path with no pose along
-  Y. The table can go through B -90 where the letters go through B 90. #9846
-  has it.
-- The warnings at generation, the link planner and the laws of the part
-  (gouge, contact) still sweep the stated B. The live post gate decides on
-  the fixtures.
-- After the pole, a table that turns without end can cross B 180 by the small
-  step, and the sweep reads that move the long way through B 0 (#8085).
-- On a chain with A outside, a move between two leans with both letters
-  turns in the joints and not in the letters. The sweep lerps the letters.
+- The warnings at generation and the link planner still sweep the stated B.
+  The live post gate decides on the fixtures, and on the part (#9846).
+- On a chain with A outside, a move between two leans with both letters,
+  and no pole, turns in the joints and not in the letters. The sweep lerps the letters.
 
-**Cost to change later.** Low: one module in the app crate,
-`fixture_pole_b`.
+**Cost to change later.** Low: two modules in the app crate,
+`fixture_pole_b` and `pole_swing`.

@@ -2,11 +2,12 @@
 //! Provenance: the numbers of the issue; the machines of the tests of #9778 and #8085.
 
 use super::*;
-use crate::cl::{Move, MoveKind};
+use crate::cl::{Move, MoveKind, angles_to_axis};
 use crate::fixture::FixtureBox;
 use crate::fixture_table_head::tests::endless_b_table;
 use crate::fixture::a_turn_tests::{machine as a_table_with, seam_world};
 use crate::geometry::Point3;
+use crate::machine::Machine;
 
 const KINDS: [MoveKind; 2] = [MoveKind::Feed, MoveKind::Rapid];
 
@@ -112,27 +113,27 @@ fn a_chain_with_a_outside_is_read_at_b_zero() {
     }
 }
 
-/// The B along each path, by the machine: held, zero, or as stated.
+/// The travel of A leaves only A -90 B 180 (the pre-check of #9845): the tool goes round by +X. A cube
+/// on the shank there is struck, and the stated way and the one at B 0 pass it 15 mm beside.
 #[test]
-fn the_pole_takes_the_b_that_the_solver_writes() {
-    let b_of = |m: &Machine, poses: &[[f64; 2]]| {
-        posted(m, &swing(MoveKind::Rapid, poses)).map(|p| p.moves.iter().map(|mv| axis_to_angles(mv.axis.expect("stated"))[1].round()).collect::<Vec<_>>())
-    };
-    let endless = endless_b_table();
-    assert_eq!(b_of(&endless, &[[0.0, 0.0], [90.0, 45.0]]), Some(vec![0.0, 0.0]));
-    assert_eq!(b_of(&endless, &[[60.0, 30.0], [-90.0, 70.0], [90.0, 100.0]]), Some(vec![30.0, 30.0, 30.0]), "held from the lean before");
-    // The sign of a half turn is the one that the table holds.
-    assert_eq!(b_of(&endless, &[[20.0, 180.0], [90.0, -180.0]]), Some(vec![180.0, 180.0]));
-    assert_eq!(b_of(&endless, &[[0.0, 0.0], [90.0, 0.0], [20.0, 180.0]]), Some(vec![0.0, 0.0, -180.0]));
-    // One and a half turns on, the table at B 540 still comes from B 170: it stays B 180.
-    let round = [[20.0, 90.0], [20.0, 180.0], [20.0, -90.0], [20.0, 0.0], [90.0, 0.0], [20.0, 170.0], [20.0, 180.0]];
-    assert_eq!(b_of(&endless, &round), None, "one and a half turns");
-    // The post writes these as stated: no second reading.
-    assert_eq!(b_of(&endless, &[[90.0, 45.0]]), None, "nothing is held yet");
-    assert_eq!(b_of(&endless, &[[0.0, 0.0], [60.0, 45.0]]), None, "no pole");
-    let mut limited = endless_b_table();
-    limited.axes.iter_mut().find(|a| a.rotary && a.name == "B").expect("the B").travel = Some((-360.0, 360.0));
-    for (what, m) in [("a lone A", a_table_with(None)), ("a B on an A", a_table_with(Some("b_on_a"))), ("a B with a travel", limited)] {
-        assert_eq!(b_of(&m, &[[0.0, 0.0], [90.0, 45.0]]), None, "{what}");
+fn a_chain_that_goes_to_a_minus_90_b_180_is_read_on_that_way() {
+    let open = a_table_with(Some("b_head"));
+    let flips = crate::pole_swing::tests::with_travel(open.clone(), "A", (-120.0, 30.0));
+    let steel = on_the_tool(15.0, 0.0, 90.0);
+    for (kind, b) in KINDS.into_iter().flat_map(|k| [0.0, 50.0, -50.0, 170.0].map(|b| (k, b))) {
+        let path = swing(kind, &[[0.0, 0.0], [90.0, b]]);
+        assert_eq!(struck_by(&flips, &path, steel, false, 3.0), vec![1], "{kind:?} B{b}: to A -90 B 180");
+    }
+    let path = swing(MoveKind::Feed, &[[0.0, 0.0], [90.0, 0.0]]);
+    assert_eq!(struck_by(&open, &path, steel, false, 3.0), Vec::<usize>::new(), "to A 90 B 0");
+}
+
+/// A half turn with no pole in the path: the table goes through B -90, and the letters through B 90.
+#[test]
+fn a_half_turn_with_no_pole_is_read_on_the_side_of_the_table() {
+    let m = endless_b_table();
+    for kind in KINDS {
+        let path = swing(kind, &[[20.0, 0.0], [20.0, 180.0]]);
+        assert_eq!(struck_by(&m, &path, on_the_tool(15.0, 20.0, -90.0), false, 3.0), vec![1], "{kind:?}");
     }
 }

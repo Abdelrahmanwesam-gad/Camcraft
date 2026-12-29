@@ -33,8 +33,8 @@ does not turn. It was held for that before this change too.
 
 **Limits that stay.**
 
-- The warnings at generation, the link planner and the laws of the part
-  (gouge, contact) still sweep the letters (#9846).
+- The warnings at generation and the link planner still sweep the letters. The
+  post gate reads the part on the way of the table too (#9846).
 - A lone A that turns the tool (a head) is read by the letters only.
 
 **Cost to change later.** Low: one module in the app crate and one call in

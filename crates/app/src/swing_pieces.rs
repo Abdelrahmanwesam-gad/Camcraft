@@ -26,7 +26,7 @@ const ARC_SAG: f64 = 0.002;
 const IN_PLANE: f64 = 1e-6;
 /// A turn this close to 180 degrees can post on either side.
 const HALF_TURN: f64 = 1e-3;
-const UP: [f64; 3] = [0.0, 0.0, 1.0];
+pub(crate) const UP: [f64; 3] = [0.0, 0.0, 1.0];
 
 /// Some moves of a path, cut in pieces, each with the move that it is from.
 #[derive(Clone, Debug, Default)]
@@ -42,14 +42,14 @@ impl Pieces {
         self.source.get(at).copied().flatten()
     }
 
-    fn push(&mut self, mv: Move, source: Option<usize>) {
+    pub fn push(&mut self, mv: Move, source: Option<usize>) {
         self.path.moves.push(mv);
         self.source.push(source);
     }
 
     /// Move `at` of the path, which turns `turn` degrees at most in a joint,
     /// with the tool on `axis` at each share of the move.
-    fn turn(&mut self, (at, mv): (usize, &Move), turn: f64, axis: &impl Fn(f64) -> [f64; 3]) {
+    pub fn turn(&mut self, (at, mv): (usize, &Move), turn: f64, axis: &impl Fn(f64) -> [f64; 3]) {
         self.push(Move { axis: Some(axis(0.0)), ..Move::new(MoveKind::Rapid, mv.from, mv.from, None) }, None);
         for (a, b, end) in cut(mv, turn) {
             self.push(Move { from: a, to: b, arc: None, axis: Some(axis(end)), ..*mv }, Some(at));
@@ -100,7 +100,7 @@ fn angle_about_x(axis: [f64; 3]) -> Option<f64> {
 }
 
 /// Whether the way `axis` leaves the way of the letters from `a` to `b`.
-fn differs(axis: &impl Fn(f64) -> [f64; 3], a: [f64; 3], b: [f64; 3]) -> bool {
+pub(crate) fn differs(axis: &impl Fn(f64) -> [f64; 3], a: [f64; 3], b: [f64; 3]) -> bool {
     let (la, lb) = (axis_to_angles(a), axis_to_angles(b));
     (1..32).map(|k| f64::from(k) / 32.0).any(|s| {
         let letters = angles_to_axis([0, 1, 2].map(|k| la[k] + (lb[k] - la[k]) * s)).unwrap_or(UP);

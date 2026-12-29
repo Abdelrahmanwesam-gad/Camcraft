@@ -985,7 +985,7 @@ pub fn verification_report_by(world: &World, voice: &dyn Fn(Option<&str>) -> pos
     // what came after it). The law and lines live in
     // `operation::probe_problems`.
     gate.add(K::Probe, crate::operation::probe_problems(world));
-    gate.add(K::DoNotTouch, crate::operation::avoid::live_avoid_problems(world));
+    gate.add(K::StockSim, crate::operation::part_pole_b::problems(world)); gate.add(K::DoNotTouch, crate::operation::avoid::live_avoid_problems(world)); // #9846: a swing at A 90 as the joints turn
     // #3012: each shifted copy of a pattern folder, against the machine
     // travel and the fixtures - the copy-1 clauses above do not see it.
     gate.add(K::PatternCopy, pattern::pattern_problems(world));
