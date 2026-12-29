@@ -41,6 +41,23 @@ pub(super) fn note(
     }
 }
 
+/// #9114: the note of a tilted frame, read along the tool axis. The frame's
+/// stock cap is the stock's own top for the operation's rapids; a declared
+/// box stock has no facets to read over the region, and a world-Z top is not
+/// the frame's top. The upright case keeps [`note`].
+pub(super) fn note_frame(path: &mut Toolpath, top: Option<f64>, stock_top: Option<f64>) {
+    let Some(top) = top.filter(|z| z.is_finite()) else {
+        return;
+    };
+    let Some(remaining) = stock_top.filter(|z| z.is_finite() && *z > top + Z_TOL) else {
+        return;
+    };
+    path.notes.push(format!(
+        "{TOP_STOCK_WARNING} the operation's top Z{top:.3} is below the stock top Z{remaining:.3} over its region - \
+         approach rapids may enter uncut stock; raise Top or face first"
+    ));
+}
+
 /// #1559: the top of the material standing over `region` when it is
 /// above the operation's `top` - the declared stock's highest surface
 /// there, lowered by what the program ahead (`prior`) has cut. `None`

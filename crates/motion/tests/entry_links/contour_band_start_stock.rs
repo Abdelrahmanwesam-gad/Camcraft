@@ -37,10 +37,9 @@ fn carried(height: f64, transition: Option<Entry3D>, (stock, plunge, retract): (
 
 /// Stock carried over Top Z by no more than the plunge height is not in
 /// `material_top`, and the stock of a tilted frame never is. The leads of the
-/// later band start from its top all the same, and no rapid goes into it. In
-/// a tilted frame the first rapid of the job already stops under a stock that
-/// is higher than the plunge height (#9114): there the rapids are read from
-/// the later band on.
+/// later band start from its top all the same, and no rapid goes into it.
+/// The first rapid of the job stops over the stock's own top in a tilted
+/// frame too (#9114), so every rapid of every row is read from move 0.
 #[test]
 fn the_leads_of_a_later_band_step_down_from_the_carried_stock() {
     // ((stock, plunge height, retract), tilted, `material_top` is known, every rapid is read)
@@ -49,9 +48,9 @@ fn the_leads_of_a_later_band_step_down_from_the_carried_stock() {
         ((30.0, 5.0, 35.0), false, false, true),
         ((35.0, 2.0, 27.0), false, true, true),
         ((30.0, 5.0, 35.0), true, false, true),
-        ((30.0, 5.0, 27.0), true, false, false),
-        ((30.0, 2.0, 35.0), true, false, false),
-        ((35.0, 2.0, 40.0), true, false, false),
+        ((30.0, 5.0, 27.0), true, false, true),
+        ((30.0, 2.0, 35.0), true, false, true),
+        ((35.0, 2.0, 40.0), true, false, true),
     ];
     let mut bad = Vec::new();
     for (heights, tilted, known, all) in rows {

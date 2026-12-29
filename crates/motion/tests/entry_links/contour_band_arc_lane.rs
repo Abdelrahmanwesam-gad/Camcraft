@@ -295,3 +295,27 @@ fn the_entry_arc_of_a_later_band_steps_down_with_another_transition() {
         }
     }
 }
+
+/// #9114: the first entry rapid of a tilted frame reads the stock's own top.
+/// It stopped at Top + the plunge height before, inside a stock that stands
+/// higher, and the post was refused. The row that posts today (stock Z 27,
+/// the plunge height over Top) keeps its stop over the stock.
+#[test]
+fn the_first_entry_rapid_of_a_tilted_frame_ends_over_the_stock() {
+    for stock in [27.0, 30.0, 35.0] {
+        let mut p = params(Entry3D::Plunge, None);
+        (p.clearance_z, p.retract_z) = (stock + 10.0, stock + 5.0);
+        p.links.approach.stock_top = Some(stock);
+        p.links.approach.plunge_height = 2.0;
+        p.links.approach.rapid_at_stock_cap = true;
+        for (word, t) in paths(10.0, 22.0, &p) {
+            let label = format!("{word} tilted stock Z{stock}");
+            let plunge = t.moves.iter().position(|m| m.kind == MoveKind::Plunge);
+            let stop = plunge.and_then(|i| t.moves[..i].iter().rev().find(|m| m.kind == MoveKind::Rapid)).map(|m| m.to.z);
+            let Some(stop) = stop else {
+                panic!("{label}: no entry rapid before the first plunge; notes {:?}", t.notes);
+            };
+            assert!(stop >= stock - 1e-6, "{label}: the rapid ends at Z{stop:.3}, under the stock at Z{stock:.3}; notes {:?}", t.notes);
+        }
+    }
+}
