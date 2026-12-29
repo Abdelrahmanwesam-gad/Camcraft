@@ -11,10 +11,18 @@
 //! (`RECORD_PRE_9651_DRILL=1`, main at 35a7785693). Never record it again on
 //! a later tree: it must hold the old law's path.
 //!
-//! The second fixture `fixtures/drill_refheights_pre_9651.camproj` (same
-//! recorder run) carries the review's BLOCKER rows: Drills whose heights are
-//! references - the shape the panel makes - resolve to at-or-under the R
-//! plane and salt too; the reference clearance over R keeps its stamp.
+//! The second fixture `fixtures/drill_refheights_pre_9651.camproj` carries
+//! the reviews' BLOCKER rows: Drills whose heights are references - the
+//! shape the panel makes - resolve to at-or-under the R plane and salt too;
+//! the reference clearance over R keeps its stamp. RN is the pair the second
+//! review named: the clearance reads from the stock, the R plane from the
+//! model - the shape a fresh Drill takes from the panel. The world's part
+//! stands beside the hole with its top at the stock top (Z40), so both
+//! heights resolve to 42 and the clearance is not over R. The part does not
+//! stand under the hole: the model is the part's final geometry, and a solid
+//! part under the hole is a true gouge the post gate blocks. The fixture was
+//! recorded once more on the same tree before #9651 when RN joined the rows;
+//! it is never recorded on a later tree.
 //!
 //! The three clearances (50 at R, 45 under R, 60 over R) all stand above the
 //! stock top (40), so #9585's under-stock gate holds nothing and the
@@ -28,9 +36,12 @@ use std::path::PathBuf;
 
 use flecs_ecs::prelude::World;
 
-use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, LoadMachine, SelectPost, SetStock};
+use camcraft_app::commands::{
+    AddTool, CreateOperation, GenerateOperation, History, ImportModel, LoadMachine, SelectPost, SetStock,
+};
 use camcraft_app::drilling::{CycleChoice, Hole};
 use camcraft_app::geo2d::Point2;
+use camcraft_app::geometry::{cube, Point3};
 use camcraft_app::model;
 use camcraft_app::operation::{self, Height, HeightReference, OpParams, OpStatus, SrcRef};
 use camcraft_app::posting;
@@ -133,15 +144,28 @@ fn saved_world() -> World {
 /// The document as a user saved it before #9651 with reference heights: RR
 /// carries both heights as references ("Top of stock" + 2, the shape the
 /// panel makes - both resolve to the R plane at 42), RM mixes one reference
-/// and one fixed height (both resolve to 42), and RC is the control - a
+/// and one fixed height (both resolve to 42), RC is the control - a
 /// reference clearance 8 over the stock top (48) over the fixed R plane
-/// (42): over R the chain is unchanged and the stamp is kept.
+/// (42): over R the chain is unchanged and the stamp is kept - and RN is
+/// the second review's pair: the clearance reads from the stock, the R
+/// plane from the model, the shape a fresh Drill takes from the panel. The
+/// part stands beside the hole with its top at the stock top, so both of
+/// RN's heights resolve to 42 and the clearance is not over R.
 fn saved_refheights_world() -> World {
     let world = new_world();
     let mut h = History::default();
     h.execute(&world, LoadMachine::builtin(&world, "EMCO VMC-200").expect("VMC-200 mounts"));
     let stock = SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 40.0, dz: STOCK_TOP }, Default::default());
     h.execute(&world, stock.expect("stock"));
+    // The part of the reviews' probe, standing BESIDE the hole: its top at
+    // the stock top (Z40), so "Top of model" + 2 resolves to the same 42 the
+    // stock reference does. It does not stand under the hole: the model is
+    // the part's final geometry, and a solid part under the hole would make
+    // the program drill a hole the model does not have - a true gouge the
+    // post gate blocks (and the sim's drill atom cuts the hole into the
+    // stock, which the deviation then reads as cut below the model). Beside
+    // the hole the drill cuts where the model has no material.
+    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-30.0, -20.0, 0.0), Point3::new(-10.0, 20.0, STOCK_TOP))));
     h.execute(&world, AddTool::new(&world, "5MM DRILL", drill_tool()).expect("T1"));
     h.execute(&world, SelectPost::new(&world, PostRef::Named("Haas".into())).expect("Haas"));
     let at_r = Height::of(HeightReference::TopOfStock, 2.0);
@@ -149,6 +173,7 @@ fn saved_refheights_world() -> World {
         ("RR", at_r, at_r),
         ("RM", at_r, Height::fixed(STOCK_TOP + 2.0)),
         ("RC", Height::of(HeightReference::TopOfStock, 8.0), Height::fixed(STOCK_TOP + 2.0)),
+        ("RN", at_r, Height::of(HeightReference::TopOfModel, 2.0)),
     ] {
         h.execute(
             &world,
@@ -209,7 +234,7 @@ fn record_the_pre_9651_refheights_fixture() {
         return;
     }
     let world = saved_refheights_world();
-    for name in ["RR", "RM", "RC"] {
+    for name in ["RR", "RM", "RC", "RN"] {
         assert_eq!(status(&world, name), OpStatus::Ok, "{name} generates clean on the old tree");
     }
     project::save(&world, &refheights_fixture()).expect("save the fixture");
@@ -226,6 +251,12 @@ fn a_drill_with_reference_heights_saved_before_9651_loads_stale_and_does_not_pos
     // moved, both read Stale once.
     assert_eq!(status(&world, "RR"), OpStatus::Stale, "two reference heights at the R plane must be generated again");
     assert_eq!(status(&world, "RM"), OpStatus::Stale, "a reference and a fixed height at the R plane must be generated again");
+    // The second review's pair: the clearance reads from the stock, the R
+    // plane from the model - the shape a fresh Drill takes from the panel.
+    // Both heights resolve (the part's top at the stock top), to 42 and 42:
+    // the clearance is not over R, so the salt is written and the old path
+    // reads Stale once.
+    assert_eq!(status(&world, "RN"), OpStatus::Stale, "the panel's pair - clearance from the stock, R from the model - must be generated again");
     // The control: a reference clearance over R keeps the generator's own
     // approach, and its stamp.
     assert_eq!(status(&world, "RC"), OpStatus::Ok, "a reference clearance over the R plane keeps its stamp");
@@ -235,7 +266,7 @@ fn a_drill_with_reference_heights_saved_before_9651_loads_stale_and_does_not_pos
     assert!(err.contains("RR: inputs moved since generation"), "{err}");
     // Generated again, every op follows the new law and the document posts.
     let mut h = History::default();
-    for name in ["RR", "RM", "RC"] {
+    for name in ["RR", "RM", "RC", "RN"] {
         h.execute(&world, GenerateOperation::new(&world, name).expect("generate"));
         assert_eq!(status(&world, name), OpStatus::Ok, "{name} after regenerate");
     }

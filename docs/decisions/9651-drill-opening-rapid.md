@@ -119,9 +119,10 @@ the fixture's stamps must be re-checked against the new tree.
 
 ## Review round 1 (PR #9923) - the salt reads resolved heights
 
-The first counted review of this PR (a `P1` safety floor, two reviews ordered
-at the same head) returned one BLOCKER and one NIT. Both are answered here;
-the record is the review itself.
+The two counted reviews of this PR (a `P1` safety floor, both ordered at the
+same head f18f1d4f3f) returned the same BLOCKER, one NIT on the decision
+text and one NIT outside the diff. All are answered here; the records are
+the reviews themselves (pullrequestreview 6552036304 and 6552566828).
 
 - **The BLOCKER: the salt skipped reference heights.** The first form of the
   salt compared the two heights as they stand (`is_fixed()` on both, then
@@ -154,12 +155,45 @@ the record is the review itself.
   states.
 - **The pins** (`crates/app/tests/drill_saved_before_9651.rs`, second
   fixture `fixtures/drill_refheights_pre_9651.camproj`, recorded at
-  35a7785693 in the same recorder run): RR carries both heights as
-  references resolving to the R plane (42 at 42) and loads Stale; RM mixes
-  one reference and one fixed height (42 and 42) and loads Stale; RC is the
-  control - a reference clearance 8 over the stock top (48) over the fixed R
-  (42) - and keeps its stamp Ok. Red without the resolved comparison (the
-  review's own probe), green with it.
+  35a7785693): RR carries both heights as references resolving to the R
+  plane (42 at 42) and loads Stale; RM mixes one reference and one fixed
+  height (42 and 42) and loads Stale; RC is the control - a reference
+  clearance 8 over the stock top (48) over the fixed R (42) - and keeps its
+  stamp Ok. Red without the resolved comparison (the review's own probe),
+  green with it.
+- **The second review: the same BLOCKER, and the pair it names.** The second
+  review ran the panel's own shape - clearance "Top of stock" + 2, R "Top of
+  model" + 2, the two tops at Z40, Centroid CNC12 Mill, cycle Deep with the
+  group: the old file opens `Ok` and posts `S1800 M03 / M08 / G01 X20. Y20.
+  Z40. F100.`. One rule closes both reviews: resolve the heights as the
+  generator does, and write the salt when one does not resolve - the fix
+  above. It also noted the traverse salts are no model for the old limit:
+  they compare no heights (they read the kind, the tilt, the machine and the
+  post), so none of them is silent for a reference height. **Chosen:** the
+  pin set carries the pair as RN - the clearance reads from the stock, the R
+  plane from the model, so both heights resolve to 42 and the clearance is
+  not over R - beside RR, RM, RC and the over-R control. The fixture's world
+  carries a part whose top stands at the stock top (Z40), so "Top of model"
+  resolves; the part stands BESIDE the hole, not under it. The first
+  re-recording stood it under the hole and the post gate blocked the
+  regenerated document: the model is the part's final geometry, and a solid
+  part under the hole is a true gouge the program must not post (the sim's
+  drill atom cuts the hole into the stock, and the deviation reads the cut
+  as below the model - the refusal is correct, not a defect of the pin). The
+  part beside the hole keeps the pin's semantics - both heights resolve to
+  42 - and lets the regenerated document post, which the pin must show. The
+  fixture was recorded once more on the same tree before #9651 (35a7785693)
+  with RN joined; it is never recorded on a later tree, and the first
+  fixture (fixed heights) is untouched.
+- **The NIT outside the diff: the approach comment.**
+  `crates/cl/src/cl/path_approach.rs` said the opening rapid "lands before
+  any move is recorded, so no cycle, comp span or note index ever shifts".
+  For the drill chain that is not true of the cycle: `first_move` is taken
+  before the first push, so the rapid is move 0 of the first cycle and the
+  cut is move 1. **Chosen:** the comment now says so and names `Cycle::cut`
+  - the reader that steps past the opening rapid (#9651) - as the stable
+  place of the cut. **Dropped:** leaving the comment as it stood; it stated
+  a fact the drill chain does not hold.
 - **The merge of `main` in the same push.** The branch conflicts with `main`
   in `stamp.rs`: `main` added the #8692 salt call right after #8191, where
   #9651's call also sits. Both sides added - keep both, in order. The merge
