@@ -37,6 +37,8 @@ const STEP: f64 = 0.5;
 const MAX_STEPS: usize = 4096;
 /// Two poses closer than this (radians) are one pose: no change.
 const SAME_POSE: f64 = 1e-9;
+/// The largest X of a unit pose in the YZ plane: rounding.
+const IN_PLANE: f64 = 1e-6;
 
 /// One interval of a posed move: the tip from `p0` to `p1` (`pm`
 /// their midpoint) under the pose `am` held at the midpoint, the
@@ -105,6 +107,12 @@ pub(super) fn even_intervals(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, cho
 /// can make in B either way round.
 pub(super) fn even_intervals_other_way(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
     walk(m, other_way_letters(a, b), reach, chord_tol, Cut::Letters)
+}
+
+/// [`even_intervals`] on a turn about X alone, from `from` to `to` degrees (what
+/// [`turn_about_x`] gives, or a whole turn from it).
+pub(super) fn even_intervals_about_x(m: &Move, (from, to): (f64, f64), reach: f64, chord_tol: f64) -> Vec<Interval> {
+    walk(m, ([from, 0.0, 0.0], [to, 0.0, 0.0]), reach, chord_tol, Cut::Letters)
 }
 
 /// [`intervals`] on the [`short_letters`]: only for a move whose turn
@@ -215,6 +223,16 @@ fn other_way_letters(a: [f64; 3], b: [f64; 3]) -> ([f64; 3], [f64; 3]) {
     let (la, mut lb) = (axis_to_angles(a), axis_to_angles(b));
     lb[1] += if lb[1] >= la[1] { -360.0 } else { 360.0 };
     (la, lb)
+}
+
+/// The angles about X, in degrees from the upright, of two unit poses that lie in
+/// the YZ plane ([`IN_PLANE`]); `None` for a pose off it. This is the A of the pose
+/// with B at 0, past 90 where the pose is under the horizontal. The canonical
+/// letters do not show such a turn: their A stops at 90, and at 90 their B is any
+/// value (#9729).
+pub(super) fn turn_about_x(a: [f64; 3], b: [f64; 3]) -> Option<(f64, f64)> {
+    let about = |v: [f64; 3]| (-v[1]).atan2(v[2]).to_degrees();
+    (a[0].abs() <= IN_PLANE && b[0].abs() <= IN_PLANE).then(|| (about(a), about(b)))
 }
 
 /// The axis the letters hold `s` of the way from `a` to `b` (each

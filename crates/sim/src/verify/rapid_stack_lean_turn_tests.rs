@@ -61,3 +61,66 @@ fn a_wall_on_the_way_through_b0_is_named_too() {
     assert_eq!(named(&|p| p.x < 29.0), hit(1), "a wall on the way through B0");
     assert_eq!(named(&|_| true), vec![], "no wall");
 }
+
+/// The unit axis at `deg` about X from the upright: A `deg` with B 0.
+fn axis_a(deg: f64) -> [f64; 3] {
+    [0.0, -deg.to_radians().sin(), deg.to_radians().cos()]
+}
+
+/// #9729: the half turn between two Y walls is about X. The letters are then A -90
+/// and A 90, where B is any value: a Z or an X of rounding size puts it at 0, 90 or
+/// 180. The heights are those of [`a_half_turn_in_b_is_read_both_ways`].
+#[test]
+fn a_half_turn_about_x_is_read_both_ways() {
+    let t = tool(50.0);
+    let named = |z: f64, from: [f64; 3], to: [f64; 3]| alone(turn_at(z, from, to), &t, Mode::Envelope, None);
+    // The last row is one bit under a Y of 1: its canonical A is 1.2e-6 degrees off 90.
+    let bit = 1.0 - f64::EPSILON / 2.0;
+    let rows = [
+        ([0.0, 1.0, 0.0], [0.0, -1.0, 0.0]),
+        ([0.0, 1.0, 1e-9], [0.0, -1.0, 1e-9]),
+        ([0.0, 1.0, -1e-9], [0.0, -1.0, -1e-9]),
+        ([6e-17, 1.0, 0.0], [6e-17, -1.0, 0.0]),
+        ([6e-17, 1.0, 0.0], [-6e-17, -1.0, 0.0]),
+        ([1e-9, bit, 0.0], [1e-9, -bit, 0.0]),
+    ];
+    for (a, b) in rows {
+        for (from, to) in [(a, b), (b, a)] {
+            for z in [56.0, 60.0, 66.0] {
+                assert_eq!(named(z, from, to), hit(1), "{from:?} to {to:?} at Z{z}");
+            }
+            assert_eq!(named(80.0, from, to), vec![], "{from:?} to {to:?} in clear air");
+        }
+    }
+}
+
+/// #9729: one degree on each side of the half turn about X, as in B. Under it the
+/// turn goes one way only, over the block. From it on, the way under the tip is read.
+#[test]
+fn a_turn_about_x_is_read_both_ways_from_the_half_turn_on() {
+    let t = tool(50.0);
+    let named = |z: f64, from: f64, to: f64| {
+        let about_x = alone(turn_at(z, axis_a(from), axis_a(to)), &t, Mode::Envelope, None);
+        assert_eq!(about_x, alone(turn_at(z, axis_b(from), axis_b(to)), &t, Mode::Envelope, None), "{from} to {to} at Z{z}: as in B");
+        about_x
+    };
+    for (from, to) in [(-90.0, 90.0), (90.0, -90.0), (-90.0, 91.0), (91.0, -90.0), (-91.0, 91.0), (-60.0, 121.0)] {
+        assert_eq!(named(62.0, from, to), hit(1), "{from} to {to}");
+        assert_eq!(named(90.0, from, to), vec![], "{from} to {to} in clear air");
+    }
+    for (from, to) in [(-90.0, 89.0), (89.0, -90.0), (-89.5, 89.5)] {
+        assert_eq!(named(62.0, from, to), vec![], "{from} to {to}: one way only");
+    }
+}
+
+/// #9729: 210 degrees about X over the tip and 150 degrees under it: a wall that only
+/// the way over the tip meets is named, as [`a_wall_on_the_way_through_b0_is_named_too`].
+#[test]
+fn a_wall_on_the_way_over_the_tip_about_x_is_named_too() {
+    let named = |cut: &dyn Fn(Point2) -> bool| {
+        let prior = grid(cut);
+        alone(turn_at(45.0, axis_a(150.0), axis_a(-60.0)), &tool(20.0), Mode::Boundary, Some(&prior))
+    };
+    assert_eq!(named(&|p| p.y > -29.0), hit(1), "a wall on the way through the upright");
+    assert_eq!(named(&|_| true), vec![], "no wall");
+}

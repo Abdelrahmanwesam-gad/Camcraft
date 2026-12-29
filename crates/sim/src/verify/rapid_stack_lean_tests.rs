@@ -225,6 +225,8 @@ fn each_step_of_a_turn_is_short_enough_to_read() {
     assert!(widest <= STEP + 1e-6, "B100 to B-100: a step of {widest} mm in {} places", at.len());
     let (at, widest) = places(&still, (Some([1.0, 0.0, 0.0]), Some([-1.0, 0.0, 0.0])), 37.0, 0.01).expect("places");
     assert!(widest <= STEP + 1e-6, "B90 to B-90: a step of {widest} mm in {} places", at.len());
+    let (at, widest) = places(&still, (Some([0.0, 1.0, 0.0]), Some([0.0, -1.0, 0.0])), 37.0, 0.01).expect("places");
+    assert!(widest <= STEP + 1e-6, "A-90 to A90: a step of {widest} mm in {} places", at.len());
 }
 
 /// From B 100 to B -100 the letters go through the upright, but a machine can go

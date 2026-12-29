@@ -63,7 +63,7 @@ const STEP: f64 = 0.5;
 const PLANE: f64 = 0.5;
 /// Off-axis travel that a withdrawal along the axis may carry, mm: rounding.
 const LIFT_TOL: f64 = 1e-6;
-/// The least turn in B that a machine can make either way round, degrees: 180
+/// The least turn in B, or about X, that a machine can make either way round, degrees: 180
 /// less the rounding of an axis (a horizontal one with a Z of 1e-9 is not at 90).
 const HALF_TURN: f64 = 180.0 - 1e-6;
 
@@ -152,6 +152,13 @@ fn places(m: &Move, pose: (Pose, Pose), reach: f64, chord_tol: f64) -> Option<(V
     push_walk(midpose::even_intervals(m, a, b, reach, chord_tol))?;
     if two_ways {
         push_walk(midpose::even_intervals_other_way(m, a, b, reach, chord_tol))?;
+    }
+    // The same turn between two Y walls is about X, and B does not show it.
+    if let Some((from, to)) = midpose::turn_about_x(a, b).filter(|(from, to)| (to - from).abs() >= HALF_TURN) {
+        let round = if to >= from { to - 360.0 } else { to + 360.0 };
+        for end in [to, round] {
+            push_walk(midpose::even_intervals_about_x(m, (from, end), reach, chord_tol))?;
+        }
     }
     Some((out, widest))
 }
