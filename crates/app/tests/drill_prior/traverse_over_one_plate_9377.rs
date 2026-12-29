@@ -142,9 +142,14 @@ fn trims(d: &mut Doc, cut: Cut) {
 
 /// The slot `name` in the active setup, with a copy 20.001 beside it.
 fn two_slots(d: &mut Doc, name: &str) {
+    two_slots_to(d, name, -1.0);
+}
+
+/// [`two_slots`] with the copy on that side along Y.
+fn two_slots_to(d: &mut Doc, name: &str, side: f64) {
     d.add(name, "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
     let w = &d.world;
-    let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 2, spacing: 20.001 };
+    let kind = PatternKind::Linear { dir: [0.0, side, 0.0], count: 2, spacing: 20.001 };
     d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &[name.to_owned()]).expect("folder"));
     d.generate(name);
 }
@@ -158,16 +163,36 @@ fn disc_in_setup3(d: &mut Doc) -> (Option<f64>, Option<f64>) {
     (read(verdict(d, "Disc").0), read(live(d, "Disc")))
 }
 
+/// On the machine with the tilting head: the disc in Setup3 is held under a second block, or the program posts.
+fn posted_in_setup3(what: &str, mut d: Doc, ahead: &[&str], second: bool) {
+    let w = &d.world;
+    let machine = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/machines/tilthead.mch");
+    d.history.execute(w, LoadMachine::from_file(w, std::path::Path::new(machine)).expect("machine"));
+    disc_in_setup3(&mut d);
+    // The slot of Setup3 can show a new block to each cut ahead of it.
+    ahead.iter().chain(&["Slot", "Disc"]).for_each(|op| d.generate(op));
+    if second {
+        held(what, &d, "Disc", 40.001);
+        assert_eq!(live(&d, "Disc").map(|z| (z * 1e3).round() / 1e3), Some(40.001), "{what}: the live read");
+    } else {
+        posts(what, &d, "Disc");
+    }
+}
+
+fn with_setup3() -> Doc {
+    let mut d = Doc::new(30.0, None);
+    let w = &d.world;
+    d.history.execute(w, CreateSetup::new(w, Some("Setup3"), Some("Setup2")).expect("Setup3"));
+    d
+}
+
 /// Two setups have a slot at the two places. In the first one the block is 40 wide there, so its places are on one block. Then it is cut to
 /// 20, and two of those can stand at the places of the second one. A proof of one of the two is no proof of the other.
 #[test]
 fn a_place_that_two_setups_show_needs_the_proof_of_each() {
-    let second = Some(40.001);
-    // With an own stock of Setup2, a cut of Setup1 is behind it.
-    for (own, first_on) in [(false, false), (false, true), (true, false), (true, true)] {
-        let mut d = Doc::new(30.0, None);
-        let w = &d.world;
-        d.history.execute(w, CreateSetup::new(w, Some("Setup3"), Some("Setup2")).expect("Setup3"));
+    // With an own stock of Setup2, a cut of Setup1 is behind it. Setup3 can be turned over: the copies of the first slot go to Y+ then.
+    for (own, first_on, over) in [(false, false, false), (false, true, false), (false, true, true), (true, false, false), (true, true, false), (true, true, true)] {
+        let mut d = with_setup3();
         d.activate("Setup1");
         if own {
             d.add("First", "Mill", SrcRef::Stock, slot_across(0.0, 10.0));
@@ -177,24 +202,28 @@ fn a_place_that_two_setups_show_needs_the_proof_of_each() {
         } else {
             stock_from(&mut d, "Setup2", StockSource::FromPrevious);
         }
-        two_slots(&mut d, "Before");
+        two_slots_to(&mut d, "Before", if over { 1.0 } else { -1.0 });
         if !first_on {
             switch_of(&mut d, "Before", 2, false);
             d.generate("Before");
         }
         trims(&mut d, Cut::Narrow);
+        if over {
+            let w = &d.world;
+            d.history.execute(w, AlignPartToSetup::angles(w, "Setup3", [180.0, 0.0, 0.0]).expect("turn"));
+        }
         stock_from(&mut d, "Setup3", StockSource::FromPrevious);
-        assert_eq!(disc_in_setup3(&mut d), (second, second), "Setup2 has its own stock: {own}, the first slot has copy 2: {first_on}");
+        let ahead = if own { &["First", "Before", "Trim", "Trim2"][..] } else { &["Before", "Trim", "Trim2"] };
+        let what = format!("Setup2 has its own stock: {own}, the first slot has copy 2: {first_on}, turned over: {over}");
+        posted_in_setup3(&what, d, ahead, true);
     }
 }
 
 /// Setup1 has no operation, so the program does not start on its block: the first one is that of Setup2. The way back ends there.
 #[test]
 fn the_block_of_an_empty_first_setup_proves_nothing() {
-    for (empty, cut, want) in [(200.0, Cut::Narrow, Some(40.001)), (19.0, Cut::OneSide, None)] {
-        let mut d = Doc::new(30.0, None);
-        let w = &d.world;
-        d.history.execute(w, CreateSetup::new(w, Some("Setup3"), Some("Setup2")).expect("Setup3"));
+    for (empty, cut, second) in [(200.0, Cut::Narrow, true), (19.0, Cut::OneSide, false)] {
+        let mut d = with_setup3();
         d.activate("Setup1");
         d.declare(StockShape::Box { dx: 100.0, dy: empty, dz: 30.0 });
         for setup in ["Setup2", "Setup3"] {
@@ -204,43 +233,7 @@ fn the_block_of_an_empty_first_setup_proves_nothing() {
         }
         d.activate("Setup2");
         trims(&mut d, cut);
-        assert_eq!(disc_in_setup3(&mut d), (want, want), "the empty setup has a block {empty} wide");
-    }
-}
-
-/// Setup1 cuts one side, Setup2 has the slot and its own stock in the same hold, and Setup3 is turned a quarter about X. The copies of the
-/// slot are above each other along its tool. Copy 2 is on the plate, and copy 3 is past its end.
-#[test]
-fn the_copies_on_one_plate_are_no_second_one_in_a_turned_setup() {
-    for (copy_3, hit) in [(false, false), (true, true)] {
-        let mut d = Doc::new(30.0, None);
-        d.activate("Setup1");
-        let mut slot = slot_across(-17.5, 60.0);
-        if let OpParams::Slot { width, .. } = &mut slot {
-            *width = 15.0;
-        }
-        d.add("Trim", "Mill", SrcRef::Stock, slot);
-        stock_from(&mut d, "Setup2", StockSource::Own);
-        d.activate("Setup2");
-        d.declare(StockShape::Box { dx: 100.0, dy: 40.0, dz: 30.0 });
-        d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
-        let w = &d.world;
-        let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: 20.001 };
-        d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Slot".to_owned()]).expect("folder"));
-        if !copy_3 {
-            switch_of(&mut d, "Slot", 3, false);
-        }
-        d.generate("Slot");
-        let w = &d.world;
-        d.history.execute(w, CreateSetup::new(w, Some("Setup3"), Some("Setup2")).expect("Setup3"));
-        stock_from(&mut d, "Setup3", StockSource::FromPrevious);
-        let (mut d, top) = drilled_in(d, "Setup3", -90.0, 10.0, false);
-        // The block of copy 3 is new to the first cut.
-        ["Trim", "Slot", "Drill1"].into_iter().for_each(|op| d.generate(op));
-        if hit {
-            held("copy 3", &d, "Drill1", top + 40.002);
-        } else {
-            posts("copy 2", &d, "Drill1");
-        }
+        let ahead = if cut == Cut::Narrow { &["Trim", "Trim2"][..] } else { &["Trim"] };
+        posted_in_setup3(&format!("the empty setup has a block {empty} wide"), d, ahead, second);
     }
 }

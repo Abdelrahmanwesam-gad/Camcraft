@@ -188,9 +188,13 @@ pub(super) fn level(v: f64) -> f64 {
 /// Each of `places` one time, less the first one and, without `own`, less the ones where the operation itself is cut.
 fn elsewhere(p: &Placing, mut places: Vec<(V, Proof)>, own: bool) -> Vec<(V, Proof)> {
     places.retain(|(v, _)| !near(*v, [0.0; 3]) && (own || !p.own.iter().any(|(_, c)| near(*c, *v))));
+    one_each(places)
+}
+
+/// Each place one time. Each source at a place shows a block in its own setup, so the strictest of the proofs counts. A place is on the
+/// box of the setup's own only if each source is.
+fn one_each(mut places: Vec<(V, Proof)>) -> Vec<(V, Proof)> {
     places.sort_by(|(a, _), (b, _)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    // Each of two at one place shows a block in its own setup, so the strictest proof counts. A place that not only the box of the setup
-    // has is not left out.
     places.dedup_by(|a, b| {
         let same = near(a.0, b.0);
         if same {
@@ -208,3 +212,7 @@ fn elsewhere(p: &Placing, mut places: Vec<(V, Proof)>, own: bool) -> Vec<(V, Pro
 pub(crate) fn places_of_others(world: &World, name: &str, setup: Option<&str>) -> Result<Vec<V>, String> {
     Ok(blocks_of_others_at(world, name, setup)?.into_iter().filter(|(_, proof)| *proof != Proof::OwnBox).map(|(v, _)| v).collect())
 }
+
+#[cfg(test)]
+#[path = "others_tests.rs"]
+mod tests;
