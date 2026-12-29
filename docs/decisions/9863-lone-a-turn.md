@@ -5,10 +5,14 @@ the fixture laws of the post gate read each turn in the YZ plane a second
 time: as an angle about X, the short way round. That is the turn that the
 LinuxCNC and Tormach posts write. A strike on either reading counts.
 
-- The turn is cut in pieces of one degree at most (`swing_pieces`). In so
-  short a piece the letters and the angle hold the same axis, so the laws and
-  the sweep in `sim` do not change. In the one piece over the pole the letters
-  go up to 0.6 degrees to the side. The sweep encloses it.
+- The turn is cut in pieces of one degree at most, and at each pole
+  (`swing_pieces`). A piece that starts or ends at a pole has the letters of
+  its own side there (B 0 or B 180). So in each piece the letters and the
+  angle hold the same axis, and the laws and the sweep in `sim` do not change.
+- A turn whose letters leave the YZ plane is always read this way, also a very
+  small one. A piece over the pole had such letters, and the law about the line
+  of the table reads nothing there: a clamp that stands still was missed on a
+  long travel from A 90 to A 90.5 (review 6548736068).
 - Which machine posts this way is the answer that the seam law has already
   (`tilt_chain::posts_a_turn_short`, #8085).
 - A turn of 180 degrees can post on either side by the last digit. The two

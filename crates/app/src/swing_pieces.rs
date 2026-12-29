@@ -4,9 +4,10 @@
 //! write one angle about X, and A takes the short way to it. At A 90 each B is
 //! the same pose, and past A 90 the letters say B 180, so the letters go
 //! through poses that this machine cannot reach. This module gives such a turn
-//! in pieces along the angle about X. In so short a piece the letters and the
-//! angle hold the same axis, or in the one piece over the pole an axis less
-//! than a degree from it, so a law that reads a path reads the real way.
+//! in pieces along the angle about X. No piece goes over a pole, and one that
+//! starts or ends at a pole has the letters of its own side there. So in each
+//! piece the letters and the angle hold the same axis, and a law that reads a
+//! path reads the real way.
 //!
 //! Provenance: RS-274 rotary words; our own LinuxCNC and PathPilot posts
 //! (`toolAngle`); no vendor source consulted.
@@ -27,6 +28,8 @@ const ARC_SAG: f64 = 0.002;
 const IN_PLANE: f64 = 1e-6;
 /// A turn this close to 180 degrees can post on either side.
 const HALF_TURN: f64 = 1e-3;
+/// The Z part of an axis at a pole: its sign says on which side the letters are.
+const AT_POLE: f64 = 1e-12;
 const UP: [f64; 3] = [0.0, 0.0, 1.0];
 
 /// Some moves of a path, cut in pieces, each with the move that it is from.
@@ -49,11 +52,31 @@ impl Pieces {
     }
 
     /// Move `at` of the path, which turns `turn` degrees at most in a joint,
-    /// with the tool on `axis` at each share of the move.
-    fn turn(&mut self, (at, mv): (usize, &Move), turn: f64, axis: &impl Fn(f64) -> [f64; 3]) {
-        self.push(Move { axis: Some(axis(0.0)), ..Move::new(MoveKind::Rapid, mv.from, mv.from, None) }, None);
+    /// with the tool on `axis` at each share of the move. No piece goes over a
+    /// pole (at the shares `poles`): the letters change B there, and in between
+    /// they leave the plane, where the law about the line of the table reads
+    /// nothing. The piece past the pole starts from the pole of its own side.
+    fn turn(&mut self, (at, mv): (usize, &Move), turn: f64, axis: &impl Fn(f64) -> [f64; 3], poles: &[f64]) {
+        let on = |s: f64, side: f64| {
+            let ([x, y, z], [_, _, beside]) = (axis(s), axis(side));
+            if z.abs() < AT_POLE { [x, y, AT_POLE.copysign(beside)] } else { [x, y, z] }
+        };
+        let start = |p: Point3, axis| Move { axis: Some(axis), ..Move::new(MoveKind::Rapid, p, p, None) };
+        let mut done = 0.0;
+        self.push(start(mv.from, on(0.0, 0.0)), None);
         for (a, b, end) in cut(mv, turn) {
-            self.push(Move { from: a, to: b, arc: None, axis: Some(axis(end)), ..*mv }, Some(at));
+            let mut from = a;
+            let first = done;
+            for s in poles.iter().copied().filter(|s| *s > first && *s < end).chain([end]) {
+                let t = (s - first) / (end - first);
+                let to = if s == end { b } else { Point3::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t) };
+                let side = 0.5 * (done + s);
+                if on(done, side)[2].abs() <= AT_POLE {
+                    self.push(start(from, on(done, side)), None);
+                }
+                self.push(Move { from, to, arc: None, axis: Some(on(s, side)), ..*mv }, Some(at));
+                (from, done) = (to, s);
+            }
         }
     }
 }
@@ -85,7 +108,9 @@ pub(crate) fn about_x(m: &Machine, path: &Toolpath) -> Option<Pieces> {
                 [0.0, -sin, cos]
             };
             if differs(&axis, from, held) {
-                out.turn((i, mv), turn.abs(), &axis);
+                let mut poles = [-270.0, -90.0, 90.0, 270.0].map(|p| (p - a) / turn);
+                poles.sort_by(f64::total_cmp);
+                out.turn((i, mv), turn.abs(), &axis, &poles);
             }
         }
     }
@@ -107,7 +132,8 @@ fn differs(axis: &impl Fn(f64) -> [f64; 3], a: [f64; 3], b: [f64; 3]) -> bool {
         let letters = angles_to_axis([0, 1, 2].map(|k| la[k] + (lb[k] - la[k]) * s)).unwrap_or(UP);
         let on = axis(s);
         let apart = (0..3).map(|k| (letters[k] - on[k]).powi(2)).sum::<f64>().sqrt();
-        !apart.is_finite() || apart > SAME_WAY.to_radians() // a way that is no number is not the same
+        // A way that is no number is not the same, and one off the plane is no way of this machine.
+        !apart.is_finite() || apart > SAME_WAY.to_radians() || letters[0].abs() > IN_PLANE
     })
 }
 
