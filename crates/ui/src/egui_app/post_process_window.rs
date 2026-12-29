@@ -51,8 +51,8 @@ impl State {
     }
 }
 
-pub(in crate::egui_app) fn window_id() -> Id {
-    Id::unique(HOST)
+fn window_id() -> Id {
+    super::panes::library_menu::window_id(super::panes::library_menu::Library::Posts)
 }
 
 /// Draw the window when it is open. The title row's close, the footer's

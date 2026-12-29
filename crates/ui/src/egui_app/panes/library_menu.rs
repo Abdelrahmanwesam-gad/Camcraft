@@ -36,39 +36,65 @@ pub(in crate::egui_app) fn open(ctx: &egui::Context, state: &mut State, library:
     if raise_if_open(ctx, state, library) {
         return;
     }
+    open_in(state, library);
+}
+
+/// The way in that has no window to raise (the command search): open `library` for the active
+/// setup. Cut recipes asks through the state, as the Browser's menu does.
+pub(in crate::egui_app) fn open_in(state: &mut State, library: Library) {
     let setup = camcraft_app::setup::active(&state.world).unwrap_or_default();
     match library {
         Library::Tools => super::run::run_cmd(super::cmd::Cmd::Tools, state),
         Library::Machines => state.open_machines_window(&setup),
         Library::Posts => state.open_post_window(&setup),
         Library::Fixtures => state.open_fixture_library_insert(setup),
-        Library::Recipes => crate::egui_app::browser_pane::cut_recipe_dialog::open_apply(ctx, state),
+        Library::Recipes => state.cut_recipe_apply = true,
     }
+}
+
+/// One library window of the program: the library it shows, its row in the menu, the salt of its
+/// window id, and the file that draws it. The windows take their id from [`window_id`], the menu
+/// builds its rows from this list, and the structural guard
+/// (`tests/view_menu/library_guard.rs`) reads it: a library window with no entry here goes red.
+#[cfg_attr(not(test), allow(dead_code))] // `file` is read by the guard test
+pub(in crate::egui_app) struct LibraryWindow {
+    pub library: Library,
+    pub row: &'static str,
+    pub id: &'static str,
+    pub file: &'static str,
+}
+
+/// The library windows, in menu order.
+pub(in crate::egui_app) const WINDOWS: [LibraryWindow; 5] = [
+    LibraryWindow { library: Library::Tools, row: TOOLS, id: "tool-library", file: "tool_library_dialog/window.rs" },
+    LibraryWindow { library: Library::Machines, row: MACHINES, id: "machines-window", file: "machines_window.rs" },
+    LibraryWindow { library: Library::Posts, row: POSTS, id: "post-window", file: "post_process_window.rs" },
+    LibraryWindow { library: Library::Fixtures, row: FIXTURES, id: "fixture-library", file: "fixture_library_dialog.rs" },
+    LibraryWindow { library: Library::Recipes, row: RECIPES, id: "cut-recipe-dialog", file: "cut_recipe_dialog.rs" },
+];
+
+/// The window id of `library`'s window.
+pub(in crate::egui_app) fn window_id(library: Library) -> egui::Id {
+    egui::Id::unique(WINDOWS.iter().find(|w| w.library == library).map_or("", |w| w.id))
 }
 
 /// Bring the open window of `library` to the front. Returns whether one is open.
 fn raise_if_open(ctx: &egui::Context, state: &State, library: Library) -> bool {
     use crate::egui_app::browser_pane::cut_recipe_dialog;
-    let (open, id) = match library {
-        Library::Tools => (state.tool_library.is_some(), egui::Id::unique("tool-library")),
-        Library::Machines => (state.machines_pane.window.is_some(), crate::egui_app::machines_window::window_id()),
-        Library::Posts => (state.post_window.is_some(), crate::egui_app::post_process_window::window_id()),
-        Library::Fixtures => (state.fixture_lib.is_some(), egui::Id::unique("fixture-library")),
-        Library::Recipes => (cut_recipe_dialog::prompts::is_open(ctx), egui::Id::unique("cut-recipe-dialog")),
+    let open = match library {
+        Library::Tools => state.tool_library.is_some(),
+        Library::Machines => state.machines_pane.window.is_some(),
+        Library::Posts => state.post_window.is_some(),
+        Library::Fixtures => state.fixture_lib.is_some(),
+        Library::Recipes => cut_recipe_dialog::prompts::is_open(ctx),
     };
     if open {
-        ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
+        ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, window_id(library)));
     }
     open
 }
 
 /// The rows of the Library menu.
 pub(super) fn items(rows: &mut Rows, _state: &State) -> Vec<Item> {
-    vec![
-        rows.item(TOOLS, Act::Library(Library::Tools)),
-        rows.item(MACHINES, Act::Library(Library::Machines)),
-        rows.item(POSTS, Act::Library(Library::Posts)),
-        rows.item(FIXTURES, Act::Library(Library::Fixtures)),
-        rows.item(RECIPES, Act::Library(Library::Recipes)),
-    ]
+    WINDOWS.iter().map(|w| rows.item(w.row, Act::Library(w.library))).collect()
 }

@@ -22,7 +22,7 @@ pub(in crate::egui_app) enum Cmd {
     Save,
     SaveAs,
     Post,
-    /// Selects the row of the active setup: the Setup home (#322).
+    /// The Setup button (#7698): adds the next setup and opens its page.
     Setups,
     /// Setup number `n` in document order: make it the active setup. No menu has the row
     /// since #7698 (the Browser has it); tests and the command path keep it.

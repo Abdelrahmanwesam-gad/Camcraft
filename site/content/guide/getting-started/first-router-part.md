@@ -44,7 +44,7 @@ steps generalize to any sheet part cut from a 2D drawing:
    `1200–24000 RPM`). Set the post processor to **grblHAL** (`grblhal.cps`).
    See [Machines](@/guide/check-and-post/machines.md) for how CamCraft models
    routers under the `mill` machine kind.
-2. **Define sheet stock (`Setup > Stock`).** Use a `Box` stock of
+2. **Define sheet stock (the `Stock` row of the setup in the Browser).** Use a `Box` stock of
    `200 × 160 × 12 mm` around the `140 × 100 × 12 mm` model. That leaves a
    `30 mm` hold-down border on all four sides for perimeter clamps, brass
    screws, or double-sided tape on top of your MDF spoilboard.

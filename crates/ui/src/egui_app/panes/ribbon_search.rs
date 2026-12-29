@@ -7,6 +7,7 @@
 use crate::state::State;
 
 use super::cmd::{Cmd, text_of, tip_of};
+use super::library_menu::{Library, WINDOWS};
 use super::op_field_search::{self, FieldRef};
 use super::gates::{browser_refusal, disabled_reason, enabled};
 use super::run::run_cmd;
@@ -20,6 +21,8 @@ pub(in crate::egui_app) const MAX_HITS: usize = 8;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::egui_app) struct Hit {
     pub cmd: Cmd,
+    /// A library window (the Library menu's row): a pick opens it. `cmd` then only names the icon.
+    pub library: Option<Library>,
     /// The command's name, as on its button.
     pub name: String,
     /// "Ribbon › Group", "File › Row" or the group name: where the command stands.
@@ -37,6 +40,7 @@ pub(in crate::egui_app) struct Hit {
 /// One searchable command: its name and the words that find it.
 struct Entry {
     cmd: Cmd,
+    library: Option<Library>,
     name: String,
     path: String,
     /// Lower case; the name, the group and the table's words.
@@ -54,7 +58,10 @@ fn entries(state: &State) -> Vec<Entry> {
     plan.push(run_group());
     let mut out: Vec<Entry> = Vec::new();
     for group in plan {
-        for c in group.menu {
+        for c in group.cells.iter().chain(&group.menu).copied() {
+            if matches!(c, Cmd::More(_)) || out.iter().any(|e| e.cmd == c) {
+                continue;
+            }
             let name = text_of(c);
             let path = format!("Ribbon › {}", group.title);
             let mut words = format!("{name} ribbon {}", group.title);
@@ -71,8 +78,14 @@ fn entries(state: &State) -> Vec<Entry> {
                     }
                 }
             }
-            out.push(Entry { cmd: c, name, path, words: words.to_lowercase() });
+            out.push(Entry { cmd: c, library: None, name, path, words: words.to_lowercase() });
         }
+    }
+    // The libraries: one entry for each row of the Library menu.
+    for w in &WINDOWS {
+        let name = w.row.to_owned();
+        let words = format!("{name} library libraries").to_lowercase();
+        out.push(Entry { cmd: Cmd::Tools, library: Some(w.library), path: format!("Library \u{203a} {name}"), name, words });
     }
     for r in table::TABLE {
         let Some(menu) = r.menu else { continue };
@@ -89,7 +102,7 @@ fn entries(state: &State) -> Vec<Entry> {
             r.menu_label.unwrap_or(""),
             r.id.replace(['.', '_'], " ")
         );
-        out.push(Entry { cmd: r.cmd, name, path, words: words.to_lowercase() });
+        out.push(Entry { cmd: r.cmd, library: None, name, path, words: words.to_lowercase() });
     }
     let machine = camcraft_app::part_in_spindle::active_work_kind(&state.world);
     for (section, kinds) in super::menu_rows::sections(machine) {
@@ -101,7 +114,7 @@ fn entries(state: &State) -> Vec<Entry> {
             let name = text_of(c);
             let words = format!("{name} operations{}", kind_words(i));
             // The bar has the File menu only: show the section name without a menu prefix.
-            out.push(Entry { cmd: c, name, path: section.label().to_owned(), words: words.to_lowercase() });
+            out.push(Entry { cmd: c, library: None, name, path: section.label().to_owned(), words: words.to_lowercase() });
         }
     }
     out
@@ -156,6 +169,7 @@ pub(in crate::egui_app) fn hits(state: &State, query: &str) -> Vec<Hit> {
         let ix = camcraft_app::operation::KindInfo::ALL.iter().position(|k| Some(k.ty) == kind)?;
         Some(Hit {
             cmd: Cmd::Create(ix),
+            library: None,
             name: f.label.to_owned(),
             path: f.path(),
             key: String::new(),
@@ -175,7 +189,8 @@ pub(in crate::egui_app) fn hits(state: &State, query: &str) -> Vec<Hit> {
             let why = why_of(e.cmd, state);
             Hit {
                 cmd: e.cmd,
-                key: table::key_hint(e.cmd).unwrap_or_default(),
+                library: e.library,
+                key: if e.library.is_some_and(|l| l != Library::Tools) { String::new() } else { table::key_hint(e.cmd).unwrap_or_default() },
                 live: why.is_none(),
                 why,
                 name: e.name,
@@ -194,6 +209,10 @@ pub(in crate::egui_app) fn run(state: &mut State, hit: &Hit) -> bool {
     // #6443: a field of the open operation: open its section, run nothing.
     if let Some(f) = hit.field {
         op_field_search::open_section(state, f);
+        return true;
+    }
+    if let Some(library) = hit.library {
+        super::library_menu::open_in(state, library);
         return true;
     }
     if let Some(why) = why_of(hit.cmd, state) {

@@ -64,9 +64,8 @@ fn the_search_finds_each_command_of_the_old_menus() {
 #[test]
 fn the_search_opens_the_view_menu_with_the_switches() {
     let mut h = file_only();
-    let hit = panes::search_hits(&h.state().state, "Panels").into_iter().find(|x| x.cmd == Cmd::View).expect("a result");
-    assert!(panes::search_run(&mut h.state_mut().state, &hit));
-    h.run_steps(4);
+    // By the keys: S, the words, Enter (the Enter must not press a row of the menu it opens).
+    super::view_menu::search_keys::search_by_keys(&mut h, "Panels");
     for row in layout::ROWS.into_iter().filter(|r| matches!(r, ViewRow::Panel(_))) {
         assert!(h.query_by_role_and_label(Role::CheckBox, layout::row_label(row)).is_some(), "{}", layout::row_label(row));
     }

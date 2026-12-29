@@ -73,8 +73,8 @@ impl State {
 /// library frame's). The Post process window has the same one.
 pub(crate) use super::library_view::frame::card;
 
-pub(in crate::egui_app) fn window_id() -> Id {
-    Id::unique(HOST)
+fn window_id() -> Id {
+    super::panes::library_menu::window_id(super::panes::library_menu::Library::Machines)
 }
 
 /// Draw the window when it is open. The title row's close, the footer's

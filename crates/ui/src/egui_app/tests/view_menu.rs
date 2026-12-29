@@ -13,10 +13,12 @@ use crate::state::{LayoutRequest, Panel};
 
 type H = Harness<'static, ShellUi>;
 
+mod library_guard;
 mod library_open;
 mod library_recipes;
 mod name_dialog;
 mod ribbon_no_menu;
+pub(in crate::egui_app::tests) mod search_keys;
 
 fn tops(h: &H, label: &str) -> Vec<i32> {
     h.query_all_by_label(label).filter_map(|n| n.accesskit_node().bounding_box().map(|b| b.y0.round() as i32)).collect()

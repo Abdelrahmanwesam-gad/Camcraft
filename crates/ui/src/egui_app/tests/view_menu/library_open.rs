@@ -8,10 +8,12 @@ use super::*;
 use panes::library_menu::Library;
 use crate::egui_app::browser_pane::cut_recipe_dialog::{APPLY_TITLE, SAVE_TITLE, open_save, set_test_library_path};
 
-fn row(h: &mut H, library: panes::library_menu::Library) {
-    // The windows of a library can be modal over the bar: the row's command runs as the menu runs it.
-    let ctx = h.ctx.clone();
-    panes::library_menu::open(&ctx, &mut h.state_mut().state, library);
+fn row(h: &mut H, library: Library) {
+    // The real click on the Library button and on the row (an open window does not take the pointer).
+    let label = panes::library_menu::WINDOWS.iter().find(|w| w.library == library).map_or("", |w| w.row);
+    h.get_by_role_and_label(Role::Button, panes::library_menu::LIBRARY_MENU).click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, label).click();
     h.run_steps(4);
 }
 
@@ -45,15 +47,15 @@ fn the_cut_recipes_row_leaves_an_open_save_dialog_as_it_is() {
     assert!(!painted(&h).iter().any(|(t, _)| t == APPLY_TITLE), "no Apply window took its place");
 }
 
-/// The other door of Apply Cut Recipe (`State::cut_recipe_apply`, the Browser menu) leaves an open
-/// Save dialog as it is too: the guard is in `open_apply`, not only in the row.
+/// The other door of Apply Cut Recipe (the Browser's menu of a setup) leaves an open Save dialog as
+/// it is too: the guard is in `open_apply`, not only in the row.
 #[test]
 fn the_apply_door_of_the_browser_leaves_an_open_save_dialog_as_it_is() {
     let mut h = shell_with_library("door");
     open_save(&h.ctx, "Contour1");
     h.run_steps(3);
-    h.state_mut().state.cut_recipe_apply = true;
-    h.run_steps(4);
+    assert!(painted(&h).iter().any(|(t, _)| t == SAVE_TITLE), "the Save window is open");
+    super::super::operation_context_menu::from_setup_menu(&mut h, "Add to the program", "Apply Cut Recipe\u{2026}");
     assert!(painted(&h).iter().any(|(t, _)| t == SAVE_TITLE), "the Save window is still open");
     assert!(!painted(&h).iter().any(|(t, _)| t == APPLY_TITLE), "no Apply window took its place");
 }

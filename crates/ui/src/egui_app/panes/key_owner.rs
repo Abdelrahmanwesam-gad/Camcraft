@@ -31,7 +31,7 @@ pub(in crate::egui_app) const HOLDERS: [Holder; 13] = [
     ("Post process", |s| s.post_window.is_some()),
     ("New setup", |s| s.setups_ui.guide.is_some()),
     ("Settings", |s| s.settings.open),
-    ("Panel setups", |s| s.panel_setups_open),
+    ("Save current setup", |s| s.panel_setups_open),
     ("Unsaved changes", |s| s.unsaved_prompt.is_some()),
     ("DXF units", |s| s.dxf_units_prompt.is_some()),
     ("Machine mode", |s| s.mode_prompt.is_some()),

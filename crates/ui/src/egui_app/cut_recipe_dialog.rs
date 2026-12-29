@@ -147,7 +147,7 @@ pub(in crate::egui_app) fn window(ctx: &Context, state: &mut State) {
         return;
     };
     let _span = crate::frame_cost::span("browser/cut_recipe_dialog");
-    let id = Id::unique("cut-recipe-dialog");
+    let id = crate::egui_app::panes::library_menu::window_id(crate::egui_app::panes::library_menu::Library::Recipes);
     // #6301: both windows keep their buttons in the kit footer (the kit
     // order: confirm, Cancel, left action); the title-row close or Escape
     // drops the draft. A typed name or a pending question is dropped by

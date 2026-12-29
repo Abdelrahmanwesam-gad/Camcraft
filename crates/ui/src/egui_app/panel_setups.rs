@@ -25,6 +25,11 @@ pub(crate) fn window(ctx: &Context, state: &mut State) {
     if !state.panel_setups_open {
         return;
     }
+    // The answer of the save that the dialog asked for comes before the window is drawn: a save
+    // that worked leaves no frame of an empty dialog.
+    if saved(ctx, state) {
+        return;
+    }
     // #5958: the kit's window; its title row and Escape close it.
     let closed = super::kit_window::closable(ctx, Id::unique("panel-setups"), ("settings", TITLE), 320.0, |ui| body(ui, state));
     if closed {
@@ -45,24 +50,31 @@ fn ids() -> (Id, Id) {
     (Id::unique("camcraft-panel-setup-waits"), Id::unique("camcraft-panel-setup-refused"))
 }
 
+/// The answer of the save that this dialog asked for (the shell took the ask in a frame): a refusal
+/// is kept for the field, a save that worked closes the dialog with an empty name. Returns whether
+/// the dialog closed.
+fn saved(ctx: &Context, state: &mut State) -> bool {
+    let (waits, refused) = ids();
+    if state.panel_setup_ask.is_some() || ctx.data(|d| d.get_temp::<bool>(waits)).is_none() {
+        return false;
+    }
+    ctx.data_mut(|d| d.remove::<bool>(waits));
+    match state.issues_view.reasons.get(SAVE_AREA).map(str::to_owned) {
+        Some(why) => {
+            ctx.data_mut(|d| d.insert_temp(refused, why));
+            false
+        }
+        None => {
+            state.setup_name_draft.clear();
+            state.panel_setups_open = false;
+            true
+        }
+    }
+}
+
 /// The dialog does not close before the save is known: a refusal stays under the field.
 fn body(ui: &mut egui::Ui, state: &mut State) {
     let (waits, refused) = ids();
-    // The answer of the save that this dialog asked for: the shell took the ask in a frame.
-    if state.panel_setup_ask.is_none() && ui.data(|d| d.get_temp::<bool>(waits)).is_some() {
-        ui.data_mut(|d| d.remove::<bool>(waits));
-        match state.issues_view.reasons.get(SAVE_AREA).map(str::to_owned) {
-            Some(why) => {
-                ui.data_mut(|d| d.insert_temp(refused, why));
-            }
-            None => {
-                // Saved: the next opening starts with an empty name.
-                state.setup_name_draft.clear();
-                state.panel_setups_open = false;
-                return;
-            }
-        }
-    }
     ui.label("Save the open panels with their sides, sizes and tab order, under a name.");
     ui.add_space(6.0);
     let typed = state.setup_name_draft.trim().to_owned();

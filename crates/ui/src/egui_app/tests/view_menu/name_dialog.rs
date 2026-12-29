@@ -7,6 +7,11 @@
 use super::super::panel_setups::{harness_with_store, store};
 use super::*;
 
+/// Type `name` in the field of the dialog with real key events: the old text is selected and replaced.
+fn type_name(h: &mut H, name: &str) {
+    super::super::operation_context_menu::enter_text(h, "Name", name);
+}
+
 fn is_on(h: &H, word: &str) -> Option<bool> {
     h.query_by_role_and_label(Role::Button, word).map(|b| !b.accesskit_node().is_disabled())
 }
@@ -15,13 +20,8 @@ fn is_on(h: &H, word: &str) -> Option<bool> {
 fn the_name_dialog_says_replace_while_the_typed_name_is_saved() {
     let mut h = harness_with_store(store("replace-word"));
     h.run();
-    let type_name = |h: &mut H, name: &str| {
-        h.state_mut().state.setup_name_draft = name.to_owned();
-        h.run_steps(2);
-    };
     pick(&mut h, panes::SAVE_SETUP);
     assert!(h.state().state.panel_setups_open, "the row opens the dialog");
-    type_name(&mut h, "");
     assert_eq!((is_on(&h, "Save"), is_on(&h, "Replace")), (Some(false), None), "no name: Save is off");
     type_name(&mut h, "Bench");
     assert_eq!((is_on(&h, "Save"), is_on(&h, "Replace")), (Some(true), None), "a new name: Save");
@@ -29,7 +29,7 @@ fn the_name_dialog_says_replace_while_the_typed_name_is_saved() {
     h.run_steps(3);
     assert_eq!(h.state().state.panel_setups.setups.len(), 1, "one setup saved");
     pick(&mut h, panes::SAVE_SETUP);
-    for (typed, replaces) in [("Bench", true), ("  Bench ", true), ("Bench2", false), ("bench", false), ("", false)] {
+    for (typed, replaces) in [("Bench", true), ("  Bench ", true), ("Bench2", false), ("bench", false)] {
         type_name(&mut h, typed);
         let (save, replace) = (is_on(&h, "Save"), is_on(&h, "Replace"));
         if replaces {
@@ -56,13 +56,11 @@ fn a_refused_name_stays_in_the_dialog_and_a_saved_one_closes_it() {
     h.run();
     pick(&mut h, panes::SAVE_SETUP);
     let long = "n".repeat(49);
-    h.state_mut().state.setup_name_draft = long.clone();
-    h.run_steps(3);
+    type_name(&mut h, &long);
     assert_eq!(is_on(&h, "Save"), Some(false), "no Save for a name that is too long");
     assert!(painted(&h).iter().any(|(t, _)| t.contains("longer than")), "the reason stands under the field");
     assert!(h.state().state.panel_setups_open && h.state().state.setup_name_draft == long, "the dialog stays and keeps the text");
-    h.state_mut().state.setup_name_draft = "Bench".to_owned();
-    h.run_steps(2);
+    type_name(&mut h, "Bench");
     h.get_by_role_and_label(Role::Button, "Save").click();
     h.run_steps(4);
     assert!(!h.state().state.panel_setups_open, "a save that worked closes the dialog");
@@ -80,8 +78,7 @@ fn a_failed_write_keeps_the_dialog_open_with_its_reason() {
     let mut h = harness_with_store(file.join("setups.json"));
     h.run();
     pick(&mut h, panes::SAVE_SETUP);
-    h.state_mut().state.setup_name_draft = "Bench".to_owned();
-    h.run_steps(2);
+    type_name(&mut h, "Bench");
     h.get_by_role_and_label(Role::Button, "Save").click();
     h.run_steps(5);
     let st = &h.state().state;
@@ -89,4 +86,23 @@ fn a_failed_write_keeps_the_dialog_open_with_its_reason() {
     assert_eq!(st.setup_name_draft, "Bench", "the name is kept");
     assert!(st.issues_view.reasons.get(crate::egui_app::panel_setups::SAVE_AREA).is_some(), "the reason is a row of Issues");
     assert!(painted(&h).iter().any(|(t, _)| Some(t.as_str()) == st.issues_view.reasons.get(crate::egui_app::panel_setups::SAVE_AREA)), "and it stands under the field");
+}
+
+/// After a save that worked the dialog is gone in the very frame in which it is closed: no frame
+/// paints the window with no body.
+#[test]
+fn a_saved_name_leaves_no_empty_frame_of_the_dialog() {
+    use super::super::structural::painted;
+    let mut h = harness_with_store(store("no-empty-frame"));
+    h.run();
+    pick(&mut h, panes::SAVE_SETUP);
+    type_name(&mut h, "Bench");
+    h.get_by_role_and_label(Role::Button, "Save").click();
+    for frame in 0..8 {
+        h.run_steps(1);
+        let closed = !h.state().state.panel_setups_open;
+        let titled = painted(&h).iter().any(|(t, _)| t == crate::egui_app::panel_setups::TITLE);
+        assert!(!(closed && titled), "frame {frame}: the dialog is closed and its title is still painted");
+    }
+    assert!(!h.state().state.panel_setups_open, "the dialog is closed");
 }
