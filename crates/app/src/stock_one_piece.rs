@@ -300,11 +300,13 @@ impl Piece {
     }
 
     /// The setups whose stock must get `material`: each one that says another one, also with no cut,
-    /// so that no old word stays behind; and for a warning those that say none.
+    /// so that no old word stays behind; and for a warning those that say none, the one of the block
+    /// too, or the warning comes back for that one.
     #[must_use]
     pub fn to_change(&self, material: WorkMaterial) -> Vec<&Said> {
         let (stating, silent) = (self.stating(), if self.is_held() { Vec::new() } else { self.silent() });
-        self.0.iter().filter(|s| s.material != Some(material) && (stating.contains(s) || silent.contains(s))).collect()
+        let of_block = |s: &Said| !silent.is_empty() && s.material.is_none() && *s == self.0[0];
+        self.0.iter().filter(|s| s.material != Some(material) && (stating.contains(s) || silent.contains(s) || of_block(s))).collect()
     }
 
     /// Why no answer can give `material` to the piece: a setup with no stock has no place for it, and

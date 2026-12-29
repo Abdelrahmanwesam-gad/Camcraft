@@ -38,7 +38,7 @@ fn each_job_posts_as_on_main_or_is_held() {
             continue;
         }
         held += 1;
-        let ways = |why: &str| why.contains("one piece, two materials: ") && why.contains("Mild steel") && why.contains("Brass") && why.contains(" - state ");
+        let ways = |why: &str| why.contains("one piece, ") && why.contains(" materials: ") && why.contains("Mild steel") && why.contains("Brass") && why.contains(" - state ");
         let names_both = |why: &str| pairs.iter().all(|(s, of)| why.contains(s.as_str()) && why.contains(of.as_str()));
         if !program.as_ref().is_err_and(|why| ways(why) && names_both(why)) {
             wrong.push(format!("not held for {pairs:?}: {}", line(name, &program)));

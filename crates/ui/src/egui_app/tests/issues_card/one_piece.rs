@@ -239,7 +239,7 @@ fn a_copy_in_the_same_hold_is_one_piece_until_somebody_picks() {
         h.get_by_role_and_label(Role::RadioButton, "Its own stock").click();
         h.run_steps(3);
         let st = &mut h.state_mut().state;
-        assert_eq!(st.history.done_len(), steps + 1);
+        assert!(st.history.done_len() == steps + 1 && !st.status.contains("not changed"), "{}", st.status.as_str());
         assert!(st.history.undo(&st.world));
         st.doc_version += 1;
         assert_eq!(camcraft_app::project::save_text(&st.world).expect("save"), text);

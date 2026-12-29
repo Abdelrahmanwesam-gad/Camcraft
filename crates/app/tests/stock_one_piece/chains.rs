@@ -72,6 +72,18 @@ fn law(chain: &[Link]) -> (BTreeSet<usize>, BTreeSet<usize>) {
     (held, warned)
 }
 
+/// The first setup that is wrong, where an own stock leaves no pair and, for a warning, no warning.
+fn own_by_the_table(chain: &[Link], on: &[usize]) -> Option<usize> {
+    let piece = &chain[on[0]..=on[on.len() - 1]];
+    let (held, warned) = law(piece);
+    let ends = |at: usize| {
+        let (front, back) = (law(&piece[..at]), law(&piece[at..]));
+        front.0.is_empty() && back.0.is_empty() && (!held.is_empty() || front.1.is_empty() && back.1.is_empty())
+    };
+    let wrong = if held.is_empty() { &warned } else { &held };
+    wrong.iter().copied().find(|at| *at > 0 && ends(*at)).map(|at| at + on[0])
+}
+
 fn number(setup: &str) -> usize {
     setup.trim_start_matches("Setup").parse::<usize>().expect("a number") - 1
 }
@@ -139,6 +151,7 @@ fn answers(d: &mut Doc, all: &[Piece], chain: &[Link]) -> usize {
             d.undo(1);
             pressed += 1;
         }
+        assert_eq!(piece.with_own_stock().map(number), own_by_the_table(chain, &on), "{chain:#?}");
         if let Some(own) = piece.with_own_stock() {
             keep_own_stock(&d.w, &mut d.h, piece, own).unwrap_or_else(|e| panic!("{own}: {e}, {chain:#?}"));
             assert_eq!(setup_stock::stored(&d.w, own), Some(StockSource::Own));

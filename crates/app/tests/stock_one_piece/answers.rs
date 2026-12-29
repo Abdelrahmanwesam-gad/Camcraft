@@ -24,7 +24,7 @@ fn a_setup_without_a_stock_gets_the_answer_that_works() {
     let (brass, steel) = (BRASS.expect("brass"), STEEL.expect("steel"));
     let line = problems(&d.w).remove(0);
     assert!(line.contains(" - give Setup2 a stock and state Brass there, or state Mild steel on the stock of Setup1"), "{line}");
-    assert!(!line.contains("its own stock if it is") && !line.contains("document,"), "{line}");
+    assert!(!line.contains("another piece") && !line.contains("document,"), "{line}");
     assert!(SetStockMaterial::of(&d.w, Some("Setup2"), BRASS).is_err());
     let (piece, before) = (one(&d), d.text());
     assert_eq!((piece.why_not(steel), piece.without_stock(), piece.with_own_stock()), (None, Some("Setup2"), None));
@@ -60,7 +60,11 @@ fn an_empty_setup_without_a_stock_asks_for_nothing() {
     give_material(&d.w, &mut d.h, &piece, STEEL.expect("steel")).expect("one answer");
     assert!(!held(&d));
     assert_eq!((says(&d, 1), says(&d, 2), camcraft_app::cutting::material_of(&d.w)), (STEEL, STEEL, BRASS));
-    assert_eq!(d.posts().expect("the post"), "S1500 F120.");
+    assert_eq!(d.posts().expect("the post"), "S1500 F300. F120. S1500 F300. F120.");
+    d.undo(1);
+    // Another word of the document is no third material.
+    d.document(Some(camcraft_app::tools::WorkMaterial::Copper));
+    assert_eq!((one(&d).materials().len(), one(&d).title()), (2, piece.title()));
     d.undo(1);
     // Its first cut: now it counts, and the line names each setup that must change.
     d.face(3);

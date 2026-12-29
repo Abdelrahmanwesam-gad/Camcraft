@@ -63,6 +63,7 @@ fn a_copy_in_the_same_hold_is_the_same_piece() {
     assert!(!held(&d) && pieces(&d.w).is_empty());
     as_on_main("a copy in the same hold, the same material", &d);
     // None: a warning, and the post of `main`.
+    let mut d = copy_in_the_same_hold();
     d.material(2, None);
     assert!(!held(&d));
     assert_eq!(Reading::of(&d.w).warnings(None).len(), 1);
@@ -212,6 +213,11 @@ fn the_own_stock_is_no_answer_that_leaves_a_warning() {
     let mut d = Doc::blocks(&[None, STEEL, None]);
     (1..=3).for_each(|i| d.face(i));
     assert_eq!(pieces(&d.w).remove(0).with_own_stock(), None);
+    // Only the setup of the block states none: no pick of a source takes that away.
+    let mut d = Doc::blocks(&[None, STEEL]);
+    (1..=2).for_each(|i| d.face(i));
+    let piece = pieces(&d.w).remove(0);
+    assert!(piece.with_own_stock().is_none() && !piece.problem().contains("another piece"), "{}", piece.problem());
 }
 
 /// A probe whose tool is gone takes no material away.
