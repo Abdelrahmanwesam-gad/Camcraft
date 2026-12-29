@@ -44,6 +44,12 @@ pub(in crate::machining2d) fn under_clearance(choice: &EntryChoice, heights: Hei
     })
 }
 
+/// The note of a path of `kind` with a helix that [`under_clearance`] made
+/// flatter: the `typed` angle and the `flattest` one of its levels (degrees).
+pub(in crate::machining2d) fn lowered(kind: &str, typed: f64, flattest: f64) -> String {
+    format!("{kind}: the entry helix goes down at less than the ramp angle of {typed:.2} degrees, down to {flattest:.2} degrees: so it starts at or under the clearance plane")
+}
+
 #[cfg(test)]
 #[path = "v2_helix_start_tests.rs"]
 mod tests;

@@ -19,7 +19,20 @@ With that clearance the helix of `main` starts up to one half turn over `top +
 air`, under the plane. The two cannot be true together. The clearance plane
 is the bound, because it is the defect.
 
+**The path says it.** A path with a lowered helix has one note, with the typed
+ramp angle and the flattest angle of its levels. V2 Circular has such a note
+for the same case.
+
 **Considered and dropped.**
+
+- One function for this rule and `circular_v2_angle.rs` `under_clearance`
+  (V2 Circular and V2 Bore). The two use the same count of the kernel
+  (`half_turns`) and the same fit, but they answer different questions.
+  Circular looks for one angle for all its levels, because it plans, checks
+  and names one helix. 2D Pocket plans each level alone, so a level that
+  starts under the plane keeps the typed angle to the bit. Circular also
+  accepts a start 1e-7 mm over the plane, and this rule 1e-9 mm. One function
+  could change paths of Circular and Bore, which this issue does not ask for.
 
 - A bound in the kernel (`ExactHelix`). It is a shared stage: each V2 kind
   would change, and the kernel's law says that the angle is never rounded.
