@@ -320,8 +320,10 @@ fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<'_>, at: us
         stock.outline.map_or_else(|| rest.in_stock(q), |o| o.contains(q)) || sliced.as_ref().is_some_and(|s| s.metal(q, low, left))
     };
     // Whether `top`, the stock ahead of this path in the cell, and its cuts leave stock
-    // over the band at a point. A height that is no number is stock.
-    let struck = |q: Point2, (low, high): (f64, f64), top: f64| {
+    // over the band at a point. A height that is no number is stock. `under` is the height
+    // that part material must stand over for the point to be air under an overhang. A height
+    // under the band's top lets a flange hide the strike, so the rim gives its whole band's.
+    let struck = |q: Point2, (low, high): (f64, f64), under: f64, top: f64| {
         if low == f64::INFINITY {
             return false; // no band stands on this point
         }
@@ -331,7 +333,7 @@ fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<'_>, at: us
         if !over(top) || !over(left) || (stock.prior.is_none() && !in_stock(q, low_eff, top.min(left))) {
             return false;
         }
-        let plane = (high.min(cx.stock_top_z) / PLANE).ceil() * PLANE;
+        let plane = (under.min(cx.stock_top_z) / PLANE).ceil() * PLANE;
         if cx.model.is_some() && rest.part_over(q, plane, at) == Some(true) {
             return false;
         }
@@ -361,7 +363,10 @@ fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<'_>, at: us
         let span = tilt_band::line_span(&p.a, p.band.0, p.band.1, p.band.2, low.x - p.tip.x, low.y - p.tip.y)
             .map_or((low.z, low.z), |(u_lo, u_hi)| (low.z.min(p.tip.z + u_lo), (p.tip.z + u_hi).max(low.z)));
         let cell = (ix as usize, iy as usize);
-        struck(Point2::new(low.x, low.y), span, top_of(cell.0, cell.1))
+        // The line touches the band at its corner, so `span` has almost no height. The
+        // overhang is read over the whole band.
+        let col = tilt_band::lean(&p.a, p.band.0, p.band.1, p.band.2);
+        struck(Point2::new(low.x, low.y), span, p.tip.z + col.hi + col.dip, top_of(cell.0, cell.1))
     });
     // Each centre under its own cell, and each corner one time under the highest of the
     // cells round it: a higher top is never less stock. No number is stock to the cap.
@@ -372,7 +377,8 @@ fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<'_>, at: us
     };
     let point = |p: &Points, ix: usize, iy: usize, top: f64| {
         // Without stock in its cells a point is air.
-        top != f64::NEG_INFINITY && struck(p.at(ix, iy), p.span.get(iy * p.nx + ix).copied().unwrap_or((f64::NAN, f64::NAN)), top)
+        let span = p.span.get(iy * p.nx + ix).copied().unwrap_or((f64::NAN, f64::NAN));
+        top != f64::NEG_INFINITY && struck(p.at(ix, iy), span, span.1, top)
     };
     rim || (0..=l.ny).any(|iy| (0..=l.nx).any(|ix| point(&centres, ix, iy, cell(ix, iy)) || point(&corners, ix, iy, round(ix, iy))))
 }

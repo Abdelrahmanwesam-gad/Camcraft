@@ -150,3 +150,49 @@ fn a_clear_rapid_reads_each_corner_of_its_lattice_one_time() {
     let reads = READS.with(std::cell::Cell::get);
     assert!(reads > 0 && reads <= 20_000, "{reads} readings");
 }
+
+/// The findings of a rapid along Y under a flange of the part, Z 20 to 28 over the whole
+/// block. Nothing is cut. The low rim of the holder, `d` wide and `len` long, is at `rim`.
+fn under_a_flange(deg: f64, rim: (f64, f64), (d, len): (f64, f64)) -> Vec<Warning> {
+    let (solid, outline) = block_30();
+    let flange = cube(Point3::new(-30.0, -30.0, 20.0), Point3::new(30.0, 30.0, 28.0));
+    let t = tool_with(8.0, 4.0, d, len);
+    let (s, c) = deg.to_radians().sin_cos();
+    // The rim is 12 mm up the axis and half of `d` across it.
+    let (x, z) = (rim.0 - (12.0 * s + 0.5 * d * c), rim.1 - (12.0 * c - 0.5 * d * s));
+    let path = Toolpath::new(vec![go(MoveKind::Rapid, (x, -5.0, z), (x, 5.0, z), lean_x(deg))]);
+    let cx = VerifyContext {
+        stock: Some(&outline),
+        region: &outline,
+        model: Some(&flange.facets),
+        tool: &t,
+        mode: Mode::Envelope,
+        stock_top_z: 30.0,
+        gouge_tol: 0.01,
+        z_tol: 1e-3,
+        ..Default::default()
+    };
+    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
+    let mut w = Vec::new();
+    leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
+    w
+}
+
+/// The review of PR #9812: the low rim of a leaning holder in raw stock under a flange of
+/// the part, on a path that cuts nothing. The band reaches higher than the flange's plane.
+#[test]
+fn the_low_rim_in_raw_stock_under_a_flange_is_named() {
+    for deg in [30.0, 45.0, 60.0] {
+        for deep in [1.0, 2.0, 4.0] {
+            assert_eq!(under_a_flange(deg, (-30.0 + deep, 10.0), (50.0, 5.0)), vec![Warning::ShankHit { at: 0, part: false, point: None, short_mm: 0.0 }], "{deg} degrees, {deep} mm in");
+        }
+    }
+}
+
+/// The same for the points of the lattice: the rim is 2 mm beside the block, so the side of
+/// the holder alone is in it. Near the edge a holder 30 degrees off the upright reaches past
+/// the flange, and its low side is under the flange at each point.
+#[test]
+fn the_side_of_a_holder_in_raw_stock_under_a_flange_is_named() {
+    assert_eq!(under_a_flange(30.0, (-32.0, 2.0), (12.0, 25.0)), vec![Warning::ShankHit { at: 0, part: false, point: None, short_mm: 0.0 }]);
+}

@@ -26,6 +26,17 @@ Law (d7) (`sim::verify::rapid_stack_lean`) called `Rest::new(path, ...)` over th
    - *Chosen:* a point stops when its band is covered. Each cut is first read at three places, which gives a span inside the exact one, because the volume that a convex tool sweeps on a line is convex. Only a point that is still open reads the exact spans. The newest cuts come first, a box in Z drops the cuts that can not help, and each corner of the lattice is read one time, under the highest of its four cells.
    - *Reading:* 12,000 turning feeds of 1 mm on 60 x 60 mm, stepover 0.3 mm, optimized build: 0.22 ms for one point, and 0.035 ms at a held lean. The pre-read had 20.9 ms and 4.9 ms for that size of path, on a different host.
    - *Dropped:* a limit in seconds or in points after which the rapid is named. It would refuse a good program for its length.
+6. **The overhang is read over the whole band at the low rim** (the review of PR #9812, https://github.com/NeoTech/Camcraft/pull/9812#discussion_r5086247725):
+   - *Chosen:* the height for `part_over` is its own argument of `struck`. The low rim gives the top of its whole band, as before this change, and a point of the lattice gives the top of the bands on its line, also as before. The exact span at the rim is for the leaning cuts alone. The first version used that span for the two. It has almost no height at a corner, so a flange of the part over the rim hid a strike in raw stock.
+   - *Dropped:* one height for the two readings. The leaning cuts need the heights that the band has on the line, and the overhang needs the top of the band.
+
+## What `main` names stays named
+
+| Law | Against `main` |
+|---|---|
+| (d7), no leaning cut before the rapid | The same verdict. 3,000 random rapids (holder, lean, place, part, upright cuts, grid of the program ahead): 2,593 named and 407 clear on the two, no difference |
+| (d7), a leaning cut before the rapid | Stricter over the tool, which is #9769. A rapid that `main` names is clear only where the flutes of the leaning cuts took the metal: the upright disc of `main` does not have that place. 1,500 random rapids: 23 of these. A second calculation, which reads nothing of the law, looked for standing metal at sample points of the shank and the holder, at each of the 222 rapids that are clear here, and found none |
+| Each other law | No change: `Rest` is not changed, and `tilt_band::line_meets` gives the same values |
 
 ## Not covered
 
