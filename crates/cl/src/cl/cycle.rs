@@ -7,6 +7,7 @@
 //! so the two must agree - that agreement is a law with a test, not a
 //! hope.
 
+use super::moves::{Move, MoveKind};
 use crate::geo2d::Point2;
 
 /// What a drilled hole's cycle is, in the vocabulary the post needs.
@@ -76,4 +77,37 @@ pub struct Cycle {
     /// The deep-hole pecking numbers that made this hole's chain (#4095);
     /// `None` for every other cycle. The chain is posted as plain moves.
     pub deep: Option<super::deep_peck::DeepPeck>,
+}
+
+/// Two lattice numbers are the same point (the chain is on a micrometre lattice).
+const SAME: f64 = 1e-6;
+
+/// The opening rapid of a cycle chain (#9651): the zero-length rapid that
+/// `PathBuilder::approached` states at the seed when the clearance sits at
+/// or below the R plane. It stands at the cycle's anchor - the hole's XY
+/// at the R plane - so a reader that looks for the cycle's cut skips it.
+/// A posted move record carries the move's end only, and the opening
+/// rapid has no length: its end is its start, and one test serves both.
+pub fn opening_rapid(kind: MoveKind, x: f64, y: f64, z: f64, anchor: Point2, r_z: f64) -> bool {
+    kind == MoveKind::Rapid
+        && (x - anchor.x).abs() < SAME
+        && (y - anchor.y).abs() < SAME
+        && (z - r_z).abs() < SAME
+}
+
+impl Cycle {
+    /// The move index of this cycle's cut (#9651): `first_move`, past the
+    /// opening rapid of no length when the chain opens with one. `None`
+    /// when the index does not land on a move of `moves` - the record
+    /// points past the chain, and no reader may judge a cut there.
+    pub fn cut(&self, moves: &[Move]) -> Option<usize> {
+        let mut i = self.first_move;
+        while moves
+            .get(i)
+            .is_some_and(|m| opening_rapid(m.kind, m.to.x, m.to.y, m.to.z, self.xy, self.r_z))
+        {
+            i += 1;
+        }
+        moves.get(i).map(|_| i)
+    }
 }
