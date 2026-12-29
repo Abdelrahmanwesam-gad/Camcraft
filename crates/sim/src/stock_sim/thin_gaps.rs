@@ -59,7 +59,9 @@ fn clip_tri_cell(t: &Triangle, [x0, y0, x1, y1]: [f64; 4]) -> ([[f64; 2]; 8], us
 /// Raises each column in `tops` where a facet of `solid` inside that cell stands
 /// strictly higher than `first` (capped by `first_cut` where Copy 1 cuts lowered
 /// it below its initial height `init`). Returns `true` if any column rose.
-#[must_use]
+///
+/// # Errors
+/// Propagates cancellation from `go`.
 pub fn thin_gaps_onto(
     tops: &mut [f64],
     lattice: &Dexel,
@@ -67,10 +69,11 @@ pub fn thin_gaps_onto(
     first: &[Triangle],
     first_cut: Option<&(Dexel, f64)>,
     tol: f64,
-) -> bool {
+    go: impl Fn() -> Result<(), String>,
+) -> Result<bool, String> {
     let (x0, y0, cell, nx, ny) = (lattice.x0, lattice.y0, lattice.cell, lattice.nx, lattice.ny);
     if tops.len() != nx * ny || nx == 0 || ny == 0 {
-        return false;
+        return Ok(false);
     }
     let (lx1, ly1) = (x0 + nx as f64 * cell, y0 + ny as f64 * cell);
     let xy_box = |t: &Triangle| {
@@ -81,44 +84,66 @@ pub fn thin_gaps_onto(
             t.a.y.max(t.b.y).max(t.c.y),
         ]
     };
-    let first_near: Vec<(&Triangle, [f64; 4])> = first
-        .iter()
-        .filter_map(|t| {
-            let b = xy_box(t);
-            (b[1] >= x0 && b[0] <= lx1 && b[3] >= y0 && b[2] <= ly1).then_some((t, b))
-        })
-        .collect();
-    let roof_at = |x: f64, y: f64| {
-        let mut best = first_near
+    let cell_span = |lo: f64, hi: f64, o: f64, n: usize| {
+        let i0 = ((lo - o) / cell).floor().clamp(0.0, n as f64 - 1.0) as usize;
+        let i1 = ((hi - o) / cell).floor().clamp(0.0, n as f64 - 1.0) as usize;
+        i0..=i1
+    };
+    let mut first_near: Vec<(&Triangle, [f64; 4])> = Vec::new();
+    let mut cell_first: Vec<Vec<u32>> = vec![Vec::new(); nx * ny];
+    for (idx, t) in first.iter().enumerate() {
+        if idx & 255 == 0 {
+            go()?;
+        }
+        let det = (t.b.x - t.a.x) * (t.c.y - t.a.y) - (t.b.y - t.a.y) * (t.c.x - t.a.x);
+        if det.abs() <= 1e-12 {
+            continue;
+        }
+        let b = xy_box(t);
+        if !b.iter().all(|v| v.is_finite()) || b[1] < x0 - 1e-9 || b[0] > lx1 + 1e-9 || b[3] < y0 - 1e-9 || b[2] > ly1 + 1e-9 {
+            continue;
+        }
+        let fi = first_near.len() as u32;
+        first_near.push((t, b));
+        let xs = cell_span(b[0] - 1e-9, b[1] + 1e-9, x0, nx);
+        for iy in cell_span(b[2] - 1e-9, b[3] + 1e-9, y0, ny) {
+            for ix in xs.clone() {
+                cell_first[ix + iy * nx].push(fi);
+            }
+        }
+    }
+    let roof_at = |k: usize, x: f64, y: f64| {
+        let mut best = cell_first[k]
             .iter()
+            .map(|&fi| first_near[fi as usize])
             .filter(|(_, [a, b, c, d])| x >= *a - 1e-9 && x <= *b + 1e-9 && y >= *c - 1e-9 && y <= *d + 1e-9)
             .filter_map(|(f, _)| tri_z_at(f, x, y))
             .fold(f64::NEG_INFINITY, f64::max);
         if let Some((fc, init)) = first_cut
-            && let Some(k) = fc.col(Point2::new(x, y))
-            && fc.top_at(k) < *init - tol
+            && let Some(fk) = fc.col(Point2::new(x, y))
+            && fc.top_at(fk) < *init - tol
         {
-            best = best.min(fc.top_at(k));
+            best = best.min(fc.top_at(fk));
         }
         best
     };
     let mut raised = false;
-    for t in solid {
+    for (idx, t) in solid.iter().enumerate() {
+        if idx & 255 == 0 {
+            go()?;
+        }
         let det = (t.b.x - t.a.x) * (t.c.y - t.a.y) - (t.b.y - t.a.y) * (t.c.x - t.a.x);
         if det.abs() <= 1e-12 {
             continue;
         }
         let [tx0, tx1, ty0, ty1] = xy_box(t);
-        if tx1 < x0 || tx0 > lx1 || ty1 < y0 || ty0 > ly1 {
+        if ![tx0, tx1, ty0, ty1].iter().all(|v| v.is_finite()) || tx1 < x0 || tx0 > lx1 || ty1 < y0 || ty0 > ly1 {
             continue;
         }
         let top_t = t.a.z.max(t.b.z).max(t.c.z);
-        let ix0 = ((tx0 - x0) / cell).floor().clamp(0.0, nx as f64 - 1.0) as usize;
-        let ix1 = ((tx1 - x0) / cell).floor().clamp(0.0, nx as f64 - 1.0) as usize;
-        let iy0 = ((ty0 - y0) / cell).floor().clamp(0.0, ny as f64 - 1.0) as usize;
-        let iy1 = ((ty1 - y0) / cell).floor().clamp(0.0, ny as f64 - 1.0) as usize;
-        for iy in iy0..=iy1 {
-            for ix in ix0..=ix1 {
+        let xs = cell_span(tx0, tx1, x0, nx);
+        for iy in cell_span(ty0, ty1, y0, ny) {
+            for ix in xs.clone() {
                 let k = ix + iy * nx;
                 if tops[k] >= top_t - tol {
                     continue;
@@ -136,7 +161,7 @@ pub fn thin_gaps_onto(
                 let cy = poly[..len].iter().map(|p| p[1]).sum::<f64>() / len as f64;
                 for [sx, sy] in std::iter::once([cx, cy]).chain(poly[..len].iter().map(|p| [0.5 * (cx + p[0]), 0.5 * (cy + p[1])])) {
                     if let Some(sz) = tri_z_at(t, sx, sy)
-                        && sz > roof_at(sx, sy) + tol
+                        && sz > roof_at(k, sx, sy) + tol
                         && sz > tops[k]
                     {
                         tops[k] = sz;
@@ -146,7 +171,7 @@ pub fn thin_gaps_onto(
             }
         }
     }
-    raised
+    Ok(raised)
 }
 
 #[cfg(test)]

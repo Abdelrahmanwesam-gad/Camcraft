@@ -21,13 +21,13 @@ fn thin_wall_between_cell_centers_is_captured_above_first_and_outside_it() {
     let solid = [plate.as_slice(), wall.as_slice()].concat();
 
     let mut tops = vec![f64::NEG_INFINITY; lat.nx * lat.ny];
-    assert!(thin_gaps_onto(&mut tops, &lat, &solid, &plate, None, 1e-6));
+    assert!(thin_gaps_onto(&mut tops, &lat, &solid, &plate, None, 1e-6, || Ok(())).expect("ok"));
     let k = lat.col(Point2::new(0.0, -1.75)).expect("cell");
     assert!((tops[k] - 30.0).abs() <= 1e-9, "got {}", tops[k]);
 
     // Same thin wall completely outside `first` (air at Z=-inf).
     let mut tops_out = vec![f64::NEG_INFINITY; lat.nx * lat.ny];
-    assert!(thin_gaps_onto(&mut tops_out, &lat, &wall, &[], None, 1e-6));
+    assert!(thin_gaps_onto(&mut tops_out, &lat, &wall, &[], None, 1e-6, || Ok(())).expect("ok"));
     assert!((tops_out[k] - 30.0).abs() <= 1e-9, "outside: {}", tops_out[k]);
 }
 
@@ -36,7 +36,7 @@ fn shared_vertical_wall_with_first_never_protrudes_across_boundary() {
     let lat = grid();
     let first = block(-5.0, -5.0, 5.0, 5.0, 30.0);
     let mut tops = vec![f64::NEG_INFINITY; lat.nx * lat.ny];
-    assert!(!thin_gaps_onto(&mut tops, &lat, &first, &first, None, 1e-6));
+    assert!(!thin_gaps_onto(&mut tops, &lat, &first, &first, None, 1e-6, || Ok(())).expect("ok"));
     assert!(tops.iter().all(|z| *z == f64::NEG_INFINITY));
 }
 
@@ -48,6 +48,6 @@ fn cut_on_first_copy_exposes_uncut_height_of_solid_there() {
     let k = lat.col(Point2::new(0.0, 0.0)).expect("center");
     fc.set(k, 20.0);
     let mut tops = vec![f64::NEG_INFINITY; lat.nx * lat.ny];
-    assert!(thin_gaps_onto(&mut tops, &lat, &box30, &box30, Some(&(fc, 30.0)), 1e-6));
+    assert!(thin_gaps_onto(&mut tops, &lat, &box30, &box30, Some(&(fc, 30.0)), 1e-6, || Ok(())).expect("ok"));
     assert!((tops[k] - 30.0).abs() <= 1e-9);
 }

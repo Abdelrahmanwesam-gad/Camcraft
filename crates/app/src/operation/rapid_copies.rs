@@ -207,7 +207,7 @@ fn past_the_first(path: &Toolpath, cx: &VerifyContext, (at, cell): (&[usize], f6
     if x1 <= x0 || y1 <= y0 {
         return Ok(None);
     }
-    if cuts.is_none()
+    if cuts.is_none_or(|(c, _)| c.is_empty())
         && let Some((bottom, top)) = covers(first, area.meet(stock))
         && solids.iter().copied().flatten().flat_map(|t| [t.a.z, t.b.z, t.c.z]).all(|z| z >= bottom - SAME && z <= top + SAME)
     {
@@ -216,12 +216,13 @@ fn past_the_first(path: &Toolpath, cx: &VerifyContext, (at, cell): (&[usize], f6
     let (low, high) = (|v: f64| (v / cell).floor() * cell, |v: f64| (v / cell).ceil() * cell);
     let lattice = Dexel::block(low(x0), low(y0), high(x1), high(y1), cx.stock_top_z, cell).map_err(|e| e.to_string())?;
     let first_top = first.iter().flat_map(|t| [t.a.z, t.b.z, t.c.z]).fold(cx.stock_top_z, f64::max);
-    let first_cut = cuts.map(|(c, _)| (c.cut([0.0; 3], lattice.with_tops(&vec![first_top; lattice.nx * lattice.ny])), first_top));
+    let first_cut = cuts.filter(|(c, _)| !c.is_empty()).map(|(c, _)| (c.cut([0.0; 3], lattice.with_tops(&vec![first_top; lattice.nx * lattice.ny])), first_top));
     let air = lattice.with_tops(&vec![f64::NEG_INFINITY; lattice.nx * lattice.ny]);
     let mut tops = vec![f64::NEG_INFINITY; lattice.nx * lattice.ny];
     let mut any = false;
+    let go = || camcraft_motion::cancel::check_inner().map_err(|e| e.to_string());
     for solid in solids {
-        camcraft_motion::cancel::check_inner().map_err(|e| e.to_string())?;
+        go()?;
         if let Some(here) = crate::rest::gaps_between(&lattice, solid, first)? {
             let dex = here.fill(&air, Ok)?;
             for (k, dst) in tops.iter_mut().enumerate() {
@@ -229,7 +230,7 @@ fn past_the_first(path: &Toolpath, cx: &VerifyContext, (at, cell): (&[usize], f6
             }
             any = true;
         }
-        if thin_gaps_onto(&mut tops, &lattice, solid, first, first_cut.as_ref(), SAME) {
+        if thin_gaps_onto(&mut tops, &lattice, solid, first, first_cut.as_ref(), SAME, go)? {
             any = true;
         }
     }

@@ -137,8 +137,13 @@ fn carried_wall_case(retract_z: f64, wall_width: f64, hole_y: f64, wall_y: (f64,
 #[test]
 fn copy_3_lateral_rapid_through_carried_wall_is_held() {
     for (retract, width, hy, wy, wz, angle, copies, want, note_copy, what) in [
-        (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, None, 3, true, Some("copy 3 "), "#9539 exact (0.5 Y x 2 X, Z30, 118 deg)"),
-        (29.5, 2.0, -44.3066, (-31.30, -30.80), 30.0, None, 3, true, Some("copy 3 "), "mid-grid-phase 0.5 Y wall Z30"),
+        (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, None, 3, false, None, "#9539 exact (0.5 Y x 2 X, Z30, 118 deg cone clears)"),
+        (29.5, 2.0, -44.3066, (-31.30, -30.80), 30.0, None, 3, false, None, "mid-grid-phase 0.5 Y wall Z30 (118 deg cone clears)"),
+        (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 33.5, None, 3, true, Some("copy 3 "), "#9539 exact with Z33.5 wall hits 118 deg cone"),
+        (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, Some(180.0), 3, true, Some("copy 3 "), "#9539 exact with 180 deg flat end hits Z30 wall"),
+        (29.5, 2.0, -44.3066, (-31.30, -30.80), 33.5, None, 3, true, Some("copy 3 "), "mid-grid-phase 0.5 Y wall Z33.5 hits 118 deg cone"),
+        (29.5, 2.0, -44.3066, (-31.30, -30.80), 30.0, Some(180.0), 3, true, Some("copy 3 "), "mid-grid-phase 0.5 Y wall Z30 hits 180 deg flat end"),
+        (29.5, 2.0, -48.3066, (-31.0571, -30.5571), 33.5, None, 4, true, Some("copy 4 "), "4-copy Z33.5 0.5 Y wall hits 118 deg cone"),
         (29.5, 2.0, -46.5, (-31.0571, -30.5571), 34.0, None, 4, true, Some("copy 4 "), "outside-first Z34 0.5 Y 118 deg"),
         (29.5, 2.0, -46.5, (-31.0571, -30.5571), 30.0, Some(180.0), 4, true, Some("copy 4 "), "outside-first Z30 0.5 Y 180 deg"),
         (30.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, None, 3, false, None, "control: Retract Z30.5 clears Z30 wall"),
@@ -167,11 +172,11 @@ fn single_setup_cut_clearing_copy_1_only_holds_later_copy() {
     h.execute(&w, AddTool::new(&w, "Mill", mill_tool).expect("mill"));
     h.execute(&w, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 6.0))));
 
-    // Keep both holes clear along Y across all copies; clear only Copy 1's lateral bridge at Y-38.
+    // Keep all copies strictly inside the 80x80 stock; clear both holes along Y and only Copy 1's bridge at Y-10.
     for (name, a_pt, b_pt, w_slot) in [
         ("HoleCut1", Point2::new(-24.0, -50.0), Point2::new(-24.0, 50.0), 20.0),
         ("HoleCut2", Point2::new(26.0, -50.0), Point2::new(26.0, 50.0), 20.0),
-        ("BridgeCut", Point2::new(-30.0, -38.0), Point2::new(30.0, -38.0), 14.0),
+        ("BridgeCut", Point2::new(-30.0, -10.0), Point2::new(30.0, -10.0), 14.0),
     ] {
         let mut p = slot(0.0, w_slot);
         if let OpParams::Slot { a, b, bottom_z, top_z, .. } = &mut p {
@@ -184,7 +189,7 @@ fn single_setup_cut_clearing_copy_1_only_holds_later_copy() {
         h.execute(&w, GenerateOperation::new(&w, name).expect("cut path"));
     }
 
-    let hole = |x: f64| Hole { xy: Point2::new(x, -38.0), radius: 6.0, entry_z: 28.5, floor_z: 25.0, through: false, stepped: false };
+    let hole = |x: f64| Hole { xy: Point2::new(x, -10.0), radius: 6.0, entry_z: 28.5, floor_z: 25.0, through: false, stepped: false };
     let params = OpParams::Drill {
         clearance_z: Height::fixed(55.0),
         retract_z: Some(Height::fixed(29.5)),
@@ -210,6 +215,9 @@ fn single_setup_cut_clearing_copy_1_only_holds_later_copy() {
     }
     h.execute(&w, GenerateOperation::new(&w, "Drill1").expect("drill path"));
     let tp = model::toolpath_of(&w, &model::find_by_name(&w, "Drill1").expect("op")).expect("path");
-    assert!(tp.warnings.iter().any(|w| matches!(w, Warning::RapidInStock { .. })), "expected lateral hit at copy 3: {:?}", tp.warnings);
-    assert!(posting::post_setup_unwritten(&w).is_err(), "copy 3 must be refused");
+    let far = |m: &camcraft_app::cl::Move| (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 20.0 && (m.from.z - 29.5).abs() < 1e-9 && (m.to.z - 29.5).abs() < 1e-9;
+    let at = tp.path.moves.iter().position(|m| m.kind == MoveKind::Rapid && far(m)).expect("the lateral hop");
+    assert!(tp.warnings.contains(&Warning::RapidInStock { at }), "expected lateral hit at copy 2+: {:?}", tp.warnings);
+    assert!(tp.path.notes.iter().any(|n| n.starts_with("copy 2 ")), "expected copy 2 note, got {:?}", tp.path.notes);
+    assert!(posting::post_setup_unwritten(&w).is_err(), "copy 2+ must be refused");
 }
