@@ -109,6 +109,11 @@ fn shift_planned(p: &Planned, shift: [f64; 3]) -> Result<Planned, String> {
         bore.top += shift[2];
         bore.floor += shift[2];
     }
+    for bore in &mut copy.tap_bores {
+        bore.x += shift[0];
+        bore.y += shift[1];
+        bore.tip += shift[2];
+    }
     Ok(copy)
 }
 
@@ -138,6 +143,7 @@ mod tests {
             undercut: None,
             corner_reliefs: Vec::new(),
             insert_bores: Vec::new(),
+            tap_bores: Vec::new(),
         }
     }
 
