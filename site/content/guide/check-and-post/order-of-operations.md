@@ -106,10 +106,14 @@ answer:
   stock of the piece that has another one. With three setups or more, the
   buttons say **for all**.
 - **Setup2 has its own stock** is for another part in Setup2. A click on **Its
-  own stock** in the **Stock** group does the same: that line can be marked
-  already, because it is in force, and then the note under the material says to
-  click it. With three parts, do this for each later part. Then generate the
-  operations of the setup again.
+  own stock** in the **Stock** group does the same, also where that line is
+  marked already because it is in force. With three parts, do this for each
+  later part. Then generate the operations of the setup again.
+
+For a setup in the same hold, a line under that choice says what is the case:
+"The part of 'Setup1' stays where it is." or "Another part than in 'Setup1'."
+Click **Its own stock** for another part of the same material too, because the
+checks below need it.
 
 The pick says that another part lies there, also in the same hold. The material
 is not compared with the setups before, and rest operations read the whole own
@@ -117,9 +121,10 @@ stock, so they can cut more. The simulation still shows the part as the earlier
 setup cut it. So two more checks hold the post after the pick:
 
 - **Probe work offset** expects the height that the earlier cut left. On another
-  part it sets a wrong Z, so the post is held where that height is not the top
-  of the own stock. If it is the same part, pick **What Setup1 leaves behind**.
-  If it is another part, turn **Probe work offset** off in that setup.
+  part it sets a wrong Z, so the post is held where the other part has
+  another height, also in a later setup of that hold. If it is the same part,
+  pick **What Setup1 leaves behind**. If it is another part, or if you set the
+  stock of that setup by hand, turn **Probe work offset** off in that setup.
 - A fixture that is drawn inside the own stock is refused, as in a first setup.
 
 Each answer is one undo step and changes only the setups of the piece. The row
