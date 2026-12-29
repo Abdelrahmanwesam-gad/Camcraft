@@ -78,7 +78,7 @@ fn with_no_operation_the_buttons_refuse_or_change_nothing_and_say_so() {
     h.get_by_role_and_label(Role::Button, "Apply to Stock").click();
     h.run_steps(4);
     let st = &h.state().state;
-    assert!(st.status.contains("its tool 'T1' is not in the document"), "the refusal says why: {:?}", &*st.status);
+    assert!(st.status.contains("its tool 'T1' is not in the document"), "the refusal says why: {:?}", *st.status);
     assert!(camcraft_app::setup::operation_order(&st.world).is_empty(), "a refused recipe makes no operation");
 }
 
@@ -97,6 +97,6 @@ fn with_an_operation_that_is_not_selected_the_window_opens_and_names_its_pick() 
     h.get_by_role_and_label(Role::Button, "Apply to Current Pick").click();
     h.run_steps(4);
     let st = &h.state().state;
-    assert!(st.status.contains("its tool 'T1' is not in the document"), "the refusal says why: {:?}", &*st.status);
+    assert!(st.status.contains("its tool 'T1' is not in the document"), "the refusal says why: {:?}", *st.status);
     assert_eq!(camcraft_app::setup::operation_order(&st.world).len(), before, "a refused recipe makes no operation");
 }

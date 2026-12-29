@@ -34,7 +34,7 @@ fn arrow_zone(h: &H, label: Rect, word: &str) -> Rect {
 /// cover) and not the arrow of the kit.
 fn covered(h: &H, zone: Rect) -> bool {
     let ink = theme::current().ink;
-    let last = shapes(h).into_iter().filter(|s| !matches!(s, Shape::Text(_))).filter(|s| s.visual_bounding_rect().intersects(zone)).next_back();
+    let last = shapes(h).into_iter().filter(|s| !matches!(s, Shape::Text(_))).rfind(|s| s.visual_bounding_rect().intersects(zone));
     matches!(last, Some(Shape::Rect(r)) if r.fill == ink)
 }
 
