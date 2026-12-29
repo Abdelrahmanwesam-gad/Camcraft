@@ -266,7 +266,7 @@ pub fn for_setup_with_threshold(
         let holder = crate::tool_body::stack(&tool.geom(), body.as_ref()).with_neck(neck);
         let geom = crate::undercut::fixture_geom(&tool);
         let stack = crate::verify::steel_stack(&geom, &holder, spindle);
-        let rot_axis = fixture::rotary_axis_of(world, &op);
+        let rot_axis = fixture::fixed_rotary_axis_of(world, &op);
         let lathe = crate::tool_body_lathe::clearance_of(world, &tool_entity);
         let is_turning = gate::is_turning_op(&op, lathe.as_deref());
 

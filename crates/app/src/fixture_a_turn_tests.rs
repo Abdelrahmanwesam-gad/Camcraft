@@ -208,3 +208,48 @@ fn a_meshed_fixture_beside_the_table_keeps_the_tables_seam_hit() {
     }
 }
 
+/// #9702: `fixed_rotary_axis_of` only keeps the rotary axis when the
+/// mounted machine actually turns the work about that axis; head-tilting
+/// machines and mixed machines whose head tilts that axis stand down to
+/// `None` so fixed steel is judged directly against the leaning tool.
+#[test]
+fn fixed_rotary_axis_of_follows_work_turning_kinematics_not_head_tilts() {
+    let (world, _h, _) = seam_world();
+    let op_e = crate::model::find_by_name(&world, "OP").expect("op");
+    let op_x = crate::model::operation_of(&world, &op_e).expect("operation");
+
+    assert!(crate::fixture::rotary_axis_of(&world, &op_x).is_some());
+    assert!(crate::fixture::fixed_rotary_axis_of(&world, &op_x).is_some(), "no machine mounted keeps axis");
+
+    let tilt = parse_mch(&mch("assets/machines/tilthead.mch")).expect("tilthead");
+    crate::machine::set(&world, "tilthead.mch", Some(&tilt));
+    assert!(crate::fixture::rotary_axis_of(&world, &op_x).is_some());
+    assert!(crate::fixture::fixed_rotary_axis_of(&world, &op_x).is_none(), "tilting head does not turn the part");
+
+    let lcnc = parse_mch(&mch("assets/machines/linuxcnc-4axis.mch")).expect("linuxcnc-4axis");
+    crate::machine::set(&world, "linuxcnc-4axis.mch", Some(&lcnc));
+    assert!(crate::fixture::fixed_rotary_axis_of(&world, &op_x).is_some(), "A rotary table turns the part about X");
+
+    // Mixed A-table + B-head: table turns the op's X axis.
+    crate::machine::set(&world, "ab_mixed.mch", Some(&machine(Some("b_head"))));
+    assert!(crate::fixture::fixed_rotary_axis_of(&world, &op_x).is_some(), "A table turns X on mixed A+B_head");
+
+    // Mixed C-table + A-head: work-turning axis is Z, not the op's X axis -> head tilts X.
+    let mut c_table_a_head = machine(Some("b_head"));
+    for ax in &mut c_table_a_head.axes {
+        if ax.rotary && ax.turns_part == Some(true) {
+            ax.name = "C".into();
+            ax.axis = Some([0.0, 0.0, 1.0]);
+        } else if ax.rotary && ax.turns_part == Some(false) {
+            ax.name = "A".into();
+            ax.axis = Some([1.0, 0.0, 0.0]);
+        }
+    }
+    crate::machine::set(&world, "ca_mixed.mch", Some(&c_table_a_head));
+    assert!(crate::fixture::rotary_axis_of(&world, &op_x).is_some());
+    assert!(
+        crate::fixture::fixed_rotary_axis_of(&world, &op_x).is_none(),
+        "C table (Z) + A head (X) tilts the head about X rather than turning the work"
+    );
+}
+
