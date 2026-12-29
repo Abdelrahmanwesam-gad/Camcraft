@@ -164,6 +164,25 @@ fn no_cut_of_the_sweep_without_a_lead_is_deeper_than_one_stepdown() {
     sweep(Lead::None);
 }
 
+/// #9257: the lower ring that the second band holds whole stands whole
+/// under the tab top: the band above cuts nothing on the same wall, and the
+/// note names it. The input is the pre-read of #9007: tower X-45, 4 tabs of
+/// 5 mm, tab height 12, no lead. The baseline cut the wall 48.846 mm at
+/// Z10 (the band boundary) and named no note that the wall stands there.
+#[test]
+fn a_lower_ring_held_whole_stands_whole_under_the_tab_top() {
+    let p = ContourParams { tab_count: 4, ..tabbed(Lead::None, 12.0) };
+    for (word, t) in paths(-45.0, 0.0, &p) {
+        let label = format!("{word} X-45 4 tabs");
+        assert_safe(&label, &t);
+        for z in [10.0, 5.0, 0.0] {
+            let cut = cut_at(&t, -45.0, z);
+            assert!(cut < 1e-6, "{label}: the tower is cut {cut:.3} mm at Z{z}; notes {:?}", t.notes);
+        }
+        assert!(t.notes.iter().any(|n| n.contains("leave no cut between them")), "{label}: {:?}", t.notes);
+    }
+}
+
 /// Tab tops on, over and under the levels around the boundary, more tabs,
 /// wider tabs, and the other direction.
 #[test]
