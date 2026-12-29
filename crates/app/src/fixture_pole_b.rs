@@ -124,7 +124,7 @@ pub(crate) fn swept_hits(
             }
         }
     }
-    let other_way = hits.iter().filter(|(_, other)| *other).map(|(w, _)| w.clone()).collect();
+    let other_way = hits.iter().filter(|(_, other)| *other).map(|(w, _)| *w).collect();
     Ok((hits.into_iter().map(|(w, _)| w).collect(), other_way))
 }
 
