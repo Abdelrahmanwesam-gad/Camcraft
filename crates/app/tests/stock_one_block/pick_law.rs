@@ -26,6 +26,9 @@ fn text(d: &Doc) -> String {
     text.lines().filter(|l| !l.contains("\"active_setup\"")).collect::<Vec<_>>().join("\n")
 }
 
+/// The piece, its last pick, the steps until here, and the project.
+type Snap = (BTreeSet<String>, Option<WorkMaterial>, usize, String);
+
 /// What the user picked: the word that `main` has for each setup, and the last pick that reached the
 /// setup here.
 #[derive(Clone, Default)]
@@ -111,7 +114,7 @@ fn after_a_pick_no_step_brings_another_word() {
         let mut piece = on(&d, &stock);
         picks.pick(&d, &name(first), &piece, next);
         let (mut said, mut start, mut steps) = (vec![format!("{next:?} for {piece:?}")], text(&d), 0);
-        let mut snaps: Vec<((BTreeSet<String>, Option<WorkMaterial>, usize, String), Picks)> = Vec::new();
+        let mut snaps: Vec<(Snap, Picks)> = Vec::new();
         for _ in 0..=dice.roll(6) {
             let all = setup::names(&d.w);
             let at = all[dice.roll(all.len())].clone();
