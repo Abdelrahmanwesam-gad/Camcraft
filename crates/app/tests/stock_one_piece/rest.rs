@@ -113,6 +113,26 @@ fn a_linked_setup_is_on_the_piece_that_its_rest_operation_reads() {
     assert!(pieces(&d.w).is_empty());
 }
 
+/// The link brings the cuts of Setup1 only past empty setups on the same block. Behind a cut in Setup2, or
+/// behind another block that the user set there, the rest operation reads its own block. No pair then.
+#[test]
+fn a_link_that_does_not_bring_the_cuts_is_no_piece() {
+    let past = rest_length(&job(false));
+    let mut cut = job(true);
+    cut.own(2);
+    pocket(&mut cut, 2, "EM-0800-4FL", 15.0, false);
+    let mut block = job(true);
+    block.on(2);
+    let higher = camcraft_app::stock::StockShape::Box { dx: 40.0, dy: 40.0, dz: 25.0 };
+    let set = camcraft_app::commands::SetStock::new(&block.w, higher, Default::default()).expect("another block");
+    block.h.execute(&block.w, set);
+    block.own(2);
+    for (what, d) in [("a cut in Setup2", cut), ("another block in Setup2", block)] {
+        assert!(rest_length(&d) > past + 1.0, "{what}: {} and {past}", rest_length(&d));
+        assert!(pieces(&d.w).is_empty(), "{what}: {:?}", problems(&d.w));
+    }
+}
+
 /// Setup3 is "Same as" Setup1 with a turn, so its page says "What Setup2 leaves behind", and the simulation
 /// brings the stock of Setup1. Each of the two can be the block, so a cut is compared with both.
 #[test]

@@ -2,7 +2,7 @@
 //! and the setup where another part begins.
 //! Provenance: our own tests.
 
-use camcraft_app::commands::piece_material::keep_own_stock;
+use camcraft_app::commands::piece_material::{give_material, keep_own_stock};
 use camcraft_app::commands::{CreateOperation, GenerateOperation, SetPostOptions};
 use camcraft_app::operation::{Height, KindInfo, OpParams, SrcRef, seed_params};
 use camcraft_app::schema::{BetweenSetups, PostOptions};
@@ -126,4 +126,21 @@ fn a_first_setup_that_cuts_without_a_stock_counts() {
     d.material(2, STEEL);
     d.suppress(1, true);
     assert!(!held(&d) && pieces(&d.w).is_empty());
+}
+
+/// Two setups of the piece have one stock: that is no setup beside it, and one answer ends the hold.
+#[test]
+fn a_stock_that_two_setups_of_the_piece_have_gets_the_answer() {
+    let mut d = Doc::blocks(&[BRASS, BRASS, STEEL]);
+    d.takes(2);
+    d.takes(3);
+    (1..=3).for_each(|i| d.face(i));
+    let mut file: serde_json::Value = serde_json::from_str(&d.text()).expect("json");
+    let two = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == "Setup2").expect("Setup2");
+    two["setup"]["stock"] = serde_json::json!("Stock");
+    let mut d = Doc::open(&file.to_string());
+    let (piece, steel) = (one(&d), STEEL.expect("steel"));
+    assert_eq!((piece.0.len(), piece.why_not(steel)), (3, None));
+    give_material(&d.w, &mut d.h, &piece, steel).expect("steel");
+    assert!(!held(&d));
 }
