@@ -11,6 +11,11 @@ its reading in the frame of the part. A turn of the table inside one move is
 cut into chords, and the steel grows by the largest distance between the
 true tip and its chord.
 
+An upright move between two leans counts too. The post sends it through the
+same solver, and a table that turns without end then holds the nearest whole
+turn (`JointTrack::step_upright`). The travel check and the time estimate do
+not step it, as before: such a table has no travel to check.
+
 A pose that cannot be read is refused by name ("a fixture that stands still
 is not judged: ..."): a C turn on the same path, a table line that is not
 along +X or +Y, a stated pivot or offset that moves the line, joints that
@@ -40,7 +45,9 @@ test. The two are now clear. The test
 pins that the full turn strikes a table 14 mm under the line.
 
 **Limits that stay.** The warnings at generation and the link planner still
-read the frame of the part on such a machine; the live post gate decides.
+read the frame of the part on such a machine; the live post gate decides. A
+job that is clear on the machine can stay held by such a warning, which is
+the safe side.
 The clearance report says "not checked" when the table turns under a tilting
 head. A rotary with no statement of what it turns keeps the decision of
 #9702.

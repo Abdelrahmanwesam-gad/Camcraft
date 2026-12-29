@@ -365,6 +365,11 @@ fn write_b_table_a_head(path: &Path) {
 /// The job of #9778: a bar X0..30 turned full round about X beside a clamp
 /// that stands still. `machine` None mounts the B table under the A head.
 fn table_head_job(dir: &Path, builtin: Option<&str>, clamp: ([f64; 3], [f64; 3])) -> Client {
+    table_head_job_about(dir, builtin, clamp, [0.0; 3])
+}
+
+/// [`table_head_job`] with the work zero at `from_pivot` from the rotary pivot.
+fn table_head_job_about(dir: &Path, builtin: Option<&str>, clamp: ([f64; 3], [f64; 3]), from_pivot: [f64; 3]) -> Client {
     write_round_bar_x(&dir.join("bar.stl"), 0.0, 30.0, 10.0);
     write_box(&dir.join("clamp.stl"), clamp.0, clamp.1);
     let mut c = Client::new();
@@ -382,7 +387,7 @@ fn table_head_job(dir: &Path, builtin: Option<&str>, clamp: ([f64; 3], [f64; 3])
     }));
     c.ok("add_setup", json!({ "name": "Setup1" }));
     if builtin.is_none() {
-        c.ok("set_setup_wcs_from_pivot", json!({ "setup": "Setup1", "wcs_from_pivot": [0.0, 0.0, 0.0] }));
+        c.ok("set_setup_wcs_from_pivot", json!({ "setup": "Setup1", "wcs_from_pivot": from_pivot }));
     }
     c.ok("import_model", json!({ "path": dir.join("clamp.stl").display().to_string() }));
     c.ok("add_fixture", json!({ "model": "clamp" }));
@@ -413,6 +418,23 @@ fn a_clamp_that_stands_still_is_judged_at_the_posted_table_angle() {
     // The clearance report reads no table angle, and says so.
     let report = c.ok("get_fixture_clearance", json!({}));
     assert!(report.to_string().contains("turning table and a tilting head"), "{report}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The table turns about the rotary pivot of the setup and not about the work zero: only
+/// the turn about the true line brings the tool into this clamp (the row of `rock-tbacon`
+/// in the pre-read of #9810).
+#[test]
+fn a_clamp_that_stands_still_is_judged_about_the_true_pivot() {
+    let dir = tmp_dir("fixture_fixed_table_head_pivot");
+    let clamp = ([-12.206, -85.886, -42.014], [5.320, -61.910, -27.080]);
+    let mut c = table_head_job_about(&dir, None, clamp, [14.0, 6.0, 25.0]);
+    let findings = c.ok("get_fixture_findings", json!({}));
+    assert_ne!(findings["findings"], json!([]), "{findings}");
+    let nc = dir.join("out.nc");
+    let (err, why) = c.call("post", json!({ "output": nc.display().to_string(), "post": "Fanuc" }));
+    assert!(err && why.to_string().contains("strikes a fixture (clamp"), "{why}");
+    assert!(!nc.exists(), "a refused post writes nothing");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

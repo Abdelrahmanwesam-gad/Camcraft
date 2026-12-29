@@ -3,7 +3,7 @@
 //! post as a turn of the table (B180 under an A head), which carries the
 //! part away from a clamp that does not turn. Such steel is judged against
 //! the path as the machine runs it: the joints that the post writes
-//! (`machine::tilt_chain::path_joints`), about the table's line through the
+//! (`machine::tilt_chain::JointTrack`), about the table's line through the
 //! setup's rotary pivot (`verify::machine_path`). A pose that cannot be read
 //! is an `Err`, and the post gate then refuses the operation by name.
 //!
@@ -56,14 +56,16 @@ fn read(m: &Machine, tilt: HeadTilt, table: &AxisLimits, path: &Toolpath, pivot:
     if !path.moves.iter().any(|mv| mv.axis.is_some_and(|a| !crate::cl::is_vertical(&a))) {
         return Ok(None); // the letters stay at zero
     }
-    if !tilt_chain::JointTrack::new(m).has_pair() {
+    let mut track = tilt_chain::JointTrack::new(m);
+    if !track.has_pair() {
         return Err("its A and B rotaries do not turn about X and Y".to_owned());
     }
-    // A move with no axis keeps the angles; an upright one posts A0 B0.
+    // A move with no axis keeps the angles. An upright one posts A0 B0, and a table that
+    // turns without end goes to the nearest whole turn: the next lean starts from there.
     let mut held = [0.0; 3];
     let mut poses = Vec::with_capacity(path.moves.len());
-    for (mv, step) in path.moves.iter().zip(tilt_chain::path_joints(m, path)) {
-        match step {
+    for mv in &path.moves {
+        match track.step(mv).or_else(|| track.step_upright(mv)) {
             Some(s) => held = s?.joints,
             None if mv.axis.is_some() => held = [0.0; 3],
             None => {}
@@ -121,3 +123,7 @@ pub(crate) fn standing_hits(
     }
     out
 }
+
+#[cfg(test)]
+#[path = "fixture_table_head_tests.rs"]
+mod tests;
