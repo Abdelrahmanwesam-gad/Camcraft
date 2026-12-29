@@ -10,7 +10,7 @@ pub mod angles;
 pub mod batch;
 mod history_read;
 mod history_undo;
-pub mod builtin_vise; pub mod seat_fixture; // #8305
+pub mod builtin_vise; pub mod seat_fixture; mod rehearsal; mod vise_edges; pub mod vise_follow; pub mod vise_raise; pub mod vise_refit; pub mod vise_turn_place; // #8305, #7910
 pub mod cutting_data;
 pub mod delete_entity;
 pub mod duplicate_model;
@@ -185,7 +185,7 @@ pub use operation::{
     EditOperationParams, FinishedRound, GenRead, GenerateOperation, MarkOperationReviewed, PasteOperation,
     record_refusal, RecordGenerationFailure, RegenerateAll, RegenerateBatch, RegenerateRound, RenameOperation, ReorderOperation,
     FinishedProgramRound, ProgramBatch, ProgramRound, RegenerateProgram,
-    PickFilter, SetOperationDoNotTouch, SetOperationGeometry, StagedGeneration,
+    PickFilter, SetOperationDoNotTouch, SetOperationGeometry, StagedGeneration, WithOpenFeeds,
 };
 // #4444: the live progress of a background generation, for the UI.
 pub use camcraft_motion::progress::Progress as GenerationProgress;

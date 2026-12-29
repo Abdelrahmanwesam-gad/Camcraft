@@ -22,7 +22,7 @@ pub mod cutting_bite;
 // #890: which row of a tool's per-material cutting data the document picks.
 pub mod chip_pair;
 pub mod cutting_rows;
-pub mod start_feeds; // #9636, #9696: a feed that nobody gave follows the material
+pub mod open_feeds; // #9636: a feed that nobody gave runs at most what the tool gives
 // #6889: the stated machine limits a feeds-and-speeds edit is judged by.
 pub mod cutting_limits;
 // #891: turning cutting data - CSS ops, working diameter, the suggestion.
@@ -67,7 +67,7 @@ pub mod fixture_turning;
 pub mod fixture_view;
 // #8305: the machined stock that a fit stands on, and the vise on it.
 pub mod held_stock;
-pub mod vise_grip;
+pub mod vise_grip; pub mod vise_print;
 pub mod seat_check;
 pub mod vise;
 pub mod vise_fit;
