@@ -19,12 +19,26 @@ fn swing(kind: MoveKind, poses: &[[f64; 2]]) -> Toolpath {
 
 /// The moves of `path` that strike the box of the issue on `m`, the box standing still or riding the part.
 fn struck(m: &Machine, path: &Toolpath, stands_still: bool) -> Vec<usize> {
+    let steel = FixtureBox { min: Point3::new(1.068, 16.481, 16.093), max: Point3::new(9.732, 20.087, 23.212) };
+    struck_by(m, path, steel, stands_still, 10.0)
+}
+
+/// A 1 mm box on the tool axis, `up` mm from the tip, with the tool at A `a` and B `b`.
+fn on_the_tool(up: f64, a: f64, b: f64) -> FixtureBox {
+    let tip = swing(MoveKind::Rapid, &[[0.0, 0.0]]).moves[0].to;
+    let axis = angles_to_axis([a, b, 0.0]).expect("an axis");
+    let at = |d: f64| Point3::new(tip.x + up * axis[0] + d, tip.y + up * axis[1] + d, tip.z + up * axis[2] + d);
+    FixtureBox { min: at(-0.5), max: at(0.5) }
+}
+
+/// A `holder` of 3 mm is no wider than the shank: the law reads a wider one with a margin at its nose.
+fn struck_by(m: &Machine, path: &Toolpath, steel: FixtureBox, stands_still: bool, holder: f64) -> Vec<usize> {
     let (world, _h, _) = seam_world();
     machine::set(&world, "m.mch", Some(m));
     let e = crate::model::find_by_name(&world, "OP").expect("op");
     let op = crate::model::operation_of(&world, &e).expect("operation");
-    let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 10.0, shank_radius: 3.0, shank_len: 10.0, holder_radius: 10.0, holder_len: 20.0 };
-    let steel = [FixtureBox { min: Point3::new(1.068, 16.481, 16.093), max: Point3::new(9.732, 20.087, 23.212) }];
+    let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 10.0, shank_radius: 3.0, shank_len: 10.0, holder_radius: holder, holder_len: 20.0 };
+    let steel = [steel];
     let (turning, fixed) = if stands_still { (&[][..], &steel[..]) } else { (&steel[..], &[][..]) };
     let wh = Workholding { a_turn_short: false, turning, fixed, axis: None, chain: None };
     let hits = swept_hits(&world, &op, path, (&tool, &HolderStack::cylinder(&tool)), &wh, (None, &[], 0.0)).expect("judged");
@@ -41,6 +55,28 @@ fn a_swing_to_the_pole_strikes_for_each_stated_b() {
             // Back up again: the swing away from the pole sweeps the same space.
             assert_eq!(struck(&m, &swing(kind, &[[0.0, 0.0], [90.0, b], [0.0, 0.0]]), stands_still), vec![1, 2], "{kind:?} B{b} and back");
         }
+    }
+}
+
+/// B 180 and B -180 are one pose, and the sweep turns between them through B 0. The table does not turn:
+/// the swing is at B 180, where the box is.
+#[test]
+fn a_swing_to_the_pole_at_the_seam_is_read_at_the_held_b() {
+    let m = endless_b_table();
+    let steel = on_the_tool(15.0, 55.0, 180.0);
+    for (kind, held, stated) in KINDS.into_iter().flat_map(|k| [(180.0, 180.0), (180.0, -180.0), (-180.0, 180.0), (-180.0, -180.0)].map(|(h, s)| (k, h, s))) {
+        let path = swing(kind, &[[20.0, held], [90.0, stated]]);
+        assert_eq!(struck_by(&m, &path, steel, false, 3.0), vec![1], "{kind:?}: B{held} held, B{stated} stated");
+    }
+}
+
+/// A half turn out of the pole: the table goes to B -180 through B -90, and the letters say B 180.
+#[test]
+fn a_half_turn_out_of_the_pole_is_read_on_the_side_of_the_table() {
+    let m = endless_b_table();
+    for kind in KINDS {
+        let path = swing(kind, &[[0.0, 0.0], [90.0, 0.0], [20.0, 180.0]]);
+        assert_eq!(struck_by(&m, &path, on_the_tool(15.0, 55.0, -90.0), false, 3.0), vec![2], "{kind:?}");
     }
 }
 
@@ -85,6 +121,12 @@ fn the_pole_takes_the_b_that_the_solver_writes() {
     let endless = endless_b_table();
     assert_eq!(b_of(&endless, &[[0.0, 0.0], [90.0, 45.0]]), Some(vec![0.0, 0.0]));
     assert_eq!(b_of(&endless, &[[60.0, 30.0], [-90.0, 70.0], [90.0, 100.0]]), Some(vec![30.0, 30.0, 30.0]), "held from the lean before");
+    // The sign of a half turn is the one that the table holds.
+    assert_eq!(b_of(&endless, &[[20.0, 180.0], [90.0, -180.0]]), Some(vec![180.0, 180.0]));
+    assert_eq!(b_of(&endless, &[[0.0, 0.0], [90.0, 0.0], [20.0, 180.0]]), Some(vec![0.0, 0.0, -180.0]));
+    // One and a half turns on, the table at B 540 still comes from B 170: it stays B 180.
+    let round = [[20.0, 90.0], [20.0, 180.0], [20.0, -90.0], [20.0, 0.0], [90.0, 0.0], [20.0, 170.0], [20.0, 180.0]];
+    assert_eq!(b_of(&endless, &round), None, "one and a half turns");
     // The post writes these as stated: no second reading.
     assert_eq!(b_of(&endless, &[[90.0, 45.0]]), None, "nothing is held yet");
     assert_eq!(b_of(&endless, &[[0.0, 0.0], [60.0, 45.0]]), None, "no pole");

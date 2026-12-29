@@ -9,9 +9,17 @@ read the path a second time with the posted B. A strike on either reading
 counts.
 
 - A table that turns without end keeps the B that it held.
-- A chain with A outside (an A table under a B head) goes to B 0.
-- Each other machine writes the letters as they come. The path is read one
-  time there, as before.
+- A chain with A outside (an A table under a B head) goes to B 0, if the
+  travel of A has A 90. If it has only A -90, see the limits.
+- A machine with two rotaries whose B has a travel writes the letters as they
+  come. The path is read one time there, as before.
+- A machine with one rotary is read one time too, by the letters. That is not
+  what each post writes: see the limits.
+
+B 180 and B -180 are one pose but two letters, and the sweep turns between
+them through B 0. The second reading takes the letter that the table holds,
+at the pole and at a lean before or after it. A half turn out of the pole is
+thus read on the side that the table takes.
 
 The pole is an A within 0.0005 degrees of 90, the limit of the solver.
 
@@ -32,10 +40,20 @@ was held for that before this change too.
   also wrong for a table that holds a B other than 0, and for a machine that
   writes the stated B.
 - The two ways in `sim::verify::midpose`. The sim crate does not know the
-  machine. A lone A table has no B, and a second way there is a false strike.
+  machine.
+- Each B angle compared by whole turns. It takes B 180 and B -180 for one
+  letter, and the sweep does not: a strike at the seam was missed.
 
-**Limits that stay.**
+**Limits that stay.** Each of them can miss a strike. `main` has them too.
 
+- A lone A table (#9863, `P1`). The LinuxCNC and Tormach posts read the tool
+  axis there and write A 90 for each stated B. The sweep turns by the letters.
+- A chain with A outside whose travel has A -90 and not A 90, for example
+  -120 to 30. The solver takes A -90 B 180, and the tool swings on a different
+  side. The reading here joins A 90 with B 180. #9846 reads the joints.
+- A half turn of a table that turns without end, in a path with no pose along
+  Y. The table can go through B -90 where the letters go through B 90. #9846
+  has it.
 - The warnings at generation, the link planner and the laws of the part
   (gouge, contact) still sweep the stated B. The live post gate decides on
   the fixtures.

@@ -2,9 +2,16 @@
 //! At A 90 and A -90 each B gives the same tool axis, so a path cannot say
 //! which B the machine holds there: the letters read it back from rounding.
 //! The joint solver of the post does say it. A table that turns without end
-//! keeps the B that it held, and a chain with A outside goes to B 0. A swing
-//! to or from such a pose sweeps other space for each B, so the steel laws
-//! read the swing at the posted B too, and not at the stated one alone.
+//! keeps the B that it held, and a chain with A outside goes to B 0 where the
+//! travel of A has A 90. A swing to or from such a pose sweeps other space for
+//! each B, so the steel laws read the swing at the posted B too, and not at
+//! the stated one alone. B 180 and B -180 are one pose but two letters, and
+//! the sweep turns between them: the posted reading takes the one that the
+//! table holds.
+//!
+//! Not read here: a chain with A outside whose travel permits only A -90
+//! B 180 (#9846), and a lone A table, where some posts turn A about X with no
+//! regard to the stated B (#9863).
 //!
 //! Provenance: RS-274 rotary letters and the singular pose of a two-rotary
 //! chain (J. J. Craig, "Introduction to Robotics", ch. 2-4), through our own
@@ -30,30 +37,43 @@ const POLE: f64 = 5e-4;
 /// Two B angles closer than this are one, degrees: the step of an angle.
 const SAME_B: f64 = 1e-3;
 
-/// `path` with the B that machine `m` posts at each pose along Y. None when
-/// each of them is the stated B already. A pose that the solver refuses keeps
-/// its letters: the post refuses it by name.
+/// `path` with the B that machine `m` posts at each pose along Y, and at each
+/// pose where the letters say B 180 for a table at B -180 or the reverse. None
+/// when each of them is the stated B already, and for a path with no pose
+/// along Y. A pose that the solver refuses keeps its letters: the post refuses
+/// it by name.
 fn posted(m: &Machine, path: &Toolpath) -> Option<Toolpath> {
-    let letters_at_pole = |axis: [f64; 3]| Some(axis_to_angles(axis)).filter(|l| (l[0].abs() - 90.0).abs() < POLE);
-    if !path.moves.iter().any(|mv| mv.axis.and_then(letters_at_pole).is_some()) {
+    let at_pole = |a: f64| (a.abs() - 90.0).abs() < POLE;
+    if !path.moves.iter().any(|mv| mv.axis.is_some_and(|axis| at_pole(axis_to_angles(axis)[0]))) {
         return None;
     }
     let mut track = tilt_chain::JointTrack::new(m);
     if !track.has_pair() {
-        return None; // the letters are posted as they come
+        return None; // one rotary: no solver chooses a B (#9863)
     }
     let mut out = path.clone();
     let mut changed = false;
+    // The B that the sweep reads, and the joint of the table there.
+    let (mut held, mut joint) = (0.0, 0.0);
     for mv in &mut out.moves {
         let Some(Ok(step)) = track.step(mv).or_else(|| track.step_upright(mv)) else { continue };
-        let Some([a, b, _]) = mv.axis.and_then(letters_at_pole) else { continue };
-        let off = (step.joints[1] - b).rem_euclid(360.0);
-        if off.min(360.0 - off) > SAME_B {
-            mv.axis = angles_to_axis([a, step.joints[1], 0.0]).or(mv.axis);
+        held = in_half_turn(held + step.joints[1] - joint);
+        joint = step.joints[1];
+        let Some([a, b, _]) = mv.axis.map(axis_to_angles) else { continue };
+        let off = (held - b).abs();
+        let other_sign = (off - 360.0).abs() <= SAME_B;
+        if (at_pole(a) || other_sign) && off > SAME_B {
+            mv.axis = angles_to_axis([a, held, 0.0]).or(mv.axis);
             changed = true;
         }
     }
     changed.then_some(out)
+}
+
+/// `b` as the sweep can read it, -180 to 180 degrees. A turn that ends on 180
+/// or on -180 keeps its sign.
+fn in_half_turn(b: f64) -> f64 {
+    if b.abs() <= 180.0 + SAME_B { b.clamp(-180.0, 180.0) } else { b - 360.0 * (b / 360.0).round() }
 }
 
 /// The steel laws of the post gate on `path`: the steel of `wh`, with the
