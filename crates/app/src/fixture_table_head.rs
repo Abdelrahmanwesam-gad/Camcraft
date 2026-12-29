@@ -260,6 +260,8 @@ pub(crate) fn riding_hits(
     let Some(m) = machine::of_setup(world, op.setup.as_deref()).1 else { return Ok(Vec::new()) };
     let bands = steel_stack(tool.0, tool.1, spindle);
     let reach = bands.iter().map(|b| b.lo.abs().max(b.hi.abs()).hypot(b.r)).fold(0.0, |a, b| if b > a || b.is_nan() { b } else { a });
+    // The smoothing deviation grows a band at its end and at its side.
+    let reach = reach + std::f64::consts::SQRT_2 * swell.abs();
     let mut out: Vec<Warning> = Vec::new();
     for turn in riding_turns(&m, path, reach)? {
         for w in hits_on((&turn.path, turn.pad), |at| turn.source(at), tool, riding, (spindle, meshes, swell)) {

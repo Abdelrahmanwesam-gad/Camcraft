@@ -23,8 +23,11 @@ same for the two.
 
 **A table that cannot be read is refused by name.** When the table can wrap and
 its line, or that of the head, is not exactly along X or Y, the gate cannot
-know the turn. The text names the table and `rollover`. Before, such a job with only a riding fixture had no
-message. `rollover: false` ends the hold.
+know the turn. The text names the table and `rollover`. Before, such a job with
+only a riding fixture had no message. `rollover: false` ends this hold. It does
+not end a hold of another law: a line such as `[0, 0.7, 0.7]` is also refused by
+the index swing law. The lines are read only when a turn has another way, so a
+job that holds one tilt gets no new hold for a line that stands a little off.
 
 **Considered and dropped.**
 
