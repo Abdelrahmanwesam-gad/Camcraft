@@ -3,19 +3,13 @@
 //! and its contact Z band (#9489 review, Class A; review 2, the class rule: never
 //! from the outermost faces of the section). Provenance: our own design over the
 //! faces and heights of `held_stock` and the exact point reads of its history,
-//! with the fixture figures of `accessory::chuck` and `vise_grip`.
+//! with the fixture figures of `vise_grip`. The chuck jaws read their own module
+//! (`seat_check_grip_chuck`).
 
-use super::{Finding, Level, Scene, finding};
-use crate::accessory::{Accessory, chuck};
+use super::Scene;
+use super::grip_word::SMALL_GRIP;
 use crate::held_stock::{ALL, Foot, Plan, Range, TOL};
-use crate::schema::Location;
-use crate::vise_grip::around;
 
-/// #8587: a grip that is still in the stock but at most this small, mm, gets the
-/// warning that names its length. Above it the grip is taken as it is.
-pub(super) const SMALL_GRIP: f64 = 1.0;
-/// The kind of a grip too small to hold the part.
-pub(super) const GRIP_SMALL: &str = "fixture_grip_small";
 /// The step of the scan, mm: a run of covered material at least this wide holds a
 /// sample of the lattice, so no run is missed (#9489 review 2).
 const STEP: f64 = 0.25;
@@ -24,30 +18,6 @@ const STEP: f64 = 0.25;
 /// real air passes unseen between two covered samples (#9489 pre-read: the lattice
 /// step of [`STEP`] is wider than the gaps between the ribs of a comb).
 const CELL: f64 = TOL / 2.0;
-
-/// #8587: the warning for a small grip. `left` mm of the stock is still `in_the`
-/// it; it is said when `left` is positive and at most [`SMALL_GRIP`], so that no
-/// positive grip length falls into a silent dead band (#9489 review, Class B).
-pub(super) fn small(s: &Scene, fixture: &str, left: f64, in_the: &str) -> Option<Finding> {
-    (left > 0.0 && left <= SMALL_GRIP).then(|| {
-        finding(fixture, &s.setup, &s.held.from, Level::Unchecked, GRIP_SMALL, format!("only {left:.3} mm of the stock is still {in_the}: the grip is too small to hold the part"))
-    })
-}
-
-/// #8587 review 2, SHOULD-FIX 2: the small grips of several tops at once. A top
-/// says its length only when no other top at the same height carries more than the
-/// small limit: where another top carries the part well, the small overlap of one
-/// top is a fact of the setup, not a grip that is about to fail.
-pub(super) fn small_among(s: &Scene, reads: &[(f64, &str, f64)], in_the: &str) -> Vec<Finding> {
-    let carried_elsewhere = |z: f64, name: &str| {
-        reads.iter().any(|&(z2, n2, l2)| (z - z2).abs() <= s.held.tol && n2 != name && l2 > SMALL_GRIP)
-    };
-    reads
-        .iter()
-        .filter(|&&(z, name, _)| !carried_elsewhere(z, name))
-        .filter_map(|&(_, name, left)| small(s, name, left, in_the))
-        .collect()
-}
 
 /// The frame turned a quarter from `plan`: its along is `plan`'s across, and its
 /// across is `plan`'s along run the other way.
@@ -273,6 +243,30 @@ fn meet(a: Range, b: Range) -> Option<Range> {
     (hi > lo).then_some((lo, hi))
 }
 
+/// #9505 (review 5a of #9489): the thinnest line of material that a standing
+/// scan of the foot reads, mm. The sums of [`on_feet`] project the whole foot,
+/// so a diagonal or an L-shaped contact reads the wide sum where the true grip
+/// is the thin chord of one line. Both frames are read, one across sample at a
+/// time; a line that reads 0 is air, not a grip. A chord narrower than [`STEP`]
+/// can fall between the lattice samples: the presence of a small grip is what
+/// this reads, not its exact length.
+fn thinnest(s: &Scene, plan: &Plan, turned: &Plan, band: Range, top_z: f64, fa: Range, fb: Range) -> f64 {
+    let mut thin = f64::INFINITY;
+    for v in across_samples(fb) {
+        let line = summed(&runs_at(s, plan, band, Some(top_z), fa, &[v]));
+        if line > 0.0 {
+            thin = thin.min(line);
+        }
+    }
+    for u in across_samples(fa) {
+        let line = summed(&runs_at(s, turned, band, Some(top_z), fb, &[-u]));
+        if line > 0.0 {
+            thin = thin.min(line);
+        }
+    }
+    thin
+}
+
 /// How much of the piece still lies on the feet of a top at the height `top_z`,
 /// mm: the largest overlap of one foot, read from the material inside each foot
 /// in the band of the contact (#9489 review 2, BLOCKER 1): the sums of the runs
@@ -284,7 +278,9 @@ fn meet(a: Range, b: Range) -> Option<Range> {
 /// between two runs on one foot is no hold (#9489 point A, as [`jaw_span`]), and
 /// a scan that reads 0 is read again at the lattice step, alone or with its twin
 /// (#9489 points C and D), unless the heights read says no material stands under
-/// the foot (#9489 review 2, SHOULD-FIX 2).
+/// the foot (#9489 review 2, SHOULD-FIX 2). A read past [`SMALL_GRIP`] is read
+/// again line by line for the thin chord of a diagonal or L-shaped contact
+/// (#9505, review 5a of #9489).
 pub(super) fn on_feet(s: &Scene, plan: &Plan, top_z: f64, feet: &[Foot]) -> f64 {
     let Some((su, sv)) = spans_at(s, plan, top_z) else {
         return 0.0;
@@ -337,63 +333,24 @@ pub(super) fn on_feet(s: &Scene, plan: &Plan, top_z: f64, feet: &[Foot]) -> f64 
             } else {
                 (ou, ov)
             };
-            if ov >= f.1.1 - f.1.0 - s.held.tol {
+            let read = if ov >= f.1.1 - f.1.0 - s.held.tol {
                 ou
             } else if ou >= f.0.1 - f.0.0 - s.held.tol {
                 ov
             } else {
                 ou.min(ov)
+            };
+            // #9505 (review 5a of #9489): the sums above project the whole foot.
+            // When the projected read passes the small limit, the foot is read
+            // again line by line ([`thinnest`]): a diagonal or an L-shaped
+            // contact grips by its thin chord, not by its wide sum.
+            if read > SMALL_GRIP {
+                let thin = thinnest(s, plan, &turned, band, top_z, fa, fb);
+                if (0.0..=SMALL_GRIP).contains(&thin) {
+                    return thin;
+                }
             }
+            read
         })
         .fold(0.0, f64::max)
-}
-
-/// The length of the stock still in the jaws of chuck `a` at `at`, over the
-/// heights from `low` up: the smallest of the per-jaw grips. Each grip is the
-/// sum of the pieces of the stock that stand in the window of the jaws at the
-/// wall of the bore, read by one exact point ray (#9489 review 2, SHOULD-FIX 1):
-/// a groove between the pieces is no hold. Where the ray cannot be read, the
-/// older heights read stands.
-pub(super) fn chuck_span(s: &Scene, a: &Accessory, at: &Location, low: f64) -> Option<f64> {
-    let deep = chuck::hold_length(a)?;
-    let own = Plan::of(at)?;
-    let (jaws, wide, r) = match a {
-        Accessory::ThreeJawChuck(c) => (3_u32, c.jaw_width, 0.5 * c.grip_diameter),
-        Accessory::FourJawChuck(c) => (4, c.jaw_width, 0.5 * c.grip_diameter),
-        // A collet closes all round.
-        Accessory::ColletChuck(c) => (24, 1.0, 0.5 * c.collet_bore),
-        _ => return None,
-    };
-    // The strip at the wall of the bore: inside the flats a round model can
-    // stand, and no further out than the bore itself. Each side is one TOL
-    // wide more, so the film of `inside` leaves the band from the flats to the
-    // wall of the bore: a narrow jaw still reads the stock where its band
-    // meets the wall.
-    let strip = (r - super::other::flats_of(a) - s.held.tol, r + s.held.tol);
-    // #9489 review 2, BLOCKER 1 (B2): the ray stands at the inner acceptance
-    // bound of the strip, not at its middle; the middle falls into the air
-    // inside a small bar when the flats of the model are under half the film.
-    // B1: each jaw reads at its true radial vector, the first jaw at +x.
-    let ray = r - super::other::flats_of(a).max(s.held.tol) - 0.5 * TOL;
-    let grips = (0..jaws).filter_map(|k| {
-        let (sin, cos) = (std::f64::consts::TAU * f64::from(k) / f64::from(jaws)).sin_cos();
-        let (x, y) = own.world(ray * cos, ray * sin);
-        let grip = if let Ok(spans) = s.held.body().continuous_spans_at(x, y) {
-            spans
-                .iter()
-                .map(|&(lo, hi)| (hi.min(low + deep) - lo.max(low)).max(0.0))
-                .sum::<f64>()
-        } else {
-            // No exact read: the frame that has this jaw on its far side, and
-            // the oldest read of the strip. The foot is (along, across) as the
-            // frames of `worst_jaw` build it: along is the tangential jaw
-            // width, across is the radial contact strip (#9489 review 2,
-            // BLOCKER 1).
-            let plan = Plan::through(own.world(0.0, 0.0), own.world(sin, -cos))?;
-            let span = s.held.heights(&plan, (around(0.0, wide), strip))?;
-            span.1.min(low + deep) - span.0.max(low)
-        };
-        (grip > 0.0).then_some(grip)
-    });
-    grips.reduce(f64::min)
 }

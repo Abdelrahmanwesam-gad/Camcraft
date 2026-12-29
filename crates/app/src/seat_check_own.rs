@@ -20,7 +20,7 @@
 
 use flecs_ecs::prelude::World;
 
-use super::grip::GRIP_SMALL;
+use super::grip_word::GRIP_SMALL;
 use super::{Finding, NOT_CHECKED, NOT_KNOWN, Scene, beside, carriers, finding, has_seat, inside, is_plain, judged, steel_of};
 use crate::held_stock::{self, TOL};
 use crate::seat_check::Level;

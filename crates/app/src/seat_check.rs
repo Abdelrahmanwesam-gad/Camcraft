@@ -62,6 +62,10 @@ mod carriers;
 mod edge;
 #[path = "seat_check_grip.rs"]
 mod grip;
+#[path = "seat_check_grip_chuck.rs"]
+mod grip_chuck;
+#[path = "seat_check_grip_word.rs"]
+mod grip_word;
 #[path = "seat_check_inside.rs"]
 mod inside;
 #[path = "seat_check_judged.rs"]

@@ -207,8 +207,8 @@ pub(super) fn chuck(s: &Scene, c: &Steel, a: &Accessory) -> Vec<Finding> {
     if what.is_empty() {
         // #8587: a grip that is still in the stock but very small says its length,
         // read from the stock's own heights at the jaws (#9489 review, Class A).
-        if let Some(left) = super::grip::chuck_span(s, a, &c.at, low) {
-            out.extend(super::grip::small(s, &c.name, left, "in its jaws"));
+        if let Some(left) = super::grip_chuck::chuck_span(s, a, &c.at, low) {
+            out.extend(super::grip_word::small(s, &c.name, left, "in its jaws"));
         }
         return out;
     }
@@ -233,8 +233,8 @@ pub(super) fn chuck(s: &Scene, c: &Steel, a: &Accessory) -> Vec<Finding> {
     // (#9489 review, SHOULD-FIX 3): the jaws still touch the stock.
     if quiet && holds_it() {
         let now = c.at.pos.z + chuck::seat_over_frame(a);
-        if let Some(left) = super::grip::chuck_span(s, a, &c.at, now) {
-            out.extend(super::grip::small(s, &c.name, left, "in its jaws"));
+        if let Some(left) = super::grip_chuck::chuck_span(s, a, &c.at, now) {
+            out.extend(super::grip_word::small(s, &c.name, left, "in its jaws"));
         }
     }
     out

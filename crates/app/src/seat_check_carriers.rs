@@ -216,9 +216,21 @@ fn who_carries<'a>(s: &'a Scene, holders: &[&'a Steel], said: &[String]) -> Carr
     c
 }
 
-/// The findings on the fixtures under the piece. `said`: the steel that its own rule
-/// already judged, which this question does not judge again.
+/// The findings on the fixtures under the piece, and the word where the grid
+/// cannot read the overlap of a fixture that may carry it (#9505 row 2).
+/// `said`: the steel that its own rule already judged, which this question
+/// does not judge again.
 pub(super) fn judge(s: &Scene, holders: &[&Steel], said: &[String]) -> Vec<Finding> {
+    let out = judged(s, holders, said);
+    let unread = unread::supports(s, holders, said);
+    if unread.is_empty() {
+        return out;
+    }
+    out.into_iter().chain(unread).collect()
+}
+
+/// The findings on the fixtures under the piece.
+fn judged(s: &Scene, holders: &[&Steel], said: &[String]) -> Vec<Finding> {
     let c = who_carries(s, holders, said);
     // At an own stock a plate far under the part has other steel between: no word.
     let far = |gap: f64| s.held.is_own() && gap > LIFT;
@@ -243,11 +255,11 @@ pub(super) fn judge(s: &Scene, holders: &[&Steel], said: &[String]) -> Vec<Findi
         // holder carries the part first, so the overlap says nothing then (#9489).
         // A top is hushed when another at the same height carries more. A line
         // contact is no grip: the small word yields only where the line is said.
-        let line_finding = on_a_line(s, &c, holders);
+        let line_finding = unread::on_a_line(s, &c, holders);
         let small = (holders.is_empty() && (line_finding.is_none() || s.held.is_own())).then(|| {
             let reads: Vec<(f64, &str, f64)> = c.tops.iter().filter(|(_, gap)| (*gap).abs() <= s.held.tol)
                 .filter_map(|(t, _)| top_of(t).map(|top| (top.z, t.name.as_str(), on_its_top(s, &top)))).collect();
-            super::grip::small_among(s, &reads, "on it")
+            super::grip_word::say(s, &reads, "on it")
         }).into_iter().flatten();
         let line = small.chain(sunk).chain(line_finding).collect::<Vec<_>>();
         if low.is_empty() {
@@ -328,23 +340,6 @@ pub(super) fn judge(s: &Scene, holders: &[&Steel], said: &[String]) -> Vec<Findi
     super::seen::unless_held(s, f, nearest, holders).into_iter().collect()
 }
 
-/// The part touches what carries it in a line only (a bar that lies on a
-/// plate): it touches, and it rolls. Said, not held.
-fn on_a_line(s: &Scene, c: &Carriers, holders: &[&Steel]) -> Option<Finding> {
-    if !holders.is_empty() || !c.perhaps.is_empty() {
-        return None;
-    }
-    let touching: Vec<&Steel> = c.tops.iter().filter(|(_, gap)| gap.abs() <= s.held.tol).map(|(t, _)| *t).collect();
-    let first = touching.first()?;
-    let seats: Vec<f64> = touching.iter().filter_map(|t| top_of(t)).map(|t| t.z).collect();
-    if !s.held.on_a_line(&seats) {
-        return None;
-    }
-    let mut f = s.unchecked(&first.name, "the part touches it in a line only, as a round bar does: it does not carry the part alone. Hold the part in a vise or in a V-block".into());
-    f.kind = "fixture_carrier_line";
-    Some(f)
-}
-
 fn lower(s: &Scene, t: &Steel, what: String) -> Finding {
     let mut f = s.unchecked(&t.name, what);
     f.kind = LOWER;
@@ -398,3 +393,6 @@ pub(super) fn stack(s: &Scene) -> Option<Finding> {
     f.kind = "fixture_stack_not_checked";
     Some(f)
 }
+
+#[path = "seat_check_carriers_unread.rs"]
+mod unread;

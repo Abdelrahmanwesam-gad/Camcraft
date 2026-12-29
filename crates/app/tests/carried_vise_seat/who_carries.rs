@@ -25,6 +25,8 @@ mod seen;
 mod skin;
 #[path = "small_grip.rs"]
 mod small_grip;
+#[path = "small_rest.rs"]
+mod small_rest;
 #[path = "spare.rs"]
 mod spare;
 #[path = "star_bar.rs"]

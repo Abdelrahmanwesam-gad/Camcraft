@@ -160,6 +160,42 @@ fn jaw_left(s: &Scene, plan: &Plan, z: Range, wide: Range, jaws: Range) -> Optio
         .reduce(f64::min)
 }
 
+/// #9505 row 1: the height of the stock that still stands in the Z band `z` at
+/// the two jaw strips, mm: the least of the two strips. [`jaw_left`] reads the
+/// width of the stock at a face; a stock that lies over the jaws holds its whole
+/// width where the jaws touch a sliver of its height. This reads the other side
+/// of the same contact: the material the strips hold in Z, clipped to the band.
+fn jaw_high(s: &Scene, plan: &Plan, z: Range, wide: Range, jaws: Range) -> Option<f64> {
+    let deep = s.held.tol + TOL;
+    [(jaws.0, jaws.0 + deep), (jaws.1 - deep, jaws.1)]
+        .into_iter()
+        .filter_map(|strip| s.held.heights(plan, (wide, strip)))
+        .map(|r| (r.1.min(z.1) - r.0.max(z.0)).max(0.0))
+        .reduce(f64::min)
+}
+
+/// #8587 and #9505 row 1: the grip between the jaws, the least of the width
+/// [`jaw_left`] reads and the height [`jaw_high`] reads. A face that holds a
+/// wide but short piece of the stock says its smaller side, so a sliver of the
+/// height is said with its length (#9505). A grip-step vise reads the width
+/// only: it seats the stock on the ledge of the step and grips it over the
+/// depth of the step (#1274), so the band over the seat is the step itself,
+/// and a small step is a full grip for those jaws (#8461, also below 1 mm).
+/// A read that fills the whole band says nothing either: the strips then hold
+/// the stock over the full reach of the jaws, and a straight side gripped over
+/// the whole height of the jaws is a full grip (#8461), also for a low vise
+/// whose band is its own small height. Only a read the stock cuts below the
+/// band — the sliver of row 1 — says a height.
+fn jaw_grip(s: &Scene, plan: &Plan, z: Range, wide: Range, jaws: Range, p: &ViseParams) -> Option<f64> {
+    let step = matches!(&p.style, ViseStyle::SelfCentering(sc) if sc.has_grip());
+    let full = (z.1 - z.0) - s.held.tol;
+    let high = if step { None } else { jaw_high(s, plan, z, wide, jaws).filter(|h| *h < full) };
+    match (jaw_left(s, plan, z, wide, jaws), high) {
+        (Some(left), Some(h)) => Some(left.min(h)),
+        (left, h) => left.or(h),
+    }
+}
+
 fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let seen = |finding, spare| Seen { steel: v, finding, spare };
     let mut f = s.hold(&v.name);
@@ -235,9 +271,13 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
         // #8587: the length of the stock that is still between the jaws: the
         // least of the two jaw faces, each read as the sum of the runs of the
         // material in one thin strip against it, never the outermost faces of
-        // the section (#9489 review 2, BLOCKER 2 and BLOCKER 4).
-        if let Some(left) = jaw_left(s, &plan, (to, to + reach), wide, jaws) {
-            found.extend(super::grip::small(s, &v.name, left, "between its jaws"));
+        // the section (#9489 review 2, BLOCKER 2 and BLOCKER 4), and the least
+        // of it with the height the jaws hold of the stock (#9505 row 1). The
+        // thin-floor word above already names the length of the steel the jaws
+        // hold, with its way out; the small grip would say the same number
+        // again, so it stands only where no word was said.
+        if found.is_empty() && let Some(left) = jaw_grip(s, &plan, (to, to + reach), wide, jaws, p) {
+            found.extend(super::grip_word::small(s, &v.name, left, "between its jaws"));
         }
         return seen(found, false);
     }
@@ -282,7 +322,7 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
         let steel: Vec<&Steel> = std::iter::once(v).chain(shims.iter().map(|t| t.steel)).collect();
         f.hang = Some(s.hang(key, &steel));
     }
-    steps(&mut f, v, p, &plan, &shims, on, (to, touches(side, tol)));
+    steps::build(&mut f, v, p, &plan, &shims, on, (to, touches(side, tol)));
     let seat = if on_top.is_empty() {
         vise_grip::floor_seat(&s.held, p, &plan, 0.0, on, &floors(s, v))
     } else {
@@ -299,97 +339,11 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let quiet = said.is_none();
     let mut out: Vec<Finding> = said.into_iter().collect();
     if quiet && now.is_some_and(|n| touches(gaps(jaws, n), tol))
-        && let Some(left) = jaw_left(s, &plan, (floor, floor + reach), wide, jaws) {
-        out.extend(super::grip::small(s, &v.name, left, "between its jaws"));
+        && let Some(left) = jaw_grip(s, &plan, (floor, floor + reach), wide, jaws, p) {
+        out.extend(super::grip_word::small(s, &v.name, left, "between its jaws"));
     }
     seen(out, false)
 }
 
-/// The steps that stand vise `v` and its parallels at the floor height
-/// `to.0`, closed on the faces `on` (unless they touch already, `to.1`).
-fn steps(f: &mut Finding, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[Shim], on: Range, to: (f64, bool)) {
-    let (closed, mut at) = if to.1 { (p.clone(), v.at) } else { vise_grip::closed_on(p, plan, &v.at, on) };
-    at.pos.z = to.0;
-    if !to.1 {
-        if (closed.opening - p.opening).abs() > TOL {
-            f.opening = Some((p.opening, closed.opening));
-        }
-        if let Err(why) = closed.check() {
-            f.refusal = Some(why);
-        }
-        f.steps.push(Step::Vise(v.name.clone(), Box::new(closed.clone())));
-    }
-    f.steps.push(Step::Move(v.name.clone(), at));
-    // The steel of each piece after the seat, and does the seat move it. Two
-    // pieces never end in one place: the machine does not allow it, and the
-    // seat refuses by name (#9461). A piece that stands right keeps its place,
-    // so only a mover can bring two together.
-    let mut after: Vec<(bool, Vec<Foot>, &Shim)> = Vec::new();
-    for t in shims {
-        let mut pose = t.steel.at;
-        pose.pos.z = to.0;
-        let moves = matches!(t.kind, Kind::Bars { .. }) && (!to.1 || t.jaw > TOL);
-        let mut gap = if let Kind::Bars { spacing, .. } = t.kind { spacing } else { 0.0 };
-        if let Kind::Bars { rails: Rails { thickness, length, along }, spacing, .. } = t.kind && moves {
-            // The seat moves the pair to the middle of the jaws, also when they
-            // touch the stock already: a pair that stood in a jaw must leave it
-            // (#9447), else the seat button does not end the hold. A pair that
-            // stands right keeps its place when the jaws touch already.
-            let jaws = vise_grip::jaws(p);
-            let mid = if to.1 { 0.5 * (jaws.0 + jaws.1) } else { 0.5 * (on.0 + on.1) };
-            (pose.pos.x, pose.pos.y) = plan.world(along, mid);
-            // A pair that spans the opening stands against both jaws again; one
-            // wider than the opening is made to fit it, so the seat ends the
-            // hold. The span is read against the opening after the close: a pair
-            // that fits the jaws now fits the closed vise too.
-            if spacing + 2.0 * thickness > closed.opening + TOL || (!to.1 && (spacing + 2.0 * thickness - p.opening).abs() <= TOL) {
-                let pair = Accessory::Parallels { height: t.height, thickness, length, spacing: closed.opening - 2.0 * thickness };
-                if let Err(why) = pair.check() {
-                    f.refusal = Some(why);
-                }
-                gap = closed.opening - 2.0 * thickness;
-                f.steps.push(Step::Accessory(t.steel.name.clone(), pair));
-            }
-        }
-        // The feet of the piece after the seat, in the plan of the vise. A
-        // block keeps its own frame: its corners go through both frames, so a
-        // turned block reads as it lies (#9461).
-        let (x, y) = plan.local(pose.pos.x, pose.pos.y);
-        let feet = match &t.kind {
-            Kind::Bars { rails, .. } => {
-                let bar = |side: f64| (around(x, rails.length), around(y + side * 0.5 * (gap + rails.thickness), rails.thickness));
-                vec![bar(-1.0), bar(1.0)]
-            }
-            Kind::Block { plan: q, foot } => {
-                let corners = [(foot.0.0, foot.1.0), (foot.0.0, foot.1.1), (foot.0.1, foot.1.0), (foot.0.1, foot.1.1)]
-                    .map(|(u, w)| q.world(u, w))
-                    .map(|(wx, wy)| plan.local(wx, wy));
-                let (mut a0, mut a1, mut b0, mut b1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
-                for (u, w) in corners {
-                    (a0, a1, b0, b1) = (a0.min(u), a1.max(u), b0.min(w), b1.max(w));
-                }
-                vec![((a0, a1), (b0, b1))]
-            }
-        };
-        after.push((moves, feet, t));
-        f.steps.push(Step::Move(t.steel.name.clone(), pose));
-    }
-    // Two pieces that would stand in one place after the seat: the seat
-    // refuses by name, and the word names the two pieces (#9461).
-    let meet = |a: Range, b: Range| a.1.min(b.1) - a.0.max(b.0) > TOL;
-    let hit = |a: &[Foot], b: &[Foot]| a.iter().any(|p| b.iter().any(|q| meet(p.0, q.0) && meet(p.1, q.1)));
-    let clash = after.iter().enumerate().find_map(|(k, a)| after[k + 1..].iter().find(|b| (a.0 || b.0) && hit(&a.1, &b.1)).map(|b| (a, b)));
-    if let Some((a, b)) = clash {
-        f.refusal = Some(if a.2.word() == "parallels" && b.2.word() == "parallels" {
-            "two pairs of parallels would stand in one place: move one pair aside by hand, then seat again".to_owned()
-        } else {
-            format!(
-                "the {} '{}' and the {} '{}' would stand in one place: move one aside by hand, then seat again",
-                a.2.word(),
-                a.2.steel.name,
-                b.2.word(),
-                b.2.steel.name
-            )
-        });
-    }
-}
+#[path = "seat_check_vise_steps.rs"]
+mod steps;
