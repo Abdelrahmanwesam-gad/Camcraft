@@ -409,7 +409,7 @@ role. A review counts by its evidence and by the independence of its agent
      | Commands that ran, each with its result (the table above) | the pinning tests; clippy on the touched crates; the example catalog suites where a post or a toolpath changed | the same, and the example catalog suites in each case |
      | The author's quick gate record of the head (step 2a) | read and named; the quick plan runs only where no record that counts is on the head | the same |
      | What I read | the diff and the code that it judges | the same, and each refusal or check that the diff can reach, by name |
-     | What I tried (**find the defects**, part 5) | one case that is not in the PR, with its result | the same. It can be the named probe below. A review without this row still counts |
+     | What I tried (**find the defects**, part 5). A review without this row still counts | one case that is not in the PR, with its result | the same. It can be the named probe below |
      | A named mutation or probe | not necessary | one or more: break the changed safety logic, or give it a bad input, in your own worktree; show the named test that goes red, or the refusal. Name the mutation, then remove it (never push it) |
      | The targeted heavy step | not necessary | green on the head, for a `P1` PR (step 5) |
 

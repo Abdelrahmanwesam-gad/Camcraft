@@ -12,7 +12,7 @@ A wrong slice can thus make a wrong path and also a clean verdict.
 **Came back more than once:**
 - The unit was wrong, or was guessed without a word: #2919, #4100, #4711, #6559. Ask: what happens with no unit, a short unit name, or two units that differ?
 - A STEP angle in degrees was read as radians: #2973, #3079. Ask: is there a test with an angle in degrees, also with no unit context?
-- A bad mesh came in with no message: #1573 (open), #1617 and #1672 (inside out), #2719 (failed check). Ask: what does the user see for a bad mesh?
+- A bad mesh came in with no message: #1573 (mesh not closed), #1617 and #1672 (inside out), #2719 (failed check). Ask: what does the user see for a bad mesh?
 - A legal file was refused: #2780, #3252, #3298, #3450, #4542, #5119. Ask: is the limit from the file and the standard, or from one sample?
 - An import did not end, or used too much memory: #1536, #1602. Ask: does each loop have a limit and a cancel point?
 - Solids or blocks that touch were refused as non-manifold: #1407, #2845, #8062. Ask: do all readers of a shared edge use the same rule?

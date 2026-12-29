@@ -6,7 +6,7 @@
 **Overlap:** `kinematics` is also in the post card, so it gets the two cards. The rotary words of a post script are in the post card.
 **Promise:** each pose keeps flute, shank and holder clear, also between two moves. Heights follow the tool axis of a tilted operation.
 **Flow:** 3+2, planar kinds only (`params_tilt.rs`): planned in the tilted frame, then moved to the world. A 3D path has no 3+2 tilt.
-5-axis: `multiaxis::stamp` puts poses on a finished ball path.
+5-axis: `multiaxis::stamp` puts poses on a finished path. Multi-Axis Contour (`curve.rs`) and Multi-Axis Deburr (`deburr_ride.rs`) make their own.
 Rotary: `multiaxis::axis` fits the axis, `rotary_gate` selects the machine letter. Then `verify` (posed laws) -> saved path -> post -> A/B/C words.
 **Who reads its result:** the post (letters, signs, rotary return), index swing checks (`posting_index_swing.rs`), first-traverse laws, playback, turning.
 **Came back more than once:**
