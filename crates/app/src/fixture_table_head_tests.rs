@@ -136,20 +136,40 @@ fn a_table_line_that_cannot_be_read_is_refused_by_name() {
 /// tilt it is the tool itself, and past that the tool leans by the angle of the head alone.
 #[test]
 fn up_goes_round_with_the_table_and_not_with_the_head() {
-    let dot = |m: &Machine, pose: [f64; 2]| {
-        let path = at_x10(&[pose]);
-        let axis = path.moves[0].axis.expect("a pose");
-        up_at_end(m, &path).expect("read").iter().zip(axis).map(|(u, a)| u * a).sum::<f64>()
+    // The cosine of the lean of the tool on the machine, at the angles that its rotaries have.
+    // The table is the outer turn: Rx(A) Ry(B) Z on an A table, Ry(B) Rx(A) Z on a B table.
+    let lean = |m: &Machine, a: f64, b: f64| {
+        let ((sa, ca), (sb, cb)) = (a.to_radians().sin_cos(), b.to_radians().sin_cos());
+        let (tilt, _) = table_and_head(m).expect("a table under a head");
+        let axis = match tilt {
+            HeadTilt::A => [ca * sb, -sa, ca * cb],
+            HeadTilt::B => [sb, -sa * cb, ca * cb],
+        };
+        let p = Point3::new(10.0, 0.0, 0.0);
+        let path = Toolpath::new(vec![Move { axis: Some(axis), ..Move::new(MoveKind::Rapid, p, p, None) }]);
+        up_at_end(m, &path).expect("read").iter().zip(axis).map(|(u, v)| u * v).sum::<f64>()
     };
     let b_table = endless_b_table();
     let mut a_table = b_table.clone();
     for a in &mut a_table.axes {
         a.turns_part = a.turns_part.map(|t| !t);
     }
-    assert!((dot(&b_table, [0.0, 120.0]) - 1.0).abs() < 1e-6, "the B table turns the part under the tool");
-    assert!((dot(&a_table, [50.0, 0.0]) - 1.0).abs() < 1e-6, "so does the A table");
-    assert!((dot(&a_table, [40.0, 110.0]) - 110f64.to_radians().cos()).abs() < 1e-6, "the B head leans 110 degrees");
-    assert!((dot(&b_table, [110.0, 0.0]) - 110f64.to_radians().cos()).abs() < 1e-6, "and the A head too");
+    // (machine, A, B, angle that the head has in the posted pose)
+    for (m, a, b, head) in [
+        (&b_table, 0.0, 120.0, 0.0),
+        // The letters keep A in -90..90: this tool posts as A70 with the table at B180.
+        (&b_table, 110.0, 0.0, 70.0),
+        (&b_table, 110.0, 40.0, 70.0),
+        (&b_table, 30.0, 170.0, 30.0),
+        (&a_table, 50.0, 0.0, 0.0),
+        (&a_table, 0.0, 110.0, 110.0),
+        // A-140 B70 is the same tool, and past the travel of A.
+        (&a_table, 40.0, 110.0, 110.0),
+        (&a_table, 112.0, 46.0, 46.0),
+    ] {
+        let read = lean(m, a, b).clamp(-1.0, 1.0).acos().to_degrees();
+        assert!((read - head).abs() < 0.01, "A{a} B{b}: the head leans {head} degrees, read {read}");
+    }
     let mut half = b_table.clone();
     half.axes.iter_mut().filter(|a| a.name == "A").for_each(|a| a.turns_part = None);
     assert!(up_at_end(&half, &at_x10(&[[0.0, 120.0]])).is_err(), "a pair that is half stated is not read");
