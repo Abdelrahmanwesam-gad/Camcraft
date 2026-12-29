@@ -537,8 +537,10 @@ function disableSmoothing() {
 // stream's letters with their sign conventions, so two poses the check
 // passes would post wrong: a B or C word on a machine with no rotary of
 // that name, and a non-zero A on a table stated along -X. Both are
-// refused by name here, as fanuc.cps does. (A [-1,0,0] rotary leans off
-// Z, so the mirror sets machine.rtcp and the indexing path never sees it.)
+// refused by name here, as fanuc.cps does.
+// #9870: on a control with no RTCP this post writes no G43.4, and it does
+// not turn the positions with the part. Thus an A that turns is refused by
+// name there; only an upright A0 posts.
 function statesRotary(letter) {  // does the machine state a rotary of this name?
   var rs = (typeof machine !== "undefined" && machine.rotaries) || [];
   for (var j = 0; j < rs.length; j++) {
@@ -586,6 +588,16 @@ function tilt(p, cutting) {  // words to append, [] if none, null if refused
       if (!tiltRefused) { tiltRefused = true; msg("tilted move on a multi-axis machine without controller RTCP"); }
       return null;
     }
+    // #9870: before the brake codes, so that nobody declares them for a
+    // program that is refused all the same.
+    if (!(Math.abs(p.A) <= 1e-9) && statesRotary("A")) {
+      if (!tiltRefused) {
+        tiltRefused = true;
+        msg("tilted move" + (coolantOp ? " in operation " + coolantOp : "") + " to A" + fa(Number(p.A)) +
+          " on a control with no tool tip control - this post tilts under G43.4 only (controller.rtcp true) and does not turn the positions with the part");
+      }
+      return null;
+    }
     var rc = getRotaryCodes();
     if (!rc.clamp || !rc.unclamp) {
       if (!rotaryRefused) {
@@ -613,20 +625,7 @@ function tilt(p, cutting) {  // words to append, [] if none, null if refused
     }
     var rotWords = [];
     var aChanged = !has(lastA) || p.A !== lastA;
-    if (aChanged) {
-      // #4513: the machine check signs a lone rotary's angle by the
-      // stated direction - a [-1,0,0] table commands the negated angle
-      // (`judge.rs` x_rotary_problem), so the judged pose A20 reads
-      // A-20 on the machine. This path owns the word, so it writes the
-      // judged sign: the stream's A negated on a lone rotary stated
-      // along -X. (The G43.4 arm cannot re-express its RTCP stream and
-      // refuses such a table instead.) rotAt keeps the stream's letter;
-      // its readers want the magnitude only. A0 is the same word on
-      // either sign.
-      var rev = reversedLoneXRotary();
-      var aVal = rev === "A" && Math.abs(p.A) > 1e-9 ? -Number(p.A) : Number(p.A);
-      rotWords.push(angleWord("A", aVal));
-    }
+    if (aChanged) rotWords.push(angleWord("A", 0));  // upright: the one A that this path writes
     return rotWords;
   }
   if (inCycle) { msg("tilted move inside a canned-cycle group"); return null; }
@@ -980,10 +979,7 @@ function zeroSweepFault(letter) {  // "" when the return to 0 stays inside the s
     var r = rs[j], t = r.travel;
     if (String(r.name || "").toUpperCase() !== letter) continue;
     if (!t || t.length !== 2 || !has(t[0]) || !has(t[1]) || !(Number(t[1]) > Number(t[0]))) return "";
-    // The posted word: the indexing path negates A on a lone rotary
-    // stated along -X (#4513; rotAt keeps the stream's letter).
     var held = (r.signConvention === "table_rh" ? -1 : 1) * Number(rotAt[letter]);
-    if (reversedLoneXRotary() === letter) held = -held;
     if (Math.min(held, 0) >= Number(t[0]) - 1e-6 && Math.max(held, 0) <= Number(t[1]) + 1e-6) return "";
     return letter + fa(held) + " to " + letter + "0. leaves the " + letter + " axis travel " + fa(Number(t[0])) + " to " + fa(Number(t[1])) + " degrees";
   }
