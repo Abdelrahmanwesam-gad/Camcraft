@@ -1,11 +1,11 @@
 //! #9632: the feeds and the steps of an operation whose material in force changes.
 //!
 //! The spindle speed is read from the row of that material each time, and nobody states a feed
-//! with it. So the numbers only go down here ([`lower`]): each feed to the lowest of the one that
-//! stands, the one that the tool's row gives in its place (`reseeded_params`, and `turn_feed` for a
-//! turning kind) and the one that keeps the feed per tooth at the new speed; each step to the lower of the first two. A number
-//! that somebody typed is never exceeded, and where it lands on a start value of the new material
-//! it goes one step under it ([`under`]), so that no later pick takes it for one.
+//! with it. So the numbers only go down here ([`lower`]): a start value to the one that the tool
+//! gives in its place (`reseeded_params`, and `turn_feed` for a turning kind), and each other feed
+//! to the one that keeps the feed per tooth at the new speed. A number that somebody typed is never
+//! exceeded, and where it lands on a start value it goes one step under it ([`under`]), so that no
+//! later pick takes it for one.
 //!
 //! The history asks this around each command ([`apply`]), whatever else that command does to the
 //! operation, in one undo step with it. The two picks of a material (`SetStockMaterial`,
@@ -65,37 +65,80 @@ fn tool(world: &World, name: &str) -> Option<Tool> {
     model::find_by_name(world, name).and_then(|e| model::tool_of(world, &e))
 }
 
-/// `now` with no number above the one of `was`, of the row of the tool for the new material, or
-/// (a feed) of the feed per tooth that ran. `None`: `now` is so.
+/// The numbers that the tool gives in a material, and which number of an operation is one.
+struct Starts<'a> {
+    tool: &'a Tool,
+    kind: OpParams,
+}
+
+impl<'a> Starts<'a> {
+    fn of(p: &OpParams, tool: &'a Tool) -> Self {
+        let kind = crate::operation::KindInfo::ALL.iter().position(|k| k.ty == p.kind()).map_or_else(|| p.clone(), crate::operation::seed_params);
+        Self { tool, kind }
+    }
+
+    /// Is `v`, the number `what` of `p`, a start value: that of the kind, or that of the tool in any
+    /// material? The feeds that a pick never moves (the plunge feed of a mill, a finish feed) are none.
+    fn has(&self, p: &OpParams, at: Stood, what: &str, v: f64) -> bool {
+        if crate::cutting_turn::css_op(p) || matches!(p, OpParams::Threading { .. }) {
+            return turn_feed::is_start(p, self.tool, (at.material, at.own), what == "plunge feed", v);
+        }
+        let of = |material| cutting_rows::start_value(p, self.tool, material, what);
+        let same = |s: Option<f64>| s.is_some_and(|s| (s - v).abs() < 1e-9);
+        let rows = self.tool.cutting.iter().filter(|r| !r.is_recipe()).map(|r| r.material).chain([None, at.material]);
+        of(at.material).is_some() && (same(number(&self.kind, what)) || rows.into_iter().any(|m| same(of(m).flatten())))
+    }
+
+    /// `p` in the material `to`, where each start value goes to the one of `to`: the number of the
+    /// tool's row, also up. A number that the tool gives nothing for stays.
+    fn moved(&self, p: &OpParams, from: Stood, to: Stood, document: Option<WorkMaterial>) -> OpParams {
+        let mut q = p.clone();
+        for (what, v) in numbers(&mut q) {
+            if let Some(start) = number(&self.kind, what).filter(|_| self.has(p, from, what, *v)) {
+                *v = start;
+            }
+        }
+        let mut moved = cutting_rows::reseeded_params(&q, self.tool, from.material, to.material, document).unwrap_or_else(|| q.clone());
+        let named = cutting_rows::row_in(self.tool, to.material).is_some_and(|r| r.material.is_some()) || matches!(p, OpParams::Drill { .. } | OpParams::Thread { .. });
+        for (what, v) in numbers(&mut moved) {
+            // Not moved: the tool gives nothing for it, or the same number as the kind.
+            let gives = cutting_rows::start_value(p, self.tool, to.material, what).flatten().filter(|_| named || what.starts_with("step"));
+            if number(&q, what) == Some(*v) && gives != Some(*v) {
+                *v = number(p, what).unwrap_or(*v);
+            }
+        }
+        turn_feed::on_change(&moved, self.tool, (from.material, from.own), (to.material, to.own)).unwrap_or(moved)
+    }
+}
+
+/// `now` with no number above the one of `was`. A start value of the tool goes to that of the new
+/// material, only down, and stays where the tool gives none for it: then it is still one, and the
+/// next pick reads it as such. Each other feed keeps its feed per tooth at the new speed, and does
+/// not land on a start value. `None`: `now` is so.
 pub(crate) fn lower(was: &OpParams, now: &OpParams, tool: &Tool, (from, to): (Stood, Stood), document: Option<WorkMaterial>) -> Option<OpParams> {
     let mut next = now.clone();
-    let mut was = was.clone();
-    let mut row = cutting_rows::reseeded_params(now, tool, from.material, to.material, document)
-        .or_else(|| turn_feed::on_change(now, tool, (from.material, from.own), (to.material, to.own)))
-        .unwrap_or_else(|| now.clone());
+    let starts = Starts::of(now, tool);
+    let row = starts.moved(now, from, to, document);
     // The edges that pass in a minute.
     let (ran, runs) = (from.rpm * from.edges, to.rpm * to.edges);
     let slower = if ran > 0.0 && runs > 0.0 && runs < ran { runs / ran } else { 1.0 };
-    let mut start = crate::operation::KindInfo::ALL.iter().position(|k| k.ty == now.kind()).map_or_else(|| now.clone(), crate::operation::seed_params);
-    let start = numbers(&mut start);
-    let (was, row) = (numbers(&mut was), numbers(&mut row));
     let mut moved = false;
     for (what, v) in numbers(&mut next) {
-        let of = |all: &[(&str, &mut f64)]| all.iter().find(|(name, _)| *name == what).map(|(_, v)| **v);
-        let stood = of(&was).unwrap_or(*v);
-        let kept = if what.contains("feed") { share(stood, slower) } else { stood };
-        let mut lands = v.min(kept).min(of(&row).unwrap_or(*v));
-        let is_start = |v: f64, material| {
-            let row = cutting_rows::start_value(now, tool, material, what);
-            row.is_some_and(|row| [row, of(&start)].into_iter().flatten().any(|s| (s - v).abs() < 1e-9))
-        };
-        if !is_start(stood, from.material) && is_start(lands, to.material) {
+        let stood = number(was, what).unwrap_or(*v);
+        let start = starts.has(now, from, what, stood);
+        let kept = if what.contains("feed") && !start { share(stood, slower) } else { stood };
+        let mut lands = v.min(kept).min(number(&row, what).unwrap_or(*v));
+        if !start && starts.has(now, to, what, lands) {
             lands = under(what, lands);
         }
         moved |= lands < *v;
         *v = lands;
     }
     moved.then_some(next)
+}
+
+fn number(p: &OpParams, what: &str) -> Option<f64> {
+    numbers(&mut p.clone()).into_iter().find(|(name, _)| *name == what).map(|(_, v)| *v)
 }
 
 /// The number one step under `v`: 1 mm/min for a feed, and one of the last digit of a step, at most
@@ -111,14 +154,23 @@ fn under(what: &str, v: f64) -> f64 {
 
 /// The numbers of `op` after a pick that gives it another material. `named`: the pick is for the
 /// stock of its own setup, or for the document where that stock states none. Somebody chose the
-/// material for this operation then, so its seeds go to the row (`reseeded_params`).
+/// material for this operation then, so its seeds go to the row (`reseeded_params`), also up. That
+/// law knows a start value of the material before only. One of another material that [`lower`] left
+/// goes down to the row too, so nothing that nobody typed ends above it.
 pub(crate) fn after_pick(op: &Operation, tool: &Tool, (from, to): (Option<WorkMaterial>, Option<WorkMaterial>), document: Option<WorkMaterial>, named: bool) -> Option<OpParams> {
     // The pick is not for the material that this one runs on.
     if from == to {
         return None;
     }
     if named {
-        return cutting_rows::reseeded_params(&op.params, tool, from, to, document).or_else(|| turn_feed::on_material_change(op, tool, from, to));
+        let mut next = cutting_rows::reseeded_params(&op.params, tool, from, to, document).or_else(|| turn_feed::on_material_change(op, tool, from, to)).unwrap_or_else(|| op.params.clone());
+        let row = Starts::of(&op.params, tool).moved(&op.params, Stood::at(op, tool, from), Stood::at(op, tool, to), document);
+        for (what, v) in numbers(&mut next) {
+            if number(&op.params, what) == Some(*v) {
+                *v = v.min(number(&row, what).unwrap_or(*v));
+            }
+        }
+        return (next != op.params).then_some(next);
     }
     lower(&op.params, &op.params, tool, (Stood::at(op, tool, from), Stood::at(op, tool, to)), document)
 }
@@ -244,8 +296,10 @@ struct WithNumbers {
 /// the line on them, when some went down.
 pub(super) fn apply(world: &World, command: impl Command + 'static) -> (Box<dyn Command>, Option<String>) {
     if command.settles_feeds() {
+        let stood = under_a_pick::stood(world);
         command.apply(world);
-        return (Box::new(command), None);
+        let said = under_a_pick::said(world, &stood);
+        return (Box::new(command), said);
     }
     let before = materials(world);
     command.apply(world);
@@ -281,21 +335,10 @@ pub(super) fn apply(world: &World, command: impl Command + 'static) -> (Box<dyn 
     if ops.is_empty() {
         return (command, None);
     }
-    let said = said(world, &ops);
+    let said = under_a_pick::line(world, &ops.iter().map(|(_, _, op)| op.setup.clone()).collect::<Vec<_>>());
     let command = WithNumbers { command, ops };
     command.land(world, true);
     (Box::new(command), Some(said))
-}
-
-/// "3 operations: lower feeds for Mild steel"; no material where they have more than one.
-fn said(world: &World, ops: &[(String, Operation, Operation)]) -> String {
-    let mut materials: Vec<_> = ops.iter().map(|(_, _, op)| stock_material::in_force(world, op.setup.as_deref())).collect();
-    materials.dedup();
-    let of = match materials[..] {
-        [Some(m)] => format!(" for {}", m.label()),
-        _ => String::new(),
-    };
-    format!("{} operation{}: lower feeds{of}", ops.len(), if ops.len() == 1 { "" } else { "s" })
 }
 
 impl super::History {
@@ -340,6 +383,9 @@ impl Command for WithNumbers {
         self.command.undo_refusal()
     }
 }
+
+#[path = "block_material_said.rs"]
+mod under_a_pick;
 
 #[cfg(test)]
 #[path = "block_material_tests.rs"]

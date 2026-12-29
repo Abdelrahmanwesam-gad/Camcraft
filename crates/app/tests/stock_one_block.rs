@@ -223,7 +223,9 @@ fn a_block_goes_through_delete_make_again_undo_save_and_open() {
     d.delete_stock(1);
     d.on(1);
     d.stock();
-    assert_eq!((d.reads(1), d.reads(2), both(&d)), (STEEL, STEEL, (steel.clone(), steel.clone())), "the material of the document");
+    // The new block has no word: Setup1 reads the document. Setup2 keeps the word of its own stock.
+    assert_eq!((d.reads(1), d.reads(2), both(&d)), (STEEL, BRASS, (steel.clone(), before.1.clone())));
+    assert_eq!(camcraft_app::stock_material_kept::notes(&d.w).len(), 1);
     d.material(1, STEEL);
     let again = Doc::open(&project::save_text(&d.w).expect("save"));
     assert_eq!(both(&again), (steel.clone(), steel.clone()));

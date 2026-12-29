@@ -4,8 +4,8 @@
 //! stock's, else the document's, else none (the `Unknown` row).
 //!
 //! One block has one material (#9632): a setup that takes over the stock of an earlier setup
-//! reads it there each time ([`source_setup`]). A stock of its own keeps its word for the day
-//! that the setup goes back to it. A project of before in which such a setup ran another
+//! reads it there each time ([`source_setup`]). A pick writes the stock of the block and the own
+//! stock of each setup on it (`SetStockMaterial`). A project of before in which such a setup ran another
 //! material keeps that for it until the next pick (`SetupDef::own_material`), so it posts the
 //! same.
 //!
@@ -25,30 +25,21 @@ pub fn of_entity(world: &World, e: &Entity) -> Option<WorkMaterial> {
     e.entity_view(world).try_get::<&StockMaterial>(|m| m.0)
 }
 
-/// The material that the block of the declared setup states, if any: its own stock's, or that
-/// of the stock that it takes over ([`word`]).
+/// The material that the block of the declared setup states, if any: the word of the stock that it
+/// takes over, else that of its own stock. A block without a word hides no word of a setup on it;
+/// `stock_material_kept` names the two materials there.
 #[must_use]
 pub fn of_setup(world: &World, setup: Option<&str>) -> Option<WorkMaterial> {
-    of_setup_beside(world, setup, crate::cutting::material_of(world))
+    let of = |name: &str| model::find_by_name(world, name).filter(|e| model::is_stock(world, e)).and_then(|e| of_entity(world, &e));
+    let own = || of(&crate::setup::stock_entity_name(world, setup));
+    if keeps_its_own(world, setup) { own() } else { of(&block_of(world, setup)).or_else(own) }
 }
 
-/// [`of_setup`] where the document states `document`.
-pub(crate) fn of_setup_beside(world: &World, setup: Option<&str>, document: Option<WorkMaterial>) -> Option<WorkMaterial> {
-    let of = |name: &str| model::find_by_name(world, name).filter(|e| model::is_stock(world, e)).map(|e| of_entity(world, &e));
-    let own = of(&crate::setup::stock_entity_name(world, setup)).flatten();
-    if keeps_its_own(world, setup) { own } else { word(own, of(&block_of(world, setup)), document) }
-}
-
-/// The word that counts: `block`, that of the block (`None`: that stock is deleted). A block that
-/// states none reads the document. The `own` stock of the setup speaks where the block is gone,
-/// and where neither the block nor the document states anything: a pick wrote its word there too
-/// (`SetStockMaterial`).
-fn word(own: Option<WorkMaterial>, block: Option<Option<WorkMaterial>>, document: Option<WorkMaterial>) -> Option<WorkMaterial> {
-    match block {
-        Some(Some(word)) => Some(word),
-        Some(None) if document.is_some() => None,
-        _ => own,
-    }
+/// The setup that `setup` takes its stock over from, where that one runs another material.
+#[must_use]
+pub fn another_than_its_block(world: &World, setup: &str) -> Option<String> {
+    let source = source_setup(world, Some(setup)).filter(|source| source != setup)?;
+    (in_force(world, Some(setup)) != in_force(world, Some(&source))).then_some(source)
 }
 
 /// The word of the block that `setup` takes over from an earlier one, for a new stock of its own.
@@ -115,19 +106,18 @@ pub fn in_force(world: &World, setup: Option<&str>) -> Option<WorkMaterial> {
 pub(crate) fn in_force_each(world: &World) -> Vec<(String, Option<WorkMaterial>)> {
     use crate::stock_sim::route;
     let (chain, document) = (route::picks(world), crate::cutting::material_of(world));
-    let (mut stocks, mut blocks_there, mut words) = (vec![(String::new(), false); chain.len()], Vec::new(), Vec::new());
+    let (mut stocks, mut words) = (vec![(String::new(), false); chain.len()], Vec::new());
     world.each_entity::<(&crate::schema::Name, &crate::schema::SetupDef)>(|_, (n, d)| {
         if let Some(i) = chain.iter().position(|(name, _)| *name == n.0) {
             stocks[i] = (d.stock.clone(), d.own_material);
         }
     });
     world.each_entity::<(&crate::schema::Name, &StockMaterial)>(|_, (n, m)| words.push((n.0.clone(), m.0)));
-    world.each_entity::<(&crate::schema::Name, &crate::schema::StockDef)>(|_, (n, _)| blocks_there.push(n.0.clone()));
-    let states = |stock: &str| blocks_there.iter().any(|name| name == stock).then(|| words.iter().find(|(name, _)| name == stock).map(|(_, m)| *m));
+    let word = |stock: &str| words.iter().find(|(name, _)| name == stock).map(|(_, m)| *m);
     let blocks = route::block_setups(world, &chain);
     let of = |i: usize| {
-        let own = states(&stocks[i].0).flatten();
-        if stocks[i].1 { own } else { word(own, states(&stocks[blocks[i]].0), document) }.or(document)
+        let block = if stocks[i].1 { None } else { word(&stocks[blocks[i]].0) };
+        block.or_else(|| word(&stocks[i].0)).or(document)
     };
     let each: Vec<_> = (0..chain.len()).map(of).collect();
     chain.into_iter().map(|(name, _)| name).zip(each).collect()

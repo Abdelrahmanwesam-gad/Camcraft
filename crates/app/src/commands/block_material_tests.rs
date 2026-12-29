@@ -73,6 +73,8 @@ fn each_feed_of_each_kind_goes_down_with_the_speed() {
             none.push(kind.label);
             continue;
         }
+        // No start value: each of them stays one (the test below).
+        numbers(&mut p).into_iter().filter(|(what, _)| what.contains("feed")).for_each(|(_, v)| *v += 6.0);
         let half = lower(&p, &p, &tool, (at(4000.0), at(2000.0)), None).unwrap_or_else(|| p.clone());
         for ((what, was), (_, now)) in written(&p).into_iter().zip(written(&half)).filter(|((_, was), _)| *was > 0.0) {
             assert!(now == (was * 0.5).floor(), "{}: {what} from {was} to {now}", kind.label);
@@ -124,4 +126,73 @@ fn a_turning_feed_goes_down_to_that_of_its_insert() {
             assert_eq!(now, [want.0, want.1], "{kind:?} F{feed}, named {named}");
         }
     }
+}
+
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, of: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(self.0 >> 33).expect("a small number") % of
+    }
+}
+
+/// Every number of every kind, against the law of `main`: a pick there gives `reseeded_params`, else
+/// `turn_feed`, and no other command moves a number. Ours makes the same picks, and between them it
+/// stands on materials that the one of `main` reads or does not read. After each pick both read the
+/// same material, and no number is above that of `main`. Some numbers are typed.
+#[test]
+fn no_number_of_any_kind_ends_above_main() {
+    use crate::tool_cutting_rows::CuttingRow;
+    let m = [None, Some(WorkMaterial::MildSteel), Some(WorkMaterial::Brass), Some(WorkMaterial::Stainless304), Some(WorkMaterial::Copper)];
+    let row = |m, s, f, down, over| CuttingRow { stepdown: down, stepover: over, ..CuttingRow::plain(m, s, f) };
+    let rows = [vec![row(m[1], 1500.0, 120.0, Some(1.0), Some(2.0)), row(m[2], 5000.0, 600.0, Some(4.0), None), row(m[3], 900.0, 1200.0, None, Some(1.5))], vec![row(m[1], 1500.0, 700.0, None, None), row(m[2], 5000.0, 90.0, None, None)]];
+    let (mut picks, mut less, mut kinds) = (0, 0, std::collections::BTreeSet::new());
+    for (i, kind) in KindInfo::ALL.iter().enumerate() {
+        for seed in 0..120 {
+            let mut dice = Dice(9632 + 1000 * i as u64 + seed);
+            let any = crate::tools::catalog().into_iter().find(|(n, _)| *n == if kind.label == "Drill" { "DR-0600" } else { "EM-1000-4FL" }).map(|(_, t)| t).expect("tool");
+            let tool = Tool { rpm: 4000.0, feed: [800.0, 1200.0][dice.roll(2)], turning: None, cutting: rows[dice.roll(2)].clone(), ..any };
+            let mut params = seed_params(i);
+            for (_, v) in numbers(&mut params) {
+                if dice.roll(3) == 0 {
+                    *v = 0.37 * *v + 1.3;
+                }
+            }
+            let mut on = m[dice.roll(5)];
+            let mut op = Operation { tool: "T".into(), src: crate::operation::SrcRef::Stock, params, stamp: None, setup: None, area: Default::default(), coolant: Default::default(), after: Default::default(), suppressed: false, spindle_rpm: None };
+            let mut main = (op.clone(), on);
+            let mut said = vec![format!("{} on {on:?} {:?}", kind.label, numbers(&mut op.params))];
+            for _ in 0..8 {
+                let to = m[dice.roll(5)];
+                if dice.roll(2) == 0 {
+                    // Another command. The setup of `main` reads the new material too, or not.
+                    if let Some(next) = lower(&op.params, &op.params, &tool, (Stood::at(&op, &tool, on), Stood::at(&op, &tool, to)), None) {
+                        op.params = next;
+                    }
+                    on = to;
+                    if dice.roll(2) == 0 {
+                        main.1 = to;
+                    }
+                    said.push(format!("to {to:?}: {:?}", numbers(&mut op.params)));
+                    continue;
+                }
+                if let Some(next) = after_pick(&op, &tool, (on, to), None, true) {
+                    op.params = next;
+                }
+                if main.1 != to && let Some(next) = cutting_rows::reseeded_params(&main.0.params, &tool, main.1, to, None).or_else(|| turn_feed::on_material_change(&main.0, &tool, main.1, to)) {
+                    main.0.params = next;
+                }
+                (on, main.1) = (to, to);
+                said.push(format!("{to:?} is picked: {:?}, main {:?}", numbers(&mut op.params), numbers(&mut main.0.params)));
+                for ((what, ours), (_, theirs)) in numbers(&mut op.params).into_iter().zip(numbers(&mut main.0.params)) {
+                    assert!(*ours <= *theirs + 1e-9, "seed {seed}, {what} {ours} above {theirs}: {said:#?}");
+                    (picks, less) = (picks + 1, less + usize::from(*ours < *theirs));
+                    kinds.insert(kind.label);
+                }
+            }
+        }
+    }
+    println!("{picks} numbers after a pick, {less} under main, {} kinds", kinds.len());
+    assert!(picks > 20_000 && less > 500 && kinds.len() > 30, "{picks} {less} {kinds:?}");
 }

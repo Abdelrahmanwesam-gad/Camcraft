@@ -2,7 +2,7 @@
 //! step, whichever that is.
 //! Provenance: our own tests.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use camcraft_app::commands::DeleteSetup;
 use camcraft_app::commands::operation::ReorderSetup;
@@ -165,18 +165,32 @@ fn made_again(document: Option<WorkMaterial>, pick: Option<WorkMaterial>, betwee
     d
 }
 
-/// A new block has no word, as on `main`: nothing remembers the one of the deleted block. The
-/// document speaks for each setup on it. Where it says nothing, Setup1 runs the general values of
-/// the tool, and Setup2 the word of its own stock.
+/// A new block has no word, as on `main`. Setup1 reads the document. It hides no word of Setup2,
+/// which keeps the one of its own stock, also as on `main`. A line names both materials, at the
+/// post too, until the next pick; none where they are the same.
 #[test]
-fn a_block_that_is_made_again_reads_the_document() {
+fn a_block_that_is_made_again_has_no_word_and_hides_none() {
     let (steel, brass) = (["S1500", "F120."], ["S4000", "F1200."]);
-    for (document, pick, want) in [(STEEL, BRASS, [steel, steel]), (BRASS, STEEL, [brass, brass]), (None, STEEL, [["S4000", "F1200."], steel])] {
-        let d = made_again(document, pick, |_| {});
+    for (document, pick, want) in [(STEEL, BRASS, [steel, brass]), (BRASS, STEEL, [brass, steel]), (None, STEEL, [brass, steel]), (STEEL, STEEL, [steel, steel])] {
+        let mut d = made_again(document, pick, |_| {});
         for (setup, want) in [1, 2].into_iter().zip(want) {
             let words = d.words(setup);
             assert!(want.iter().all(|w| words.iter().any(|x| x == w)), "{document:?}, {pick:?}, Setup{setup}: {words:?}");
         }
+        let lines = camcraft_app::stock_material_kept::notes(&d.w);
+        assert_eq!(lines.len(), usize::from(document != pick), "{lines:?}");
+        if document == pick {
+            continue;
+        }
+        let its = |m: Option<WorkMaterial>| m.map_or("no material", WorkMaterial::label);
+        assert!(["Setup1", "Setup2", its(document), its(pick)].iter().all(|w| lines[0].contains(w)), "{lines:?}");
+        for op in ["Op1", "Op2"] {
+            d.h.execute(&d.w, GenerateOperation::new(&d.w, op).expect("generate"));
+        }
+        assert!(posting::verification_report(&d.w).warnings.iter().any(|w| w.message == lines[0]), "the post names them");
+        d.material(1, pick);
+        assert!(camcraft_app::stock_material_kept::notes(&d.w).is_empty(), "a pick writes the piece");
+        assert_eq!((d.reads(1), d.reads(2)), (pick, pick));
     }
 }
 
@@ -212,15 +226,90 @@ fn the_word_of_a_deleted_block_never_comes_back() {
         }
     });
     read(&undone, "3: the brass was undone");
-    let copied = made_again(STEEL, BRASS, |d| d.setup(Some("Setup2")));
-    read(&copied, "a copy of Setup2 between");
-    let opened = made_again(STEEL, BRASS, |d| *d = Doc::open(&project::save_text(&d.w).expect("save")));
-    read(&opened, "a save and an open between");
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The jobs of the fourth review, by their numbers.
+#[test]
+fn a_new_block_without_a_word_runs_no_old_material() {
+    let mut wrong = Vec::new();
+    // 1: Setup2 takes over from Setup1, which has no stock. The brass there is undone.
+    let mut d = tool();
+    d.h.execute(&d.w, SetWorkMaterial::new(&d.w, STEEL).expect("the document"));
+    d.setup(None);
+    d.setup(None);
+    d.source(2, StockSource::FromPrevious);
+    d.on(1);
+    let before = project::save_text(&d.w).expect("save");
+    d.stock();
+    d.material(1, BRASS);
+    d.delete_stock(1);
+    while project::save_text(&d.w).expect("save") != before {
+        assert!(d.h.undo(&d.w));
+    }
+    d.stock();
+    for setup in [1, 2] {
+        d.on(setup);
+        d.face(setup);
+        wrong.extend(no_steel(&d, setup, &format!("1, Setup{setup}")));
+    }
+    // 2: Setup2 has brass, Setup3 takes it over. The stock of Setup2 is deleted, and Setup2 takes
+    // over Setup1, where steel is picked. Then Setup2 has a new stock of its own.
+    let mut d = tool();
+    d.h.execute(&d.w, SetWorkMaterial::new(&d.w, STEEL).expect("the document"));
+    for i in 1..=3 {
+        d.setup(None);
+        d.on(i);
+        d.stock();
+    }
+    d.material(2, BRASS);
+    d.source(3, StockSource::FromPrevious);
+    d.delete_stock(2);
+    d.source(2, StockSource::FromPrevious);
+    d.material(1, STEEL);
+    d.source(2, StockSource::Own);
+    d.on(2);
+    d.stock();
+    for setup in [2, 3] {
+        d.on(setup);
+        d.face(setup);
+        wrong.extend(no_steel(&d, setup, &format!("2, Setup{setup}")));
+    }
+    // 3 and 4: the document says brass and steel was picked. Setup2 stays steel.
+    let undone = made_again(BRASS, STEEL, |d| {
+        d.h.execute(&d.w, SetWorkMaterial::new(&d.w, Some(WorkMaterial::Stainless304)).expect("the document"));
+        assert!(d.h.undo(&d.w));
+    });
+    wrong.extend(no_steel(&undone, 2, "3, Setup2"));
+    let opened = made_again(BRASS, STEEL, |d| *d = Doc::open(&project::save_text(&d.w).expect("save")));
+    wrong.extend(no_steel(&opened, 2, "4, Setup2"));
+    let copied = made_again(BRASS, STEEL, |d| d.setup(Some("Setup2")));
+    wrong.extend(no_steel(&copied, 2, "a copy of Setup2 between, Setup2"));
+    // 5: the block was brass, and both setups are deleted.
+    let mut d = tool();
+    d.h.execute(&d.w, SetWorkMaterial::new(&d.w, STEEL).expect("the document"));
+    d.setup(None);
+    d.on(1);
+    d.stock();
+    d.material(1, BRASS);
+    d.setup(Some("Setup1"));
+    takes(&mut d, 2);
+    d.delete_stock(1);
+    for setup in ["Setup2", "Setup1"] {
+        d.h.execute(&d.w, DeleteSetup::new(&d.w, setup).expect("delete"));
+    }
+    d.setup(None);
+    d.setup(None);
+    d.source(2, StockSource::FromPrevious);
+    d.on(1);
+    d.stock();
+    d.face(1);
+    wrong.extend(no_steel(&d, 1, "5, Setup1"));
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// A pick for the document does not end the word of an own stock, as on `main`: the brass of
-/// Setup2 was picked for that stock, and it counts again when the setup goes back to it.
+/// Setup2 was picked for that stock. The block without a word does not hide it.
 #[test]
 fn a_pick_for_the_document_leaves_the_word_of_an_own_stock() {
     let mut d = tool();
@@ -232,7 +321,7 @@ fn a_pick_for_the_document_leaves_the_word_of_an_own_stock() {
     d.material(2, BRASS);
     d.source(2, StockSource::FromPrevious);
     d.h.execute(&d.w, SetWorkMaterial::new(&d.w, STEEL).expect("the document"));
-    assert_eq!((d.reads(1), d.reads(2)), (STEEL, STEEL));
+    assert_eq!((d.reads(1), d.reads(2)), (STEEL, BRASS));
     d.source(2, StockSource::Own);
     assert_eq!(d.reads(2), BRASS);
 }
@@ -287,25 +376,70 @@ fn text(d: &Doc) -> String {
     text.lines().filter(|l| !l.contains("\"active_setup\"")).collect::<Vec<_>>().join("\n")
 }
 
-/// The law, on random chains: a pick, and then one to six steps, with undo, redo and another pick
-/// between them. Each setup that was on the piece at the last pick, and each copy of one, reads that
+/// What the user picked: the word that `main` has for each setup, and the last pick that reached the
+/// setup here.
+#[derive(Clone, Default)]
+struct Picks {
+    plain: BTreeMap<String, Option<WorkMaterial>>,
+    last: BTreeMap<String, Option<WorkMaterial>>,
+}
+
+impl Picks {
+    /// A pick in `active` for the setups of `piece`. `main` writes the stock of `active` alone.
+    fn pick(&mut self, active: &str, piece: &BTreeSet<String>, m: Option<WorkMaterial>) {
+        self.plain.insert(active.to_owned(), m);
+        self.last.extend(piece.iter().map(|s| (s.clone(), m)));
+    }
+
+    /// No setup runs faster than on `main`, but where its last pick, or the one of the block, says so.
+    fn judge(&self, d: &Doc, faster: &mut usize, tell: &dyn Fn() -> String) {
+        let t = model::find_by_name(&d.w, "T").and_then(|e| model::tool_of(&d.w, &e)).expect("tool");
+        let speed = |m| camcraft_app::cutting_rows::row_in(&t, m).map_or(t.rpm, |r| r.rpm);
+        let document = camcraft_app::cutting::material_of(&d.w);
+        for s in setup::names(&d.w) {
+            let here = stock_material::in_force(&d.w, Some(&s));
+            let there = self.plain.get(&s).copied().flatten().or(document);
+            if speed(here) <= speed(there) {
+                continue;
+            }
+            let source = stock_material::source_setup(&d.w, Some(&s)).expect("a setup");
+            let block = setup::stock_entity(&d.w, Some(&source)).and_then(|e| stock_material::of_entity(&d.w, &e));
+            assert!(here.is_some() && (block == here || self.last.get(&s) == Some(&here)), "{s} on {source} runs {here:?}, the block {block:?}, `main` {there:?}, {}", tell());
+            *faster += 1;
+        }
+    }
+}
+
+/// The law, on random chains: a pick, and then one to six steps, with undo, redo, another pick, a
+/// save and open, and a setup with the name of a deleted one between them. Each setup that was on the piece at the last pick, and each copy of one, reads that
 /// pick while it stands on the piece. A block that is deleted is no piece any more.
 #[test]
 fn after_a_pick_no_step_brings_another_word() {
-    let (mut checked, mut gone) = (0, [0; 11]);
+    let (mut checked, mut faster, mut gone) = (0, 0, [0; 13]);
     for seed in 0..600 {
         let mut dice = Dice(4096 + seed);
         let mut d = tool();
         let words = [STEEL, BRASS, None, Some(WorkMaterial::Stainless304)];
+        let on = |d: &Doc, stock: &str| -> BTreeSet<String> { setup::names(&d.w).into_iter().filter(|s| stock_material::block_of(&d.w, Some(s)) == stock).collect() };
+        let mut picks = Picks::default();
         for i in 1..=4 {
-            d.setup((i > 1 && dice.roll(3) == 0).then(|| name(i - 1)).as_deref());
+            let from = (i > 1 && dice.roll(3) == 0).then(|| name(i - 1));
+            let word = from.as_ref().map(|from| stock_material::of_setup(&d.w, Some(from)));
+            d.setup(from.as_deref());
+            if let Some((from, word)) = from.zip(word) {
+                let plain = picks.plain.get(&from).copied().flatten();
+                picks.plain.insert(name(i), plain);
+                picks.last.insert(name(i), word);
+            }
             d.on(i);
             if setup::stock_entity(&d.w, Some(&name(i))).is_none() && dice.roll(8) > 0 {
                 d.stock();
             }
             let word = words[dice.roll(4)];
             if let Ok(pick) = SetStockMaterial::new(&d.w, word) {
+                let stock = pick.stock_name().to_owned();
                 d.h.execute(&d.w, pick);
+                picks.pick(&name(i), &on(&d, &stock), word);
             }
             if i > 1 && dice.roll(3) > 0 && let Ok(source) = SetSetupStockSource::new(&d.w, &name(i), StockSource::FromPrevious) {
                 d.h.execute(&d.w, source);
@@ -314,29 +448,40 @@ fn after_a_pick_no_step_brings_another_word() {
                 try_face(&mut d, i);
             }
         }
-        d.on(1 + dice.roll(4));
+        let first = 1 + dice.roll(4);
+        d.on(first);
         let mut next = words[dice.roll(2)];
         let Ok(pick) = SetStockMaterial::new(&d.w, next) else { continue };
         let stock = pick.stock_name().to_owned();
         d.h.execute(&d.w, pick);
         let of = |d: &Doc, s: &str| stock_material::source_setup(&d.w, Some(s)).expect("a setup");
-        let mut piece: BTreeSet<String> = setup::names(&d.w).into_iter().filter(|s| stock_material::block_of(&d.w, Some(s)) == stock).collect();
-        let (mut said, start, mut steps) = (vec![format!("{next:?} for {piece:?}")], text(&d), 0);
-        let mut snaps: Vec<(BTreeSet<String>, Option<WorkMaterial>, usize, String)> = Vec::new();
+        let mut piece = on(&d, &stock);
+        picks.pick(&name(first), &piece, next);
+        let (mut said, mut start, mut steps) = (vec![format!("{next:?} for {piece:?}")], text(&d), 0);
+        let mut snaps: Vec<((BTreeSet<String>, Option<WorkMaterial>, usize, String), Picks)> = Vec::new();
         for _ in 0..=dice.roll(6) {
             let all = setup::names(&d.w);
             let at = all[dice.roll(all.len())].clone();
             let number: usize = at[5..].parse().expect("a number");
-            let door = dice.roll(11);
-            let snap = (piece.clone(), next, steps, text(&d));
+            let door = dice.roll(13);
+            let snap = ((piece.clone(), next, steps, text(&d)), picks.clone());
             let deleted = of(&d, &at) == at && setup::stock_entity(&d.w, Some(&at)).is_some();
             let has = setup::stock_entity(&d.w, Some(&at)).is_some();
             match door {
-                0 if has => d.delete_stock(number),
+                0 if has => {
+                    d.delete_stock(number);
+                    picks.plain.insert(at.clone(), None);
+                    // Its own stock is gone, and the word with it.
+                    picks.last.remove(&at);
+                }
                 1 | 2 => {
                     d.on(number);
                     d.stock();
                     steps += 1;
+                    // A new own stock has the word of the block that is there.
+                    if !has {
+                        picks.last.insert(at.clone(), setup::stock_entity(&d.w, Some(&of(&d, &at))).and_then(|e| stock_material::of_entity(&d.w, &e)));
+                    }
                 }
                 3 => {
                     let to = [StockSource::Own, StockSource::FromPrevious][dice.roll(2)];
@@ -351,11 +496,17 @@ fn after_a_pick_no_step_brings_another_word() {
                     }
                     let Ok(delete) = DeleteSetup::new(&d.w, &at) else { continue };
                     d.h.execute(&d.w, delete);
+                    picks.plain.remove(&at);
+                    picks.last.remove(&at);
                 }
                 5 => {
                     let copy = has && piece.contains(&at);
+                    let word = stock_material::of_setup(&d.w, Some(&at));
                     d.setup(Some(&at));
                     let made = setup::active(&d.w).expect("the new setup");
+                    let plain = picks.plain.get(&at).copied().flatten();
+                    picks.plain.insert(made.clone(), plain);
+                    picks.last.insert(made.clone(), word);
                     if copy {
                         piece.insert(made);
                     }
@@ -386,7 +537,7 @@ fn after_a_pick_no_step_brings_another_word() {
                 }
                 // Undo the last step whole. One time in two redo gives it back.
                 9 => {
-                    let Some((was, word, count, saved)) = snaps.pop() else { continue };
+                    let Some(((was, word, count, saved), before)) = snaps.pop() else { continue };
                     let after = text(&d);
                     for _ in count..steps {
                         assert!(d.h.undo(&d.w));
@@ -398,9 +549,9 @@ fn after_a_pick_no_step_brings_another_word() {
                             assert!(d.h.redo(&d.w));
                         }
                         assert_eq!(text(&d), after, "seed {seed}: redo after {said:#?}");
-                        snaps.push((was, word, count, saved));
+                        snaps.push(((was, word, count, saved), before));
                     } else {
-                        (piece, next, steps) = (was, word, count);
+                        (piece, next, steps, picks) = (was, word, count, before);
                         said.push("undo".to_owned());
                     }
                     for s in &piece {
@@ -416,7 +567,26 @@ fn after_a_pick_no_step_brings_another_word() {
                     let stock = pick.stock_name().to_owned();
                     d.h.execute(&d.w, pick);
                     next = word;
-                    piece = setup::names(&d.w).into_iter().filter(|s| stock_material::block_of(&d.w, Some(s)) == stock).collect();
+                    piece = on(&d, &stock);
+                    picks.pick(&at, &piece, word);
+                }
+                // Save and open: the history starts again.
+                11 => {
+                    d = Doc::open(&project::save_text(&d.w).expect("save"));
+                    (start, steps) = (text(&d), 0);
+                    snaps.clear();
+                    gone[11] += 1;
+                    said.push("save and open".to_owned());
+                    for s in &piece {
+                        assert_eq!(stock_material::in_force(&d.w, Some(s)), next, "seed {seed}, {s} after {said:#?}");
+                    }
+                    picks.judge(&d, &mut faster, &|| format!("seed {seed} after {said:#?}"));
+                    continue;
+                }
+                // A new setup, with the name of a deleted one where there is one.
+                12 => {
+                    let free = (1..).map(name).find(|n| !all.contains(n)).expect("a name");
+                    d.h.execute(&d.w, CreateSetup::new(&d.w, Some(&free), None).expect("setup"));
                 }
                 _ => continue,
             }
@@ -435,6 +605,7 @@ fn after_a_pick_no_step_brings_another_word() {
                 assert_eq!(stock_material::in_force(&d.w, Some(s)), next, "seed {seed}, {s} on the stock of {} after {said:#?}", of(&d, s));
                 checked += 1;
             }
+            picks.judge(&d, &mut faster, &|| format!("seed {seed} after {said:#?}"));
         }
         for _ in 0..steps {
             assert!(d.h.undo(&d.w));
@@ -443,6 +614,6 @@ fn after_a_pick_no_step_brings_another_word() {
         let other: Vec<_> = back.lines().zip(start.lines()).filter(|(a, b)| a != b).take(6).collect();
         assert!(back == start, "seed {seed}: undo of {steps} steps after {said:#?}: {other:#?}");
     }
-    println!("{checked} words, doors {gone:?}");
+    println!("{checked} words, {faster} faster than `main` by the last pick, doors {gone:?}");
     assert!(checked > 1500 && gone.iter().all(|n| *n > 20), "{checked} {gone:?}");
 }

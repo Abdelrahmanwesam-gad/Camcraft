@@ -2,14 +2,14 @@
 //!
 //! The oracle, after each command, for the feed and the plunge feed of each operation:
 //! - no number is above the one that was typed, or above the one of `main`;
-//! - a command that types nothing makes no number and no feed per tooth greater; a pick of the
-//!   material for the operation's own stock or document does as on `main`;
+//! - a command that types nothing makes no number greater, and a feed per tooth only where the feed
+//!   is the one of `main` or lower; a pick of the material for the operation's own stock or document
+//!   does as on `main`;
 //! - the feed per tooth is at most the one of `main` for the same commands, the one that the tool
 //!   states for the material of the block, or the one that the user typed. `main` reads the word
 //!   of the setup's own stock, else the document's, and moves a feed at a pick only.
 //!
-//! - no speed is above the one of `main`, but where the block that the setup takes over is there and
-//!   its last pick says so, or where that block states no material and the document does.
+//! - no speed is above the one of `main`, but where the last pick for the piece says so.
 //!
 //! Undo and redo come between the commands. At the end undo gives the first document back and redo the last one.
 //! Provenance: our own tests.
@@ -110,10 +110,7 @@ struct Seen {
     lowered: usize,
     /// A speed above the one of `main`, by the word that says so.
     picked: usize,
-    document: usize,
     undone: usize,
-    /// A lowered start value that a pick for a slower material kept, above the feed of `main`.
-    kept: usize,
 }
 
 #[test]
@@ -302,10 +299,10 @@ fn sequence(seed: u64, seen: &mut Seen) {
             let source = stock_material::source_setup(&d.w, Some(&setup)).expect("a setup");
             let block = setup::stock_entity(&d.w, Some(&source));
             let word = block.as_ref().and_then(|e| stock_material::of_entity(&d.w, e));
-            // Its own stock speaks, on its own or where the block is deleted (no path is made there).
-            let own = (source == setup || block.is_none()) && main.own[&setup] == d.reads(i);
-            assert!(own || block.is_some() && word.or(main.document) == d.reads(i), "seed {seed}, {setup} on {source} (there: {}) reads {:?}, the word {word:?}, the model {:?}, `main` {:?}, document {:?}: faster after {said:#?}", block.is_some(), d.reads(i), main.own, main.plain, main.document);
-            *(if own || word.is_some() { &mut seen.picked } else { &mut seen.document }) += 1;
+            // The word of the block, or that of the own stock: the pick that reached it last.
+            let own = main.own[&setup] == d.reads(i);
+            assert!(d.reads(i).is_some() && (word == d.reads(i) || own), "seed {seed}, {setup} on {source} (there: {}) reads {:?}, the word {word:?}, the model {:?}, `main` {:?}, document {:?}: faster after {said:#?}", block.is_some(), d.reads(i), main.own, main.plain, main.document);
+            seen.picked += 1;
         }
         for (key, op) in ops(&d) {
             let t = tool(&d, &op.tool);
@@ -318,24 +315,17 @@ fn sequence(seed: u64, seen: &mut Seen) {
             if named.contains(&key) && op.setup == before.get(&key).and_then(|op| op.setup.clone()) {
                 let turn = &mut typed.get_mut(&key).expect("an operation").turn;
                 *turn = [0, 1].map(|at| turn[at].max(pair(m)[at] / on_main));
-                // A number that another command lowered before is no start value any more, so a pick
-                // keeps it like a typed one. `main` has the start value there, and the row.
-                let was = pair(&before[&key].params);
-                for at in 0..2 {
-                    if now[at] == was[at] && now[at] / rpm > turn[at] + TINY {
-                        turn[at] = now[at] / rpm;
-                        seen.kept += usize::from(now[at] > pair(m)[at]);
-                    }
-                }
             }
             for (at, now) in now.into_iter().enumerate() {
                 let tell = || format!("seed {seed}, {key} {}: F{now} at {rpm} edges a minute after {said:#?}", ["feed", "plunge"][at]);
                 assert!(typed[&key].number[at].is_none_or(|top| now <= top.max(pair(m)[at]) + TINY), "over the typed one: {}", tell());
                 let bound = (pair(m)[at] / on_main).max(typed[&key].turn[at]).max(if at == 0 { row.feed / (row.rpm * edges(&t)) } else { 0.0 });
-                assert!(now / rpm <= bound + TINY, "over {bound}: {}", tell());
+                let theirs = pair(m)[at];
+                assert!(now <= theirs + TINY, "above the F{theirs} of `main`: {}", tell());
+                assert!(now / rpm <= bound + TINY || now <= theirs + TINY && rpm <= on_main + TINY, "over {bound}: {}", tell());
                 if let Some(was) = before.get(&key).filter(|_| states.as_ref() != Some(&key) && !named.contains(&key)) {
                     let was = pair(&was.params)[at];
-                    assert!(now <= was + TINY && (edited || now / rpm <= was / ran[&key] + TINY), "from F{was} at {} edges a minute: {}", ran[&key], tell());
+                    assert!(now <= was + TINY && (edited || now / rpm <= was / ran[&key] + TINY || now <= theirs + TINY), "from F{was} at {} edges a minute: {}", ran[&key], tell());
                     seen.lowered += usize::from(now < was);
                 }
             }
