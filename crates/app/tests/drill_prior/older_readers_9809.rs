@@ -319,3 +319,60 @@ fn holes_before_a_narrower_own_stock_free_no_place() {
         }
     }
 }
+
+/// The two cuts of Setup1 leave 0.2 mm of the whole bottom. Setup3 stands on its end, and copy 2 of its slot is 35 beside the first place and
+/// 15 over it or under it, as Setup2 sees it. The bottoms are not on one level, so a second part can stand there, and the hop goes through it.
+#[test]
+fn a_whole_bottom_is_no_proof_for_a_part_on_another_level() {
+    for (narrow, x) in [(true, 15.0), (true, -15.0), (false, 15.0), (false, -15.0)] {
+        let mut d = block(narrow, StockSource::Own);
+        for name in trimmed_by(narrow) {
+            let w = &d.world;
+            let mut params = model::operation_of(w, &model::find_by_name(w, name).expect("op")).expect("op").params;
+            if let OpParams::Slot { bottom_z, .. } = &mut params {
+                *bottom_z = Height::fixed(0.2);
+            }
+            d.history.execute(w, EditOperationParams::new(w, name, params).expect("params"));
+            d.generate(name);
+        }
+        let _ = hop(&mut d, [(-61.0, -35.0), (61.0, -35.0)]);
+        let w = &d.world;
+        d.history.execute(w, CreateSetup::new(w, Some("Setup3"), Some("Setup2")).expect("Setup3"));
+        d.history.execute(w, camcraft_app::commands::AlignPartToSetup::angles(w, "Setup3", [0.0, 90.0, 0.0]).expect("turn"));
+        stock_from(&mut d, "Setup3", StockSource::FromPrevious);
+        d.activate("Setup3");
+        let b = camcraft_app::setup_stock::effective_stock_aabb(&d.world, Some("Setup3")).expect("the block");
+        let (at, top) = (0.5 * (b.min.x + b.max.x), b.max.z);
+        let mut slot = slot_across(0.0, 45.0);
+        if let OpParams::Slot { a, b, width, clearance_z, top_z, bottom_z, .. } = &mut slot {
+            (*a, *b, *width) = (Point2::new(at, -30.0), Point2::new(at, 30.0), 10.0);
+            (*clearance_z, *top_z, *bottom_z) = (Height::fixed(top + 25.0), Height::fixed(top), Height::fixed(top - 4.0));
+        }
+        d.add("Slot3", "Mill", SrcRef::Stock, slot);
+        let w = &d.world;
+        let kind = PatternKind::Linear { dir: [x, -35.0, 0.0], count: 2, spacing: 35.0_f64.hypot(15.0) };
+        d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Slot3".to_owned()]).expect("folder"));
+        ["Slot3", "Drill1"].into_iter().for_each(|op| d.generate(op));
+        let (warnings, posted) = answer(&d, "Drill1", &format!("level-{narrow}-{x}"));
+        assert_eq!((!warnings.is_empty(), posted.is_err()), (narrow, narrow), "narrow {narrow}, {x}: {warnings:?}, {posted:?}");
+    }
+}
+
+/// One reamed hole takes a little of the block that is 40 wide, so it stays one block 30 beside, carried or not.
+#[test]
+fn a_reamed_hole_leaves_one_block() {
+    for from in [StockSource::FromPrevious, StockSource::Own] {
+        let mut d = block(false, from);
+        d.activate("Setup1");
+        let w = &d.world;
+        d.history.execute(w, AddTool::new(w, "Ream", Tool { kind: ToolKind::Reamer, diameter: 6.0, flute_len: 60.0, ..catalog_tool("DR-0600") }).expect("tool"));
+        d.add("Hole", "Ream", SrcRef::Entity("part".into()), drill(14.0, 35.0, 3.0));
+        d.activate("Setup2");
+        d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
+        let _ = hop(&mut d, [(-61.0, -35.0), (61.0, -35.0)]);
+        folder_of(&mut d, "Slot", 2, 30.0);
+        ["Slot", "Drill1"].into_iter().for_each(|op| d.generate(op));
+        let (warnings, posted) = answer(&d, "Drill1", &format!("reamed-{from:?}"));
+        assert!(warnings.is_empty() && posted.is_ok(), "{from:?}: {warnings:?}, {posted:?}");
+    }
+}

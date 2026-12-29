@@ -10,7 +10,7 @@
 //! - Only a cut on the list of `rest::cut_reading` is followed. One of a tilted tool or of a T-slot cutter takes all off the part that it
 //!   can reach, so it takes no proof away from a place that it is not between. After one that is not on the list there is no proof.
 //! - Where each of those cuts stays over the bottom of an upright box, the bottom still has the whole size of the box. Two of them cannot
-//!   stand in each other, so there the uncut shape is the proof as before (#9809).
+//!   stand in each other on one level, so there the uncut shape is the proof as before (#9809).
 //! - No cut is left out. If the chain does not get back to each setup that cut the part, there is no proof.
 //!
 //! Provenance: our own document model of the pattern folders (#3012) and of the setups (#320).
@@ -23,9 +23,9 @@ use flecs_ecs::prelude::{EntityViewGet, World};
 use super::across::{Chain, Segment, chain_of};
 use super::ahead::{Ahead, all_ahead};
 use super::copies::{V, all_places, back, turns_after};
-use super::cut_reading::{Reading, by_columns, reading, taken};
+use super::cut_reading::{Reading, by_columns, reading, taken, taken_in_chain};
 use super::one_part::OnePart;
-use super::others::{Proof, level, stays_on};
+use super::others::{Proof, all_level, level, stays_on};
 use crate::geometry::Point3;
 use crate::stock_sim::{CarryTurn, Cut, cut_of};
 use crate::stock_sim::carry::{Entry, entry, one_machine};
@@ -91,17 +91,17 @@ impl<'a> OnTheTable<'a> {
 }
 
 /// The part that stands where `name` starts: for each reader that asks if a copy is on the first one (#9809). In a setup that the chain of
-/// `name` has, only a cut that the columns follow leaves a proof, as before. In one behind it, where no cut was read, all of the list does.
+/// `name` has, only a cut that left a proof before does so ([`taken_in_chain`]). In one behind it, where no cut was read, all of the list does.
 /// The way back is one more proof, and takes the place of none: the own stock of the chain can be smaller than the block behind it.
 pub(super) fn part(world: &World, name: &str, setup: Option<&str>) -> OnePart {
     let Ok(own) = chain_of(world, name, setup, true) else { return OnePart::Cut(None) };
-    let part = OnePart::laid(world, &own, |a, work| by_columns(world, a, work));
+    let part = OnePart::laid(world, &own, |a, work| taken_in_chain(world, a, work));
     if !narrowed(world, name, &own) {
         return part;
     }
     let Some((chain, _)) = chain_into(world, name, setup, (false, true)) else { return OnePart::Cut(None) };
     let in_the_chain = |a: &Ahead| own.segments.iter().any(|s| s.setup == a.setup);
-    part.and(OnePart::laid(world, &chain, |a, work| if in_the_chain(a) { by_columns(world, a, work) } else { taken(world, a, work) }))
+    part.and(OnePart::laid(world, &chain, |a, work| if in_the_chain(a) { taken_in_chain(world, a, work) } else { taken(world, a, work) }))
 }
 
 /// [`narrowed`] for the chain of `name`.
@@ -112,7 +112,11 @@ pub(crate) fn cuts_behind(world: &World, name: &str, setup: Option<&str>) -> boo
 /// A setup before `chain` cut the part that stays on the table, and it can be narrower than the uncut box: so that box proves nothing.
 pub(super) fn narrowed(world: &World, name: &str, chain: &Chain) -> bool {
     let cut = cut_behind(world, chain);
-    !cut.is_empty() && !floor_stands(world, name, chain, &cut)
+    // A probe cuts nothing.
+    let cuts = |op: crate::schema::Operation| !op.suppressed && cut_of(world, &op) != Cut::Nothing && crate::setup::effective(world, op.setup.as_deref()).is_some_and(|s| cut.contains(&s));
+    let any = !cut.is_empty() && crate::setup::operation_order(world).iter().filter_map(|(_, e)| crate::model::operation_of(world, e)).any(cuts);
+    // Two bottoms on one level cannot stand in each other. One over the other can, where a turned setup has its copies along Z.
+    any && !(floor_stands(world, name, chain, &cut) && all_level(world, name, chain))
 }
 
 /// Each cut of the setups before `chain` stays over the bottom of the block that was put on the table. That is only read for an upright box

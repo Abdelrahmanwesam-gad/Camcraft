@@ -139,6 +139,14 @@ pub(super) fn shown_outside(world: &World, p: &Placing, name: &str, chain: &Chai
     elsewhere(p, places.into_iter().map(|v| (v, Proof::Part)).collect(), false).into_iter().map(|(v, _)| v).collect()
 }
 
+/// No place that the readings of `name` take is higher or lower than the first one, on the box of the setup or not. For a `chain` of one setup.
+pub(super) fn all_level(world: &World, name: &str, chain: &Chain) -> bool {
+    let p = Placing::of_each(world, name);
+    let (places, on_own_box) = outside(world, &p, name, chain, true);
+    let ahead = cut_ahead(&p, chain, &turns_after(chain), |_| true).into_iter().map(|(v, _)| v);
+    places.into_iter().chain(on_own_box).chain(ahead).all(|v| level(v[2]) == 0.0)
+}
+
 /// The places of [`shown_outside`], and the ones that it leaves out because they are on the box of the setup's own. Each one as it is
 /// shown, also twice and also where `name` is cut itself. `with_own`: with the copies of `name`, which need the same proof.
 fn outside(world: &World, p: &Placing, name: &str, chain: &Chain, with_own: bool) -> (Vec<V>, Vec<V>) {
