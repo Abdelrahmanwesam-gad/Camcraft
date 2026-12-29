@@ -1,5 +1,6 @@
 //! The reading of law (d7) ([`super`], #9056, #9395) at the points of its lattice: whether the bands of a leaning rapid meet the stock that stands before it. Our own reading of a height field (textbook rasterization); no vendor material consulted.
 
+use super::super::dive_proof::CutAhead;
 use super::super::rapid_stack::StandingStock;
 use super::super::rapid_stack_lean_cuts::LeaningCuts;
 use super::super::rest::Rest;
@@ -21,11 +22,42 @@ pub(super) struct Rapid<'a> {
     pub(super) at: usize,
 }
 
+/// The half side of the smallest square of [`cut_away`] (mm): the gouge tolerance.
+const SMALLEST: f64 = 0.01;
+/// The disc that stands for one point (mm).
+const POINT: f64 = 5e-4;
+
+/// Whether the program ahead is proved to have taken the metal over `foot`, the
+/// low side of the tool, in the square of half side `half` about `c`. The tool is
+/// not at one height over a wall that a cut left, so a square with no proof is
+/// divided into four. The smallest one is asked at its centre.
+fn cut_away(cut: &CutAhead<'_>, foot: &dyn Fn(Point2) -> f64, c: Point2, half: f64) -> bool {
+    let at = |x: f64, y: f64| Point2::new(c.x + x * half, c.y + y * half);
+    let mut low = f64::INFINITY;
+    for (x, y) in [-1.0, 0.0, 1.0].into_iter().flat_map(|x| [-1.0, 0.0, 1.0].map(|y| (x, y))) {
+        let z = foot(at(x, y));
+        if z.is_nan() {
+            return false;
+        }
+        low = low.min(z);
+    }
+    // No tool over it, or no metal over the lowest side of the tool there.
+    if low == f64::INFINITY || cut(c, half * std::f64::consts::SQRT_2, low) {
+        return true;
+    }
+    if half <= SMALLEST {
+        let z = foot(c);
+        return z == f64::INFINITY || cut(c, POINT, z);
+    }
+    [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)].into_iter().all(|(x, y)| cut_away(cut, foot, at(x, y), 0.5 * half))
+}
+
 /// Whether one of the `placed` bands meets stock that stands before `rapid`:
 /// `rest` has the upright cuts of the path and `lean_cuts` the leaning ones. With
 /// `scrape`, stock at a point that the cut just before the rapid came within
-/// [`super::SCRAPE`] of is the wall of that cut, and is not read.
-pub(super) fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<'_>, rapid: &Rapid<'_>, placed: &[Placed], scrape: bool) -> bool {
+/// [`super::SCRAPE`] of is the wall of that cut, and is not read. `ahead` proves
+/// what the program ahead took from a cell that its grid still has.
+pub(super) fn meets(rest: &Rest, lean_cuts: &LeaningCuts, (stock, ahead): (&StandingStock<'_>, Option<&CutAhead<'_>>), rapid: &Rapid<'_>, placed: &[Placed], scrape: bool) -> bool {
     let cx = rest.cx();
     let l = match Lattice::under(placed, stock) {
         Err(()) => return true,
@@ -80,6 +112,12 @@ pub(super) fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<
                 return false;
             }
         }
+        // A cell that two cuts ahead share is whole on their grid. The squares of
+        // one cell about the points of the lattice cover it.
+        let foot = |q: Point2| placed.iter().filter_map(|p| p.span(q)).map(|(z, _)| z - excess + cx.z_tol).fold(f64::INFINITY, |a, z| if z.is_nan() { z } else { a.min(z) });
+        if stock.prior.is_some() && ahead.is_some_and(|cut| cut(q, POINT, low) && cut_away(cut, &foot, q, 0.5 * l.cell)) {
+            return false;
+        }
         // Metal that only the excess reaches is asked at the foot of the band.
         let metal = (stands, high.min(left).max(stands));
         !(scrape && wall.get_or_init(|| Wall::before(rapid, cx, l.plan())).as_ref().is_some_and(|w| w.scrapes(q, metal)))
@@ -117,3 +155,7 @@ pub(super) fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<
     rim || (0..l.ny).any(|iy| (0..l.nx).any(|ix| of(&centres, ix, iy, top_of(ix, iy))))
         || (0..=l.ny).any(|iy| (0..=l.nx).any(|ix| of(&corners, ix, iy, about(ix, iy))))
 }
+
+#[cfg(test)]
+#[path = "rapid_stack_ahead_tests.rs"]
+mod tests;

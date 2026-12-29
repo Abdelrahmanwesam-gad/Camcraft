@@ -207,15 +207,15 @@ fn a_turn_round_a_corner_over_air_posts() {
 /// turn from edge to edge on the second plunge, whatever the link does, and
 /// refuses it. So the link was held by a finding on a different move.
 ///
-/// #9395 names two more rapids: the lift up Z out of each edge. The ball lies
-/// 60 degrees over, cut the block up to Z 23.2 beside its wall, and lifts
-/// through the 0.4 mm of raw block that stands over it to Z 30.
+/// #9395 reads the lift up Z out of each edge too. The ball lies 60 degrees over
+/// and cut the block up to Z 23.2 beside its wall, and 0.4 mm of raw block stands
+/// over it to Z 30. Since #9418 the ball first goes back along its axis at feed, so
+/// each lift starts beside the block and is clear.
 #[test]
 fn the_turn_to_the_second_edge_holds_this_job_with_a_clear_link_too() {
     let done = run(12.0, 45.0, false);
     let plunge = done.link + 2;
-    let lift = |at| Warning::RapidInStock { at };
-    assert_eq!((done.rapids, done.cuts), (vec![], vec![Warning::SweepHit { at: plunge, part: true }, lift(done.link - 1), lift(plunge + 2)]));
+    assert_eq!((done.rapids, done.cuts), (vec![], vec![Warning::SweepHit { at: plunge, part: true }]));
     assert!(done.posted.is_err());
 }
 

@@ -39,6 +39,8 @@ fn go(kind: MoveKind, from: (f64, f64, f64), to: (f64, f64, f64), axis: [f64; 3]
     Move { rotary: None, kind, from: p(from), to: p(to), feed: None, arc: None, axis: Some(axis) }
 }
 
+/// What the law says of the holder. The flutes of the rapids here stand in raw metal
+/// under the swath, and #9395 names that with a word of its own: `RapidInStock`.
 fn verify_one(moves: Vec<Move>, tool: &ToolGeom, ball: bool) -> Vec<Warning> {
     let path = Toolpath::new(moves);
     let (solid, outline) = block_30();
@@ -57,6 +59,7 @@ fn verify_one(moves: Vec<Move>, tool: &ToolGeom, ball: bool) -> Vec<Warning> {
     let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
     let mut w = Vec::new();
     leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
+    w.retain(|w| !matches!(w, Warning::RapidInStock { .. }));
     w
 }
 

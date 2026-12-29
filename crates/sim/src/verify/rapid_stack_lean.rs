@@ -51,6 +51,7 @@ use super::midpose::{self, Pose};
 use super::probe::Cutter;
 use super::rapid_stack_lean_cuts::{upright_only_path, LeaningCuts};
 use super::rapid_stack_lean_turn::{half_turn_about_x, half_turn_in_b, unit};
+use super::dive_proof::CutAhead;
 use super::rapid_stack::StandingStock;
 use super::rest::Rest;
 use super::stock_top_shell::closed_shell;
@@ -314,6 +315,19 @@ pub fn leaning_stack_hits(
     stock: &StandingStock<'_>,
     warns: &mut Vec<Warning>,
 ) {
+    leaning_stack_hits_under(path, cx, bodies, suspects, (stock, None), warns);
+}
+
+/// [`leaning_stack_hits`] with a proof of what the program ahead cut
+/// ([`super::DiveProof::cut_ahead`]), read beside the grid of `stock`.
+pub fn leaning_stack_hits_under(
+    path: &Toolpath,
+    cx: &VerifyContext,
+    bodies: &[std::ops::Range<usize>],
+    suspects: &[usize],
+    (stock, ahead): (&StandingStock<'_>, Option<&CutAhead<'_>>),
+    warns: &mut Vec<Warning>,
+) {
     let named: std::collections::HashSet<usize> = warns
         .iter()
         .filter_map(|w| match *w {
@@ -339,7 +353,7 @@ pub fn leaning_stack_hits(
         let hit = |part: Part, scrape: bool| match read(m, pose, &tool, part, cx) {
             Reading::Clear => false,
             Reading::Unread => true,
-            Reading::Low(placed) => meets(&rest, &lean_cuts, stock, &rapid, &placed, scrape),
+            Reading::Low(placed) => meets(&rest, &lean_cuts, (stock, ahead), &rapid, &placed, scrape),
         };
         let out = leaves_cut(path, i, pose);
         if hit(Part::Stack, false) {
