@@ -4,7 +4,8 @@
 //!
 //! Gate map (#9377): covers app::rest (cut_reading, on_the_table, one_part, reach_box), app::operation (blocks_beside, blocks_unread).
 
-use camcraft_app::schema::{ToolDef, Toolpath};
+use camcraft_app::commands::SetSetupPost;
+use camcraft_app::schema::{PostRef, ToolDef, Toolpath};
 use camcraft_app::tools::ToolKind;
 
 use super::*;
@@ -47,6 +48,7 @@ fn bar(cut: Bar, apart: f64, clearance: f64) -> Doc {
                 plunge_feed: 80.0,
                 picks: Default::default(),
             };
+            d.history.execute(w, SetSetupPost::new(w, "Setup1", Some(PostRef::Named("Fanuc Lathe".into()))).expect("post"));
             d.add("Turn", "Insert", SrcRef::Entity("thin".into()), rough);
         }
         Bar::Milled => {
@@ -111,6 +113,8 @@ fn a_cut_that_no_column_follows_counts_at_each_copy() {
         let w = &d.world;
         let machine = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/machines/tilthead.mch");
         d.history.execute(w, LoadMachine::from_file(w, std::path::Path::new(machine)).expect("machine"));
+        // Nothing is cut out of a model here, so no copy asks for one.
+        d.history.execute(w, DeleteEntity::new(w, "part").expect("the model"));
         d.activate("Setup1");
         undercut(&mut d, 19.0, (15.0, 0.0), 18.0, 14.0);
         if both {
