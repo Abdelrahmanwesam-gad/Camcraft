@@ -213,7 +213,7 @@ fn lower_there(world: &World, real: &str, user: &str, touch: Point3) -> Option<S
 /// The work-offset probe of `user` and the point where its path expects the
 /// stock. `None` for a suppressed probe, and without a path: such a program
 /// does not post, the freshness law holds it.
-fn touch_of(world: &World, user: &str) -> Option<(String, Point3)> {
+pub(crate) fn touch_of(world: &World, user: &str) -> Option<(String, Point3)> {
     let probe = find_setup_probe(world, user)?;
     let e = model::find_by_name(world, &probe)?;
     if model::operation_of(world, &e)?.suppressed {
