@@ -80,14 +80,17 @@ pub(super) fn taken(world: &World, a: &Ahead, work: &mut usize) -> Option<Vec<Ah
     by_columns(world, a, work).or_else(|| at_all_copies(world, &reach_box::bound(world, a)?))
 }
 
-/// For a stamp: how `a` is read, and the tool that its reach comes from.
+/// For a stamp: how `a` is read, and the outline of the tool with its holder, that the reach box has. A cut on the list of the columns can be
+/// read by its reach too: a tilted one, and one with too many moves.
 pub(super) fn write(world: &World, a: &Ahead, h: &mut std::hash::DefaultHasher) {
     let reading = reading(world, a);
     h.write_u8(reading as u8);
-    if reading == Reading::Reach
-        && let Some(outline) = crate::sim_tool_body::for_operation(world, &a.name).ok().flatten()
-    {
-        [outline.max_radius(), outline.top()].iter().for_each(|v| h.write_u64(v.to_bits()));
+    if reading == Reading::None {
+        return;
+    }
+    match crate::sim_tool_body::for_operation(world, &a.name) {
+        Ok(Some(outline)) => [outline.max_radius(), outline.top()].iter().for_each(|v| h.write_u64(v.to_bits())),
+        _ => h.write_u8(0xfe),
     }
 }
 

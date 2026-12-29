@@ -255,3 +255,23 @@ fn a_cut_of_the_setup_before_is_in_the_stamp_of_the_hop() {
     wider(&mut d, "Flat2");
     assert!(!d.fresh("Drill1"), "the bar is wider now");
 }
+
+/// A tilted cut of Setup1 counts with the reach of its holder. The same path with a wider holder can take more of the part.
+#[test]
+fn the_holder_of_a_tilted_cut_of_the_setup_before_is_in_the_stamp_of_the_hop() {
+    let mut d = block(true, StockSource::Own);
+    d.activate("Setup1");
+    tilted_disc(&mut d, 30.0);
+    d.activate("Setup2");
+    d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
+    let _ = hop(&mut d, [(-61.0, -35.0), (61.0, -35.0)]);
+    folder_of(&mut d, "Slot", 2, 30.0);
+    ["Trim", "Trim2", "Disc", "Slot", "Drill1"].into_iter().for_each(|op| d.generate(op));
+    assert!(d.fresh("Drill1"));
+    let path = |d: &Doc| model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Disc").expect("op")).expect("path").path_sig();
+    let before = path(&d);
+    model::find_by_name(&d.world, "Short").expect("tool").entity_view(&d.world).get::<&mut ToolDef>(|t| t.tool.holder_d += 12.0);
+    d.generate("Disc");
+    assert_eq!(path(&d), before, "the same moves");
+    assert!(!d.fresh("Drill1"), "a wider holder");
+}

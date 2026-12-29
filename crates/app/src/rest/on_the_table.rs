@@ -26,7 +26,6 @@ use super::copies::{V, all_places, back, turns_after};
 use super::cut_reading::{Reading, by_columns, reading, taken};
 use super::one_part::OnePart;
 use super::others::{Proof, level, stays_on};
-use crate::cl::Move;
 use crate::geometry::Point3;
 use crate::stock_sim::{CarryTurn, Cut, cut_of};
 use crate::stock_sim::carry::{Entry, entry, one_machine};
@@ -132,7 +131,7 @@ fn moves_nothing(turn: &CarryTurn) -> bool {
     })
 }
 
-/// `a` cuts nothing under `floor`: a cutter takes nothing under its tip. One with no path cuts nothing yet, and no program is posted with it. Its
+/// `a` cuts nothing under `floor`: a cutter takes nothing under its tip. A status asks this on each frame, so it reads the stored height only. One with no path cuts nothing yet, and no program is posted with it. Its
 /// path moves the stamp if it goes lower.
 fn stays_over(world: &World, a: &Ahead, floor: f64) -> bool {
     let op = crate::model::find_by_name(world, &a.name);
@@ -140,9 +139,8 @@ fn stays_over(world: &World, a: &Ahead, floor: f64) -> bool {
         return true;
     }
     let deepest = all_places(world, &a.name).iter().map(|v| v[2]).fold(0.0, f64::min);
-    let upright = |m: &Move| m.axis.is_none() && m.rotary.is_none() && m.arc.is_none_or(|arc| arc.plane.is_xy());
-    let over = |m: &Move| upright(m) && m.from.z.min(m.to.z) + deepest >= floor;
-    reading(world, a) != Reading::None && op.is_some_and(|e| e.entity_view(world).try_get::<&crate::schema::Toolpath>(|t| t.path.moves.iter().all(over)).unwrap_or(true))
+    let lowest = op.and_then(|e| e.entity_view(world).try_get::<&crate::schema::Toolpath>(crate::schema::Toolpath::lowest_upright));
+    reading(world, a) != Reading::None && lowest.is_none_or(|z| z + deepest >= floor)
 }
 
 /// For the stamp of a path that the readings at its copies judged: what [`part`] reads and the program ahead does not have. Nothing where
