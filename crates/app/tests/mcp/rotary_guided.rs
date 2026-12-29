@@ -21,6 +21,9 @@ mod fixture_fixed;
 // The same on a tilting head: a saved job whose machine does not state what a rotary turns.
 #[path = "fixture_fixed_saved.rs"]
 mod fixture_fixed_saved;
+// #9847: the way up of Z while the head still has the angle of the operation.
+#[path = "tilted_way_out.rs"]
+mod tilted_way_out;
 
 /// The twisted bar (laid on X) as ASCII STL.
 fn write_bar_stl(path: &std::path::Path) {

@@ -131,3 +131,26 @@ fn a_table_line_that_cannot_be_read_is_refused_by_name() {
         assert!(why.starts_with("a fixture that stands still is not judged") && why.contains(want), "{want}: {why}");
     }
 }
+
+/// #9847: up on the machine, as a direction on the part. Where the table does the whole
+/// tilt it is the tool itself, and past that the tool leans by the angle of the head alone.
+#[test]
+fn up_goes_round_with_the_table_and_not_with_the_head() {
+    let dot = |m: &Machine, pose: [f64; 2]| {
+        let path = at_x10(&[pose]);
+        let axis = path.moves[0].axis.expect("a pose");
+        up_at_end(m, &path).expect("read").iter().zip(axis).map(|(u, a)| u * a).sum::<f64>()
+    };
+    let b_table = endless_b_table();
+    let mut a_table = b_table.clone();
+    for a in &mut a_table.axes {
+        a.turns_part = a.turns_part.map(|t| !t);
+    }
+    assert!((dot(&b_table, [0.0, 120.0]) - 1.0).abs() < 1e-6, "the B table turns the part under the tool");
+    assert!((dot(&a_table, [50.0, 0.0]) - 1.0).abs() < 1e-6, "so does the A table");
+    assert!((dot(&a_table, [40.0, 110.0]) - 110f64.to_radians().cos()).abs() < 1e-6, "the B head leans 110 degrees");
+    assert!((dot(&b_table, [110.0, 0.0]) - 110f64.to_radians().cos()).abs() < 1e-6, "and the A head too");
+    let mut half = b_table.clone();
+    half.axes.iter_mut().filter(|a| a.name == "A").for_each(|a| a.turns_part = None);
+    assert!(up_at_end(&half, &at_x10(&[[0.0, 120.0]])).is_err(), "a pair that is half stated is not read");
+}

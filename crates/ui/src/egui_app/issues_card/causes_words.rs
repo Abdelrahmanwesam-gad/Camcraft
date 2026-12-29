@@ -8,7 +8,7 @@ use std::borrow::Cow;
 
 use camcraft_app::model;
 use camcraft_app::units::{self, Unit};
-use camcraft_app::verify::{self, EnvelopeOver, FallbackCause, FixturePart, Warning};
+use camcraft_app::verify::{self, EnvelopeOver, FallbackCause, FixturePart, InTheWay, Warning};
 use camcraft_app::world::{Entity, World};
 
 use super::{CLEARANCE_FIELD, STEPDOWN_FIELD, TOOL_FIELD};
@@ -277,6 +277,15 @@ pub(super) fn said(w: &Warning, tool: &Named, depth: Option<f64>, u: Unit, more:
             format!("lower the clearance plane to {} or under", at_most(*limit_mm, u)),
             CLEARANCE,
         ),
+        Warning::TiltedRetract { what, tilt_deg, .. } => {
+            let (key, meets) = match what {
+                InTheWay::Part => ("way up part", "goes through the part"),
+                InTheWay::Stock => ("way up stock", "goes through the stock"),
+                InTheWay::Fixture => ("way up fixture", "strikes a fixture"),
+                InTheWay::NotJudged => ("way up unjudged", "was not checked"),
+            };
+            say(key, format!("the tool goes straight up at the end with the head at {tilt_deg:.0} degrees, and that way {meets}"), "raise the clearance height", CLEARANCE)
+        }
         Warning::FixtureHit { fixture_part, .. } => say(
             match fixture_part {
                 FixturePart::Shank => "fixture shank",

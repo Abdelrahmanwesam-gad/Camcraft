@@ -2,7 +2,7 @@
 
 use super::first_traverse::{STEP_OVER_TOP, is_on_top};
 use super::types::{FallbackCause, FixturePart};
-use super::warning::{EnvelopeOver, EnvelopeUnjudgedWhy, Warning};
+use super::warning::{EnvelopeOver, EnvelopeUnjudgedWhy, InTheWay, Warning};
 
 impl core::fmt::Display for Warning {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -297,6 +297,20 @@ impl core::fmt::Display for Warning {
                 "the V-Carve goes round a shape that is lower than the picked face, from move {at}: it cuts the face and not \
                  the shape - to carve the shape, pick its edges and not the face (the post is not held)"
             ),
+            Warning::TiltedRetract { at, what, tilt_deg } => {
+                let met = match what {
+                    InTheWay::Part => "goes through the part",
+                    InTheWay::Stock => "goes through the stock that stands",
+                    InTheWay::Fixture => "strikes a fixture",
+                    InTheWay::NotJudged => "cannot be judged",
+                };
+                let below = if *tilt_deg > 90.0 { ", past upright, so the tool comes from below" } else { "" };
+                write!(
+                    f,
+                    "the Z retract after move {at} goes straight up with the head still at {tilt_deg:.1} degrees{below}, and it {met}: \
+                     raise the clearance height, so that the tool goes further out along its axis first"
+                )
+            }
         }
     }
 }

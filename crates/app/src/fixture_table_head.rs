@@ -90,6 +90,19 @@ fn read(m: &Machine, tilt: HeadTilt, table: &AxisLimits, path: &Toolpath, pivot:
     if !leans(path) {
         return Ok(None); // the letters stay at zero
     }
+    let poses = poses(m, tilt, path)?;
+    if poses.iter().all(|p| p.table == 0.0) {
+        return Ok(None);
+    }
+    level(tilt, table)?;
+    if index_swing::off_origin(table) {
+        return Err("the stated pivot or offset of its table rotary moves the line off the WCS origin".to_owned());
+    }
+    machine_path(path, &poses, tilt, pivot).map(Some)
+}
+
+/// The angles of the table and of the head at the end of each move of `path`.
+fn poses(m: &Machine, tilt: HeadTilt, path: &Toolpath) -> Result<Vec<TablePose>, String> {
     let mut track = tilt_chain::JointTrack::new(m);
     if !track.has_pair() {
         return Err("its A and B rotaries do not turn about X and Y".to_owned());
@@ -110,21 +123,48 @@ fn read(m: &Machine, tilt: HeadTilt, table: &AxisLimits, path: &Toolpath, pivot:
         };
         poses.push(TablePose { table, head });
     }
-    if poses.iter().all(|p| p.table == 0.0) {
-        return Ok(None);
-    }
+    Ok(poses)
+}
+
+/// # Errors
+/// The table turns about another line than the one of its letter.
+fn level(tilt: HeadTilt, table: &AxisLimits) -> Result<(), String> {
     let level = match (tilt, index_swing::rotary_line(table)) {
         (HeadTilt::A, RotaryLine::Horizontal(u)) => u[1] >= 1.0 - 1e-9,
         (HeadTilt::B, RotaryLine::Horizontal(u)) => u[0] >= 1.0 - 1e-9,
         _ => false,
     };
-    if !level {
-        return Err("the line of its table rotary is not along +X or +Y".to_owned());
+    if level { Ok(()) } else { Err("the line of its table rotary is not along +X or +Y".to_owned()) }
+}
+
+/// #9847: up on the machine at the end of `path`, as a direction on the part.
+/// It is +Z until a table under a tilting head turns the part.
+///
+/// # Errors
+/// By name, when the pose of the machine cannot be read.
+pub(crate) fn up_at_end(m: &Machine, path: &Toolpath) -> Result<[f64; 3], String> {
+    const UP: [f64; 3] = [0.0, 0.0, 1.0];
+    if !leans(path) {
+        return Ok(UP);
     }
-    if index_swing::off_origin(table) {
-        return Err("the stated pivot or offset of its table rotary moves the line off the WCS origin".to_owned());
+    if let Some(a) = half_stated(m) {
+        return Err(format!("{} does not state for {} whether it turns the part - load the machine again", m.model, a.name));
     }
-    machine_path(path, &poses, tilt, pivot).map(Some)
+    let Some((tilt, table)) = table_and_head(m) else {
+        let turns = |a: &&AxisLimits| a.rotary && a.turns_part == Some(true) && index_swing::rotary_line(a) != RotaryLine::Vertical;
+        return match m.axes.iter().find(turns) {
+            Some(a) => Err(format!("{} turns the part on {}, and no head on A or B goes with it", m.model, a.name)),
+            None => Ok(UP),
+        };
+    };
+    let Some(turn) = poses(m, tilt, path)?.last().map(|p| p.table).filter(|t| *t != 0.0) else { return Ok(UP) };
+    level(tilt, table)?;
+    // The table takes the part round by minus the letter, so up goes the other way on the part.
+    let (s, c) = turn.to_radians().sin_cos();
+    Ok(match tilt {
+        HeadTilt::A => [s, 0.0, c],
+        HeadTilt::B => [0.0, -s, c],
+    })
 }
 
 /// Two reports of a fixture struck by one move.

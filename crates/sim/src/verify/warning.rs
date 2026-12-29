@@ -328,6 +328,21 @@ pub enum Warning {
     /// `at`, and does not cut the shape. Advisory: the pick is the user's
     /// choice, and the ground round a hole can be the job.
     CarvesRoundRecess { at: usize },
+    /// #9847: after move `at`, the last one of the operation, the post sends
+    /// Z home while the head still stands `tilt_deg` off the upright, and
+    /// that straight way up meets `what`. It holds the post: no move of the
+    /// path shows the way, and past 90 degrees the tool comes from below.
+    TiltedRetract { at: usize, what: InTheWay, tilt_deg: f64 },
+}
+
+/// What the straight way up of a tilted tool meets (#9847).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum InTheWay {
+    Part,
+    Stock,
+    Fixture,
+    /// The machine, the tool or a shape cannot be read: never taken as clear.
+    NotJudged,
 }
 
 impl Warning {
