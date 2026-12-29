@@ -39,7 +39,7 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
   row for each card (Browser, Properties, AI Chat), **Ribbon**, the group
   **Debug** (Operation graph, Debug info) and the group **Panel setups** (each
   saved setup by name, **Save current setup…**, **Delete setup**, **Open as at
-  the last close**, **Reset to default**). The themes are in **Settings > Appearance**. **Library** opens the Tool library, Machines, Post processors, Fixtures and Cut recipes (Threads is part of the Threading page).
+  the last close**, **Reset to default**). The themes are in **Settings > Appearance**. **Library** opens the Tool library, Machines, Post processors, Fixtures and Cut recipes.
 - **The ribbon** is a card under the application bar: one row of buttons with
   their names. It has no tabs. The machine of the active setup decides what is
   in it, so it stays the same while you select operations.

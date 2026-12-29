@@ -25,9 +25,11 @@ fn ribbon_cells_expose_button_accesskit_nodes() {
     for label in cells {
         h.get_by_role_and_label(Role::Button, label);
     }
-    for group in ["Setup", "2D", "Drill", "3D", "Probe", "Run"] {
+    for group in ["2D", "Drill", "3D", "Probe", "Run"] {
         h.get_by_role_and_label(Role::Button, &panes::group_name(group));
     }
+    // Setup has no menu: its name is a word (#9760).
+    assert!(h.query_by_role_and_label(Role::Button, &panes::group_name("Setup")).is_none(), "the name of Setup is no button");
     assert!(!h.get_by_role_and_label(Role::Button, "Post").accesskit_node().is_disabled(), "Post starts enabled on seeded document");
     let sim = h.get_by_role_and_label(Role::Button, "Simulate");
     assert_eq!(sim.accesskit_node().toggled(), Some(Toggled::False));

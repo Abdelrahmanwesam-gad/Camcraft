@@ -96,12 +96,11 @@ setup's row are rows of the Browser, and the commands stay in the command search
 
 **What was decided.** A menu Library stands in the bar beside File and View, from the same
 list (`panes/app_bar_view.rs`). Rows: Tools…, Machines…, Post processors…, Fixtures…,
-Threads…, Cut recipes…. Each opens the window that exists today, for the active setup (the
+Cut recipes…. Each opens the window that exists today, for the active setup (the
 implicit one when the document has none). Fixtures opens the insert dialog of the fixture
-library. Cut recipes opens the apply window, with no operation: apply is off, rename and
-delete work. **Threads is grey** with its reason: the thread library is a part of the
-Threading page of an operation and has no window of its own. The Tools button left the
-ribbon; Setup, Stock, Origin and Tools are found by the command search as before.
+library. **There is no Threads row**: the thread library is a part of the Threading page of
+an operation and has no window of its own, and a library that is not built is not listed
+(UI owner). The Tools button left the ribbon; Setup, Stock, Origin and Tools are found by the command search as before.
 
 ## The window Panel setups
 

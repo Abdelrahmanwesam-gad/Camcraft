@@ -74,6 +74,11 @@ fn a_folded_ribbon_keeps_the_names_of_its_groups_and_their_menus() {
     let row = panes::ribbon_panel_h(&pal, false) - panes::ribbon_panel_h(&pal, true);
     assert!(h.state().viewport_points[1] - open_h >= row - 1.0, "the view gains the row: {row}");
     for (title, cmds) in groups {
+        if cmds.is_empty() {
+            // A group with no menu (Setup) is a word, not a button (#9760).
+            assert!(h.query_by_role_and_label(Role::Button, &panes::group_name(title)).is_none(), "{title} has no menu: no button");
+            continue;
+        }
         h.get_by_role_and_label(Role::Button, &panes::group_name(title)).click();
         h.run_steps(2);
         let rows: Vec<_> = super::ribbon_kit_row::drop_rows(&h).into_iter().map(|(c, _)| c).collect();

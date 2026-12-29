@@ -70,7 +70,7 @@ v Heights     Clearance 47.000 · Top 20.000 · Bottom 17.500
 A ribbon button is an action. What opens a place (a page, a list) or changes
 the window (a card, the layout, the look) stands in the Browser, the View menu
 or Settings, not in the ribbon (the UI owner, 29 December 2026; #9758). The
-libraries (tools, machines, post processors, fixtures, threads, cut recipes)
+libraries (tools, machines, post processors, fixtures, cut recipes)
 open from the Library menu of the bar (#9761). The Setup button makes the next
 setup and opens its page (#7698), and the machine type button changes the
 machine of the setup (#9760): both act on the job.

@@ -128,7 +128,8 @@ fn a_theme_with_a_narrow_cell_width_draws_the_row() {
 #[test]
 fn every_group_menu_lists_its_group() {
     let mut h = shell_on(1366.0, 768.0, Kind::Mill);
-    for g in drawn(&h).groups {
+    // A group with no menu (Setup) has no button: `view_menu::ribbon_no_menu` pins it (#9760).
+    for g in drawn(&h).groups.into_iter().filter(|g| !g.cmds.is_empty()) {
         h.get_by_role_and_label(Role::Button, &panes::group_name(g.title)).click();
         h.run_steps(2);
         let rows: Vec<Cmd> = drop_rows(&h).iter().map(|(c, _)| *c).collect();

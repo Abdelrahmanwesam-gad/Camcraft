@@ -363,7 +363,7 @@ fn draw_apply(ui: &mut Ui, draft: &mut ApplyDraft) {
 fn draw_list(ui: &mut Ui, draft: &mut ApplyDraft) {
     match &draft.recipes {
         Ok(recipes) if recipes.is_empty() => {
-            ui.label("The recipe library is empty.");
+            ui.label("The recipe library is empty: save a recipe first (right-click an operation in the Browser, then Save as Cut Recipe).");
         }
         Ok(recipes) => {
             ScrollArea::vertical().max_height(200.0).show(ui, |ui| {

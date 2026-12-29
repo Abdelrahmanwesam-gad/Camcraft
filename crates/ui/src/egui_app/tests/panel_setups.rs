@@ -16,14 +16,14 @@ use super::*;
 use crate::state::PanelSetupAsk;
 
 /// A store file of its own, so two runs of the suite never share one.
-fn store(tag: &str) -> std::path::PathBuf {
+pub(super) fn store(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("camcraft-setups-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a temp folder for the setups");
     dir.join(prefs::SETUPS_FILE_NAME)
 }
 
-fn harness_with_store(path: std::path::PathBuf) -> Harness<'static, ShellUi> {
+pub(super) fn harness_with_store(path: std::path::PathBuf) -> Harness<'static, ShellUi> {
     let mut sh = ShellUi::blank();
     sh.state.load_panel_setups_from(path);
     Harness::builder()

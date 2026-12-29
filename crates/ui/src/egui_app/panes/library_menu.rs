@@ -1,9 +1,8 @@
 //! The Library menu of the bar (#9761): one row for each library that the
-//! program has. A row opens the window or page that the library has today;
-//! the other ways in (the Browser, the pages, the command search) stay. A
-//! library that needs a place to open in says so on the row: Threads is a
-//! part of the Threading page of an operation, so its row is grey with that
-//! reason. Our own code; no vendor material.
+//! program has. A row opens the window that the library has today; the other
+//! ways in (the Browser, the pages, the command search) stay. A library with
+//! no window of its own (the thread library is a part of the Threading page)
+//! has no row. Our own code; no vendor material.
 
 use solidcraft_ui_kit::Item;
 
@@ -18,10 +17,7 @@ pub(in crate::egui_app) const TOOLS: &str = "Tools\u{2026}";
 pub(in crate::egui_app) const MACHINES: &str = "Machines\u{2026}";
 pub(in crate::egui_app) const POSTS: &str = "Post processors\u{2026}";
 pub(in crate::egui_app) const FIXTURES: &str = "Fixtures\u{2026}";
-pub(in crate::egui_app) const THREADS: &str = "Threads\u{2026}";
 pub(in crate::egui_app) const RECIPES: &str = "Cut recipes\u{2026}";
-/// Why the Threads row is grey.
-const THREADS_WHY: &str = "The thread library is a part of the Threading page: select a Threading operation";
 
 /// Which library a row opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +48,6 @@ pub(super) fn items(rows: &mut Rows, _state: &State) -> Vec<Item> {
         rows.item(MACHINES, Act::Library(Library::Machines)),
         rows.item(POSTS, Act::Library(Library::Posts)),
         rows.item(FIXTURES, Act::Library(Library::Fixtures)),
-        rows.item(THREADS, Act::Nothing).off_because(Some(THREADS_WHY.to_owned())),
         rows.item(RECIPES, Act::Library(Library::Recipes)),
     ]
 }

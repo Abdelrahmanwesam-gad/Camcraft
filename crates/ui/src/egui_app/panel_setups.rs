@@ -17,6 +17,9 @@ use crate::state::{PanelSetupAsk, State};
 
 /// The title of the dialog.
 pub(crate) const TITLE: &str = "Save current setup";
+/// The button of the dialog: "Replace" while the typed name is saved already.
+pub(crate) const SAVE: &str = "Save";
+pub(crate) const REPLACE: &str = "Replace";
 
 pub(crate) fn window(ctx: &Context, state: &mut State) {
     if !state.panel_setups_open {
@@ -36,8 +39,14 @@ fn body(ui: &mut egui::Ui, state: &mut State) {
     ui.horizontal(|ui| {
         let lab = ui.label("Name");
         ui.add(TextEdit::singleline(&mut state.setup_name_draft).hint_text("My setup").desired_width(180.0)).labelled_by(lab.id);
-        let hint = if named { "Save the open panels under this name" } else { "Type a name for the setup first" };
-        if ui.add_enabled(named, Button::new("Save")).on_hover_text(hint).clicked() {
+        // A saved setup of this name is replaced with no question: the button says so.
+        let replaces = state.panel_setups.find(state.setup_name_draft.trim()).is_some();
+        let (word, hint) = match (named, replaces) {
+            (false, _) => (SAVE, "Type a name for the setup first"),
+            (true, false) => (SAVE, "Save the open panels under this name"),
+            (true, true) => (REPLACE, "A saved setup has this name: replace it with the open panels"),
+        };
+        if ui.add_enabled(named, Button::new(word)).on_hover_text(hint).clicked() {
             let name = state.setup_name_draft.trim().to_owned();
             state.panel_setup_ask = Some(PanelSetupAsk::Save(name));
             state.panel_setups_open = false;

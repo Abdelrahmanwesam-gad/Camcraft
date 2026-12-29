@@ -225,7 +225,8 @@ pub(in crate::egui_app) fn row(ui: &mut Ui, state: &mut State, pal: &Tokens, ico
                 cells: Vec::new(),
                 commands: strings[gi].iter().map(|(id, ..)| id.as_ref()).collect(),
                 icon: None,
-                enabled: true,
+                // A group with no menu has nothing for its label to open.
+                enabled: !g.menu.is_empty(),
                 open,
                 running: None,
                 more: Vec::new(),
@@ -245,6 +246,11 @@ pub(in crate::egui_app) fn row(ui: &mut Ui, state: &mut State, pal: &Tokens, ico
     // The kit asks for a group's rows only when the overflow menu is open.
     let out = kit::show(ui, &row, rect, &mut |gi| Some(plan.get(gi)?.menu.iter().map(|c| overflow_item(*c, state)).collect()));
     drop(row);
+    for (gi, _) in plan.iter().enumerate().filter(|(_, g)| g.menu.is_empty()) {
+        if let Some(o) = out.groups.iter().find(|o| o.group == gi) {
+            plain_label(ui, pal, o.label, &captions[gi]);
+        }
+    }
     let mut drawn = RowDrawn::default();
     let mut deferred = Vec::new();
     for b in out.buttons {
@@ -291,8 +297,11 @@ pub(in crate::egui_app) fn row(ui: &mut Ui, state: &mut State, pal: &Tokens, ico
     for (gi, g) in plan.iter().enumerate() {
         let placed = out.groups.iter().find(|o| o.group == gi);
         if let Some(o) = placed {
-            let name = group_name(g.title);
-            o.label_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+            // The label of a group with no menu is a word, not a button.
+            if !g.menu.is_empty() {
+                let name = group_name(g.title);
+                o.label_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+            }
         } else {
             drawn.more = true;
         }
@@ -310,6 +319,16 @@ pub(in crate::egui_app) fn row(ui: &mut Ui, state: &mut State, pal: &Tokens, ico
     }
     act(ui, state, base, plan, &drawn, out.actions);
     drawn
+}
+
+/// The label of a group with no menu (#9760). The kit draws each label with the arrow of a menu
+/// and a little left of the middle, and has no row without one (the pinned kit has no such
+/// switch): the card's own colour covers it, and the word is painted again in the middle.
+fn plain_label(ui: &Ui, pal: &Tokens, label: Rect, text: &str) {
+    let kt = solidcraft_theme::Tokens::get();
+    let p = ui.painter();
+    p.rect_filled(label, 0.0, pal.ink);
+    p.text(label.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(kt.font_caption), kt.text_dim);
 }
 
 /// The bundled PNG glyph at the kit's icon place (#5889): 26 points, its

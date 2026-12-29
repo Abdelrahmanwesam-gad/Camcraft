@@ -29,12 +29,17 @@ pub(super) fn row(ui: &mut Ui, state: &mut State, base: egui::Id, rect: Rect, fa
     let open = open_menu(ui, state, base);
     for g in &plan {
         let key = key_of(g);
-        let w = width(ui, g.title, true);
+        // A group with no menu is a word: no arrow, nothing to press.
+        let menu = !g.menu.is_empty();
+        let w = width(ui, g.title, menu);
         let fits = x + w <= open_at.left();
         let at = Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(w, rect.height()));
         if fits {
             let name = group_name(g.title);
-            if button(ui, base.with(("fold", g.title)), at, (g.title, &name), Some(open == Some(key))).clicked() {
+            if !menu {
+                let kt = solidcraft_theme::Tokens::get();
+                ui.painter().text(at.center(), egui::Align2::CENTER_CENTER, g.title, egui::FontId::proportional(kt.font_button), kt.text_dim);
+            } else if button(ui, base.with(("fold", g.title)), at, (g.title, &name), Some(open == Some(key))).clicked() {
                 toggle_menu(ui, state, base, key, false);
             }
             x = at.right();

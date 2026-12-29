@@ -13,6 +13,10 @@ use crate::state::{LayoutRequest, Panel};
 
 type H = Harness<'static, ShellUi>;
 
+mod library_recipes;
+mod name_dialog;
+mod ribbon_no_menu;
+
 fn tops(h: &H, label: &str) -> Vec<i32> {
     h.query_all_by_label(label).filter_map(|n| n.accesskit_node().bounding_box().map(|b| b.y0.round() as i32)).collect()
 }
@@ -244,7 +248,7 @@ fn a_long_project_name_overlaps_nothing_in_the_bar() {
 }
 
 /// #9761: the Library menu lists the libraries, with the ribbon open and folded; each row
-/// opens its window; Threads is grey with its reason; the ribbon has no Tools button.
+/// opens its window; the list has no row for a library with no window (Threads); the ribbon has no Tools button.
 #[test]
 fn the_library_menu_opens_each_library() {
     let mut h = shell();
@@ -255,11 +259,10 @@ fn the_library_menu_opens_each_library() {
         }
         h.get_by_role_and_label(Role::Button, panes::library_menu::LIBRARY_MENU).click();
         h.run_steps(3);
-        for row in [panes::library_menu::TOOLS, panes::library_menu::MACHINES, panes::library_menu::POSTS, panes::library_menu::FIXTURES, panes::library_menu::THREADS, panes::library_menu::RECIPES] {
+        for row in [panes::library_menu::TOOLS, panes::library_menu::MACHINES, panes::library_menu::POSTS, panes::library_menu::FIXTURES, panes::library_menu::RECIPES] {
             assert!(h.query_all_by_label(row).count() > 0, "the row {row:?} shows (ribbon folded: {folded})");
         }
-        let threads = h.query_all_by_label(panes::library_menu::THREADS).next().expect("threads");
-        assert!(threads.accesskit_node().is_disabled(), "Threads is grey");
+        assert_eq!(h.query_all_by_label("Threads\u{2026}").count(), 0, "a library with no window has no row (folded: {folded})");
         h.key_press(egui::Key::Escape);
         h.run_steps(3);
     }
