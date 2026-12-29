@@ -197,7 +197,7 @@ fn a_strike_at_the_posted_b_is_not_called_one_of_the_other_way() {
     let rides = [on_the_tool(15.0, 45.0, 0.0)];
     let clamp = [at_a180()];
     for kind in KINDS {
-        let path = swing(kind, &[[-100.0, 0.0], [90.0, 60.0]]);
+        let path = swing(kind, &[[-90.0, 0.0], [90.0, 60.0]]);
         let m = a_table_b_head(None);
         assert_eq!(struck_on(&m, &path, (&[], &clamp), 3.0), (vec![1], vec![1]), "{kind:?}: the clamp alone");
         assert_eq!(struck_on(&m, &path, (&rides, &[]), 3.0), (vec![1], vec![]), "{kind:?}: the steel on the part alone");
