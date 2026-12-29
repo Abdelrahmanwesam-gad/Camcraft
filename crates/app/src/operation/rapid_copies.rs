@@ -222,7 +222,7 @@ pub(super) fn side(path: &Toolpath, cx: &VerifyContext, at: &[usize]) -> f64 {
 ///
 /// # Errors
 /// A solid or a lattice that cannot be read.
-fn past_the_first(path: &Toolpath, cx: &VerifyContext, (at, cell): (&[usize], f64), (solids, first): (&[&[Triangle]], &[Triangle]), cut: impl FnOnce(Dexel) -> Dexel) -> Result<Option<Dexel>, String> {
+pub(super) fn past_the_first(path: &Toolpath, cx: &VerifyContext, (at, cell): (&[usize], f64), (solids, first): (&[&[Triangle]], &[Triangle]), cut: impl FnOnce(Dexel) -> Dexel) -> Result<Option<Dexel>, String> {
     // A column at the edge of the window reads the ones round it.
     let more = cx.model_excess + 3.0 * cell;
     let stock = Span::of(solids.iter().copied().flatten().flat_map(|t| [t.a, t.b, t.c]));
@@ -352,7 +352,7 @@ fn rapids(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Range<usize>]
         }
         let solids: Vec<&[Triangle]> = met().map(|k| near.solids[*k].as_slice()).collect();
         let before = warns.len();
-        match past_the_first(path, cx, (&struck, cell), (&solids, first), |dex| match copies.cuts {
+        match past_the_first(path, cx, (&struck, cell), (&solids, first), |dex| match &copies.cuts {
             Some(cuts) => cuts.cut(*at, dex),
             None => dex,
         }) {

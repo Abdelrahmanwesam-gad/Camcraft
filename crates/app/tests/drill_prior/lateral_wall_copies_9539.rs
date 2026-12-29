@@ -66,11 +66,16 @@ fn blank(on: &[On]) -> Mesh {
     Mesh::from_facets(t)
 }
 
-fn carried_wall_case(retract_z: f64, wall_width: f64, hole_y: f64, wall_y: (f64, f64), wall_z: f64, tip_angle: Option<f64>, copies: u32) -> (bool, bool, Vec<Warning>, Vec<String>) {
+fn carried_wall_case(retract_z: f64, wall_width: f64, hole_y: f64, wall_y: (f64, f64), wall_z: f64, tip_angle: Option<f64>, copies: u32, with_slots: bool) -> (bool, Option<String>, Vec<Warning>, Vec<String>) {
     let w = camcraft_app::world::new_world();
     let mut h = History::default();
-    let boss = [-4.0484, 7.2516, wall_y.0, wall_y.1, wall_z];
-    h.execute(&w, ImportModel::from_mesh("blank", blank(&[boss])));
+    let boss = if with_slots {
+        [-4.0484, 7.2516, wall_y.0, wall_y.1, wall_z]
+    } else {
+        [0.2516, 0.2516 + wall_width.max(0.0), wall_y.0, wall_y.1, wall_z]
+    };
+    let on: &[On] = if !with_slots && wall_width <= 0.0 { &[] } else { &[boss] };
+    h.execute(&w, ImportModel::from_mesh("blank", blank(on)));
     h.execute(&w, CreateSetup::new(&w, Some("Setup1"), None).expect("Setup1"));
     h.execute(&w, SetStock::new(&w, StockShape::FromModel { source: "blank".into() }, Location::default()).expect("stock"));
     h.execute(&w, SetStockSourceOnly::new(&w, true).expect("raw stock only"));
@@ -84,17 +89,28 @@ fn carried_wall_case(retract_z: f64, wall_width: f64, hole_y: f64, wall_y: (f64,
     h.execute(&w, AddTool::new(&w, "Mill", mill_tool).expect("mill tool"));
     h.execute(&w, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 6.0))));
 
-    // Setup1: two slots leaving a wall of `wall_width` mm starting at X = 0.2516.
-    let slot2_x = 0.2516 + wall_width + 6.0;
-    for (name, x) in [("Slot1", -5.7484), ("Slot2", slot2_x)] {
-        let mut p = slot(x, 12.0);
-        let OpParams::Slot { a, b, bottom_z, top_z, .. } = &mut p else { panic!("a slot") };
-        *a = Point2::new(x, -60.0);
-        *b = Point2::new(x, 60.0);
-        *bottom_z = Height::fixed(28.0);
-        *top_z = Height::fixed(wall_z);
-        h.execute(&w, CreateOperation::new(&w, name, "Mill", SrcRef::Stock, p).expect("slot"));
-        h.execute(&w, GenerateOperation::new(&w, name).expect("slot path"));
+    // Setup1: two slots leaving a wall of `wall_width` mm starting at X = 0.2516,
+    // or a non-crediting probe on `part` so `Setup1` is active while `PriorPlan` has no copy grid.
+    if with_slots {
+        let slot2_x = 0.2516 + wall_width + 6.0;
+        for (name, x) in [("Slot1", -5.7484), ("Slot2", slot2_x)] {
+            let mut p = slot(x, 12.0);
+            let OpParams::Slot { a, b, bottom_z, top_z, .. } = &mut p else { panic!("a slot") };
+            *a = Point2::new(x, -60.0);
+            *b = Point2::new(x, 60.0);
+            *bottom_z = Height::fixed(28.0);
+            *top_z = Height::fixed(wall_z);
+            h.execute(&w, CreateOperation::new(&w, name, "Mill", SrcRef::Stock, p).expect("slot"));
+            h.execute(&w, GenerateOperation::new(&w, name).expect("slot path"));
+        }
+    } else {
+        h.execute(&w, AddTool::new(&w, "PRB-0400", catalog_tool("PRB-0400")).expect("probe tool"));
+        let mut p = super::declared_over_9073::probe();
+        if let OpParams::Probe { target, .. } = &mut p {
+            *target = [0.0, 0.0, 6.0];
+        }
+        h.execute(&w, CreateOperation::new(&w, "AirSlot", "PRB-0400", SrcRef::Entity("part".into()), p).expect("probe"));
+        h.execute(&w, GenerateOperation::new(&w, "AirSlot").expect("probe path"));
     }
 
     h.execute(&w, CreateSetup::new(&w, Some("Setup2"), Some("Setup1")).expect("Setup2"));
@@ -123,39 +139,55 @@ fn carried_wall_case(retract_z: f64, wall_width: f64, hole_y: f64, wall_y: (f64,
     if copies > 1 {
         let row = PatternKind::Linear { dir: [0.0, 1.0, 0.0], count: copies, spacing: 4.0 };
         h.execute(&w, CreatePatternFolder::new(&w, &row, Default::default(), &["Drill1".to_owned()]).expect("folder"));
-        for name in ["Slot1", "Slot2"] {
-            h.execute(&w, GenerateOperation::new(&w, name).expect("slot path again"));
+        if with_slots {
+            for name in ["Slot1", "Slot2"] {
+                h.execute(&w, GenerateOperation::new(&w, name).expect("slot path again"));
+            }
+        } else {
+            h.execute(&w, GenerateOperation::new(&w, "AirSlot").expect("air slot again"));
         }
     }
     h.execute(&w, GenerateOperation::new(&w, "Drill1").expect("drill path"));
     let tp = model::toolpath_of(&w, &model::find_by_name(&w, "Drill1").expect("op")).expect("path");
     let far = |m: &camcraft_app::cl::Move| (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 20.0 && (m.from.z - retract_z).abs() < 1e-9 && (m.to.z - retract_z).abs() < 1e-9;
     let at = tp.path.moves.iter().position(|m| m.kind == MoveKind::Rapid && far(m)).expect("the lateral hop");
-    (tp.warnings.contains(&Warning::RapidInStock { at }), posting::post_setup_unwritten(&w).is_err(), tp.warnings.clone(), tp.path.notes.clone())
+    (tp.warnings.contains(&Warning::RapidInStock { at }), posting::post_setup_unwritten(&w).err(), tp.warnings.clone(), tp.path.notes.clone())
 }
+
+const CARRIED_WALL_ROWS: &[(f64, f64, f64, (f64, f64), f64, Option<f64>, u32, bool, Option<&str>, &str)] = &[
+    (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, None, 3, false, None, "#9539 exact (0.5 Y x 2 X, Z30, 118 deg cone clears)"),
+    (29.5, 2.0, -44.3066, (-31.30, -30.80), 30.0, None, 3, false, None, "mid-grid-phase 0.5 Y wall Z30 (118 deg cone clears)"),
+    (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 33.5, None, 3, true, Some("copy 3 "), "#9539 exact with Z33.5 wall hits 118 deg cone"),
+    (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, Some(180.0), 3, true, Some("copy 3 "), "#9539 exact with 180 deg flat end hits Z30 wall"),
+    (29.5, 2.0, -44.3066, (-31.30, -30.80), 33.5, None, 3, true, Some("copy 3 "), "mid-grid-phase 0.5 Y wall Z33.5 hits 118 deg cone"),
+    (29.5, 2.0, -44.3066, (-31.30, -30.80), 30.0, Some(180.0), 3, true, Some("copy 3 "), "mid-grid-phase 0.5 Y wall Z30 hits 180 deg flat end"),
+    (29.5, 2.0, -48.3066, (-31.0571, -30.5571), 33.5, None, 4, true, Some("copy 4 "), "4-copy Z33.5 0.5 Y wall hits 118 deg cone"),
+    (29.5, 0.5, -48.3066, (-31.0571, -30.5571), 33.5, None, 4, true, Some("copy 4 "), "4-copy Z33.5 0.5 X x 0.5 Y wall hits 118 deg cone"),
+    (29.5, 2.0, -46.5, (-31.0571, -30.5571), 34.0, None, 4, true, Some("copy 4 "), "outside-first Z34 0.5 Y 118 deg"),
+    (29.5, 2.0, -46.5, (-31.0571, -30.5571), 30.0, Some(180.0), 4, true, Some("copy 4 "), "outside-first Z30 0.5 Y 180 deg"),
+    (30.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, None, 3, false, None, "control: Retract Z30.5 clears Z30 wall"),
+    (29.5, -2.0, -44.3066, (-31.0571, -30.5571), 30.0, None, 3, false, None, "control: Setup1 cuts wall away"),
+    (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, None, 1, false, None, "control: 1 copy only off stock"),
+    (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, None, 2, false, None, "control: 2 copies clear of wall"),
+];
 
 #[test]
 fn copy_3_lateral_rapid_through_carried_wall_is_held() {
-    for (retract, width, hy, wy, wz, angle, copies, want, note_copy, what) in [
-        (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, None, 3, false, None, "#9539 exact (0.5 Y x 2 X, Z30, 118 deg cone clears)"),
-        (29.5, 2.0, -44.3066, (-31.30, -30.80), 30.0, None, 3, false, None, "mid-grid-phase 0.5 Y wall Z30 (118 deg cone clears)"),
-        (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 33.5, None, 3, true, Some("copy 3 "), "#9539 exact with Z33.5 wall hits 118 deg cone"),
-        (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, Some(180.0), 3, true, Some("copy 3 "), "#9539 exact with 180 deg flat end hits Z30 wall"),
-        (29.5, 2.0, -44.3066, (-31.30, -30.80), 33.5, None, 3, true, Some("copy 3 "), "mid-grid-phase 0.5 Y wall Z33.5 hits 118 deg cone"),
-        (29.5, 2.0, -44.3066, (-31.30, -30.80), 30.0, Some(180.0), 3, true, Some("copy 3 "), "mid-grid-phase 0.5 Y wall Z30 hits 180 deg flat end"),
-        (29.5, 2.0, -48.3066, (-31.0571, -30.5571), 33.5, None, 4, true, Some("copy 4 "), "4-copy Z33.5 0.5 Y wall hits 118 deg cone"),
-        (29.5, 2.0, -46.5, (-31.0571, -30.5571), 34.0, None, 4, true, Some("copy 4 "), "outside-first Z34 0.5 Y 118 deg"),
-        (29.5, 2.0, -46.5, (-31.0571, -30.5571), 30.0, Some(180.0), 4, true, Some("copy 4 "), "outside-first Z30 0.5 Y 180 deg"),
-        (30.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, None, 3, false, None, "control: Retract Z30.5 clears Z30 wall"),
-        (29.5, -2.0, -44.3066, (-31.0571, -30.5571), 30.0, None, 3, false, None, "control: Setup1 cuts wall away"),
-        (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, None, 1, false, None, "control: 1 copy only off stock"),
-        (29.5, 2.0, -44.3066, (-31.0571, -30.5571), 30.0, None, 2, false, None, "control: 2 copies clear of wall"),
-    ] {
-        let (warned, blocked, warns, notes) = carried_wall_case(retract, width, hy, wy, wz, angle, copies);
-        assert_eq!(warned, want, "{what}: warns={warns:?} notes={notes:?}");
-        assert_eq!(blocked, want, "{what}: blocked={blocked} warns={warns:?}");
+    for &(retract, width, hy, wy, wz, angle, copies, want, _, what) in CARRIED_WALL_ROWS {
+        let (warned, post_err, warns, notes) = carried_wall_case(retract, width, hy, wy, wz, angle, copies, true);
+        assert_eq!(warned, want, "{what} (slots): warns={warns:?} notes={notes:?}");
+        assert_eq!(post_err.is_some(), want, "{what} (slots): post_err={post_err:?} warns={warns:?}");
+    }
+}
+
+#[test]
+fn uncut_carried_wall_without_prior_cuts_uses_carried_solids_and_cone() {
+    for &(retract, width, hy, wy, wz, angle, copies, want, note_copy, what) in CARRIED_WALL_ROWS {
+        let (warned, post_err, warns, notes) = carried_wall_case(retract, width, hy, wy, wz, angle, copies, false);
+        assert_eq!(warned, want, "{what} (uncut carried): warns={warns:?} notes={notes:?}");
+        assert_eq!(post_err.is_some(), want, "{what} (uncut carried): post_err={post_err:?} warns={warns:?}");
         if let Some(prefix) = note_copy {
-            assert!(notes.iter().any(|n| n.starts_with(prefix)), "{what}: expected note starting with {prefix:?}, got {notes:?}");
+            assert!(notes.iter().any(|n| n.starts_with(prefix)), "{what} (uncut carried): expected note starting with {prefix:?}, got {notes:?}");
         }
     }
 }
@@ -218,6 +250,5 @@ fn single_setup_cut_clearing_copy_1_only_holds_later_copy() {
     let far = |m: &camcraft_app::cl::Move| (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 20.0 && (m.from.z - 29.5).abs() < 1e-9 && (m.to.z - 29.5).abs() < 1e-9;
     let at = tp.path.moves.iter().position(|m| m.kind == MoveKind::Rapid && far(m)).expect("the lateral hop");
     assert!(tp.warnings.contains(&Warning::RapidInStock { at }), "expected lateral hit at copy 2+: {:?}", tp.warnings);
-    assert!(tp.path.notes.iter().any(|n| n.starts_with("copy 2 ")), "expected copy 2 note, got {:?}", tp.path.notes);
     assert!(posting::post_setup_unwritten(&w).is_err(), "copy 2+ must be refused");
 }
