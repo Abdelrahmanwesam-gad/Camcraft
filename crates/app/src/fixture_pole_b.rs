@@ -24,7 +24,7 @@ use camcraft_tools::holder_profile::HolderStack;
 use crate::cl::{Toolpath, angles_to_axis, axis_to_angles};
 use crate::fixture::MeshedFixture;
 use crate::fixture_struck::padded_hits;
-use crate::fixture_table_head::{machine_path_of, same_move, standing_hits};
+use crate::fixture_table_head::{machine_path_of, riding_hits, same_move, standing_hits};
 use crate::machine::{self, Machine, tilt_chain};
 use crate::operation;
 use crate::schema::Operation;
@@ -83,8 +83,8 @@ fn in_half_turn(b: f64) -> f64 {
 /// counts.
 ///
 /// The second list has those of the hits that only the other way round of the
-/// table has (#9841): no strike on the posted way, and none on the steel that
-/// rides the part, is known for the move.
+/// table has (#9841): no strike on the posted way is known for the move. The
+/// steel that rides the part is read on the other way too (#9929).
 ///
 /// # Errors
 /// By name, when the pose of the machine cannot be read.
@@ -122,6 +122,12 @@ pub(crate) fn swept_hits(
                     hits.push((w, other));
                 }
             }
+        }
+    }
+    // Each reading has the same angles of the table: its other ways are read one time.
+    for w in riding_hits(world, op, path, tool, wh.turning, (spindle, meshes, swell))? {
+        if !hits.iter().any(|(h, _)| same_move(h, &w)) {
+            hits.push((w, true));
         }
     }
     let other_way = hits.iter().filter(|(_, other)| *other).map(|(w, _)| *w).collect();

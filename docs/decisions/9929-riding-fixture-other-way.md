@@ -1,0 +1,48 @@
+## #9929 - A fixture that rides the part is judged on the other way round too
+
+**What was decided.** #9841 judges a fixture that stands still on each way
+that the control can turn a rotary table under a tilting head. A fixture that
+rides the part is now judged on the same other ways. The rule that says when
+a table has two ways is that of #9841 and did not change: `rollover: true`, or
+`rollover` not stated and no shorter travel, and a turn of 180 deg or more.
+
+**Why.** On the other way the tool goes round the part on the other side. From
+A120 to A-120 the posted turn goes through A0, and the other one through A180.
+A jaw at A180 was read as clear, with no message.
+
+**How.** The part and the jaw stand still, and the tool goes round them. The
+turn is cut into short pieces, and each piece holds the one tool axis of its
+middle. The jaw grows by the most that the tool stands off that axis: at most
+0.25 mm at the far end of the tool, and more only past 4096 pieces of one
+chord. The posed law of a path has the same step.
+
+**Only findings are added.** The posted way is read as before. With
+`rollover: false` nothing changes. The other ways are read one time, and not
+also for the path with the posted B (#9840): the angles of the table are the
+same for the two.
+
+**A table that cannot be read is refused by name.** When the table can wrap and
+its line is not along X or Y, the gate cannot know the turn. The text names the
+table and `rollover`. Before, such a job with only a riding fixture had no
+message. `rollover: false` ends the hold.
+
+**Considered and dropped.**
+
+- A path with an axis at the end of each short piece, for the fixture laws to
+  turn between them. Those laws turn the A and B letters. At B 180 the letters
+  jump to B -180, and the law then sweeps a full turn that no machine makes.
+- To judge the posted way with the same pieces. It would change the verdict
+  with `rollover: false`. See the limit below.
+
+**Limits that stay.**
+
+- The posted way of an A table under a B head is still read by the letters of
+  the path. For a turn from A120 to A-120 they do not go where the table goes,
+  and a jaw at A30 to A90 is not found. This was so before this change, and has
+  its own issue.
+- A machine that states for one rotary only whether it turns the part gets no
+  reading of its other way for a riding fixture.
+- The laws of the part itself (gouge, contact) are not read on the other way.
+
+**Cost to change later.** Low: `verify::part_turns` (sim) makes the pieces, and
+`riding_hits` in `fixture_table_head` (app) reads them.
