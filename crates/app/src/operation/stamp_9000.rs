@@ -53,6 +53,11 @@ fn run_past_bottom(params: &OpParams) -> Option<f64> {
 /// Whether a feed of this op can take a band that `which` picks ([`lowest_band`])
 /// under the top of its stock.
 pub(in crate::operation) fn enters(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams, which: fn(f64, f64) -> bool) -> bool {
+    enters_under(world, (tool_name, setup), src, params, which, || super::stamp_8959::judged_top(world, setup, src))
+}
+
+/// [`enters`] with the top of the stock from `top` (#9921). `None` salts at each height.
+pub(in crate::operation) fn enters_under(world: &World, (tool_name, setup): (&str, Option<&str>), src: &SrcRef, params: &OpParams, which: fn(f64, f64) -> bool, top: impl FnOnce() -> Option<f64>) -> bool {
     let judged = !matches!(
         params.kind().info().mode,
         Mode::Undercut | Mode::Engrave | Mode::Carve | Mode::Radial | Mode::Rotary | Mode::Revolve
@@ -67,7 +72,7 @@ pub(in crate::operation) fn enters(world: &World, tool_name: &str, setup: Option
         return true;
     }
     let bottom = super::resolve_params(world, setup, Some(src), params).ok().and_then(|h| h.bottom);
-    match (bottom.zip(run_past_bottom(params)), super::stamp_8959::judged_top(world, setup, src)) {
+    match (bottom.zip(run_past_bottom(params)), top()) {
         (Some((bottom, run)), Some(top)) => bottom - run + above < top,
         _ => true,
     }
