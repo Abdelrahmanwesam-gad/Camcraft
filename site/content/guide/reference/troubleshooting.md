@@ -280,6 +280,21 @@ when the stock is upright.
 **Fix.** Raise the clearance height on the operation's Heights tab by at
 least `<d>` mm, and regenerate.
 
+### `the first rapid (move <n>) goes from the upright tool at Z<h> to the tilted start and turns the head on the way, and the tool or its holder can go through the <stock|fixture> - raise the clearance height to <c> mm, at which this turn is clear`
+
+**Means.** The machine tilts its head, and the operation is on a tilted (3+2)
+plane. The program first brings the upright tool over the start at `Z<h>`. Then
+one rapid goes to the start and turns the head at the same time. On that way, the
+tool or its holder can go through the stock or a fixture. The check reads two
+ways that a control can go: all axes in proportion, and each axis at its own
+rapid rate. It is careful: a turn that has only a little air can be held too.
+
+**Fix.** Raise the clearance height on the operation's Heights tab to `<c>` mm, and
+regenerate. The check read this turn again at that height, and it is clear. A
+different check can still ask for a higher one. If the message says that `no higher
+clearance that the machine can reach is clear`, use a different setup or a
+different tool.
+
 ### `<shank|holder|spindle housing|rapid|flute> at move <n> strikes a fixture`
 
 **Means.** The tool, holder or a rapid hits a vise, clamp or other fixture

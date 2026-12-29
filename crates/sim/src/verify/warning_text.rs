@@ -128,11 +128,11 @@ impl core::fmt::Display for Warning {
                 write!(
                     f,
                     "the first rapid (move {at}) goes from the upright tool at Z{height_mm:.3} to the tilted start and turns the head \
-                     on the way, and the tool or its holder goes through the {} - ",
+                     on the way, and the tool or its holder can go through the {} - ",
                     if *fixture { "fixture" } else { "stock" }
                 )?;
                 match clear_mm {
-                    Some(z) => write!(f, "raise the clearance height to {z:.3} mm, which is clear"),
+                    Some(z) => write!(f, "raise the clearance height to {z:.3} mm, at which this turn is clear"),
                     None => write!(f, "no higher clearance that the machine can reach is clear: use a different setup or tool"),
                 }
             }

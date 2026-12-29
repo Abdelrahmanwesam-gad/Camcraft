@@ -11,14 +11,15 @@
 //! - 15 mm off the face, and at the default clearance (Z65), the way is free.
 //!
 //! A slot on the stock gives the same reads for a head that turns in B, and for a
-//! tilt of 30 degrees.
+//! tilt of 30 degrees. A tilt in A and B together is read in the joints that the post
+//! writes: on this machine A carries B, so they are not the letters of the plane.
 //!
 //! Provenance: the job of the issue, our own synthetic block; no vendor material.
 //!
 //! Gate map (#9727): covers app::operation (first_traverse_head,
-//! first_traverse_live), sim::verify (warning).
+//! first_traverse_live), machine::head_turn, machine::tilt_chain, sim::verify (warning).
 
-use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, LoadMachine, SelectPost, SetPostScriptOptions, SetStock, TagFixture};
+use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, LoadMachine, SelectPost, SetPostScriptOptions, SetStock, SetWcsOrigin, TagFixture};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, Triangle, cube};
 use camcraft_app::machine::AxisLimits;
@@ -26,7 +27,7 @@ use camcraft_app::machining2d::PocketStrategy;
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::operation::{Height, OpParams, SrcRef, Tilt, first_traverse_entity_warnings};
 use camcraft_app::post::options::OptionValue;
-use camcraft_app::schema::PostRef;
+use camcraft_app::schema::{Location, PostRef};
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::{Tool, catalog};
 use camcraft_app::verify::Warning;
@@ -53,11 +54,14 @@ struct Job<'a> {
     clearance: f64,
     /// The A and B of the plane: A on the front face, B on the right one.
     tilt: (f64, f64),
+    /// The X and Y of the plane's origin, where it is not on a face.
+    at: Option<(f64, f64)>,
+    tool_d: f64,
     /// The box of a clamp.
     clamp: Option<(Point3, Point3)>,
 }
 
-const JOB: Job<'static> = Job { machine: HEAD, post: "Fanuc", origin: 20.0, clearance: 65.0, tilt: (90.0, 0.0), clamp: None };
+const JOB: Job<'static> = Job { machine: HEAD, post: "Fanuc", origin: 20.0, clearance: 65.0, tilt: (90.0, 0.0), at: None, tool_d: 16.0, clamp: None };
 
 fn world_of(job: &Job<'_>) -> World {
     let world = camcraft_app::world::new_world();
@@ -66,7 +70,7 @@ fn world_of(job: &Job<'_>) -> World {
     h.execute(&world, LoadMachine::builtin(&world, job.machine).expect("machine"));
     h.execute(&world, SelectPost::new(&world, PostRef::Named(job.post.into())).expect("post"));
     let em = catalog().into_iter().map(|(_, t)| t).find(|t| t.kind == camcraft_app::tools::ToolKind::EndMill).expect("a flat end mill");
-    let em = Tool { diameter: 16.0, flute_len: 40.0, shank_d: 16.0, shank_len: 20.0, holder_d: 40.0, holder_len: 60.0, rpm: 8000.0, ..em };
+    let em = Tool { diameter: job.tool_d, flute_len: 40.0, shank_d: 16.0, shank_len: 20.0, holder_d: 40.0, holder_len: 60.0, rpm: 8000.0, ..em };
     h.execute(&world, AddTool::new(&world, "EM16", em).expect("tool"));
     if job.tilt == JOB.tilt {
         h.execute(&world, ImportModel::from_mesh("part", part()));
@@ -76,7 +80,8 @@ fn world_of(job: &Job<'_>) -> World {
         h.execute(&world, TagFixture::new(&world, "clamp", None).expect("fixture"));
     }
     let (a_deg, b_deg) = job.tilt;
-    let origin = if b_deg == 0.0 { [0.0, -20.0, job.origin] } else { [30.0, 0.0, job.origin] };
+    let (x, y) = job.at.unwrap_or(if b_deg == 0.0 { (0.0, -20.0) } else { (30.0, 0.0) });
+    let origin = [x, y, job.origin];
     let tilt = Some(Tilt { basis_version: 1, a_deg, b_deg, origin });
     let (source, params) = if job.tilt == JOB.tilt { (SrcRef::Entity("part".into()), pocket(job, tilt)) } else { (SrcRef::Stock, slot(job, tilt)) };
     h.execute(&world, CreateOperation::new(&world, "P", "EM16", source, params).expect("create"));
@@ -85,12 +90,13 @@ fn world_of(job: &Job<'_>) -> World {
 }
 
 fn slot(job: &Job<'_>, tilt: Option<Tilt>) -> OpParams {
-    // The local X of the B plane goes down the face.
-    let (a, b) = if job.tilt.1 == 0.0 { (-10.0, 10.0) } else { (10.0, 30.0) };
+    // The local X of a plane on a face goes along the face. The local Y of the B plane
+    // goes up, so its slot is 10 mm under the top: a true strike, not a touch.
+    let (x, y) = if job.at.is_some() { (4.0, 0.0) } else { (10.0, if job.tilt.1 == 0.0 { 0.0 } else { -10.0 }) };
     OpParams::Slot {
-        a: Point2::new(a, 0.0),
-        b: Point2::new(b, 0.0),
-        width: 16.0,
+        a: Point2::new(-x, y),
+        b: Point2::new(x, y),
+        width: job.tool_d,
         stock_to_leave: 0.0,
         clearance_z: Height::fixed(job.clearance),
         retract_z: None,
@@ -185,8 +191,8 @@ fn the_rapid_that_turns_the_head_through_the_edge_is_held() {
         assert!(matches!(held[..], [Warning::HeadTurnHit { at: 0, height_mm, fixture: false, .. }] if height_mm == clearance), "{clearance}: {held:?}");
         let clear = cleared(&job, &held);
         let refusal = posted.expect_err("the program must not post");
-        assert!(refusal.contains("turns the head on the way") && refusal.contains("goes through the stock"), "{clearance}: {refusal}");
-        assert!(refusal.contains(&format!("raise the clearance height to {clear:.3} mm")), "{clearance}: {refusal}");
+        assert!(refusal.contains("turns the head on the way") && refusal.contains("can go through the stock"), "{clearance}: {refusal}");
+        assert!(refusal.contains(&format!("raise the clearance height to {clear:.3} mm, at which this turn is clear")), "{clearance}: {refusal}");
     }
 }
 
@@ -198,6 +204,40 @@ fn a_head_that_turns_in_b_is_read_the_same() {
     assert!(matches!(held[..], [Warning::HeadTurnHit { at: 0, fixture: false, .. }]), "{held:?}");
     posted.expect_err("the program must not post");
     cleared(&near, &held);
+}
+
+/// The turn at 30 degrees has 1.4 to 1.8 mm of air at these clearances (#9905, second
+/// review). The verdict does not change from one to the next.
+#[test]
+fn a_turn_with_air_is_not_held_at_any_clearance() {
+    for k in 0..12 {
+        let clearance = 43.0 + 0.04 * f64::from(k);
+        let (held, _) = run(&Job { origin: 40.0, clearance, tilt: (30.0, 0.0), ..JOB });
+        assert!(held.is_empty(), "{clearance}: {held:?}");
+    }
+}
+
+/// Tilts in A and B together, with a 63 mm cutter: the plane, the X, Y and Z of its
+/// origin, and the clearance. The way of the joints goes 0.93 to 1.96 mm in the block
+/// (#9905, first review). The way of the letters of the plane is clear of it.
+const COMPOUND: [((f64, f64), (f64, f64), f64, f64); 6] = [
+    ((84.0, -88.0), (-30.0, -20.0), 26.0, 49.0),
+    ((80.0, -46.0), (-30.0, -20.0), 27.0, 49.0),
+    ((72.0, -87.0), (-30.0, -20.0), 26.0, 48.0),
+    ((82.0, -70.0), (-30.0, -20.0), 25.0, 49.0),
+    ((-81.0, -86.0), (-30.0, 20.0), 28.0, 50.0),
+    ((-85.0, -60.0), (-30.0, 20.0), 27.0, 50.0),
+];
+
+#[test]
+fn a_tilt_in_a_and_b_is_read_in_the_joints_that_are_posted() {
+    for (tilt, at, origin, clearance) in COMPOUND {
+        let job = Job { origin, clearance, tilt, at: Some(at), tool_d: 63.0, ..JOB };
+        let (held, posted) = run(&job);
+        assert!(held.iter().any(|w| matches!(w, Warning::HeadTurnHit { at: 0, fixture: false, .. })), "{tilt:?}: {held:?}");
+        posted.expect_err("the program must not post");
+        cleared(&job, &held);
+    }
 }
 
 /// At 30 degrees the start is over the block and the way is free. A tall clamp
@@ -279,6 +319,27 @@ fn a_clear_height_that_the_machine_cannot_reach_is_not_named() {
     assert_eq!(named(clear), Some(clear));
     for top in [clear - 0.5, 43.0, 0.0] {
         assert_eq!(named(top), None, "travel to {top}");
+    }
+}
+
+/// The travel is in the program and the heights are in the world: a WCS that stands
+/// higher or lower moves the highest clearance with it.
+#[test]
+fn the_highest_clearance_counts_from_the_wcs_origin() {
+    let named = |wcs: f64, top: f64| {
+        let world = world_of(&Job { origin: 40.0, clearance: 43.0, ..JOB });
+        let mut h = History::default();
+        let pos = Point3::new(0.0, 0.0, wcs);
+        h.execute(&world, SetWcsOrigin::new(&world, Location { pos, ..Location::default() }).expect("wcs"));
+        let mut head = camcraft_app::machine::of_setup(&world, None).1.expect("machine");
+        head.axes.iter_mut().filter(|a| a.name == "Z").for_each(|a| a.travel = Some((-900.0, top)));
+        h.execute(&world, LoadMachine::new(&world, "head.mch".into(), Some(head)).expect("machine"));
+        held_in(&world).iter().find_map(|w| if let Warning::HeadTurnHit { clear_mm, .. } = w { Some(*clear_mm) } else { None }).expect("held")
+    };
+    let clear = named(0.0, 500.0).expect("a clear height");
+    for wcs in [40.0, -450.0] {
+        assert_eq!(named(wcs, clear - wcs), Some(clear), "WCS Z{wcs}");
+        assert_eq!(named(wcs, clear - wcs - 0.5), None, "WCS Z{wcs}");
     }
 }
 

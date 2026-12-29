@@ -10,7 +10,8 @@
 //! 2. The rapid that turns the head is swept with the whole tool (flutes, shank,
 //!    holder, spindle housing) against the start stock and the fixtures. A control
 //!    can move all axes in proportion, or each axis at its own rapid rate, so the
-//!    two ways are read ([`ways`]).
+//!    two ways are read. The rotaries go to the joints that the post writes
+//!    ([`HeadTurn`]).
 //!
 //! A finding of the second read names a clearance height at which both are clear.
 //!
@@ -23,10 +24,12 @@
 
 use flecs_ecs::prelude::World;
 
+use crate::cl::tilt_chain::Chain;
 use crate::cl::{Move, MoveKind, TiltedFrame, Toolpath};
 use crate::fixture::{FixtureBox, MeshedFixture};
 use crate::geometry::{Point3, Triangle};
 use crate::machine::AxisLimits;
+use crate::machine::head_turn::{HeadTurn, Step, cut};
 use crate::verify::{self, POSTED_ROUNDING, RoundBar, Warning, Workholding};
 
 use super::material::Z_TOL;
@@ -36,12 +39,14 @@ use super::{OpParams, Operation};
 /// How deep the turn can go in the stock and still be a touch, mm: a facing pass
 /// starts with the flank on the edge of the stock.
 const TOUCH: f64 = 0.05;
-/// A hit that is deeper than this is sure, mm. The sweep takes a step of 0.5 mm at
-/// the far end of the tool and grows the tool by the half of it (`midpose`).
-const SURE: f64 = 0.3;
-/// The step of the second read, mm at the far end of the tool, and the most steps.
-const FINE_STEP: f64 = 0.05;
-const FINE_MAX: usize = 20_000;
+/// The step of the first read of a way, mm at the far end of the tool. The sweep turns
+/// the tool in pose letters between two steps, so it can be the half of a step off the
+/// posted way ([`HeadTurn::steps`]).
+const STEP: f64 = 0.5;
+/// A step that is not proven clear is cut into these parts, one count after the other.
+/// The sweep grows the tool by the half of a step, and its search can miss a proof where
+/// there is one (#9941). A true strike stays in one part of each cut.
+const CUTS: [usize; 6] = [10, 2, 2, 2, 2, 2];
 /// The most that the search for a clear height goes up, mm.
 const MOST_RAISE: u32 = 1024;
 
@@ -89,13 +94,16 @@ pub(super) fn judge(
     let Some(tool) = Assembly::of(world, op) else { return };
     let setup = op.setup.as_deref();
     let known = crate::model_fidelity::stock_fidelity_known(world, setup);
-    let machine = crate::machine::of_setup(world, setup).1;
+    let Some(machine) = crate::machine::of_setup(world, setup).1 else { return };
+    // The travel is in the program, and the heights are in the world.
+    let origin_z = crate::posting::wcs_context(world, setup).1[2];
     let first = First {
         start,
         axis: frame.axis,
         clearance,
-        axes: machine.as_ref().map_or(&[], |m| &m.axes),
-        reach: machine.as_ref().and_then(|m| m.axis(2)).and_then(AxisLimits::program_travel).map_or(f64::INFINITY, |(lo, hi)| lo.max(hi)),
+        chain: crate::machine::tilt_chain::of_machine(&machine),
+        axes: &machine.axes,
+        reach: machine.axis(2).and_then(AxisLimits::program_travel).map_or(f64::INFINITY, |(lo, hi)| origin_z + lo.max(hi)),
         top: top_of(metal),
         solids: metal_solids(metal, known),
         boxes: metal_boxes(metal, known),
@@ -122,8 +130,9 @@ struct First<'a> {
     start: Point3,
     axis: [f64; 3],
     clearance: f64,
+    chain: Chain,
     axes: &'a [AxisLimits],
-    /// The highest Z that the machine can reach, where it states one.
+    /// The highest Z in the world that the machine can reach, where it states one.
     reach: f64,
     top: f64,
     solids: Vec<MeshedFixture>,
@@ -138,7 +147,7 @@ impl First<'_> {
     /// The finding of the upright tool that crosses at the clearance height `z`.
     fn crossing(&self, z: f64) -> Option<Warning> {
         // The posted number is rounded and can go under a top that it is on (#9272).
-        let low = Toolpath::new(vec![rapid(Point3::new(self.start.x, self.start.y, z - POSTED_ROUNDING), self.start, None)]);
+        let low = Toolpath::new(vec![rapid(Point3::new(self.start.x, self.start.y, z - POSTED_ROUNDING), self.start)]);
         match verify::first_traverse_low(&low, self.top, self.fixtures, |p| p.z, Z_TOL)? {
             Warning::FirstTraverseLow { at, top_mm, fixture, tilted, .. } => Some(Warning::FirstTraverseLow { at, height_mm: z, top_mm, fixture, tilted }),
             _ => None,
@@ -153,9 +162,11 @@ impl First<'_> {
         // `traverseZ`: X and Y at the higher of the clearance and the start.
         let over = Point3::new(start.x, start.y, z.max(start.z));
         let mut hits = (false, false);
-        for turn in ways(over, start, self.axis, self.axes) {
-            hits.0 = hits.0 || self.solids.iter().any(|m| self.tool.cuts(&turn, &[m.aabb], std::slice::from_ref(m))) || self.tool.cuts(&turn, &self.boxes, &[]);
-            hits.1 = hits.1 || self.tool.meets(&turn, self.fixtures, &self.meshes, self.swell);
+        let turn = HeadTurn::new(&self.chain, over, start, self.axis);
+        for way in turn.ways(self.axes) {
+            let swept = Swept { tool: &self.tool, turn: &turn, steps: turn.steps(&way, STEP, self.tool.reach()) };
+            hits.0 = hits.0 || self.solids.iter().any(|m| swept.meets(&[m.aabb], std::slice::from_ref(m), -TOUCH)) || swept.meets(&self.boxes, &[], -TOUCH);
+            hits.1 = hits.1 || swept.meets(self.fixtures, &self.meshes, self.swell);
         }
         hits
     }
@@ -189,66 +200,55 @@ impl First<'_> {
     }
 }
 
-/// The ways from the upright tool at `over` to the tilted start, each with a move
-/// before it that holds the tool upright. X and Y stand still. The control moves Z,
-/// A and B in proportion, or each at its own rapid rate, and then the first one that
-/// is there waits. Where the machine does not state each rate, the two ends are
-/// read: Z before the head, and the head before Z.
-fn ways(over: Point3, start: Point3, axis: [f64; 3], axes: &[AxisLimits]) -> Vec<Toolpath> {
-    const DONE: [f64; 3] = [1.0; 3];
-    let letters = crate::cl::axis_to_angles(axis);
-    let way = |stops: &[[f64; 3]]| {
-        let mut moves = vec![rapid(Point3::new(over.x, over.y, over.z + 1.0), over, Some([0.0, 0.0, 1.0]))];
-        let mut from = over;
-        for s in stops {
-            let to = Point3::new(over.x, over.y, over.z + (start.z - over.z) * s[0]);
-            let pose = if *s == DONE { Some(axis) } else { crate::cl::angles_to_axis([letters[0] * s[1], letters[1] * s[2], letters[2]]) };
-            moves.push(rapid(from, to, pose));
-            from = to;
-        }
-        Toolpath::new(moves)
-    };
-    let rate = |rotary: bool, k: usize| {
-        let along = |a: &&AxisLimits| a.rotary == rotary && a.axis.map_or(!rotary && a.name.eq_ignore_ascii_case("Z"), |v| v[k].abs() > 0.9);
-        axes.iter().find(along).and_then(|a| a.rapid).filter(|r| r.is_finite() && *r > 0.0)
-    };
-    // The time of each axis; an axis that stands still needs no rate.
-    let time = |travel: f64, rate: Option<f64>| if travel.abs() < 1e-9 { Some(0.0) } else { rate.map(|r| travel.abs() / r) };
-    let times = [time(start.z - over.z, rate(false, 2)), time(letters[0], rate(true, 0)), time(letters[1], rate(true, 1))];
-    let mut out = vec![way(&[DONE])];
-    if let [Some(z), Some(a), Some(b)] = times {
-        let mut ends = [z, a, b];
-        ends.sort_by(f64::total_cmp);
-        let stops: Vec<[f64; 3]> = ends.iter().filter(|t| **t > 0.0).map(|t| [z, a, b].map(|own| if own <= *t { 1.0 } else { t / own })).collect();
-        out.push(way(&stops));
-    } else {
-        out.extend([way(&[[1.0, 0.0, 0.0], DONE]), way(&[[0.0, 1.0, 1.0], DONE])]);
-    }
-    out
+fn rapid(from: Point3, to: Point3) -> Move {
+    Move::new(MoveKind::Rapid, from, to, None)
 }
 
-fn rapid(from: Point3, to: Point3, axis: Option<[f64; 3]>) -> Move {
-    Move { axis, ..Move::new(MoveKind::Rapid, from, to, None) }
+/// One way of the turn, for the reads against the metal.
+struct Swept<'a> {
+    tool: &'a Assembly,
+    turn: &'a HeadTurn,
+    steps: Vec<Step>,
 }
 
-/// `turn` with each move after the first cut into steps of [`FINE_STEP`]. Each letter
-/// goes on its own straight line, as in the sweep, so the way of the tool is the same.
-fn in_small_steps(turn: &Toolpath, reach: f64) -> Toolpath {
-    let letters = |m: &Move| crate::cl::axis_to_angles(m.axis.unwrap_or([0.0, 0.0, 1.0]));
-    let mut moves: Vec<Move> = turn.moves.first().cloned().into_iter().collect();
-    for pair in turn.moves.windows(2) {
-        let [before, m] = pair else { continue };
-        let (a, b) = (letters(before), letters(m));
-        let swing: f64 = a.iter().zip(b).map(|(a, b)| (b - a).abs()).sum::<f64>().to_radians();
-        let run = m.to - m.from;
-        let span = run.x.hypot(run.y).hypot(run.z) + reach * swing;
-        let n = if span.is_finite() { ((span / FINE_STEP).ceil() as usize).clamp(1, FINE_MAX) } else { 1 };
-        let at = |k: usize, a: f64, b: f64| a + (b - a) * (k as f64 / n as f64);
-        let tip = |k| Point3::new(at(k, m.from.x, m.to.x), at(k, m.from.y, m.to.y), at(k, m.from.z, m.to.z));
-        let pose = |k| if k == n { m.axis } else { crate::cl::angles_to_axis([at(k, a[0], b[0]), at(k, a[1], b[1]), at(k, a[2], b[2])]) };
-        moves.extend((0..n).map(|k| rapid(tip(k), tip(k + 1), pose(k + 1))));
+impl Swept<'_> {
+    /// Whether the tool meets the metal that is grown by `swell` (smaller where it is
+    /// negative). The first read is that much larger that "clear" is a proof.
+    fn meets(&self, boxes: &[FixtureBox], meshes: &[MeshedFixture], swell: f64) -> bool {
+        let near = self.struck(&self.steps, &Grown::new(boxes, meshes, swell + 0.5 * STEP));
+        let exact = Grown::new(boxes, meshes, swell);
+        near.into_iter().any(|step| self.stays(step, &CUTS, &exact))
     }
-    Toolpath::new(moves)
+
+    /// Whether a hit in `step` stays through each of `cuts`.
+    fn stays(&self, step: Step, cuts: &[usize], metal: &Grown) -> bool {
+        let Some((n, finer)) = cuts.split_first() else { return true };
+        self.struck(&cut(step, *n), metal).into_iter().any(|part| self.stays(part, finer, metal))
+    }
+
+    /// The steps that are not proven clear of `metal`.
+    fn struck(&self, steps: &[Step], metal: &Grown) -> Vec<Step> {
+        // The move 0 only holds the pose of the first step.
+        let mut at: Vec<usize> = self.tool.hits(&self.turn.path(steps), metal).iter().map(|w| verify::kind_and_move(w).1).filter(|at| *at > 0).collect();
+        at.sort_unstable();
+        at.dedup();
+        at.into_iter().filter_map(|at| steps.get(at - 1).copied()).collect()
+    }
+}
+
+/// Boxes and their closed meshes, grown by one distance.
+struct Grown {
+    boxes: Vec<FixtureBox>,
+    meshes: Vec<MeshedFixture>,
+    by: f64,
+}
+
+impl Grown {
+    fn new(boxes: &[FixtureBox], meshes: &[MeshedFixture], by: f64) -> Self {
+        let grown = |b: &FixtureBox| crate::fixture_struck::grown(b, by);
+        let meshes = meshes.iter().map(|m| MeshedFixture::new(m.name.clone(), grown(&m.aabb), m.triangles().into())).collect();
+        Self { boxes: boxes.iter().map(grown).collect(), meshes, by }
+    }
 }
 
 /// The highest Z of the metal in the world.
@@ -314,77 +314,17 @@ impl Assembly {
         })
     }
 
-    /// Whether the turn goes deeper than a [`TOUCH`] in the stock. A hit that can come
-    /// from the step of the sweep alone is read again in small steps.
-    fn cuts(&self, turn: &Toolpath, boxes: &[FixtureBox], meshes: &[MeshedFixture]) -> bool {
-        self.meets(turn, boxes, meshes, -TOUCH)
-            && (self.meets(turn, boxes, meshes, -SURE) || self.meets(&in_small_steps(turn, self.reach()), boxes, meshes, -TOUCH))
-    }
-
-    /// The far end of the tool over its tip, mm.
+    /// The farthest point of the tool from its tip, mm.
     fn reach(&self) -> f64 {
-        verify::steel_stack(&self.geom, &self.stack, self.spindle).iter().map(|b| b.hi).fold(0.0, f64::max)
+        verify::steel_stack(&self.geom, &self.stack, self.spindle).iter().map(|b| b.hi.hypot(b.r)).fold(0.0, f64::max)
     }
 
-    /// Whether the tool meets one of `boxes` on `path`. A box that has its closed
-    /// mesh in `meshes` is read as that mesh. Each is grown by `swell`, or made
-    /// smaller where it is negative.
-    fn meets(&self, path: &Toolpath, boxes: &[FixtureBox], meshes: &[MeshedFixture], swell: f64) -> bool {
-        let steel = Workholding { turning: boxes, fixed: &[], axis: None, a_turn_short: false, chain: None };
-        !boxes.is_empty() && !crate::fixture_struck::swollen_hits(path, (&self.geom, &self.stack), &steel, self.spindle, meshes, swell).is_empty()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn axis(name: &str, axis: [f64; 3], rapid: Option<f64>) -> AxisLimits {
-        AxisLimits { name: name.into(), rotary: name != "Z", axis: Some(axis), rapid, ..AxisLimits::default() }
-    }
-
-    /// The end of each move of a way: the height, and the A and B of the head.
-    fn stops(way: &Toolpath) -> Vec<[f64; 3]> {
-        way.moves[1..]
-            .iter()
-            .map(|m| {
-                let l = crate::cl::axis_to_angles(m.axis.unwrap());
-                [m.to.z, l[0], l[1]].map(|v| (v * 1e6).round() / 1e6)
-            })
-            .collect()
-    }
-
-    /// Z goes 20 mm down, A turns 30 degrees and B 60.
-    fn ways_at(z: Option<f64>, a: Option<f64>, b: Option<f64>) -> Vec<Vec<[f64; 3]>> {
-        let axes = [axis("Z", [0.0, 0.0, 1.0], z), axis("A", [1.0, 0.0, 0.0], a), axis("B", [0.0, 1.0, 0.0], b)];
-        let pose = crate::cl::angles_to_axis([30.0, 60.0, 0.0]).unwrap();
-        ways(Point3::new(0.0, 0.0, 50.0), Point3::new(0.0, 0.0, 30.0), pose, &axes).iter().map(stops).collect()
-    }
-
-    #[test]
-    fn each_axis_at_its_own_rate_stops_when_it_is_there() {
-        // Z needs 1 s, A 2 s and B 4 s.
-        let read = ways_at(Some(20.0), Some(15.0), Some(15.0));
-        assert_eq!(read, [vec![[30.0, 30.0, 60.0]], vec![[30.0, 15.0, 15.0], [30.0, 30.0, 30.0], [30.0, 30.0, 60.0]]]);
-    }
-
-    #[test]
-    fn a_rate_that_is_not_stated_reads_the_two_ends() {
-        let ends = [vec![[30.0, 30.0, 60.0]], vec![[30.0, 0.0, 0.0], [30.0, 30.0, 60.0]], vec![[50.0, 30.0, 60.0], [30.0, 30.0, 60.0]]];
-        for (z, a, b) in [(None, Some(15.0), Some(15.0)), (Some(20.0), None, Some(15.0)), (Some(20.0), Some(15.0), Some(0.0)), (Some(f64::NAN), Some(1.0), Some(1.0))] {
-            assert_eq!(ways_at(z, a, b), ends);
+    /// The hits of the tool on `path`. A box that has its closed mesh is read as that mesh.
+    fn hits(&self, path: &Toolpath, metal: &Grown) -> Vec<Warning> {
+        if metal.boxes.is_empty() {
+            return Vec::new();
         }
-    }
-
-    #[test]
-    fn small_steps_end_where_the_way_ends() {
-        let pose = crate::cl::angles_to_axis([90.0, 0.0, 0.0]).unwrap();
-        for way in ways(Point3::new(0.0, 0.0, 43.0), Point3::new(0.0, 0.0, 20.0), pose, &[]) {
-            let fine = in_small_steps(&way, 100.0);
-            let (last, end) = (fine.moves.last().unwrap(), way.moves.last().unwrap());
-            assert_eq!((last.to, last.axis), (end.to, end.axis));
-            assert!(fine.moves.len() > 3000, "{}", fine.moves.len());
-            assert!(fine.moves.windows(2).all(|m| m[0].to == m[1].from));
-        }
+        let steel = Workholding { turning: &metal.boxes, fixed: &[], axis: None, a_turn_short: false, chain: None };
+        crate::fixture_struck::padded_hits(path, (&self.geom, &self.stack), &steel, self.spindle, &metal.meshes, (super::GOUGE_TOL, metal.by))
     }
 }

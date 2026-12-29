@@ -14,9 +14,17 @@
      own rapid rate, and the law reads the two ways. The rates are the ones of the
      machine file. Where one is not stated, the two ends are read: Z before the
      head, and the head before Z.
+- The two ways go in the joints that the post writes (`Chain::solve`), not in the
+  letters of the plane (`crates/post/src/machine/head_turn.rs`). On the shipped
+  "Tilt-head 5-axis", A carries B, so a plane at A84 B-88 is posted as A89.79 B-5.996.
+  The end pose is the same, and the way to it is not. The first form of this law read
+  the letters, and such a job posted 1.96 mm deep (review of #9905).
 - The finding names a clearance height that is clear, in whole mm. The law reads that
   height as it reads the one of the user. It is not a formula. A height over the Z
-  travel of the machine is not named.
+  travel of the machine is not named. The travel is in the program and the heights are
+  in the world, so the Z of the WCS origin is added to it.
+- The text says "at which this turn is clear". A different law can still ask for more
+  at that height, for example for the tilted tool over a fixture.
 - The law runs in the live read (`first_traverse_live`). The post, `verify`, the
   Checks tab and MCP all use that read. Generation does not store the finding, so no
   stamp moves and no saved operation gets stale.
@@ -29,9 +37,15 @@
 - For the turn, a depth of 0.05 mm or less in the stock is a touch, not a hit. A
   facing pass starts with the flank on the edge of the stock, and the sweep makes the
   tool up to 0.25 mm larger between two poses, so an exact touch reads as a hit. A
-  hit that can come from that alone is read again in steps of 0.05 mm. A fixture has
-  no such allowance: it is read as in the fixture check, with the smoothing
-  deviation.
+  hit is thus read again in smaller steps, from 0.05 mm down to 0.002 mm. A fixture has
+  no such allowance: it is read with the smoothing deviation, as in the fixture check,
+  and also again in the smaller steps.
+- Only the steps that are not proven clear are cut and read again. "Clear" always comes
+  from a proof for each part. A true strike stays in one part of each cut, so it is
+  always held.
+- The first read takes steps of 0.5 mm in the joints. Between two steps the sweep turns
+  the tool in pose letters, which can be 0.25 mm off the posted way. The first read is
+  thus made that much larger before it says "clear".
 
 **Why**
 
@@ -70,6 +84,13 @@
   point control. A control that starts one axis later, or an override of one axis, can
   take a way between or outside the two that are read.
 - The multi-axis kinds: a Rotary Contour can have the same fault (a comment on #9727).
+- The distance search of the sweep can end without a proof where there is air, and no
+  proof is a hit (#9941). That is the safe side. The first form of this law held jobs
+  with 0.1 to 5 mm of air for this reason (the reviews of #9905). The smaller steps read
+  such a place again and take most of these holds away, not each one. The text says
+  "can go through" for this reason.
+- The named height is not always the lowest one. The search doubles the raise and then
+  halves the interval, so one false hit can take it past a lower clear height.
 - What stands round the setup's own stock (#9164) is read as one box. A start inside
   that box is held, also where an earlier cut made it free.
 

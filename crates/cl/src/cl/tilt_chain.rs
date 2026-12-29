@@ -292,6 +292,17 @@ impl Chain {
         self.pair.is_some()
     }
 
+    /// The tool axis that the joints [A, B] hold on this chain: the inverse of
+    /// [`Chain::solve`] (#9727). A machine without the pair, and a pair that
+    /// does not say which rotary carries the other, read the pose law.
+    #[must_use]
+    pub fn axis_of(&self, joints: [f64; 2]) -> [f64; 3] {
+        match &self.pair {
+            Some((a, b)) if tilt_nest(a, b) == TiltNest::AOuter => chain_axis(joints),
+            _ => letters_axis(joints),
+        }
+    }
+
     /// The refusal of joints that leave a tilt rotary's travel, in the
     /// post's words. None on a machine without the pair.
     #[must_use]
