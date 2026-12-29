@@ -10,7 +10,7 @@ pub mod angles;
 pub mod batch;
 mod history_read;
 mod history_undo;
-pub mod builtin_vise; pub mod seat_fixture; // #8305
+pub mod builtin_vise; pub mod seat_fixture; mod rehearsal; mod vise_edges; pub mod vise_follow; pub mod vise_raise; pub mod vise_refit; pub mod vise_turn_place; // #8305, #7910
 pub mod cutting_data;
 pub mod delete_entity;
 pub mod duplicate_model;
@@ -63,6 +63,7 @@ pub mod repair_model;
 pub mod ribbon_pins;
 pub mod select_entity;
 pub mod set_stock;
+pub mod wcs_follow_stock;
 pub mod stock_source_only;
 pub mod stock_material;
 pub mod setup;

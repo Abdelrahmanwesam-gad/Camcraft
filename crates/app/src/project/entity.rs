@@ -385,7 +385,7 @@ pub struct FixtureDto {
     pub gap_word: Option<serde_json::Value>,
     /// #8305: the word that the part hangs in the jaws; an older build ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hangs: Option<serde_json::Value>,
+    pub hangs: Option<serde_json::Value>, #[serde(default, skip_serializing_if = "Option::is_none")] pub fitted: Option<serde_json::Value>, // `FixtureDef::fitted`; absent: it stays where it is
 }
 
 /// An operation as files hold it: definition, the stamp the last generate
@@ -719,4 +719,7 @@ pub struct EntityDto {
     /// file. The post mirrors a flipped X or Y (#1649).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flip: Option<WcsFlipDto>,
+    /// #8281: a WCS row's stock anchor (its origin's stock point); absent is a fixed origin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stock_anchor: Option<super::WcsStockAnchorDto>,
 }
