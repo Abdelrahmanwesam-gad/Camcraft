@@ -5,6 +5,7 @@
 //! Gate map (#9377): covers app::operation (blocks_beside), app::rest (on_the_table, one_part, others).
 
 use camcraft_app::commands::{CreateSetup, SetSetupStockSource};
+use camcraft_app::drilling::CycleChoice;
 use camcraft_app::operation::SlotUndercutOp;
 use flecs_ecs::core::EntityViewGet;
 use camcraft_app::setup_stock::{StockSource, effective};
@@ -37,6 +38,8 @@ fn slot_across(y: f64, half: f64) -> OpParams {
 enum First {
     Nothing,
     Hole,
+    /// Four tapped holes through the plate, one in each corner (#9809). One box round all of them with the holder is the whole plate.
+    Tapped,
     /// A pocket in the front, with the tool along Y-: no column follows it.
     Tilted,
     /// A T-slot along X at Y200, 10 mm deep. What is over its head stands.
@@ -118,10 +121,25 @@ fn row_on_plate(first: First, (count, apart): (u32, f64), clearance: f64) -> Doc
         }
         d.add("Hole", "Drill", SrcRef::Stock, params);
     }
+    if first == First::Tapped {
+        let w = &d.world;
+        for (name, tool) in [("Core", "DR-0500"), ("TapM6", "TAP-M6")] {
+            d.history.execute(w, AddTool::new(w, name, Tool { flute_len: 40.0, ..catalog_tool(tool) }).expect("tool"));
+        }
+        for (name, tool, round, floor) in [("Hole", "Core", CycleChoice::Drill, -6.0), ("Tap", "TapM6", CycleChoice::Tap, 0.0)] {
+            let mut params = drill(0.0, 32.0, 3.0);
+            if let OpParams::Drill { top_z, holes, cycle, .. } = &mut params {
+                (*top_z, *cycle) = (Height::fixed(32.0), round);
+                let one = holes[0];
+                *holes = [(-92.0, -290.0), (92.0, -290.0), (92.0, 290.0), (-92.0, 290.0)].map(|(x, y)| camcraft_app::drilling::Hole { xy: Point2::new(x, y), entry_z: 30.0, floor_z: floor, ..one }).to_vec();
+            }
+            d.add(name, tool, SrcRef::Stock, params);
+        }
+    }
     match first {
         First::Undercut => undercut(&mut d, 200.0, (30.0, 20.0), 14.0, 50.0),
         First::End => undercut(&mut d, 280.0, (30.0, 0.0), 14.0, 50.0),
-        First::Nothing | First::Hole | First::Tilted => {}
+        First::Nothing | First::Hole | First::Tapped | First::Tilted => {}
     }
     stock_from(&mut d, "Setup2", StockSource::Own);
     d.activate("Setup2");
@@ -136,6 +154,7 @@ fn row_on_plate(first: First, (count, apart): (u32, f64), clearance: f64) -> Doc
     let cut: &[&str] = match first {
         First::Nothing => &[],
         First::Hole => &["Hole"],
+        First::Tapped => &["Hole", "Tap"],
         First::Tilted => &["Front", "Hole"],
         First::Undercut | First::End => &["Neck", "Under"],
     };
@@ -147,7 +166,7 @@ fn row_on_plate(first: First, (count, apart): (u32, f64), clearance: f64) -> Doc
 /// end of the plate: there is a second one, and the machine cannot do the job.
 #[test]
 fn a_hole_of_an_earlier_setup_makes_no_second_plate() {
-    for first in [First::Nothing, First::Hole] {
+    for first in [First::Nothing, First::Hole, First::Tapped] {
         posts(&format!("{first:?}"), &plate(first, 130.0, 330.0), "Disc");
         held(&format!("two plates, {first:?}"), &plate(first, 151.0, 330.0), "Disc", 904.0);
     }

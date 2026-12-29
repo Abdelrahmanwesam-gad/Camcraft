@@ -59,3 +59,19 @@ fn the_strips_go_over_the_whole_box() {
         }
     }
 }
+
+/// Two holes 100 apart: the way between them is over the plate, so only the holes have a box that goes into it.
+#[test]
+fn a_row_of_holes_has_a_box_for_each_stretch() {
+    let down = |x: f64| [feed([x, 0.0, 40.0], [x, 0.0, 5.0], None), feed([x, 0.0, 5.0], [x, 0.0, 40.0], None)];
+    let mut moves = down(0.0).to_vec();
+    moves.push(feed([0.0, 0.0, 40.0], [100.0, 0.0, 40.0], None));
+    moves.extend(down(100.0));
+    let floors: Vec<f64> = stretches(&moves).into_iter().map(|part| reach(part, 5.0, 40.0).expect("a box").0.z).collect();
+    assert_eq!(floors, [4.0, 39.0, 4.0]);
+    assert_eq!(stretches(&moves).concat().len(), moves.len(), "each move is in one");
+    // A tool that swings is read as one.
+    moves[4].axis = Some([0.6, 0.0, 0.8]);
+    assert_eq!(stretches(&moves).len(), 1);
+    assert!(stretches(&[]).iter().all(|part| part.is_empty()));
+}

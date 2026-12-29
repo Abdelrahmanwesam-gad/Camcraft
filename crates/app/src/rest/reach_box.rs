@@ -3,6 +3,7 @@
 //!
 //! - It is the box round all the moves with the tool and its holder round them, and all that is over that box. A cutter takes nothing
 //!   under its tip, so what is under the box stands.
+//! - An operation that goes from hole to hole has one box for each stretch, so the plate between its holes stands (#9809).
 //! - It is laid out as strips of an upright flat tool: so the sweep that cuts the other operations takes it off the part too.
 //! - It can only be too large. Thus it is good for a proof that a part still goes from one place to another, and for nothing else.
 //! - There is none for a jet, a torch, a wire or an electrode, which cut past their tip, for a lathe tool, and for a cut that turns the part: `rest::cut_reading` lists what has one.
@@ -23,18 +24,38 @@ const MARGIN: f64 = 1.0;
 /// The widest strip, and the most of them. The ends of a strip are round and go past the box by half its width.
 const STRIP: f64 = 20.0;
 const MOST_STRIPS: f64 = 16.0;
+/// The most boxes of one operation. With more, one box goes round all.
+const MOST_BOXES: usize = 256;
 
-/// `a` with the moves of an upright flat tool that take away all that it can cut. None where that is not known. The caller has read that
+/// `a` as cuts of an upright flat tool that take away all that it can cut. None where that is not known. The caller has read that
 /// the kind of the cut permits it ([`super::cut_reading`]).
-pub(super) fn bound(world: &World, a: &Ahead) -> Option<Ahead> {
+pub(super) fn bounds(world: &World, a: &Ahead) -> Option<Vec<Ahead>> {
     let e = crate::model::find_by_name(world, &a.name)?;
     let outline = crate::sim_tool_body::for_operation(world, &a.name).ok().flatten()?;
-    let (lo, hi) = e.entity_view(world).try_get::<&crate::schema::Toolpath>(|t| reach(&t.path.moves, outline.max_radius(), outline.top())).flatten()?;
+    let holes = a.kind == crate::operation::OpType::Drill;
+    let boxes = e.entity_view(world).try_get::<&crate::schema::Toolpath>(|t| {
+        let all = t.path.moves.as_slice();
+        let parts = if holes { stretches(all) } else { vec![all] };
+        parts.into_iter().map(|part| reach(part, outline.max_radius(), outline.top())).collect::<Option<Vec<_>>>()
+    });
+    Some(boxes.flatten()?.into_iter().map(|(lo, hi)| boxed(a, lo, hi)).collect())
+}
+
+/// The moves cut at each one that goes to a different X/Y: that one alone, and the ones straight up and down between two of them. All of them
+/// together where the axis of the tool changes, and where there are too many.
+fn stretches(moves: &[Move]) -> Vec<&[Move]> {
+    let straight = |m: &Move| m.arc.is_none() && m.from.x == m.to.x && m.from.y == m.to.y;
+    let parts: Vec<&[Move]> = moves.chunk_by(|a, b| straight(a) && straight(b)).collect();
+    if parts.len() > MOST_BOXES || moves.iter().any(|m| m.axis != moves[0].axis) { vec![moves] } else { parts }
+}
+
+/// `a` as the cut that takes off the box and all over it.
+fn boxed(a: &Ahead, lo: Point3, hi: Point3) -> Ahead {
     let (moves, radius) = strips(lo, hi);
     let mut h = std::hash::DefaultHasher::new();
     h.write(b"reach-box-9377");
     [lo, hi].iter().flat_map(|p| [p.x, p.y, p.z]).for_each(|v| h.write_u64(v.to_bits()));
-    Some(Ahead { cut: true, path: h.finish(), moves, radius, lift: 0.0, ball: false, cone: None, drill: false, flat_bottom: true, corner: None, tip: None, ..a.clone() })
+    Ahead { cut: true, path: h.finish(), moves, radius, lift: 0.0, ball: false, cone: None, drill: false, flat_bottom: true, corner: None, tip: None, ..a.clone() }
 }
 
 /// The box round the tool of that radius and length on each of `moves`. The tool goes from its tip along the axis, and not past the tip.

@@ -191,22 +191,23 @@ fn a_block_with_its_whole_bottom_is_one_block() {
     }
 }
 
-/// The block has a T-slot in its top, and copy 2 of the other slot is 30 beside it: one block. In a carried stock these readings take no outer
-/// bound of such a cut for a proof, so the job stays held as before #9809. Behind an own stock the whole bottom is the proof.
+/// The block has a T-slot in its top, and copy 2 of the other slot is 30 beside it. The block that is 40 wide is one block, and what the
+/// cutter can reach leaves enough of it for a proof, also in a carried stock. With 20 left a second one can stand there.
 #[test]
-fn an_undercut_in_a_carried_stock_is_no_proof_for_a_hop() {
+fn a_block_with_an_undercut_is_one_block_where_it_reaches_the_copy() {
     for from in [StockSource::FromPrevious, StockSource::Own] {
-        let mut d = block(false, from);
-        d.activate("Setup1");
-        undercut(&mut d, 0.0, (30.0, 20.0), 14.0, 14.0);
-        d.activate("Setup2");
-        d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
-        let _ = hop(&mut d, [(-61.0, -35.0), (61.0, -35.0)]);
-        folder_of(&mut d, "Slot", 2, 30.0);
-        ["Neck", "Under", "Slot", "Drill1"].into_iter().for_each(|op| d.generate(op));
-        let (warnings, posted) = answer(&d, "Drill1", &format!("undercut-{from:?}"));
-        let held = from == StockSource::FromPrevious;
-        assert_eq!((!warnings.is_empty(), posted.is_err()), (held, held), "{from:?}: {warnings:?}, {posted:?}");
+        for narrow in [false, true] {
+            let mut d = block(narrow, from);
+            d.activate("Setup1");
+            undercut(&mut d, 0.0, (30.0, 20.0), 14.0, 14.0);
+            d.activate("Setup2");
+            d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
+            let _ = hop(&mut d, [(-61.0, -35.0), (61.0, -35.0)]);
+            folder_of(&mut d, "Slot", 2, 30.0);
+            trimmed_by(narrow).iter().chain(&["Neck", "Under", "Slot", "Drill1"]).for_each(|op| d.generate(op));
+            let (warnings, posted) = answer(&d, "Drill1", &format!("undercut-{from:?}-{narrow}"));
+            assert_eq!((!warnings.is_empty(), posted.is_err()), (narrow, narrow), "{from:?}, narrow {narrow}: {warnings:?}, {posted:?}");
+        }
     }
 }
 
@@ -259,19 +260,21 @@ fn a_cut_of_the_setup_before_is_in_the_stamp_of_the_hop() {
 /// A tilted cut of Setup1 counts with the reach of its holder. The same path with a wider holder can take more of the part.
 #[test]
 fn the_holder_of_a_tilted_cut_of_the_setup_before_is_in_the_stamp_of_the_hop() {
-    let mut d = block(true, StockSource::Own);
-    d.activate("Setup1");
-    tilted_disc(&mut d, 30.0);
-    d.activate("Setup2");
-    d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
-    let _ = hop(&mut d, [(-61.0, -35.0), (61.0, -35.0)]);
-    folder_of(&mut d, "Slot", 2, 30.0);
-    ["Trim", "Trim2", "Disc", "Slot", "Drill1"].into_iter().for_each(|op| d.generate(op));
-    assert!(d.fresh("Drill1"));
-    let path = |d: &Doc| model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Disc").expect("op")).expect("path").path_sig();
-    let before = path(&d);
-    model::find_by_name(&d.world, "Short").expect("tool").entity_view(&d.world).get::<&mut ToolDef>(|t| t.tool.holder_d += 12.0);
-    d.generate("Disc");
-    assert_eq!(path(&d), before, "the same moves");
-    assert!(!d.fresh("Drill1"), "a wider holder");
+    for from in [StockSource::Own, StockSource::FromPrevious] {
+        let mut d = block(true, from);
+        d.activate("Setup1");
+        tilted_disc(&mut d, 30.0);
+        d.activate("Setup2");
+        d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
+        let _ = hop(&mut d, [(-61.0, -35.0), (61.0, -35.0)]);
+        folder_of(&mut d, "Slot", 2, 30.0);
+        ["Trim", "Trim2", "Disc", "Slot", "Drill1"].into_iter().for_each(|op| d.generate(op));
+        assert!(d.fresh("Drill1"));
+        let path = |d: &Doc| model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Disc").expect("op")).expect("path").path_sig();
+        let before = path(&d);
+        model::find_by_name(&d.world, "Short").expect("tool").entity_view(&d.world).get::<&mut ToolDef>(|t| t.tool.holder_d += 12.0);
+        d.generate("Disc");
+        assert_eq!(path(&d), before, "the same moves");
+        assert!(!d.fresh("Drill1"), "{from:?}: a wider holder");
+    }
 }

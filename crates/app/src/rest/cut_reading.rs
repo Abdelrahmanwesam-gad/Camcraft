@@ -17,6 +17,7 @@ use std::hash::Hasher;
 use flecs_ecs::prelude::World;
 
 use super::ahead::Ahead;
+use super::copies::{MOST_MOVES, all_places};
 use super::one_part::{at_all_copies, followed};
 use super::reach_box;
 use crate::multiaxis::DeburrAxisMode;
@@ -77,7 +78,18 @@ pub(super) fn taken(world: &World, a: &Ahead, work: &mut usize) -> Option<Vec<Ah
     if reading(world, a) == Reading::None {
         return None;
     }
-    by_columns(world, a, work).or_else(|| at_all_copies(world, &reach_box::bound(world, a)?))
+    if let Some(cuts) = by_columns(world, a, work) {
+        return Some(cuts);
+    }
+    let boxes = reach_box::bounds(world, a)?;
+    // The boxes count for the limit of the work, as the moves of the columns do.
+    let moves: usize = boxes.iter().map(|b| b.moves.len()).sum();
+    let more = work.saturating_add(moves.saturating_mul(all_places(world, &a.name).len()));
+    if more > MOST_MOVES {
+        return None;
+    }
+    *work = more;
+    Some(boxes.iter().map(|b| at_all_copies(world, b)).collect::<Option<Vec<_>>>()?.concat())
 }
 
 /// For a stamp: how `a` is read, and the outline of the tool with its holder, that the reach box has. A cut on the list of the columns can be

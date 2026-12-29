@@ -22,7 +22,7 @@ use flecs_ecs::prelude::{EntityViewGet, World};
 
 use super::across::{Chain, Segment, chain_of};
 use super::ahead::{Ahead, all_ahead};
-use super::copies::{V, all_places, back, turns_after};
+use super::copies::{MOST_MOVES, V, all_places, back, turns_after};
 use super::cut_reading::{Reading, by_columns, reading, taken};
 use super::one_part::OnePart;
 use super::others::{Proof, level, stays_on};
@@ -90,16 +90,13 @@ impl<'a> OnTheTable<'a> {
     }
 }
 
-/// The part that stands where `name` starts: for each reader that asks if a copy is on the first one (#9809). In a setup that the chain of
-/// `name` has, only a cut that the columns follow leaves a proof, as before. In one behind it, where no cut was read, all of the list does.
+/// The part that stands where `name` starts: for each reader that asks if a copy is on the first one (#9809).
 pub(super) fn part(world: &World, name: &str, setup: Option<&str>) -> OnePart {
     let Ok(own) = chain_of(world, name, setup, false) else { return OnePart::Cut(None) };
     if !own.crosses() && !narrowed(world, name, &own) {
         return OnePart::Uncut;
     }
-    let Some((chain, _)) = chain_into(world, name, setup, (false, true)) else { return OnePart::Cut(None) };
-    let in_the_chain = |a: &Ahead| own.segments.iter().any(|s| s.setup == a.setup);
-    OnePart::laid(world, &chain, |a, work| if in_the_chain(a) { by_columns(world, a, work) } else { taken(world, a, work) })
+    part_of(world, chain_into(world, name, setup, (false, true)).map(|(c, _)| c).as_ref(), Unfollowed::Reach)
 }
 
 /// [`narrowed`] for the chain of `name`.
@@ -152,8 +149,7 @@ pub(super) fn write(world: &World, name: &str, setup: Option<&str>, h: &mut std:
         return;
     }
     let chain = chain_into(world, name, setup, (false, false)).map(|(chain, _)| chain);
-    let listed = |chain: &Chain| chain.segments.iter().rev().skip(1).flat_map(|s| &s.ops).filter(|a| !a.suppressed).all(|a| reading(world, a) == Reading::Columns);
-    if !behind && chain.as_ref().is_some_and(listed) {
+    if !behind && chain.as_ref().is_some_and(|chain| all_by_columns(world, chain)) {
         return;
     }
     h.write(b"the-part-on-the-table-9809");
@@ -167,6 +163,18 @@ pub(super) fn write(world: &World, name: &str, setup: Option<&str>, h: &mut std:
         }
         h.write_u8(0xfe);
     }
+}
+
+/// The columns follow each cut of the earlier setups, so the reach of no tool with its holder is a proof. It asks no move, only their number.
+fn all_by_columns(world: &World, chain: &Chain) -> bool {
+    let mut work = 0usize;
+    chain.segments.iter().rev().skip(1).flat_map(|s| &s.ops).filter(|a| !a.suppressed).all(|a| {
+        let path = crate::model::find_by_name(world, &a.name)
+            .and_then(|e| e.entity_view(world).try_get::<&crate::schema::Toolpath>(|t| (t.path.moves.len(), t.lowest_upright())));
+        let (moves, lowest) = path.unwrap_or((0, f64::INFINITY));
+        work = work.saturating_add(moves.saturating_mul(all_places(world, &a.name).len()));
+        reading(world, a) == Reading::Columns && lowest > f64::NEG_INFINITY && work <= MOST_MOVES
+    })
 }
 
 /// The part that `chain` leaves for its last setup.
