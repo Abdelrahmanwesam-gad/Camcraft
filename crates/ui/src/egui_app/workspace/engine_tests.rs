@@ -19,7 +19,7 @@ use crate::egui_app::shell::Tab;
 #[test]
 fn a_card_at_the_bottom_is_at_most_480_points_high() {
     use solidcraft_panel_layout::{Destination, Mutation, SectionId, SectionLocation, Size};
-    let layout = super::places::default_layout().expect("the default layout");
+    let layout = crate::egui_app::workspace::places::default_layout().expect("the default layout");
     let mut engine = super::Engine::new(layout).expect("an engine");
     let instance = super::instance_of(&Tab::Browser).expect("browser");
     let step = Mutation::Move {
