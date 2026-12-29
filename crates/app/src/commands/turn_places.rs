@@ -49,7 +49,7 @@ mod shapes;
 pub use shapes::SHAPE;
 mod version;
 pub use version::VERSION;
-pub(crate) use version::{Placed, placed_on, write_placed};
+pub(crate) use version::{Placed, placed_on, replaced_on, write_placed};
 #[cfg(test)]
 mod frame_table_tests;
 #[cfg(test)]

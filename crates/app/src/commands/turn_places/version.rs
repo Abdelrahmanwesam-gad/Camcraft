@@ -25,8 +25,19 @@ pub(crate) type Placed = Vec<(String, Vec<String>)>;
 /// where its turn asks (`Changes::model`), also in a stock that the setup of the
 /// operation takes from another setup (#9827). The world has the old shape still, so the
 /// `new` one is read too: a shape that comes into a casting asks as one that is in it (#9842).
+/// A vise or a plate is read as one that CamCraft edits: it stays no part ([`replaced_on`]).
 pub(crate) fn placed_on(world: &World, name: &str, e: &Entity, new: &[Triangle]) -> Placed {
-    let new = Moved::Shape(new);
+    asked_by(world, name, e, if bodies::is_workholding(world, name) { Moved::Nothing } else { Moved::Shape(new) })
+}
+
+/// The operations that ask because an import makes the vise or the plate `e` steel of the
+/// user: from then on it can be the part, so its `new` shape in a stock asks as that of
+/// each other fixture (#9842). Nothing for a body that is no vise and no plate.
+pub(crate) fn replaced_on(world: &World, name: &str, e: &Entity, new: &[Triangle]) -> Placed {
+    if bodies::is_workholding(world, name) { asked_by(world, name, e, Moved::Shape(new)) } else { Placed::new() }
+}
+
+fn asked_by(world: &World, name: &str, e: &Entity, new: Moved) -> Placed {
     let stocks = model::is_fixture(world, e).then(|| castings::stocks_of(world, name, new));
     let rows = setup::operation_order(world).into_iter();
     rows.filter_map(|(key, e)| {

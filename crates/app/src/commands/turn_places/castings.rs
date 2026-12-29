@@ -27,13 +27,20 @@ pub(super) fn shares(world: &World, body: &str, stock: &str, moved: Moved) -> bo
     model::find_by_name(world, body).zip(model::find_by_name(world, stock)).is_some_and(|(e, block)| has_share(world, &e, stock, &block, moved))
 }
 
+/// Whether `body` is a vise or a plate that CamCraft made, and thus no part. The world has
+/// that marker still when an import brings a new shape for it, but the new shape is steel
+/// of the user: it can be the part (#9842).
+fn holds_work(world: &World, body: &str, moved: Moved) -> bool {
+    !matches!(moved, Moved::Shape(_)) && is_workholding(world, body)
+}
+
 /// Whether the solid of the fixture `body` is in the block `stock`. A casting (a
 /// stock that is made from a different model) counts too: a soft jaw that one setup
 /// cuts out of it is no fixture there, so no other check holds the old program
 /// (#9459).
 pub(super) fn sunk(world: &World, body: &str, stock: &str, moved: Moved) -> bool {
     let found = model::find_by_name(world, body).zip(model::find_by_name(world, stock));
-    found.is_some_and(|(e, block)| made_from(world, stock).is_none_or(|source| source != body) && !is_workholding(world, body) && sinks_in(world, &e, stock, &block, moved))
+    found.is_some_and(|(e, block)| made_from(world, stock).is_none_or(|source| source != body) && !holds_work(world, body, moved) && sinks_in(world, &e, stock, &block, moved))
 }
 
 /// [`sunk`], and the same for the block as the setup of the operation takes it from
@@ -45,7 +52,7 @@ pub(super) fn sunk_for(world: &World, op: &Operation, body: &str, stock: &str, m
 fn sunk_as_carried(world: &World, op: &Operation, body: &str, stock: &str, moved: Moved) -> bool {
     let found = model::find_by_name(world, body).zip(model::find_by_name(world, stock)).filter(|_| tagged_now(world, body));
     found.is_some_and(|(e, block)| {
-        made_from(world, stock).is_none_or(|source| source != body) && !is_workholding(world, body) && sinks_as_carried(world, op.setup.as_deref(), &e, stock, &block, moved)
+        made_from(world, stock).is_none_or(|source| source != body) && !holds_work(world, body, moved) && sinks_as_carried(world, op.setup.as_deref(), &e, stock, &block, moved)
     })
 }
 

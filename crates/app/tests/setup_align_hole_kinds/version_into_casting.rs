@@ -10,7 +10,9 @@ use super::version_places::{own_notes, update};
 use super::version_places_stock::block;
 use super::*;
 use camcraft_app::commands::turn_places::VERSION;
-use camcraft_app::commands::ImportFixture;
+use camcraft_app::commands::{ImportFixture, InsertPlate, InsertVise, PlatePlacement, SetPlate, SetVise, VisePlacement};
+use camcraft_app::plate::{self, PlateParams};
+use camcraft_app::vise::{self, ViseParams};
 
 fn at(x: f64, y: f64, tris: Vec<Triangle>) -> Vec<Triangle> {
     moved(tris, Point3::new(x, y, 0.0), [0.0, 0.0, 0.0, 1.0])
@@ -19,9 +21,14 @@ fn at(x: f64, y: f64, tris: Vec<Triangle>) -> Vec<Triangle> {
 /// The new version comes in, then the path and the post. A version that asks nothing, and
 /// the undo, give the first answer of the post again. A row that is wrong gives its text.
 fn wrong(world: &World, h: &mut History, body: &str, new: Vec<Triangle>, asks: bool) -> Option<String> {
+    wrong_after(world, h, |w, h| update(w, h, body, new), asks)
+}
+
+/// [`wrong`], for each step that gives a body a new shape.
+fn wrong_after(world: &World, h: &mut History, step: impl FnOnce(&World, &mut History), asks: bool) -> Option<String> {
     reviewed(world, h);
     let first = program(world, h);
-    update(world, h, body, new);
+    step(world, h);
     let said = own_notes(world, "Slot");
     let end = program(world, h);
     let held = end.as_ref().is_err_and(|why| why.contains("Slot") && why.contains(VERSION));
@@ -57,6 +64,96 @@ fn a_new_version_that_comes_into_the_casting_asks() {
         program(&world, &mut h).expect("posts before");
         if let Some(why) = wrong(&world, &mut h, "Jaw", at(x, 0.0, block(long, 8.0, 14.0)), asks) {
             bad.push(format!("{what}, tagged={tagged}, line={line}: {why}"));
+        }
+    }
+    assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
+}
+
+fn plate_of(label: &str) -> PlateParams {
+    plate::preset(label).expect("a plate of the list").params()
+}
+
+fn vise_of(label: &str) -> ViseParams {
+    vise::size(label).expect("a vise of the list").half_open()
+}
+
+fn insert_plate(world: &World, h: &mut History, pos: Point3) -> String {
+    let at = Location { pos, ..Default::default() };
+    let cmd = InsertPlate::new(world, &plate_of("300 x 300 mm"), Some("Setup2"), PlatePlacement::At(at)).expect("the plate of Setup2");
+    let name = cmd.name().to_owned();
+    h.execute(world, cmd);
+    name
+}
+
+fn insert_vise(world: &World, h: &mut History, pos: Point3) -> String {
+    let at = Location { pos, ..Default::default() };
+    let cmd = InsertVise::new(world, &vise_of("6 in"), Some("Setup2"), VisePlacement::At(at)).expect("the vise of Setup2");
+    let name = cmd.name().to_owned();
+    h.execute(world, cmd);
+    name
+}
+
+fn import_over(world: &World, h: &mut History, body: &str, new: Vec<Triangle>) {
+    let import = ImportModel::from_mesh(body, Mesh::from_facets(new));
+    h.execute(world, ImportFixture::new(world, import, Some("Setup2")).expect("the import over the fixture"));
+}
+
+/// A plate or a vise of CamCraft is no part. The jaw that is imported in its place can be
+/// one, so it asks as a jaw that stood there before: the marker of the old body is in the
+/// world still when the update is made. The old body stands far from the casting.
+#[test]
+fn a_jaw_in_the_place_of_a_plate_or_a_vise_asks_in_the_casting() {
+    let mut bad = Vec::new();
+    for (plate, whole) in [(true, true), (true, false), (false, true), (false, false)] {
+        for (x, asks) in [(-30.0, true), (-80.0, false)] {
+            let (world, mut h) = casting();
+            floor(&world, 6.0);
+            let far = Point3::new(400.0, 400.0, 0.0);
+            let body = if plate { insert_plate(&world, &mut h, far) } else { insert_vise(&world, &mut h, far) };
+            program(&world, &mut h).expect("posts before");
+            // The shape is in the frame of the old body.
+            let jaw = at(x - far.x, -far.y, block(8.0, 8.0, 14.0));
+            let step = |w: &World, h: &mut History| if whole { import_over(w, h, &body, jaw) } else { update(w, h, &body, jaw) };
+            if let Some(why) = wrong_after(&world, &mut h, step, asks) {
+                bad.push(format!("plate={plate}, import={whole}, X{x}: {why}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The end of the mesh along X, and its middle along Y.
+fn end_and_middle(tris: &[Triangle]) -> (f64, f64) {
+    let points = || tris.iter().flat_map(|t| [t.a, t.b, t.c]);
+    let (lo, hi) = points().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
+    (points().fold(f64::NEG_INFINITY, |hi, p| hi.max(p.x)), f64::midpoint(lo, hi))
+}
+
+/// A larger plate or vise of CamCraft is one still, as after a move into the casting: it
+/// asks nothing. The very same shape as an import asks, so the shape is in the casting.
+#[test]
+fn a_larger_plate_or_vise_of_camcraft_asks_nothing_in_the_casting() {
+    let mut bad = Vec::new();
+    for (plate, own) in [(true, true), (true, false), (false, true), (false, false)] {
+        let (world, mut h) = casting();
+        floor(&world, 6.0);
+        let (small, large) = if plate {
+            (plate_of("300 x 300 mm").mesh(), plate_of("400 x 300 mm").mesh())
+        } else {
+            (vise_of("6 in").mesh(), vise_of("8 in").mesh())
+        };
+        // The small one ends 5 mm beside the casting, whose side is at X-50.
+        let (end, middle) = end_and_middle(&small.expect("the small mesh"));
+        let pos = Point3::new(-55.0 - end, -middle, 12.0);
+        let body = if plate { insert_plate(&world, &mut h, pos) } else { insert_vise(&world, &mut h, pos) };
+        program(&world, &mut h).expect("posts before");
+        let step = |w: &World, h: &mut History| match (own, plate) {
+            (true, true) => h.execute(w, SetPlate::new(w, &body, plate_of("400 x 300 mm")).expect("the larger plate")),
+            (true, false) => h.execute(w, SetVise::new(w, &body, vise_of("8 in")).expect("the larger vise")),
+            _ => import_over(w, h, &body, large.expect("the large mesh")),
+        };
+        if let Some(why) = wrong_after(&world, &mut h, step, !own) {
+            bad.push(format!("plate={plate}, own edit={own}: {why}"));
         }
     }
     assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
