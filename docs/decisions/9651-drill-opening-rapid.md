@@ -43,3 +43,65 @@ whole mechanism; reverting it restores the old chain exactly (the over-R
 chain never changes). The pinning tests (`crates/motion/src/drilling/tests_opening_rapid.rs`,
 `crates/app/tests/drill_opening_rapid.rs`) fail if a future change drops the
 opening rapid or alters the over-R chain.
+## Rework (PR #9923, decision 8196399293) - the opening rapid stays inside the group
+
+**What changed after the first push.** The first repair moved the rapid ahead
+of the cycle group in the posted text. The coordinator's second pre-read
+(8196336717) showed two faults in that shape: it would have changed the canned
+programs of `main`, and three lathe posts would have lost their #1026 refusal.
+The rework decision keeps the generator's law (the chain opens with the rapid,
+as above) and repairs the readers instead:
+
+- **One helper gives the cut place.** `Cycle::cut` (`crates/cl/src/cl/cycle.rs`)
+  over `opening_rapid` skips a leading opening rapid of no length (a Rapid at
+  the hole's anchor xy at the R plane, within 1e-6) and returns the index of
+  the cut. Each reader that needs the place of the cut uses it:
+  `post/fine_bore.rs` (the G76 shift reading), `sim/verify/fine_bore.rs`,
+  `sim/verify/reach.rs`, `sim/verify/prior.rs`,
+  `sim/verify/kerf_stock_top.rs`, and `motion/drilling/axial.rs` - the census
+  of `first_move` readers found the axial reader as the extra one. The canned
+  posted text and the lathe refusals stay as on `main`: no reader changes what
+  a post writes.
+- **The salt for old paths** (`crates/app/src/operation/stamp_9651.rs`): the
+  Drill stamp salts a cache whose clearance stands at or below the R plane -
+  there the opening rapid replaced the dropped zero-length move and the chain
+  changed, so those caches read Stale once. With the clearance over R the
+  generator's own rapid has real length and the chain is unchanged: no salt,
+  the control keeps its stamp. Both heights must be fixed numbers to compare
+  (a non-fixed height takes no salt, as the traverse salts read the stated
+  heights). No GENERATOR_OUTPUT_VERSION bump: the salt is scoped to the Drill
+  variant, every other op's stream is unchanged.
+- **The rows.** The posted-text rows carry the job of the issue: with the
+  deep-hole group set, the six posts the issue names (Centroid mill, Fanuc,
+  Haas, Centroid, Doosan Puma and Sinumerik Lathe) must write the group job
+  with a rapid first - red on `main` for all six (each posted a feed first:
+  `G01 ... Z48`), green on this tree. The postable row (R 2 over the top,
+  clearance 1 over the top) proves a job a user can post opens with a rapid
+  through the app path; it is green on `main` too - with the clearance under R
+  that shape already opened with a rapid - so it is a postability guard, not a
+  red pin. The fine-bore row pins the Haas G76 at R through the helper's cut
+  place (red at the first PR head: "no shift move at the bottom of its
+  chain" - the anchor occupied the first-move slot the shift reading needed).
+  The clamp row pins the safety law the pre-read asked to keep: a clamp higher
+  than a clearance at R holds the post by the name of the clamp; green on both
+  trees.
+- **The salt pin** (`crates/app/tests/drill_saved_before_9651.rs` + fixture
+  `fixtures/drill_opening_rapid_pre_9651.camproj`, recorded at 35a7785693 -
+  the tree before #9651, GENERATOR_OUTPUT_VERSION 8): a project saved before
+  the fix loads its at-R and under-R drill caches Stale once and the post
+  refuses them by name; the over-R control keeps its stamp; regenerated, the
+  document posts. Red without the salt (`Ok` vs `Stale`), green with it. The
+  fixture is never re-recorded on a later tree: it must hold the old law's
+  path.
+- **The lathe first block is not of this PR.** With no law reading a lathe's
+  first traverse (`mill_order` is false for a lathe, `judge` returns before it
+  reads), Fanuc, Haas and Centroid Lathe write `G00 X0. Z<R>` from the place
+  where the tool stands. Filed as its own issue #9950 (P1, area:post) with the
+  lines of the pre-read.
+
+**Watch at merge time.** The pin fixture and the DO control assume
+GENERATOR_OUTPUT_VERSION stays 8 and the app lib's Drill stamp inputs stay
+field-identical since 35a7785693 (verified: `git diff 35a7785693 <head> --
+crates/app/src/` empty at the rework start). If `main` bumps the version or
+adds a stamp input to another op before this merges, the over-R control and
+the fixture's stamps must be re-checked against the new tree.
