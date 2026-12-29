@@ -275,3 +275,18 @@ fn the_groups_follow_the_turns_of_the_path() {
     assert_eq!(field(&state, [-1.0, 0.0, 0.0]), Some(CLEARANCE_FIELD), "a half turn");
     assert_eq!(field(&state, [0.0, 0.0, 1.0]), Some(TOOL_FIELD), "90 degrees");
 }
+
+/// #9847: a way up that was not read points to what helps, and not to the clearance.
+#[test]
+fn a_way_up_that_was_not_read_does_not_point_to_the_clearance() {
+    use camcraft_app::verify::InTheWay;
+    let told = |what| {
+        let groups = group(&[Warning::TiltedRetract { at: 3, what, tilt_deg: 120.0 }], &[], &em(), Unit::Millimeters);
+        (groups[0].remedy.to_string(), groups[0].field)
+    };
+    for what in [InTheWay::Part, InTheWay::Stock, InTheWay::Fixture] {
+        assert_eq!(told(what), ("raise the clearance height".to_owned(), Some(CLEARANCE_FIELD)), "{what:?}");
+    }
+    assert_eq!(told(InTheWay::NotJudged), ("check the tool, the part, the stock and the fixtures".to_owned(), None));
+    assert_eq!(told(InTheWay::PoseNotRead), ("load the machine again, or correct its machine file".to_owned(), None));
+}

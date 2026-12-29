@@ -341,8 +341,10 @@ pub enum InTheWay {
     Part,
     Stock,
     Fixture,
-    /// The machine, the tool or a shape cannot be read: never taken as clear.
+    /// The tool or a shape cannot be read: never taken as clear.
     NotJudged,
+    /// What the rotaries of the machine turn cannot be read, so up is not known.
+    PoseNotRead,
 }
 
 impl Warning {

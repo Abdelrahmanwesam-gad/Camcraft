@@ -25,10 +25,27 @@
 - **The stock is first the uncut stock.** If the way up meets it, the stock grid
   of the program ahead can clear it. A grid that cannot be read clears nothing.
 - **A tool that points down or to the side and stands in the uncut stock already**
-  is not held for the stock. It stands where the program cut before, and the
-  laws of the path judge that place.
-- What cannot be read (the pose of the machine, a shape, the tool) holds the
-  post as "cannot be judged".
+  is not held for the stock by this law. It stands where the program cut before,
+  and the laws of the path judge that place. They also hold it where stock stands
+  **over** the tool, so that the way up goes through a roof. Two such jobs were
+  run, and this law alone lets each of them go:
+
+  | Job | Last position | Held by |
+  |---|---|---|
+  | 3+2 slot at B90 in the floor of a side slot, stock over it, clearance inside of the first slot | in the slot, 90 degrees | `first_traverse_low` and `rapid_in_stock` |
+  | The same, clearance out of the stock | beside the stock, the way up is clear | `rapid_in_stock` |
+  | Rotary Parallel over the upper side of a bar in a wide block, clearance in Z and no clearance radius | beside the bar in the block, under its top, 67 degrees | `rapid_in_stock` |
+
+  `first_traverse_low` reads the clearance of a 3+2 plane against the highest
+  point of the stock along the tool. `rapid_in_stock` reads the rapids that go to
+  and from the clearance. A rotary clearance radius inside of the stock is refused
+  when it is set. The tests `stock_over_a_side_slot_is_held_by_the_laws_of_the_path`
+  and `a_rotary_pass_that_ends_in_a_wide_block_is_held_by_the_laws_of_the_path` pin
+  the laws by name, so a change that takes one of them away is seen.
+- What cannot be read holds the post as "cannot be judged". The text does not ask
+  for a larger clearance height, which does not help. It has two forms: what the
+  rotaries of the machine turn is not known (load the machine again, or correct
+  its file), and the tool or a shape cannot be read (check them).
 
 **Why.** The retract is written by the post, so no law of the path saw it. In
 the job of the issue the tool goes 4.7 mm into the part, and `verify` said ok.
@@ -40,6 +57,10 @@ the job of the issue the tool goes 4.7 mm into the part, and `verify` said ok.
 - A read of the angle alone ("past 90 degrees is refused"). It refuses jobs that
   are clear, for example the job of the issue with a clearance 15 mm over the
   stock.
+- The stock grid of the program ahead also for a tool at 90 degrees or less that
+  stands in the uncut stock. The grid keeps the stock over a side slot, so it holds
+  these jobs too, but no job was found that needs it, and it is one more way to
+  hold a job that is clear.
 - A finding that is made at Generate and kept with the path. A saved path would
   then go round it.
 

@@ -11,7 +11,7 @@
 //! words is read from our own posts (`assets/posts/fanuc.cps`,
 //! `assets/posts/doosan-dnm.cps`).
 //!
-//! Gate map (M4.4): covers app::operation (tilted_retract, first_traverse),
+//! Gate map (M4.4): covers app::operation (tilted_retract, first_traverse, clearance_stock),
 //! app::posting, app::mcp::job (verify), sim::verify (way_out).
 
 use super::super::{tmp_dir, Client};
@@ -134,9 +134,13 @@ impl Job {
     }
 
     fn tool(&mut self, name: &str) {
+        self.tool_with(name, 25.0);
+    }
+
+    fn tool_with(&mut self, name: &str, flute_len: f64) {
         let definition = json!({
             "kind": "end_mill", "diameter": 16.0, "corner_r": 0.0, "tip_angle": 0.0, "pitch": 0.0, "nose_radius": 0.0,
-            "width": 0.0, "flute_len": 25.0, "shank_d": 16.0, "shank_len": 30.0, "holder_d": 44.0, "holder_len": 35.0,
+            "width": 0.0, "flute_len": flute_len, "shank_d": 16.0, "shank_len": 30.0, "holder_d": 44.0, "holder_len": 35.0,
             "material_group": "aluminum", "rpm": 6000.0, "feed": 600.0, "tool_material": "carbide", "flutes": 4
         });
         self.c.ok("add_tool", json!({ "name": name, "definition": definition }));
@@ -397,4 +401,116 @@ fn a_machine_that_does_not_state_its_rotaries_is_held() {
     job.c = Client::new();
     job.c.ok("open_project", json!({ "path": file.display().to_string() }));
     job.assert_held("P1", "Fanuc");
+}
+
+/// The kinds of the findings that hold the post, each one time.
+fn holds(c: &mut Client) -> Vec<String> {
+    let v = c.ok("verify", json!({}));
+    let rows = v["findings"].as_array().expect("findings").iter().filter(|f| f["blocks_post"] == json!(true));
+    let kinds: std::collections::BTreeSet<_> = rows.filter_map(|f| f["kind"].as_str().map(str::to_owned)).collect();
+    kinds.into_iter().collect()
+}
+
+/// The way up from a side slot at B90 goes through the stock over the slot. This
+/// law leaves a tool that stands in the uncut stock to the laws of the path, so
+/// they must hold the job. A change that takes the hold away is red here.
+#[test]
+fn stock_over_a_side_slot_is_held_by_the_laws_of_the_path() {
+    // The second slot is in the floor of the first one, which is 30 mm deep. Its
+    // clearance is 10 mm inside of the first slot, or 15 mm out of the stock.
+    for (tag, clear, want) in [("slot_in", -10.0, &["first_traverse_low", "rapid_in_stock"][..]), ("slot_out", 15.0, &["rapid_in_stock"][..])] {
+        let mut job = Job { dir: tmp_dir(&format!("tilted_way_out_{tag}")), c: Client::new() };
+        job.c.ok("load_machine", json!({ "builtin": HEAD }));
+        job.c.ok("set_stock", json!({ "box": { "dx": 60.0, "dy": 60.0, "dz": 60.0 }, "origin": [0.0, 0.0, 0.0] }));
+        job.tool_with("T16", 45.0);
+        let at = |z: f64| json!({ "reference": "fixed", "offset": 30.0 + z });
+        for (name, width, top, bottom, clear) in [("S1", 20.0, 0.0, -30.0, 15.0), ("S2", 17.0, -30.0, -32.0, clear)] {
+            let params = json!({
+                "tilt": { "basis_version": 1, "a_deg": 0.0, "b_deg": 90.0, "origin": [30.0, 0.0, 30.0] },
+                "a": [0.0, -10.0], "b": [0.0, 10.0], "width": width, "stepdown": 5.0,
+                "top_z": at(top), "bottom_z": at(bottom), "retract_z": at(clear), "clearance_z": at(clear)
+            });
+            job.c.ok("add_operation", json!({ "kind": "slot", "tool": "T16", "name": name, "source": "stock", "params": params }));
+            job.c.ok("generate", json!({ "name": name }));
+            if name == "S1" {
+                assert_eq!(holds(&mut job.c), Vec::<String>::new(), "the first slot alone is clear");
+            }
+        }
+        assert_eq!(holds(&mut job.c), want, "{tag}");
+        let why = job.post("Fanuc").expect_err("the way up goes through the stock over the slot");
+        assert!(why.contains("S2: "), "{why}");
+    }
+}
+
+/// The same for a rotary pass over the upper side of a bar in a wide block. It
+/// ends beside the bar at less than 90 degrees, with the tip under the top of the
+/// block. A clearance in Z that is over the block still stands inside of it at the side.
+#[test]
+fn a_rotary_pass_that_ends_in_a_wide_block_is_held_by_the_laws_of_the_path() {
+    let dir = tmp_dir("tilted_way_out_rotary");
+    let far = ([190.0, 190.0, -30.0], [195.0, 195.0, -20.0]);
+    let mut c = super::fixture_fixed::tilting_bar_clamp_job(&dir, HEAD, far, true, "rotary_parallel");
+    let definition = json!({
+        "kind": "ball_nose", "diameter": 6.0, "corner_r": 3.0, "tip_angle": 0.0, "pitch": 0.0, "nose_radius": 0.0,
+        "width": 0.0, "flute_len": 60.0, "shank_d": 6.0, "shank_len": 20.0, "holder_d": 30.0, "holder_len": 30.0,
+        "material_group": "aluminum", "rpm": 6000.0, "feed": 600.0, "tool_material": "carbide", "flutes": 2
+    });
+    c.ok("add_tool", json!({ "name": "BN6L", "definition": definition }));
+    c.ok("set_tool", json!({ "operation": "R1", "tool": "BN6L" }));
+    c.ok("set_stock", json!({ "box": { "dx": 30.0, "dy": 50.0, "dz": 23.0 }, "origin": [0.0, 0.0, -12.0] }));
+    // A clearance radius inside of the block is refused before a path is made.
+    let radius = json!({ "clearance_r": { "source": "absolute", "offset": 14.0 } });
+    let why = c.refused("edit_operation", json!({ "name": "R1", "params": radius }));
+    assert!(why.contains("Clearance radius") && why.contains("inside the work"), "{why}");
+
+    let at = |z: f64| json!({ "reference": "fixed", "offset": z });
+    let params = json!({
+        "clearance_r": null, "retract_r": null, "top_r": null, "bottom_r": null,
+        "clearance_z": at(16.0), "retract_z": at(14.0), "top_z": at(11.0), "bottom_z": at(2.0)
+    });
+    c.ok("edit_operation", json!({ "name": "R1", "params": params }));
+    c.ok("generate", json!({ "name": "R1" }));
+    assert_eq!(holds(&mut c), ["rapid_in_stock"]);
+    let nc = dir.join("out.nc");
+    let why = c.refused("post", json!({ "output": nc.display().to_string(), "post": "Fanuc" }));
+    assert!(why.contains("travels through stock") && !nc.exists(), "{why}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Takes `turns_part` from each axis `name` of the saved file; how many had it.
+fn strip_one(v: &mut Value, name: &str) -> usize {
+    match v {
+        Value::Object(m) => {
+            let mine = m.get("name").and_then(Value::as_str) == Some(name) && m.remove("turns_part").is_some();
+            usize::from(mine) + m.values_mut().map(|v| strip_one(v, name)).sum::<usize>()
+        }
+        Value::Array(a) => a.iter_mut().map(|v| strip_one(v, name)).sum(),
+        _ => 0,
+    }
+}
+
+/// A machine that states one rotary of the pair only: up is not known, so the job
+/// is held, also where the way up is clear. A larger clearance height does not
+/// help there, so the text must not ask for one.
+#[test]
+fn a_way_up_that_cannot_be_judged_does_not_ask_for_a_larger_clearance() {
+    for (tag, more) in [("half", json!({})), ("half_clear", over_stock(ISSUE, 15.0))] {
+        let mut job = Job::issue(tag, ISSUE, more);
+        let file = job.dir.join("job.camproj");
+        job.c.ok("save_project", json!({ "path": file.display().to_string() }));
+        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&file).expect("saved")).expect("JSON");
+        assert_eq!(strip_one(&mut v, "B"), 1, "B stated it");
+        std::fs::write(&file, v.to_string()).expect("write the old job");
+        job.c = Client::new();
+        job.c.ok("open_project", json!({ "path": file.display().to_string() }));
+        let found = job.found();
+        assert!(found.len() == 1 && found[0].0.contains("P1"), "{tag}: {found:?}");
+        let why = job.post("Fanuc").expect_err("up is not known");
+        assert!(found[0].1.contains("cannot be judged"), "{tag}: {found:?}");
+        // The post stops at the fixture law first: it cannot read the table for the
+        // same reason, and asks for the same repair.
+        for text in [&found[0].1, &why] {
+            assert!(text.contains("load the machine again") && !text.contains("raise the clearance"), "{tag}: {text}");
+        }
+    }
 }

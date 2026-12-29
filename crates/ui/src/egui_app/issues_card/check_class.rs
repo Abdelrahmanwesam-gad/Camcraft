@@ -58,7 +58,7 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         // #7967: a plunge at a rim that the stock probe cannot read.
         | Warning::PlungeNotJudged { .. }
         // #9847: a way up that cannot be read is not clear.
-        | Warning::TiltedRetract { what: InTheWay::NotJudged, .. }
+        | Warning::TiltedRetract { what: InTheWay::NotJudged | InTheWay::PoseNotRead, .. }
         // #7133: a bore touch that cannot trip - the measurement cannot
         // happen, so no check may pass for its operation.
         | Warning::ProbeReach { .. }
@@ -139,6 +139,7 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::TiltedRetract { at: 0, what: InTheWay::Stock, tilt_deg: 120.0 },
         Warning::TiltedRetract { at: 0, what: InTheWay::Fixture, tilt_deg: 120.0 },
         Warning::TiltedRetract { at: 0, what: InTheWay::NotJudged, tilt_deg: 120.0 },
+        Warning::TiltedRetract { at: 0, what: InTheWay::PoseNotRead, tilt_deg: 120.0 },
     ]
 }
 

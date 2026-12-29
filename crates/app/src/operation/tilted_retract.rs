@@ -53,7 +53,10 @@ pub(super) fn judge(world: &World, op_name: &str, op: &Operation, path: &Toolpat
     let at = path.len() - 1;
     let up = match machine.as_ref().map_or(Ok(UP), |m| crate::fixture_table_head::up_at_end(m, path)) {
         Ok(up) => up,
-        Err(why) => return vec![unread(op_name, at, axis, &why)],
+        Err(why) => {
+            let from_z = WayOut { tip, axis, up: UP }.tilt_deg();
+            return vec![unread(op_name, at, InTheWay::PoseNotRead, from_z, &why)];
+        }
     };
     let way = WayOut { tip, axis, up };
     if axis.iter().zip(up).map(|(a, u)| a * u).sum::<f64>() >= ALONG_ITSELF {
@@ -64,21 +67,22 @@ pub(super) fn judge(world: &World, op_name: &str, op: &Operation, path: &Toolpat
     match in_metal(world, op_name, op, &way) {
         Ok(None) => {}
         Ok(Some(what)) => out.push(found(what)),
-        Err(why) => out.push(unread(op_name, at, axis, &why)),
+        Err(why) => out.push(unread(op_name, at, InTheWay::NotJudged, way.tilt_deg(), &why)),
     }
     match in_fixture(world, op_name, op, path, &way) {
         Ok(false) => {}
         Ok(true) => out.push(found(InTheWay::Fixture)),
-        Err(why) if out.is_empty() => out.push(unread(op_name, at, axis, &why)),
+        Err(why) if out.is_empty() => out.push(unread(op_name, at, InTheWay::NotJudged, way.tilt_deg(), &why)),
         Err(_) => {}
     }
     out
 }
 
-/// The way out is not known to be clear, and the log says why.
-fn unread(op_name: &str, at: usize, axis: [f64; 3], why: &str) -> Warning {
+/// The way out is not known to be clear. `what` says which repair helps (no
+/// clearance height does), and the log says why.
+fn unread(op_name: &str, at: usize, what: InTheWay, tilt_deg: f64, why: &str) -> Warning {
     tracing::warn!(op = %op_name, "the posted way out cannot be judged: {why}");
-    Warning::TiltedRetract { at, what: InTheWay::NotJudged, tilt_deg: WayOut { tip: Point3::ZERO, axis, up: UP }.tilt_deg() }
+    Warning::TiltedRetract { at, what, tilt_deg }
 }
 
 /// Where the tool stands when the last move of `path` ends, and the angle that
@@ -152,8 +156,11 @@ fn in_metal(world: &World, op_name: &str, op: &Operation, way: &WayOut) -> Resul
 }
 
 /// Does the way up go into the uncut `stock`? A tool that points down and is
-/// in the uncut stock already stands where the program cut before: the way up
-/// is then no new metal, and the laws of the path judge that place.
+/// in the uncut stock already stands where the program cut before, and this law
+/// leaves that place to the laws of the path. They hold it also where stock
+/// stands over the tool: `first_traverse_low` where a 3+2 clearance is under the
+/// stock top along the tool, and `rapid_in_stock` where a rapid is in the stock
+/// (pinned in `tilted_way_out`).
 fn in_stock(way: &WayOut, stock: &[Triangle], cutter: &Cutter, allow: f64) -> Option<bool> {
     if !way.meets(stock, cutter, allow)? {
         return Some(false);
