@@ -291,6 +291,6 @@ fn new_setup_from_an_operation_page_applies_its_edits_first_from_each_door() {
         assert_eq!(camcraft_app::setup::names(&state.world), before, "{what}: no setup");
         assert_eq!(state.history.done_len(), depth, "{what}: no step");
         assert_eq!(state.pane_target(), UiTarget::Operation("Contour1".into()), "{what}: the page stays");
-        assert!(state.status.contains("not applied") || state.status.contains("setup not added"), "{what}: {}", state.status);
+        assert!(state.op_page.mark.is_some(), "{what}: the page marks the field that the document refuses");
     }
 }
