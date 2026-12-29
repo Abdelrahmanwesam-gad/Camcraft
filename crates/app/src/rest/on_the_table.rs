@@ -7,8 +7,8 @@
 //! - It does not go to the own block of a setup before the first operation: the program does not start there.
 //! - What the setups before left is the proof, as after a carry. It is not the uncut block: a cut can leave parts that are narrower.
 //! - The places that the first setup of the chain shows are asked there. In a later one that is turned, they can be above each other.
-//! - A cut that the columns cannot follow, as one of a tilted tool or of a T-slot cutter, takes all off the part that it can reach
-//!   ([`reach_box`]). So it takes no proof away from a place that it is not between.
+//! - Only a cut on the list of `rest::cut_reading` is followed. One of a tilted tool or of a T-slot cutter takes all off the part that it
+//!   can reach, so it takes no proof away from a place that it is not between. After one that is not on the list there is no proof.
 //! - No cut is left out. If the chain does not get back to each setup that cut the part, there is no proof.
 //!
 //! Provenance: our own document model of the pattern folders (#3012) and of the setups (#320).
@@ -20,16 +20,16 @@ use flecs_ecs::prelude::World;
 use super::across::{Chain, Segment, chain_of};
 use super::ahead::all_ahead;
 use super::copies::{V, back, turns_after};
-use super::one_part::{OnePart, followed};
+use super::cut_reading::{by_columns, taken};
+use super::one_part::OnePart;
 use super::others::{Proof, level, stays_on};
-use super::reach_box;
 use crate::stock_sim::{CarryTurn, Cut, cut_of};
 use crate::stock_sim::carry::{Entry, entry, one_machine};
 
 /// What a cut that the columns cannot follow takes off the part.
 #[derive(Clone, Copy, PartialEq)]
 enum Unfollowed {
-    /// All that it can reach ([`reach_box`]). Where that is not known, there is no proof.
+    /// All that it can reach. Where that is not known, there is no proof.
     Reach,
     /// Nothing: only to say why there is no proof.
     Nothing,
@@ -65,16 +65,19 @@ impl<'a> OnTheTable<'a> {
         }
     }
 
-    /// The operations of earlier setups that the columns cannot follow, if one of `places` has no proof for them only.
-    pub(crate) fn no_proof_for(&mut self, places: &[(V, Proof)]) -> Vec<String> {
+    /// The operations of earlier setups that the columns cannot follow, if the highest of the blocks at `places` counts for them only. With
+    /// it how much lower the top is without them. `height` is that of a block at a place over the first one.
+    pub(crate) fn no_proof_for(&mut self, places: &[(V, Proof)], height: impl Fn(V) -> f64) -> Option<(Vec<String>, f64)> {
         let mut without = Self { unfollowed: Unfollowed::Nothing, ..Self::of(self.world, self.name, self.setup) };
-        if !places.iter().any(|(v, proof)| !self.holds(*v, *proof) && without.holds(*v, *proof)) {
-            return Vec::new();
+        let top = |part: &mut Self| places.iter().filter(|(v, proof)| !part.holds(*v, *proof)).map(|(v, _)| height(*v)).fold(0.0, f64::max);
+        let lower = top(self) - top(&mut without);
+        if lower <= 0.0 {
+            return None;
         }
-        let Some((chain, _)) = chain_into(self.world, self.name, self.setup, false) else { return Vec::new() };
+        let (chain, _) = chain_into(self.world, self.name, self.setup, false)?;
         let mut work = 0;
         let earlier = chain.segments.iter().rev().skip(1).rev().flat_map(|s| &s.ops).filter(|a| !a.suppressed);
-        earlier.filter(|a| followed(self.world, a, &mut work).is_none()).map(|a| a.name.clone()).collect()
+        Some((earlier.filter(|a| by_columns(self.world, a, &mut work).is_none()).map(|a| a.name.clone()).collect(), lower))
     }
 }
 
@@ -82,11 +85,11 @@ impl<'a> OnTheTable<'a> {
 fn part_of(world: &World, chain: Option<&Chain>, unfollowed: Unfollowed) -> OnePart {
     let Some(chain) = chain else { return OnePart::Cut(None) };
     if unfollowed == Unfollowed::Reach {
-        return OnePart::laid(world, chain, |a| reach_box::bound(world, a));
+        return OnePart::laid(world, chain, |a, work| taken(world, a, work));
     }
     let mut chain = chain.clone();
     let mut work = 0;
-    chain.segments.iter_mut().for_each(|s| s.ops.retain(|a| followed(world, a, &mut work).is_some()));
+    chain.segments.iter_mut().for_each(|s| s.ops.retain(|a| by_columns(world, a, &mut work).is_some()));
     OnePart::of_chain(world, &chain)
 }
 
@@ -103,22 +106,14 @@ fn chain_into(world: &World, name: &str, setup: Option<&str>, at_start: bool) ->
         return None;
     }
     for s in &mut chain.segments {
-        s.ops.retain_mut(|a| match cut_kind(world, &a.name) {
-            Cut::Counted => true,
-            // A probe takes no proof away.
-            Cut::Nothing => false,
-            // A jet, a torch or a wire cuts under its tip too, and no column shows that.
-            Cut::NotCounted => {
-                a.radius = f64::NAN;
-                true
-            }
-        });
+        // A probe takes no proof away.
+        s.ops.retain(|a| cut_kind(world, &a.name) != Cut::Nothing);
     }
     Some((chain, turns))
 }
 
 /// What becomes of the material that the operation `name` cuts.
-pub(super) fn cut_kind(world: &World, name: &str) -> Cut {
+fn cut_kind(world: &World, name: &str) -> Cut {
     let op = crate::model::find_by_name(world, name).and_then(|e| crate::model::operation_of(world, &e));
     op.map_or(Cut::NotCounted, |op| cut_of(world, &op))
 }

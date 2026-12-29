@@ -17,12 +17,14 @@ pub(super) fn text(world: &World, op_name: &str, op: &Operation, w: &Warning) ->
     let Warning::FirstTraverseLow { at, height_mm, top_mm, fixture: false, .. } = w else { return None };
     let setup = op.setup.as_deref();
     let frame = OpFrame::of(op).checked_frame().ok()?;
+    let along = |v: [f64; 3]| frame.as_ref().map_or(v[2], |f| f.z_local(Point3::new(v[0], v[1], v[2])));
+    let height = |v: [f64; 3]| along(v) - along([0.0; 3]);
     // Only a block that is higher along the tool than the first one asks for a higher start.
-    let height = |v: [f64; 3]| frame.as_ref().map_or(v[2], |f| f.z_local(Point3::new(v[0], v[1], v[2])));
-    let higher = |v: &[f64; 3]| height(*v) - height([0.0; 3]) > crate::verify::POSTED_ROUNDING;
-    let places: Vec<_> = blocks_past_the_first(world, op_name, setup).ok()?.into_iter().filter(|(v, _)| higher(v)).collect();
-    let cuts = OnTheTable::of(world, op_name, setup).no_proof_for(&places);
-    if cuts.is_empty() {
+    let mut places = blocks_past_the_first(world, op_name, setup).ok()?;
+    places.retain(|(v, _)| height(*v) > crate::verify::POSTED_ROUNDING);
+    let (cuts, lower) = OnTheTable::of(world, op_name, setup).no_proof_for(&places, height)?;
+    // Where the start is too low without those cuts too, the way out of this text does not help.
+    if cuts.is_empty() || top_mm - lower >= *height_mm {
         return None;
     }
     let mut members: Vec<String> = crate::pattern_folder::folders(world).into_iter().flat_map(|(_, p)| p.members).collect();
@@ -31,7 +33,7 @@ pub(super) fn text(world: &World, op_name: &str, op: &Operation, w: &Warning) ->
     Some(format!(
         "the first rapid (move {at}) comes from an unknown position at the clearance height {height_mm:.3} mm, under the stock top at \
          {top_mm:.3} mm of a second part at a copy of a pattern folder. That the copies are on one part is not proved: the cut of {} in an \
-         earlier setup cannot be followed here, and all that it can reach counts as cut away - if they are on one part, program each place \
+         earlier setup cannot be followed here, so all that it can have taken counts as cut away - if they are on one part, program each place \
          with no pattern folder (now in one: {})",
         named(&cuts),
         named(&members),

@@ -32,18 +32,18 @@ pub(crate) enum OnePart {
 impl OnePart {
     /// For a chain with its moves. One operation that the columns cannot follow leaves no proof.
     pub(super) fn of_chain(world: &World, chain: &Chain) -> Self {
-        Self::laid(world, chain, |_| None)
+        Self::laid(world, chain, |a, work| followed(world, a, work))
     }
 
-    /// [`Self::of_chain`], where `instead` gives the moves at copy 1 for an operation that the columns cannot follow.
-    pub(super) fn laid(world: &World, chain: &Chain, instead: impl Fn(&Ahead) -> Option<Ahead>) -> Self {
+    /// [`Self::of_chain`], where `taken` gives the moves of an operation at all its copies. It counts their number.
+    pub(super) fn laid(world: &World, chain: &Chain, taken: impl Fn(&Ahead, &mut usize) -> Option<Vec<Ahead>>) -> Self {
         if !chain.cut_before() {
             return Self::Uncut;
         }
         let (mut laid, mut work) = (Vec::with_capacity(chain.segments.len()), 0usize);
         for (i, s) in chain.segments.iter().enumerate() {
             let earlier = s.ops.iter().filter(|a| !a.suppressed && i + 1 < chain.segments.len());
-            let Some(ops) = earlier.map(|a| followed(world, a, &mut work).or_else(|| at_all_copies(world, &instead(a)?))).collect::<Option<Vec<_>>>() else { return Self::Cut(None) };
+            let Some(ops) = earlier.map(|a| taken(a, &mut work)).collect::<Option<Vec<_>>>() else { return Self::Cut(None) };
             laid.push(Segment { setup: s.setup.clone(), turn: s.turn, ops: ops.concat() });
         }
         let chain = &Chain { segments: laid };
@@ -89,7 +89,7 @@ pub(super) fn followed(world: &World, a: &Ahead, work: &mut usize) -> Option<Vec
 }
 
 /// `a` at each copy of its folder, on or off: so a copy that goes on or off changes no proof, and the part is never larger than it is.
-fn at_all_copies(world: &World, a: &Ahead) -> Option<Vec<Ahead>> {
+pub(super) fn at_all_copies(world: &World, a: &Ahead) -> Option<Vec<Ahead>> {
     all_places(world, &a.name).into_iter().map(|v| moved(a, v)).collect()
 }
 

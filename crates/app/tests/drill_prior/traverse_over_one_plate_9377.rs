@@ -11,6 +11,9 @@ use camcraft_app::setup_stock::{StockSource, effective};
 
 use super::*;
 
+#[path = "traverse_over_listed_9377.rs"]
+mod listed;
+
 /// `setup` takes the stock `from` there.
 fn stock_from(d: &mut Doc, setup: &str, from: StockSource) {
     let w = &d.world;
@@ -54,26 +57,26 @@ fn front_pocket(x: f64, clearance: f64) -> OpParams {
 }
 
 /// The slot for the neck, and the undercut in it.
-fn undercut(d: &mut Doc, y: f64, bottom: f64) {
+fn undercut(d: &mut Doc, y: f64, (top, bottom): (f64, f64), wide: f64, holder: f64) {
     let mut neck = slot_across(y, 110.0);
-    if let OpParams::Slot { width, bottom_z, .. } = &mut neck {
-        (*width, *bottom_z) = (10.0, Height::fixed(bottom));
+    if let OpParams::Slot { width, top_z, bottom_z, .. } = &mut neck {
+        (*width, *top_z, *bottom_z) = (10.0, Height::fixed(top), Height::fixed(bottom));
     }
     d.add("Neck", "Mill", SrcRef::Stock, neck);
     let w = &d.world;
     let cutter = camcraft_app::undercut::cutter(camcraft_app::tools::ToolKind::TSlot, 10.0, 6.0, 4.0, 40.0, 0.0);
-    let cutter = Tool { holder_d: 50.0, holder_len: 40.0, ..cutter };
+    let cutter = Tool { holder_d: holder, holder_len: 40.0, ..cutter };
     d.history.execute(w, AddTool::new(w, "TS", cutter).expect("tool"));
     let under = OpParams::SlotUndercut(SlotUndercutOp {
         a: Point2::new(-100.0, y),
         b: Point2::new(100.0, y),
         bulge: 0.0,
-        width: 14.0,
+        width: wide,
         run_in: 15.0,
         neck_slot: 10.0,
         clearance_z: Height::fixed(55.0),
         retract_z: Some(Height::fixed(50.0)),
-        top_z: Height::fixed(30.0),
+        top_z: Height::fixed(top),
         bottom_z: Height::fixed(bottom),
         stepover: 2.0,
         feed: 120.0,
@@ -87,6 +90,11 @@ fn undercut(d: &mut Doc, y: f64, bottom: f64) {
 /// The job of the review: a plate of 200 x 600 x 30 with one cut of Setup1. Setup2 declares a stock of the same size in the same hold. It
 /// has a slot with 5 copies along Y- and a disc in the front, with the tool along Y-. The five are `apart`.
 fn plate(first: First, apart: f64, clearance: f64) -> Doc {
+    row_on_plate(first, (5, apart), clearance)
+}
+
+/// [`plate`] with that count of copies.
+fn row_on_plate(first: First, (count, apart): (u32, f64), clearance: f64) -> Doc {
     let size = StockShape::Box { dx: 200.0, dy: 600.0, dz: 30.0 };
     let mut d = Doc::carrying(None, size.clone(), Default::default());
     let w = &d.world;
@@ -109,8 +117,8 @@ fn plate(first: First, apart: f64, clearance: f64) -> Doc {
         d.add("Hole", "Drill", SrcRef::Stock, params);
     }
     match first {
-        First::Undercut => undercut(&mut d, 200.0, 20.0),
-        First::End => undercut(&mut d, 280.0, 0.0),
+        First::Undercut => undercut(&mut d, 200.0, (30.0, 20.0), 14.0, 50.0),
+        First::End => undercut(&mut d, 280.0, (30.0, 0.0), 14.0, 50.0),
         First::Nothing | First::Hole | First::Tilted => {}
     }
     stock_from(&mut d, "Setup2", StockSource::Own);
@@ -118,7 +126,7 @@ fn plate(first: First, apart: f64, clearance: f64) -> Doc {
     d.declare(size);
     d.add("Slot", "Mill", SrcRef::Stock, slot_across(280.0, 45.0));
     let w = &d.world;
-    let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 5, spacing: apart };
+    let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count, spacing: apart };
     d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Slot".to_owned()]).expect("folder"));
     d.generate("Slot");
     d.add("Disc", "Short", SrcRef::Stock, front_pocket(75.0, clearance));
@@ -163,9 +171,15 @@ fn the_refusal_names_the_cut_that_cannot_be_followed() {
     assert!(!why.contains("raise the clearance height"), "{why}");
     // Without that cut the plate goes there.
     posts("the whole plate", &plate(First::Hole, 140.0, 330.0), "Disc");
-    // A second plate has the usual text.
-    let why = verdict(&plate(First::Undercut, 151.0, 330.0), "Disc").1.expect_err("held");
-    assert!(why.contains("raise the clearance height") && !why.contains("cannot be followed"), "{why}");
+    // Where that cut is not the only cause, the usual text.
+    for (what, d) in [
+        ("a second plate", plate(First::Undercut, 151.0, 330.0)),
+        ("a second plate past the one with no proof", row_on_plate(First::End, (6, 140.0), 330.0)),
+        ("a start under the first plate too", plate(First::End, 140.0, 290.0)),
+    ] {
+        let why = verdict(&d, "Disc").1.expect_err(what);
+        assert!(why.contains("raise the clearance height") && !why.contains("cannot be followed"), "{what}: {why}");
+    }
 }
 
 /// A torch cuts under its tip too, and the simulation leaves its cut out. So after one nothing proves one part. The tool of the hole gets

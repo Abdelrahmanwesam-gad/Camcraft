@@ -5,7 +5,7 @@
 //!   under its tip, so what is under the box stands.
 //! - It is laid out as strips of an upright flat tool: so the sweep that cuts the other operations takes it off the part too.
 //! - It can only be too large. Thus it is good for a proof that a part still goes from one place to another, and for nothing else.
-//! - There is none for a jet, a torch, a wire or an electrode, which cut past their tip, for a lathe tool, and for a move that turns the part.
+//! - There is none for a jet, a torch, a wire or an electrode, which cut past their tip, for a lathe tool, and for a cut that turns the part: `rest::cut_reading` lists what has one.
 //!
 //! Provenance: our own design; the outline of the tool is the one that the fixture laws read (`sim_tool_body`).
 
@@ -15,11 +15,8 @@ use flecs_ecs::core::EntityViewGet;
 use flecs_ecs::prelude::World;
 
 use super::ahead::Ahead;
-use super::on_the_table::cut_kind;
 use crate::cl::{Move, MoveKind};
 use crate::geometry::Point3;
-use crate::stock_sim::Cut;
-use crate::tools::ToolKind;
 
 /// Round the box, mm: over the step of the columns, so no part of a column at its edge is left.
 const MARGIN: f64 = 1.0;
@@ -27,13 +24,10 @@ const MARGIN: f64 = 1.0;
 const STRIP: f64 = 20.0;
 const MOST_STRIPS: f64 = 16.0;
 
-/// `a` with the moves of an upright flat tool that take away all that it can cut. None where that is not known.
+/// `a` with the moves of an upright flat tool that take away all that it can cut. None where that is not known. The caller has read that
+/// the kind of the cut permits it ([`super::cut_reading`]).
 pub(super) fn bound(world: &World, a: &Ahead) -> Option<Ahead> {
     let e = crate::model::find_by_name(world, &a.name)?;
-    let tool = crate::model::find_by_name(world, &crate::model::operation_of(world, &e)?.tool).and_then(|t| crate::model::tool_of(world, &t))?;
-    if tool.kind == ToolKind::Electrode || cut_kind(world, &a.name) != Cut::Counted {
-        return None;
-    }
     let outline = crate::sim_tool_body::for_operation(world, &a.name).ok().flatten()?;
     let (lo, hi) = e.entity_view(world).try_get::<&crate::schema::Toolpath>(|t| reach(&t.path.moves, outline.max_radius(), outline.top())).flatten()?;
     let (moves, radius) = strips(lo, hi);
