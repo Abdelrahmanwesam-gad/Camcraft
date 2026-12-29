@@ -2,8 +2,9 @@
 //!
 //! A probe, or a suppressed operation with no path, does not hold the
 //! stock of another machine. The carry asks the setup before that one.
-//! A cut on record, a step of the program sim, or a setup on the same
-//! machine still stops the walk: a turn and an old copy stay where they are.
+//! A cut on record, including one the simulation leaves out (a torch, a
+//! wire, a jet, a laser), a step of the program sim, or a setup on the
+//! same machine still stops the walk: a turn and an old copy stay where they are.
 //! Provenance: our own design.
 
 use flecs_ecs::core::EntityViewGet;
@@ -37,8 +38,9 @@ fn passes(world: &World, name: &str, consumer: &str) -> bool {
             != crate::setup_mount::machine_of(world, Some(consumer))
 }
 
-/// A step of the sim, or a cut on record. A probe, a torch and a wire do
-/// not count, and a suppressed operation counts only with a path.
+/// A cut, including one the simulation leaves out (`Cut::NotCounted`: a
+/// torch, a wire, a jet, a laser). A probe (`Cut::Nothing`) does not
+/// count. A suppressed operation counts only with a path.
 fn counts(world: &World, name: &str) -> bool {
     setup::operation_order(world).into_iter().any(|(_, e)| {
         let Some(op) = model::operation_of(world, &e) else {
@@ -47,7 +49,7 @@ fn counts(world: &World, name: &str) -> bool {
         if setup::effective(world, op.setup.as_deref()).as_deref() != Some(name) {
             return false;
         }
-        if stock_sim::cut_of(world, &op) != Cut::Counted {
+        if stock_sim::cut_of(world, &op) == Cut::Nothing {
             return false;
         }
         !op.suppressed
