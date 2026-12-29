@@ -8,7 +8,7 @@ use super::{jobs, oracle};
 
 /// One line for a job: its name, the S and F words and a number for the whole text of the program,
 /// or the refusal.
-fn line(name: &str, program: &Result<String, String>) -> String {
+pub fn line(name: &str, program: &Result<String, String>) -> String {
     match program {
         Ok(text) => format!("{name} | {} | {:016x}", super::doc::words(text), sum(text)),
         Err(why) => format!("{name} | HELD {}", why.replace('\n', " ")),

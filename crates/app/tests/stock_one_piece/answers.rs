@@ -277,8 +277,8 @@ fn a_second_part_gets_its_own_stock() {
     let piece = one(&d);
     keep_own_stock(&d.w, &mut d.h, &piece, "Setup2").expect("the answer");
     assert!(!held(&d));
-    let main = include_str!("jobs_on_main.txt").lines().find_map(|l| l.strip_prefix("two parts, the second one turned, its own stock | ")).expect("the line of main");
-    assert_eq!(d.posts().expect("the post"), main);
+    let line = super::table::line("two parts, the second one turned, its own stock", &d.program());
+    assert!(include_str!("jobs_on_main.txt").lines().any(|main| main == line), "{line}");
     d.undo(1);
     assert_eq!(d.text(), before);
 }

@@ -107,7 +107,6 @@ fn step(d: &mut Doc, dice: &mut Dice, made: &mut usize) -> Option<String> {
             format!("{s} turned {turn:?}")
         }
         _ => {
-            let piece = pieces(&d.w).into_iter().next()?;
             super::answers::press(d, dice.roll(4))?
         }
     })
