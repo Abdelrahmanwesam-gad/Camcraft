@@ -48,6 +48,14 @@
   (`rest::upright_sure`): a cut that is left out only leaves more stock. Without
   that, the second of two leaning operations was refused for metal that a Face
   took away. Only this law reads that grid. The laws of `main` do not change.
+- The grid of the program ahead keeps a whole cell where no cut alone takes all of
+  it. So a good edge pass after a face and a profile was refused for one cell at
+  the edge. Before the law names a point on that grid, it asks the proof of #9581
+  (`DiveProof::cut_ahead`) for the square of one cell about the point. The tool
+  is not at one height over that square, so a square with no proof is divided into
+  four, each with its own height of the tool, down to the gouge tolerance of
+  0.01 mm. There is no such proof beside a leaning operation ahead, a carried
+  stock or a turned grid: the whole cell stands there.
 - The cuts before a rapid are asked from the latest one back, and the search stops
   when the column is covered. The heights of all bands on one line are asked as one
   column. A corner of the lattice is read one time.
@@ -79,7 +87,16 @@ stock, and where the flutes lean into stock beside which the tip stands.
 - No finding on a lift out of a cut: it hides the 0.4 mm lift above, and a deeper
   one. No allowance: it refuses swarf jobs for a scrape of 0.18 mm.
 
-**Not covered.** A scrape of 0.2 mm or less on a lift out of a cut is in the
+- One height for the whole square of a cell: the height at its centre refused the
+  edge pass at the corner of the part, and the largest height hid a contact of up
+  to half a cell.
+
+**Cost.** Optimized build, one path of ball passes with a lift after each: 40
+passes 2.1 s, 160 passes 9.7 s, no lift named. A bull nose of corner 1 mm: 0.9 s
+and 4.0 s, each lift named.
+
+**Not covered.** A line where two cuts ahead only touch is not proved to be cut
+(as in #9581), so a rapid over it can be refused. A scrape of 0.2 mm or less on a lift out of a cut is in the
 stock and gives no finding. What goes past the 0.2 mm is found on the lattice, so
 a strip of it that is thinner than half a cell can pass too. A corner of
 a bull nose that only two cuts together cleared, or that only a turning cut
