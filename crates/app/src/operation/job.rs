@@ -69,7 +69,7 @@ pub struct GenJob {
     pub(super) stack_excess: f64,
     /// #9001: the true shape of a carried stock that is judged as a box, for the holder law; #9212: and the copies of the path.
     pub(super) stack_carried: super::rapid_copies::Stock,
-    /// #9377: the points of the blocks that only another folder ahead shows, for the first traverse.
+    /// #9377: the points of the blocks at the places past the first one (`blocks_beside::points`), for the first traverse.
     pub(super) blocks_beside: Vec<Point3>,
     pub(super) section_z: Option<Result<f64, GenError>>,
     pub(super) picked_region: Option<Result<Region, GenError>>,

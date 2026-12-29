@@ -77,7 +77,7 @@ pub(crate) use others::{Proof, blocks_of_others_at, blocks_past_the_first, place
 pub(crate) mod pilots; pub mod opened; // #4889: what a V2 hole may count on
 mod on_the_table;
 pub(crate) use on_the_table::OnTheTable;
-mod one_part; mod plan; mod plate;
+mod one_part; mod plan; mod plate; mod reach_box;
 pub(crate) use plan::{SharedCuts, cut_before};
 pub(crate) use one_part::{OnePart, write_ahead};
 mod cuts_there;

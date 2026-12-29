@@ -5,6 +5,7 @@
 //! Gate map (#9377): covers app::operation (blocks_beside), app::rest (on_the_table, one_part, others).
 
 use camcraft_app::commands::{CreateSetup, SetSetupStockSource};
+use camcraft_app::operation::SlotUndercutOp;
 use camcraft_app::setup_stock::{StockSource, effective};
 
 use super::*;
@@ -27,16 +28,70 @@ fn slot_across(y: f64, half: f64) -> OpParams {
     slot
 }
 
-/// The job of the review: a plate of 200 x 600 x 30 with one hole of Setup1. Setup2 declares a stock of the same size in the same hold. It
+/// What Setup1 cuts in the plate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum First {
+    Nothing,
+    Hole,
+    /// A pocket in the front, with the tool along Y-: no column follows it.
+    Tilted,
+    /// A T-slot along X at Y200, 10 mm deep. What is over its head stands.
+    Undercut,
+    /// The same in the middle and down to the table: what it can reach goes through the plate.
+    Through,
+}
+
+/// The pocket at `x` in the front of the plate, with the tool along Y-.
+fn front_pocket(x: f64, clearance: f64) -> OpParams {
+    let lean = Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [0.0; 3] };
+    let mut disc = disc_at(x, lean.frame().expect("frame").to_local(Point3::new(0.0, 0.0, 15.0)).y);
+    if let OpParams::Circular { tilt, clearance_z, retract_z, top_z, bottom_z, .. } = &mut disc {
+        (*tilt, *clearance_z, *retract_z) = (Some(lean), Height::fixed(clearance), Some(Height::fixed(305.0)));
+        (*top_z, *bottom_z) = (Height::fixed(300.0), Height::fixed(297.0));
+    }
+    disc
+}
+
+/// The slot for the neck, and the undercut in it.
+fn undercut(d: &mut Doc, y: f64, bottom: f64) {
+    let mut neck = slot_across(y, 110.0);
+    if let OpParams::Slot { width, bottom_z, .. } = &mut neck {
+        (*width, *bottom_z) = (10.0, Height::fixed(bottom));
+    }
+    d.add("Neck", "Mill", SrcRef::Stock, neck);
+    let w = &d.world;
+    let cutter = camcraft_app::undercut::cutter(camcraft_app::tools::ToolKind::TSlot, 10.0, 6.0, 4.0, 40.0, 0.0);
+    d.history.execute(w, AddTool::new(w, "TS", cutter).expect("tool"));
+    let under = OpParams::SlotUndercut(SlotUndercutOp {
+        a: Point2::new(-100.0, y),
+        b: Point2::new(100.0, y),
+        bulge: 0.0,
+        width: 14.0,
+        run_in: 15.0,
+        neck_slot: 10.0,
+        clearance_z: Height::fixed(55.0),
+        retract_z: Some(Height::fixed(50.0)),
+        top_z: Height::fixed(30.0),
+        bottom_z: Height::fixed(bottom),
+        stepover: 2.0,
+        feed: 120.0,
+        plunge_feed: 60.0,
+        climb: true,
+        picks: Default::default(),
+    });
+    d.add("Under", "TS", SrcRef::Stock, under);
+}
+
+/// The job of the review: a plate of 200 x 600 x 30 with one cut of Setup1. Setup2 declares a stock of the same size in the same hold. It
 /// has a slot with 5 copies along Y- and a disc in the front, with the tool along Y-. The five are `apart`.
-fn plate(hole: bool, apart: f64, clearance: f64) -> Doc {
+fn plate(first: First, apart: f64, clearance: f64) -> Doc {
     let size = StockShape::Box { dx: 200.0, dy: 600.0, dz: 30.0 };
     let mut d = Doc::carrying(None, size.clone(), Default::default());
     let w = &d.world;
     let machine = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/machines/tilthead.mch");
     d.history.execute(w, LoadMachine::from_file(w, std::path::Path::new(machine)).expect("machine"));
-    if hole {
-        d.activate("Setup1");
+    d.activate("Setup1");
+    if first == First::Hole {
         let w = &d.world;
         d.history.execute(w, AddTool::new(w, "Drill", catalog_tool("DR-0600")).expect("tool"));
         let mut params = drill(0.0, 32.0, 3.0);
@@ -47,6 +102,12 @@ fn plate(hole: bool, apart: f64, clearance: f64) -> Doc {
         }
         d.add("Hole", "Drill", SrcRef::Stock, params);
     }
+    match first {
+        First::Tilted => d.add("Front", "Short", SrcRef::Stock, front_pocket(-60.0, 330.0)),
+        First::Undercut => undercut(&mut d, 200.0, 20.0),
+        First::Through => undercut(&mut d, 0.0, 0.0),
+        First::Nothing | First::Hole => {}
+    }
     stock_from(&mut d, "Setup2", StockSource::Own);
     d.activate("Setup2");
     d.declare(size);
@@ -55,17 +116,15 @@ fn plate(hole: bool, apart: f64, clearance: f64) -> Doc {
     let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 5, spacing: apart };
     d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Slot".to_owned()]).expect("folder"));
     d.generate("Slot");
-    let lean = Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [0.0; 3] };
-    let mut disc = disc_at(75.0, lean.frame().expect("frame").to_local(Point3::new(0.0, 0.0, 15.0)).y);
-    if let OpParams::Circular { tilt, clearance_z, retract_z, top_z, bottom_z, .. } = &mut disc {
-        (*tilt, *clearance_z, *retract_z) = (Some(lean), Height::fixed(clearance), Some(Height::fixed(305.0)));
-        (*top_z, *bottom_z) = (Height::fixed(300.0), Height::fixed(297.0));
-    }
-    d.add("Disc", "Short", SrcRef::Stock, disc);
-    // The hole is beside a block more than before.
-    if hole {
-        ["Hole", "Slot", "Disc"].into_iter().for_each(|op| d.generate(op));
-    }
+    d.add("Disc", "Short", SrcRef::Stock, front_pocket(75.0, clearance));
+    // The first cut is beside a block more than before.
+    let cut: &[&str] = match first {
+        First::Nothing => &[],
+        First::Hole => &["Hole"],
+        First::Tilted => &["Front"],
+        First::Undercut | First::Through => &["Neck", "Under"],
+    };
+    cut.iter().chain(&["Slot", "Disc"]).for_each(|op| d.generate(op));
     d
 }
 
@@ -73,10 +132,33 @@ fn plate(hole: bool, apart: f64, clearance: f64) -> Doc {
 /// end of the plate: there is a second one, and the machine cannot do the job.
 #[test]
 fn a_hole_of_an_earlier_setup_makes_no_second_plate() {
-    for hole in [false, true] {
-        posts(&format!("a hole: {hole}"), &plate(hole, 130.0, 330.0), "Disc");
-        held(&format!("two plates, a hole: {hole}"), &plate(hole, 151.0, 330.0), "Disc", 904.0);
+    for first in [First::Nothing, First::Hole] {
+        posts(&format!("{first:?}"), &plate(first, 130.0, 330.0), "Disc");
+        held(&format!("two plates, {first:?}"), &plate(first, 151.0, 330.0), "Disc", 904.0);
     }
+}
+
+/// The columns follow neither a tilted tool nor the head of a T-slot cutter. Such a cut takes off the plate what it can reach, and no more.
+#[test]
+fn a_cut_that_no_column_follows_makes_no_second_plate() {
+    for first in [First::Tilted, First::Undercut] {
+        posts(&format!("{first:?}"), &plate(first, 130.0, 330.0), "Disc");
+        held(&format!("two plates, {first:?}"), &plate(first, 151.0, 330.0), "Disc", 904.0);
+    }
+}
+
+/// Where such a cut can go through the plate, nothing proves one part. The refusal names the cut and a way out, and no height that the
+/// machine cannot reach.
+#[test]
+fn the_refusal_names_the_cut_that_cannot_be_followed() {
+    let d = plate(First::Through, 130.0, 330.0);
+    held("through", &d, "Disc", 820.0);
+    let why = verdict(&d, "Disc").1.expect_err("held");
+    assert!(why.contains("the cut of 'Under' in an earlier setup cannot be followed") && why.contains("no pattern folder (now in one: 'Slot')"), "{why}");
+    assert!(!why.contains("raise the clearance height"), "{why}");
+    // A second plate has the usual text.
+    let why = verdict(&plate(First::Undercut, 151.0, 330.0), "Disc").1.expect_err("held");
+    assert!(why.contains("raise the clearance height") && !why.contains("cannot be followed"), "{why}");
 }
 
 /// What Setup1 cuts.
@@ -142,14 +224,9 @@ fn trims(d: &mut Doc, cut: Cut) {
 
 /// The slot `name` in the active setup, with a copy 20.001 beside it.
 fn two_slots(d: &mut Doc, name: &str) {
-    two_slots_to(d, name, -1.0);
-}
-
-/// [`two_slots`] with the copy on that side along Y.
-fn two_slots_to(d: &mut Doc, name: &str, side: f64) {
     d.add(name, "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
     let w = &d.world;
-    let kind = PatternKind::Linear { dir: [0.0, side, 0.0], count: 2, spacing: 20.001 };
+    let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 2, spacing: 20.001 };
     d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &[name.to_owned()]).expect("folder"));
     d.generate(name);
 }
@@ -163,20 +240,16 @@ fn disc_in_setup3(d: &mut Doc) -> (Option<f64>, Option<f64>) {
     (read(verdict(d, "Disc").0), read(live(d, "Disc")))
 }
 
-/// On the machine with the tilting head: the disc in Setup3 is held under a second block, or the program posts.
-fn posted_in_setup3(what: &str, mut d: Doc, ahead: &[&str], second: bool) {
+/// On the machine with the tilting head: the disc in Setup3 is held under a second block, also by the post.
+fn held_in_setup3(what: &str, mut d: Doc, ahead: &[&str]) {
     let w = &d.world;
     let machine = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/machines/tilthead.mch");
     d.history.execute(w, LoadMachine::from_file(w, std::path::Path::new(machine)).expect("machine"));
     disc_in_setup3(&mut d);
     // The slot of Setup3 can show a new block to each cut ahead of it.
     ahead.iter().chain(&["Slot", "Disc"]).for_each(|op| d.generate(op));
-    if second {
-        held(what, &d, "Disc", 40.001);
-        assert_eq!(live(&d, "Disc").map(|z| (z * 1e3).round() / 1e3), Some(40.001), "{what}: the live read");
-    } else {
-        posts(what, &d, "Disc");
-    }
+    held(what, &d, "Disc", 40.001);
+    assert_eq!(live(&d, "Disc").map(|z| (z * 1e3).round() / 1e3), Some(40.001), "{what}: the live read");
 }
 
 fn with_setup3() -> Doc {
@@ -190,8 +263,8 @@ fn with_setup3() -> Doc {
 /// 20, and two of those can stand at the places of the second one. A proof of one of the two is no proof of the other.
 #[test]
 fn a_place_that_two_setups_show_needs_the_proof_of_each() {
-    // With an own stock of Setup2, a cut of Setup1 is behind it. Setup3 can be turned over: the copies of the first slot go to Y+ then.
-    for (own, first_on, over) in [(false, false, false), (false, true, false), (false, true, true), (true, false, false), (true, true, false), (true, true, true)] {
+    // With an own stock of Setup2, a cut of Setup1 is behind it. Without, Setup2 can turn the part over, and Setup3 turns it back.
+    for (own, first_on, over) in [(false, false, false), (false, true, false), (false, true, true), (true, false, false), (true, true, false)] {
         let mut d = with_setup3();
         d.activate("Setup1");
         if own {
@@ -202,7 +275,7 @@ fn a_place_that_two_setups_show_needs_the_proof_of_each() {
         } else {
             stock_from(&mut d, "Setup2", StockSource::FromPrevious);
         }
-        two_slots_to(&mut d, "Before", if over { 1.0 } else { -1.0 });
+        two_slots(&mut d, "Before");
         if !first_on {
             switch_of(&mut d, "Before", 2, false);
             d.generate("Before");
@@ -210,12 +283,15 @@ fn a_place_that_two_setups_show_needs_the_proof_of_each() {
         trims(&mut d, Cut::Narrow);
         if over {
             let w = &d.world;
-            d.history.execute(w, AlignPartToSetup::angles(w, "Setup3", [180.0, 0.0, 0.0]).expect("turn"));
+            d.history.execute(w, AlignPartToSetup::angles(w, "Setup2", [180.0, 0.0, 0.0]).expect("turn"));
+            if let Ok(back) = AlignPartToSetup::angles(w, "Setup3", [0.0; 3]) {
+                d.history.execute(w, back);
+            }
         }
         stock_from(&mut d, "Setup3", StockSource::FromPrevious);
         let ahead = if own { &["First", "Before", "Trim", "Trim2"][..] } else { &["Before", "Trim", "Trim2"] };
-        let what = format!("Setup2 has its own stock: {own}, the first slot has copy 2: {first_on}, turned over: {over}");
-        posted_in_setup3(&what, d, ahead, true);
+        let what = format!("Setup2 has its own stock: {own}, the first slot has copy 2: {first_on}, turned over between: {over}");
+        held_in_setup3(&what, d, ahead);
     }
 }
 
@@ -233,7 +309,12 @@ fn the_block_of_an_empty_first_setup_proves_nothing() {
         }
         d.activate("Setup2");
         trims(&mut d, cut);
-        let ahead = if cut == Cut::Narrow { &["Trim", "Trim2"][..] } else { &["Trim"] };
-        posted_in_setup3(&format!("the empty setup has a block {empty} wide"), d, ahead, second);
+        let what = format!("the empty setup has a block {empty} wide");
+        if second {
+            held_in_setup3(&what, d, &["Trim", "Trim2"]);
+        } else {
+            // The cut of one side goes into the model, so nothing posts here.
+            assert_eq!(disc_in_setup3(&mut d), (None, None), "{what}");
+        }
     }
 }
