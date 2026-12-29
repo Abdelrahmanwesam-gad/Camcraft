@@ -61,14 +61,19 @@ fn on_a_carried_round(world: &World, setup: Option<&str>) -> bool {
             .is_some_and(|shape| matches!(shape, crate::stock::StockShape::Cylinder { .. }))
 }
 
+/// Whether the laws judge the shank and the holder of this kind on a feed. A
+/// Trace and an Engrave have their own condition ([`super::stamp_9814`]).
+pub(in crate::operation) fn judged(params: &OpParams) -> bool {
+    !matches!(
+        params.kind().info().mode,
+        Mode::Undercut | Mode::Engrave | Mode::Carve | Mode::Radial | Mode::Rotary | Mode::Revolve
+    ) && !matches!(params, OpParams::Drill { .. })
+}
+
 /// Whether a feed of this op can take a band that `which` picks ([`lowest_band`])
 /// under the top of its stock.
 pub(in crate::operation) fn enters(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams, which: fn(f64, f64) -> bool) -> bool {
-    let judged = !matches!(
-        params.kind().info().mode,
-        Mode::Undercut | Mode::Engrave | Mode::Carve | Mode::Radial | Mode::Rotary | Mode::Revolve
-    );
-    judged && !matches!(params, OpParams::Drill { .. }) && under_the_top(world, tool_name, setup, src, params, which)
+    judged(params) && under_the_top(world, tool_name, setup, src, params, which)
 }
 
 /// [`enters`] for a kind that the caller knows the laws judge (#9814).

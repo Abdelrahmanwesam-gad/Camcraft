@@ -284,6 +284,8 @@ pub use round_stock::RoundStock;
 // #9335: the true round of a bar that lies on its side.
 mod round_bar;
 pub use round_bar::RoundBar;
+// #9921: the same round for the shank and the holder on a feed.
+mod true_top;
 mod reach;
 // #4696: the points law (c) reads along a straight move.
 mod reach_points;
@@ -345,6 +347,8 @@ mod thread_wall_grant_tests;
 mod turn_cells;
 mod turn_hidden;
 mod turning_chain;
+// #9778: the path in the machine frame, a table turning under a tilting head.
+mod table_turn;
 mod types;
 mod warning;
 pub(crate) mod wall_sliver;
@@ -404,7 +408,7 @@ pub use ramp_limit::acquit_ramp_by_prior;
 pub use undercut::acquit_undercut_by_prior;
 pub use prior_traverse::{acquit_traverses_by_prior, part_band_ceiling, prior_band_ceiling, prior_capsule_top, wide_bands, Traverse, WideBand};
 pub use rapid_stack::{closed_solids, rapid_hits, rapid_stack_hits, rapid_stack_suspects, rapid_stack_unproved, rapid_suspects, rapid_unproved, Reads, StandingStock};
-pub use rapid_stack_lean::{leaning_stack_hits, leaning_stack_suspects};
+pub use rapid_stack_lean::{leaning_stack_hits, leaning_stack_suspects, turns_two_ways};
 pub use prior_leave::{convict_rapids_through_leave, is_vertical_rapid, part_top_in_disc, LeaveLaw, FEED_NEAR, LEAVE_TOL, VERTICAL_TOL};
 pub use traverse_solids::acquit_traverses_by_solids;
 pub use stock_top::acquit_by_stock_top;
@@ -416,11 +420,12 @@ pub use laws::{
 };
 pub use workholding::{
     bands_vs_workholding, bands_vs_workholding_held, rapids_vs_workholding,
-    rapids_vs_workholding_held, Workholding,
+    rapids_vs_workholding_held, unstated_on_line, Workholding,
 };
 pub use body_bands::{BodyBands, NeckBands, BODY_BANDS_CAP};
 pub use probe::Cutter;
 pub use rotary::{rotary_hits, RotaryAxis, RotaryLaw};
+pub use table_turn::{HeadTilt, MachinePath, TablePose, machine_path};
 pub use turning_chain::{ChainLink, ChainSpan, TurningChain};
 pub use chain_steel::{chain_work_hits, WorkHit, STEP_MM};
 pub use hole_wall::{HoleAxis, WALL_SAG, hole_is_round};

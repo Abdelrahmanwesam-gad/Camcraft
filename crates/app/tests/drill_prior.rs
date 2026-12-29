@@ -51,6 +51,9 @@ mod low_hop_stack_8959;
 #[path = "drill_prior/leaning_link_9056.rs"]
 mod leaning_link_9056;
 
+#[path = "drill_prior/half_turn_9729.rs"]
+mod half_turn_9729;
+
 #[path = "drill_prior/slot_stack_9000.rs"]
 mod slot_stack_9000;
 #[path = "drill_prior/declared_over_9073.rs"]
@@ -97,6 +100,9 @@ mod carried_rib_9373;
 // #9406, #9415: a strip that a cut leaves of a post, and a post with a sloped top.
 #[path = "drill_prior/carried_strip_9406.rs"]
 mod carried_strip_9406;
+// #9539: a lateral rapid at copy 3 through a wall of a carried model stock.
+#[path = "drill_prior/lateral_wall_copies_9539.rs"]
+mod lateral_wall_copies_9539;
 // #7436: a drill on a stock-only setup reads the stock through an earlier Face.
 #[path = "drill_prior/r_plane_stock_source.rs"]
 mod r_plane_stock_source;
@@ -131,6 +137,9 @@ mod round_cutter_9289;
 // #9335: the same beside a round that lies on its side.
 #[path = "drill_prior/lying_round_cutter_9335.rs"]
 mod lying_round_cutter_9335;
+// #9921: the shank and the neck on a feed in a round that lies on its side.
+#[path = "drill_prior/lying_round_feed_9921.rs"]
+mod lying_round_feed_9921;
 // #9400: the first traverse over a round.
 #[path = "drill_prior/first_traverse_round_9400.rs"]
 mod first_traverse_round_9400;

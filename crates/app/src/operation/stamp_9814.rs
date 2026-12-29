@@ -15,7 +15,7 @@ use super::{OpParams, SrcRef};
 
 /// Whether the reach laws read the stock under this op, as `generate` selects the mode: no drawn profile, and a stock in the setup.
 /// A stock source without a stock is refused at generation; it is salted all the same.
-fn judged_on_stock(world: &World, setup: Option<&str>, src: &SrcRef) -> bool {
+pub(in crate::operation) fn judged_on_stock(world: &World, setup: Option<&str>, src: &SrcRef) -> bool {
     let stock = matches!(src, SrcRef::Stock) || crate::setup_stock::uses_carried_stock(world, setup) || crate::setup::stock_entity(world, setup).is_some();
     stock && crate::sketch_model::source_profiles(world, src).is_empty()
 }
