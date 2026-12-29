@@ -71,10 +71,14 @@ impl JointTrack {
     /// the axis on the way (#9846).
     #[must_use]
     pub fn axis_at(&self, joints: [f64; 2]) -> [f64; 3] {
-        match &self.chain.pair {
-            Some((a, b)) if tilt_nest(a, b) == TiltNest::AOuter => chain_axis(joints),
-            _ => letters_axis(joints),
-        }
+        if self.a_outer() { chain_axis(joints) } else { letters_axis(joints) }
+    }
+
+    /// The pair has A as its outer factor ([`Chain::a_outer`]): the post
+    /// writes joint angles that are not the letters.
+    #[must_use]
+    pub fn a_outer(&self) -> bool {
+        self.chain.a_outer()
     }
 
     /// The joint solution of a leaning move, the one the post writes.
