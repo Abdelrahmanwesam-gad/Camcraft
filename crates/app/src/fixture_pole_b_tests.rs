@@ -317,6 +317,7 @@ fn a_clamp_that_stands_still_is_read_at_the_table_and_not_in_the_part() {
 }
 
 /// The clearance report measures the stated way only, so it does not pass a turn that the machine makes on its own way.
+/// A strike on the stated way is still named.
 #[test]
 fn the_clearance_report_says_that_a_way_of_the_machine_is_not_checked() {
     use crate::commands::{GenerateOperation, ImportModel, TagFixture};
@@ -333,10 +334,12 @@ fn the_clearance_report_says_that_a_way_of_the_machine_is_not_checked() {
         e.entity_view(&world).set(crate::schema::Toolpath::new(swing(MoveKind::Feed, &[[0.0, 0.0], [90.0, 90.0]]), Vec::new()));
         let report = crate::fixture_clearance::for_setup(&world, None);
         let op = report.operations.iter().find(|o| o.key == "OP").expect("the row of the operation");
-        op.not_checked_reason.clone().unwrap_or_default()
+        assert!(!op.entries.is_empty(), "the distances of the stated way stay");
+        (op.not_checked_reason.clone().unwrap_or_default(), report.status)
     };
-    let said = why(&endless);
+    let (said, status) = why(&endless);
+    assert_ne!(status, crate::fixture_clearance::ClearanceStatus::Pass);
     assert!(said.starts_with("OP: ") && said.contains("on its own way is not computed"), "{said}");
-    let said = why(&limited);
+    let (said, _) = why(&limited);
     assert!(!said.contains("on its own way") && !said.contains("not current"), "B turns as stated: {said}");
 }

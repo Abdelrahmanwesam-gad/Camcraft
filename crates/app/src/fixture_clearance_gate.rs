@@ -35,15 +35,9 @@ pub(super) fn is_turning_op(op: &Operation, lathe: Option<&LatheClearance>) -> b
 /// carrying a C platter) is not checked here, or None. The distances of this
 /// report read one rotary line at most, so on a chain they are not those of
 /// the machine; a chain that the gate refuses is not checked either. The
-/// same holds for a table that turns under a tilting head (#9778), and for a
-/// turn that the machine makes on a different way than the path states (#9846).
+/// same holds for a table that turns under a tilting head (#9778).
 pub(super) fn chain_not_checked(world: &World, e: &Entity, op: &Operation, path: &ClPath, label: &str) -> Option<String> {
-    let own_way = || {
-        let m = crate::machine::of_setup(world, op.setup.as_deref()).1?;
-        crate::pole_swing::of(&m, path)?;
-        Some(format!("{label}: clearance on a turn that this machine makes on its own way is not computed (the post gate judges that way)"))
-    };
-    let read = match crate::fixture::turning_chain_at(world, Some(e), op, path) {
+    match crate::fixture::turning_chain_at(world, Some(e), op, path) {
         Ok(None) if crate::fixture::workholding_for(world, op.setup.as_deref()).1.is_empty() => None,
         Ok(None) => match crate::fixture_table_head::machine_path_of(world, op, path) {
             Ok(None) => crate::fixture_lone_table::not_measured(world, op, path).map(|why| format!("{label}: {why}")), // #9833
@@ -52,8 +46,17 @@ pub(super) fn chain_not_checked(world: &World, e: &Entity, op: &Operation, path:
         },
         Ok(Some(_)) => Some(format!("{label}: clearance on nested rotaries is not computed (the post gate judges the turning chain)")),
         Err(why) => Some(format!("{label}: {why}")),
-    };
-    read.or_else(own_way)
+    }
+}
+
+/// Why the distances of a path are not the whole answer, or None: the machine
+/// makes a turn on a different way than the path states (#9846). The distances
+/// here are those of the stated way. A strike on it is still a strike, so this
+/// adds to them and does not replace them.
+fn own_way_not_checked(world: &World, op: &Operation, path: &ClPath, label: &str) -> Option<String> {
+    let m = crate::machine::of_setup(world, op.setup.as_deref()).1?;
+    crate::pole_swing::of(&m, path)?;
+    Some(format!("{label}: clearance on a turn that this machine makes on its own way is not computed (the post gate judges that way)"))
 }
 
 /// Run the non-mill workholding laws (`picked_tool_steel_hits` and
@@ -271,6 +274,14 @@ pub(super) fn eval_path(
             below_threshold,
             collision,
         });
+    }
+    if let Some(reason) = own_way_not_checked(world, ev.op, ev.path, ev.label) {
+        acc.not_checked.push(ClearanceNotChecked {
+            setup: fix.target.clone(),
+            op_key: Some(ev.key.to_owned()),
+            reason: reason.clone(),
+        });
+        op_incomplete.get_or_insert(reason);
     }
     if ev.is_turning && !op_collision {
         let reason = format!("{}: turning clearance distance is not computed (collision gate checked)", ev.label);

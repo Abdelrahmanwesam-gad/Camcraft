@@ -26,8 +26,9 @@ gives only the swings whose way differs from the way that the path states.
 The post gate reads these swings against each part, for a feed and a rapid,
 and a rapid against the raw stock too. The 'Do not touch' law and the fixture
 laws (#9840) read the same swings. A finding holds the program. The clearance
-report measures the stated way only, so it says "not computed" for an operation
-with such a swing, and does not pass it.
+report measures the stated way only, so it adds "not computed" to an operation
+with such a swing, and does not pass it. Its distances are those of the stated
+way, and a strike on that way is still a collision in the report.
 
 **The pieces.** A law turns the letters from one end of a piece to the other,
 so the letters have to stay on the way inside each piece. No piece goes over a
@@ -79,8 +80,8 @@ stock or the part. No new kind.
   Metal that an operation ahead cut away still counts, so a correct job can
   be held. The message tells the user to move the tool away before the turn.
 - Copies of a pattern after the first one are not read for this.
-- On a chain with A outside the clearance report gives no distance for most
-  operations that lean in A and B.
+- On a chain with A outside the clearance report passes almost no operation that
+  leans in A and B: it gives the distances of the stated way only.
 
 **Which jobs are held now.** On a chain with A outside, a move between two
 leans whose real way enters a part, the raw stock (a rapid), a 'Do not touch'
