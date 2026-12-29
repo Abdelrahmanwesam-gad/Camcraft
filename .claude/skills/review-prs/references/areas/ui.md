@@ -20,6 +20,6 @@ Only the tools in `READS_THE_PAGE` take in the open edits first. Ask: the docume
 - The view did not turn with a tilted or rotary operation: #2389, #2416, #6290, #6327. Ask: is there a test with a tilted axis?
 - Text had too low contrast in a theme: #4537, #4612, #6623. Ask: is each color a theme token, checked in each built-in theme?
 **Also ask:** is the number on the page the one that posts?
-**Rules:** a reason text is only in the Issues card, with the one exception in `design.md`. One field for one value. A refit keeps its tests.
+**Rules of `design.md`:** a reason text is only in the Issues card, with one exception. One field for one value. **Of `testing.md`:** a refit keeps its tests.
 **Laws:** `crates/ui/AGENTS.md`; in `egui_app`: `tests/structural.rs`, `tests/frame_cost_caches.rs`, `tests/armed_picks_walk.rs`, `key_owner_tests.rs`,
 `escape_tests.rs`, `layout/form_seam_tests.rs`; `crates/ui-kit/tests/contrast.rs`.

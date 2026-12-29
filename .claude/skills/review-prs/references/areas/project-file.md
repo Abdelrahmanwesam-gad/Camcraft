@@ -16,6 +16,7 @@ compares the saved stamp with the inputs now -> only a current path can post. Th
 - A save destroyed work on the disk: #3509 (write in place), #3608 (another program changed the file). Ask: is the old file whole after each failure?
 - Undo brought back the wrong stock or a false status: #7475, #7462, #8629. Ask: does the test do undo and redo, and then read the status?
 - A test pinned the project version, and `main` went red or the PR was stopped: #344, PR #6792. Ask: did another PR take this version number?
-**Rules for a new field:** a serde default that means the old behavior, a version step, a save and load test, and a stamp term if the path reads it.
+**For a new field, ask:** what does an older file mean with no value? Does a test save and load the field? If the path reads it, is it in the stamp?
+If an older version drops the field, does it post a wrong path without a word? Then see the conditional steps, for example `deep_peck_version.rs`.
 **Laws:** `project_roundtrip`, `float_roundtrip`, `load_keeps_world`, `save_overwrite_guard`, `stock_stamp`, `stale_rapid_law`, `commands_undo`, `batch_undo`,
 `document_copy`. `GENERATOR_OUTPUT_VERSION` in `operation/stamp.rs`. **Everything Is a Command** in `docs/process/code.md`.
