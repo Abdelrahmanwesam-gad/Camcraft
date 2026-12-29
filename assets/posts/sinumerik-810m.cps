@@ -91,6 +91,7 @@ var wearNoted = false;
 var wcsFlip = "";
 var orgX = 0, orgY = 0, orgZ = 0;
 var xyUnknown = true;
+var needOffsetRetract = false;
 var traverseRefused = false;
 var retractRefused = false;
 var nRefused = false;
@@ -398,6 +399,7 @@ function onParameter(name, value) {
         wcsIndex = idx;
         wcsWord = wName;
         resetModalPosition();
+        if (secStarted > 0) needOffsetRetract = true;
       }
     } else {
       msg("Sinumerik 810M supports settable zero offsets G54-G57 only (work offset " + idx + "; G58/G59 are programmable shifts) - refused");
@@ -405,15 +407,15 @@ function onParameter(name, value) {
   }
   else if (name === "OriginX" && has(value)) {
     var ox = Number(value);
-    if (ox !== orgX) { orgX = ox; resetModalPosition(); }
+    if (ox !== orgX) { orgX = ox; resetModalPosition(); if (secStarted > 0) needOffsetRetract = true; }
   }
   else if (name === "OriginY" && has(value)) {
     var oy = Number(value);
-    if (oy !== orgY) { orgY = oy; resetModalPosition(); }
+    if (oy !== orgY) { orgY = oy; resetModalPosition(); if (secStarted > 0) needOffsetRetract = true; }
   }
   else if (name === "OriginZ" && has(value)) {
     var oz = Number(value);
-    if (oz !== orgZ) { orgZ = oz; resetModalPosition(); }
+    if (oz !== orgZ) { orgZ = oz; resetModalPosition(); if (secStarted > 0) needOffsetRetract = true; }
   }
   else if (name === "ClearancePlane" && has(value)) clearZ = Number(value);
   else if (name === "RetractPlane" && has(value)) hopZ = Number(value);
@@ -450,10 +452,15 @@ function startPreamble() {
   if (optStr("showSequenceNumbers", "off") === "op-start") seqNextForce = true;
   opNotes();
   if (wcsFlip) note("WCS " + wcsFlip.split("").join(" AND ") + " FLIPPED - PROGRAM MIRRORED");
+  if (!toolWait && needOffsetRetract) {
+    needOffsetRetract = false;
+    if (idx > 0 && !zAtSafe) retractSafeZ();
+  }
   block(["G17", "G71", "G90", "G94", wcsWord, "G40", "G80"]);
   planeG = 17;
   var touchProbe = spindleWait && !(sRpm > 0);
   if (toolWait) {
+    needOffsetRetract = false;
     if (idx > 0 && optBool("optionalStop", false)) {
       retractSafeZ();
       block(["M1"]);
@@ -519,6 +526,7 @@ function afterOp() {
   if (next && (!ask || ask === "none")) ask = "stop";
   if (!ask || ask === "none") return;
   retractSafeZ();
+  if (next) resetModalPosition();
   if (ask === "home") {
     var z = safeZ();
     if (z === null) return;
@@ -614,7 +622,11 @@ function traverseZ(z) {
 }
 
 function xyFirst(x, y, z, descend) {
-  if (!xyUnknown || !has(x) || !has(y)) return true;
+  if (!xyUnknown) return true;
+  if (!has(x) || !has(y)) {
+    msg(coolantWho() + "first X/Y traverse has unknown start coordinates - refused");
+    return false;
+  }
   var tz = traverseZ(z);
   if (tz === null) {
     if (!traverseRefused) {
