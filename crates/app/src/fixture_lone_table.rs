@@ -129,8 +129,7 @@ pub(crate) fn judged(
     (geom, holder): (&crate::tools::ToolGeom, &HolderStack),
     wh: &Workholding<'_>,
     spindle: Option<(f64, f64)>,
-    meshes: &[MeshedFixture],
-    swell: f64,
+    (meshes, swell): (&[MeshedFixture], f64),
 ) -> Result<(), String> {
     if wh.fixed.is_empty() || !leans(path) || on_spindle_c(path) {
         return Ok(());
