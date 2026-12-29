@@ -25,7 +25,15 @@ gives only the swings whose way differs from the way that the path states.
 
 The post gate reads these swings against each part, for a feed and a rapid,
 and a rapid against the raw stock too. The 'Do not touch' law and the fixture
-laws (#9840) read the same swings. A finding holds the program.
+laws (#9840) read the same swings. A finding holds the program. The clearance
+report measures the stated way only, so it says "not computed" for an operation
+with such a swing, and does not pass it.
+
+**The pieces.** A law turns the letters from one end of a piece to the other,
+so the letters have to stay on the way inside each piece. No piece goes over a
+pole or over B 180. Beside a pole, where a small turn of the joints is a large
+turn of B, a piece is halved until the letters are 0.005 degrees from the way
+or less.
 
 **Why in the post gate and not at generation.** The machine is not in the
 stamp of a toolpath: a user can change the machine, or the travel of an axis,
@@ -71,6 +79,20 @@ stock or the part. No new kind.
   Metal that an operation ahead cut away still counts, so a correct job can
   be held. The message tells the user to move the tool away before the turn.
 - Copies of a pattern after the first one are not read for this.
+- On a chain with A outside the clearance report gives no distance for most
+  operations that lean in A and B.
+
+**Which jobs are held now.** On a chain with A outside, a move between two
+leans whose real way enters a part, the raw stock (a rapid), a 'Do not touch'
+face or a fixture, where the stated way is clear. These are strikes. In a
+measurement a ball finished a flat top with its lean turning in A and B by 0.5
+to 20 degrees for each move, 2320 moves in all, a feed and a rapid. The new
+reading held none. On 356 of them the stated way enters the part too, so the
+gate leaves these to generation, and they say nothing about the new reading.
+
+**Cost.** In a debug build the turns of 50,000 moves are found in 0.3 seconds.
+The check of a part takes 0.4 to 0.8 ms for each move that turns 2 degrees on
+its own way, and 4 to 6 ms for one that turns 20 degrees.
 
 **Cost to change later.** Low: `pole_swing` and `operation::part_pole_b` in the
 app crate, and one line in the post gate.
