@@ -6,6 +6,7 @@
 
 use egui::Vec2;
 use egui::accesskit::Role;
+use egui_kittest::kittest::NodeT;
 
 use super::*;
 use crate::egui_app::display_menu as dm;
