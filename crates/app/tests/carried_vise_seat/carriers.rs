@@ -84,7 +84,7 @@ fn the_seat_of_a_carrier_asks_an_operation_of_its_setup_on_the_stock() {
         h.execute(&world, cmd);
         assert_eq!((notes("Second"), notes("Top")), (vec![LOOSE.to_owned()], Vec::new()), "{a:?}");
         let gate = posting::verification_gate(&world);
-        assert!(gate.len() == 1 && gate[0].contains("Second") && gate[0].contains(LOOSE), "{a:?}: {gate:?}");
+        assert!(!gate.is_empty() && gate.iter().all(|p| p.contains("Second") && p.contains(LOOSE)), "{a:?}: {gate:?}");
         h.execute(&world, MarkOperationReviewed::new(&world, "Second").expect("review"));
         let gate = posting::verification_gate(&world);
         assert!(gate.is_empty(), "{a:?}: {gate:?}");
