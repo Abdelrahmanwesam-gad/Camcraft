@@ -32,6 +32,8 @@ use crate::geometry::Point3;
 const MAX_GRID_CELLS: usize = 250_000;
 /// The least height that the cuts must clear at a band, mm.
 const GRAZE: f64 = 1e-9;
+/// What the outline of a piece is grown by in the index, mm: rounding.
+const ROUND: f64 = 1e-6;
 
 fn pose_is_upright(p: Pose) -> bool {
     p.is_none_or(|v| normalize_axis(v).is_some_and(|a| is_upright(&a)))
@@ -162,6 +164,34 @@ impl Piece {
         q.x >= self.min_x && q.x <= self.max_x && q.y >= self.min_y && q.y <= self.max_y && open.iter().any(|&(lo, hi)| self.min_z < hi && self.max_z > lo)
     }
 
+    /// The X range that this piece can touch at a Y from `y0` to `y1`, never too small.
+    /// Its plan outline is the convex hull of its axis points, grown by its radius. So a
+    /// point of it is no more than the radius from a point of the hull, and the ends of
+    /// that part of the hull are on the lines between two of the axis points.
+    fn x_range(&self, y0: f64, y1: f64) -> Option<(f64, f64)> {
+        let cyl = self.r > 0.0 && self.s1 > self.s0;
+        let grow = self.ball.map_or(0.0, |b| b.1).max(if cyl { self.r } else { 0.0 }) + ROUND;
+        let (lo, hi) = (y0 - grow, y1 + grow);
+        let up = [cyl.then_some(self.s0), cyl.then_some(self.s1), self.ball.map(|b| b.0)];
+        let plan = |p: Point3| up.map(|s| s.map(|s| (p.x + s * self.a[0], p.y + s * self.a[1])));
+        let ends = [plan(self.p0), plan(self.p1)];
+        let points = || ends.iter().flatten().copied().flatten();
+        let mut out: Option<(f64, f64)> = None;
+        for (i, a) in points().enumerate() {
+            for b in points().skip(i) {
+                let (a, b) = if a.1 <= b.1 { (a, b) } else { (b, a) };
+                if b.1 < lo || a.1 > hi {
+                    continue;
+                }
+                let x = |y: f64| if b.1 > a.1 { a.0 + (b.0 - a.0) * ((y - a.1) / (b.1 - a.1)).clamp(0.0, 1.0) } else { a.0 };
+                for x in [if a.1 < lo { x(lo) } else { a.0 }, if b.1 > hi { x(hi) } else { b.0 }] {
+                    out = Some(out.map_or((x, x), |(l, h)| (l.min(x), h.max(x))));
+                }
+            }
+        }
+        out.map(|(l, h)| (l - grow, h + grow))
+    }
+
     /// The heights on the vertical line `q` that this piece clears: its flutes, its ball.
     fn spans(&self, q: Point2, how: Reading) -> [Option<(f64, f64)>; 2] {
         let flutes = (self.r > 0.0 && self.s1 > self.s0).then(|| swept_cyl_span(self.p0, self.p1, self.a, self.s0, self.s1, self.r, q, how)).flatten();
@@ -257,12 +287,13 @@ impl LeaningCuts {
         let (nx, ny) = (((span_x / cell).ceil() as usize).max(1), ((span_y / cell).ceil() as usize).max(1));
         let mut cells = vec![Vec::new(); nx * ny];
         for (idx, p) in pieces.iter().enumerate() {
-            let ix0 = (((p.min_x - min_x) / cell).floor().max(0.0) as usize).min(nx - 1);
-            let ix1 = (((p.max_x - min_x) / cell).floor().max(0.0) as usize).min(nx - 1);
-            let iy0 = (((p.min_y - min_y) / cell).floor().max(0.0) as usize).min(ny - 1);
-            let iy1 = (((p.max_y - min_y) / cell).floor().max(0.0) as usize).min(ny - 1);
-            for iy in iy0..=iy1 {
-                for ix in ix0..=ix1 {
+            // The cells that its outline can touch, row by row: the box of a long diagonal
+            // cut holds many more.
+            let place = |v: f64, from: f64, n: usize| (((v - from) / cell).floor().max(0.0) as usize).min(n - 1);
+            for iy in place(p.min_y, min_y, ny)..=place(p.max_y, min_y, ny) {
+                let y = min_y + iy as f64 * cell;
+                let Some((lo, hi)) = p.x_range(y, y + cell) else { continue };
+                for ix in place(lo.max(p.min_x), min_x, nx)..=place(hi.min(p.max_x), min_x, nx) {
                     cells[iy * nx + ix].push(idx);
                 }
             }

@@ -191,3 +191,40 @@ fn a_covered_point_reads_few_of_the_cuts_over_it() {
     // Reading each cut to its exact span first took 492,360 here.
     assert!(most <= 10_000, "{most} readings for one point");
 }
+
+/// The review of PR #9812: a long diagonal cut goes into the cells along it and not into
+/// each cell of its box, and no cell that it touches is left out.
+#[test]
+fn a_diagonal_cut_is_in_the_cells_along_it_alone() {
+    let ball = Cutter { corner_r: TOOL.radius, ..Cutter::flat(&TOOL) };
+    let axes = [[0.0, 45.0, 0.0], [40.0, 0.0, 0.0], [-30.0, 60.0, 0.0], [20.0, -120.0, 0.0]].map(|abc| angles_to_axis(abc).expect("axis"));
+    let ways = [((0.0, 0.0), (300.0, 300.0)), ((300.0, 0.0), (0.0, 300.0)), ((0.0, 0.0), (300.0, 40.0)), ((0.0, 0.0), (15.0, 300.0)), ((0.0, 0.0), (300.0, 0.0)), ((0.0, 0.0), (0.0, 0.0))];
+    for (cutter, axis) in [Cutter::flat(&TOOL), ball].into_iter().flat_map(|c| axes.map(|a| (c, a))) {
+        for (from, to) in ways {
+            let cuts = cuts_of(vec![feed((from.0, from.1, 10.0), (to.0, to.1, 10.0), axis)], Some(cutter), 0.01);
+            let entries: usize = cuts.cells.iter().map(Vec::len).sum();
+            // The box of the first way has more than 2,500 cells.
+            assert!(entries <= 600, "{entries} cells, {from:?} to {to:?}, {axis:?}");
+            // Places on the skin of the real tool, a hair inside it: the two ends of the
+            // flutes, and the widest circle of the ball.
+            let [ax, ay, az] = axis;
+            let h = ax.hypot(ay);
+            let (u, v) = ((-ay / h, ax / h), (-az * ax / h, -az * ay / h));
+            let r = TOOL.radius * (1.0 - 1e-9);
+            for (t, k) in (0..=600).flat_map(|t| (0..24).map(move |k| (f64::from(t) / 600.0, k))) {
+                let (sin, cos) = (std::f64::consts::TAU * f64::from(k) / 24.0).sin_cos();
+                let tip = (from.0 + t * (to.0 - from.0), from.1 + t * (to.1 - from.1));
+                let round = (r * (cos * u.0 + sin * v.0), r * (cos * u.1 + sin * v.1));
+                let up = if cutter.corner_r > 0.0 { TOOL.radius } else { 0.0 };
+                let mut on = vec![(up, round), (TOOL.flute_len, round)];
+                if cutter.corner_r > 0.0 {
+                    on.push((up, (r * cos, r * sin)));
+                }
+                for (s, d) in on {
+                    let q = Point2::new(tip.0 + s * ax + d.0, tip.1 + s * ay + d.1);
+                    assert!(cuts.at(q).contains(&0), "{q:?} is under the cut {from:?} to {to:?}, {axis:?}");
+                }
+            }
+        }
+    }
+}

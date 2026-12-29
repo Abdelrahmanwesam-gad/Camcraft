@@ -5,6 +5,7 @@ use super::*;
 use crate::cl::{ArcMove, ArcPlane, Move, MoveKind, Toolpath};
 use crate::geo2d::{Loop, Point2, Region};
 use crate::geometry::{Mesh, Point3, cube};
+use crate::stock_sim::{Columns, Dexel};
 use crate::tools::ToolGeom;
 use crate::verify::probe::Cutter;
 use crate::verify::rapid_stack_lean_sweep::READS;
@@ -186,6 +187,51 @@ fn the_low_rim_in_raw_stock_under_a_flange_is_named() {
         for deep in [1.0, 2.0, 4.0] {
             assert_eq!(under_a_flange(deg, (-30.0 + deep, 10.0), (50.0, 5.0)), vec![Warning::ShankHit { at: 0, part: false, point: None, short_mm: 0.0 }], "{deg} degrees, {deep} mm in");
         }
+    }
+}
+
+/// The second review of PR #9812: upright cuts up to Y 25.85, then a rapid 45 degrees off
+/// the upright that puts the low rim of the holder at Y 26.16, Z -9.19. That is raw stock
+/// under a ledge of the part. The cuts are of this path or of the program ahead.
+#[test]
+fn the_low_rim_past_the_upright_cuts_under_a_ledge_is_named() {
+    let solid = cube(Point3::new(-60.0, -60.0, -20.0), Point3::new(60.0, 60.0, 30.0));
+    let ring = Loop::new([(-60.0, -60.0), (60.0, -60.0), (60.0, 60.0), (-60.0, 60.0)].map(|(x, y)| Point2::new(x, y)).to_vec()).expect("loop");
+    let outline = Region::new(vec![ring]).expect("region");
+    let t = tool_with(8.0, 4.0, 50.0, 25.0);
+    let (up, half) = ([0.0, 0.0, 1.0], std::f64::consts::FRAC_1_SQRT_2);
+    let rapids = [((0.0, -40.0, 200.0), (0.0, -40.0, 0.0)), ((0.0, -40.0, 0.0), (0.0, 0.0, 0.0))].map(|(a, b)| go(MoveKind::Rapid, a, b, [0.0, half, half]));
+    let rows = (0..42).map(|k| -60.0 + 2.0 * f64::from(k)).chain([22.85]);
+    let cuts: Vec<Move> = rows.map(|y| go(MoveKind::Feed, (-60.0, y, -15.0), (60.0, y, -15.0), up)).collect();
+    let mut ahead = Dexel::block(-60.0, -60.0, 60.0, 60.0, 30.0, 0.5).expect("block");
+    for k in 0..ahead.nx * ahead.ny {
+        if ahead.center(k % ahead.nx, k / ahead.nx).y < 25.85 {
+            ahead.lower(k, -15.0);
+        }
+    }
+    let ahead = Columns::of_grid(&ahead);
+    for (under, prior) in [27.0, 28.0, 29.0].into_iter().flat_map(|z| [(z, None), (z, Some(&ahead))]) {
+        let ledge = cube(Point3::new(-60.0, 25.9, under), Point3::new(60.0, 60.0, 30.0));
+        let web = cube(Point3::new(-60.0, 50.0, -20.0), Point3::new(60.0, 60.0, under));
+        let part = [&ledge.facets[..], &web.facets[..]].concat();
+        let mut moves = if prior.is_none() { cuts.clone() } else { Vec::new() };
+        moves.extend(rapids);
+        let (path, last) = (Toolpath::new(moves.clone()), moves.len() - 1);
+        let cx = VerifyContext {
+            stock: Some(&outline),
+            region: &outline,
+            model: Some(&part),
+            tool: &t,
+            mode: Mode::Envelope,
+            stock_top_z: 30.0,
+            gouge_tol: 0.01,
+            z_tol: 1e-3,
+            ..Default::default()
+        };
+        let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior };
+        let mut w = Vec::new();
+        leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
+        assert_eq!(w, vec![Warning::ShankHit { at: last, part: false, point: None, short_mm: 0.0 }], "ledge from Z {under}, program ahead: {}", prior.is_some());
     }
 }
 
