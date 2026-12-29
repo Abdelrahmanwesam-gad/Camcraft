@@ -1,4 +1,4 @@
-//! The flutes of law (d7) ([`super`], #9395): the cutter of a leaning tool as one solid of revolution with its real tip, and the space that the leaning feeds of the path cut before a rapid. Our own reading: a vertical line against a convex body, by bisection (textbook convexity), with the tip shapes of [`super::super::probe`]; no vendor material consulted.
+//! The flutes of law (d7) ([`super`], #9395): the cutter of a leaning tool as one solid of revolution with its real tip, the space that it sweeps on a straight cut, and the wall of the cut that a rapid comes out of. Our own reading: a vertical line against a convex body, by bisection (textbook convexity), with the tip shapes of [`super::super::probe`]; no vendor material consulted.
 
 use super::super::midpose;
 use super::super::probe::{Atom, Cutter};
@@ -14,14 +14,14 @@ use crate::geometry::Point3;
 
 /// Halvings of a bracket: a flute of 100 mm to less than 1e-6 mm.
 const HALVINGS: usize = 30;
-/// The most poses of earlier feeds that one rapid is read against; past it the
-/// feeds give no credit, so the rapid can only be named.
+/// The most poses of the cut before one rapid; past it the rapid may not scrape,
+/// so it can only be named.
 const MAX_POSES: usize = 2_000_000;
 
 /// The cutter from the tip to the top of the flutes. Its profile is concave, so
 /// it is one convex solid, except over a pilot.
 #[derive(Clone, Debug)]
-pub(super) struct Flutes {
+pub(in crate::verify) struct Flutes {
     atoms: Vec<Atom>,
     /// What each radius is grown by.
     grow: f64,
@@ -34,7 +34,7 @@ impl Flutes {
     /// The flutes of the judged cutter, each radius grown by `grow`. A pilot
     /// (a step in the profile) reads as the plain cylinder, which holds it.
     /// `None` is a tool with no flutes.
-    pub(super) fn of(cutter: &Cutter, grow: f64) -> Option<Self> {
+    pub(in crate::verify) fn of(cutter: &Cutter, grow: f64) -> Option<Self> {
         let len = cutter.flute_len;
         if len <= 0.0 {
             return None;
@@ -50,6 +50,37 @@ impl Flutes {
     fn rho(&self, s: f64) -> f64 {
         let at = self.atoms.iter().find(|a| s <= a.z1).or_else(|| self.atoms.last());
         at.map_or(self.r, |a| (a.rho(s) + self.grow).clamp(0.0, self.r))
+    }
+
+    /// Whether the profile bends inward nowhere, read at 257 heights: then the
+    /// solid is convex, and so is what it sweeps on a straight cut.
+    pub(in crate::verify) fn is_convex(&self) -> bool {
+        let rho = |k: i32| self.rho(self.len * f64::from(k) / 256.0);
+        (1..256).all(|k| rho(k - 1) + rho(k + 1) <= 2.0 * rho(k) + 1e-9)
+    }
+
+    /// Whether `p` is in the space that the flutes sweep from the tip `p0` to
+    /// `p1` on the unit axis `a`, or no more than `tol` past an end face of
+    /// them. For convex flutes: how far the point stands out of the profile is
+    /// convex along the way.
+    pub(in crate::verify) fn sweep_holds(&self, (p0, p1): (Point3, Point3), a: &[f64; 3], p: Point3, tol: f64) -> bool {
+        let dot = |u: &[f64; 3], v: &[f64; 3]| u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+        let d = [p.x - p0.x, p.y - p0.y, p.z - p0.z];
+        let v = [p1.x - p0.x, p1.y - p0.y, p1.z - p0.z];
+        // The part of the way on which the point is between the end faces.
+        let (s, vs) = (dot(&d, a), dot(&v, a));
+        let (lo, hi) = if vs == 0.0 {
+            if s >= -tol && s <= self.len + tol { (0.0, 1.0) } else { return false }
+        } else {
+            let (x, y) = ((s + tol) / vs, (s - self.len - tol) / vs);
+            (x.min(y).max(0.0), x.max(y).min(1.0))
+        };
+        let out = |t: f64| {
+            let w = [d[0] - t * v[0], d[1] - t * v[1], d[2] - t * v[2]];
+            let s = dot(&w, a);
+            (dot(&w, &w) - s * s).max(0.0).sqrt() - self.rho(s.clamp(0.0, self.len))
+        };
+        lo <= hi && out(lowest_of(lo, hi, out)) <= 1e-9
     }
 
     /// Whether the line `(dx, dy)` off the tip can meet the cylinder about the
@@ -124,37 +155,31 @@ fn lowest_of(lo: f64, hi: f64, f: impl Fn(f64) -> f64) -> f64 {
     [lo, hi, 0.5 * (a + b)].into_iter().min_by(|x, y| f(*x).total_cmp(&f(*y))).unwrap_or(lo)
 }
 
-/// What the leaning feeds before one rapid cut, as poses of the flutes. The
-/// rest model reads such a feed as a vertical disc about its tip, and the
-/// flutes of a leaning tool also cut beside that disc.
-pub(super) struct Carved {
-    /// The cutter grown by the model excess, as the rapid is read too.
-    flutes: Flutes,
-    /// The same, wider by [`SCRAPE`].
+/// The cut that ends where a rapid starts, back to the rapid before it, as poses
+/// of the flutes wider by [`SCRAPE`].
+pub(super) struct Wall {
     wide: Flutes,
     at: Vec<At>,
-    /// The first of `at` in the run of cuts that ends where the rapid starts.
-    last: usize,
 }
 
-impl Carved {
-    /// The feeds before `rapid` that lean, those alone that come into the plan
-    /// box `lo..hi`.
+impl Wall {
+    /// The leaning feeds of the run of cuts just before `rapid`, those alone that
+    /// come into the plan box `lo..hi`.
     pub(super) fn before(rapid: &Rapid<'_>, cx: &VerifyContext, (lo, hi): (Point2, Point2)) -> Option<Self> {
         let cutter = Cutter::judged(cx.tool, cx.cutter);
         // A pilot is read larger than it is, and that is no proof of a cut.
         if cutter.read_pilot().is_some() {
             return None;
         }
-        let excess = cx.model_excess.max(0.0);
-        let (flutes, wide) = (Flutes::of(&cutter, excess)?, Flutes::of(&cutter, excess + SCRAPE)?);
+        // Grown by the model excess, as the rapid is read too.
+        let wide = Flutes::of(&cutter, cx.model_excess.max(0.0) + SCRAPE)?;
         let reach = wide.len.hypot(wide.r);
         if !reach.is_finite() {
             return None;
         }
         let unit = |a: Pose| a.map_or(Some([0.0, 0.0, 1.0]), normalize_axis);
         // Between two places the cut is short by step^2 / 8 r: under 0.002 r.
-        let fine = (flutes.r / 8.0).clamp(0.02, 0.25);
+        let fine = (wide.r / 8.0).clamp(0.02, 0.25);
         // Whether the box about `p` and `q` comes near the plan box.
         let near = |p: Point3, q: Point3| {
             p.x.max(q.x) >= lo.x - reach && p.x.min(q.x) <= hi.x + reach && p.y.max(q.y) >= lo.y - reach && p.y.min(q.y) <= hi.y + reach
@@ -162,13 +187,9 @@ impl Carved {
         let ahead = rapid.path.moves.get(..rapid.at)?;
         let run = ahead.iter().rposition(|m| m.kind == MoveKind::Rapid).map_or(0, |i| i + 1);
         let mut at: Vec<At> = Vec::new();
-        let mut last = None;
-        for (i, (m, pose)) in ahead.iter().zip(rapid.poses).enumerate() {
-            if i == run {
-                last = Some(at.len());
-            }
+        for (m, pose) in ahead.iter().zip(rapid.poses).skip(run) {
             // An arc can leave the box of its two ends.
-            if m.kind == MoveKind::Rapid || (m.arc.is_none() && !near(m.from, m.to)) {
+            if m.arc.is_none() && !near(m.from, m.to) {
                 continue;
             }
             let (Some(a), Some(b)) = (unit(pose.0), unit(pose.1)) else { continue };
@@ -195,47 +216,13 @@ impl Carved {
                 }
             }
         }
-        let last = last.unwrap_or(at.len());
-        (!at.is_empty()).then_some(Self { flutes, wide, at, last })
+        (!at.is_empty()).then_some(Self { wide, at })
     }
 
-    /// Whether these feeds cut all of the column at `q` from `low` to `high`,
-    /// but for `tol` at each end and between two cuts. The latest feed is asked
-    /// first: a rapid goes most often through what it cut.
-    pub(super) fn holds(&self, q: Point2, (low, high): (f64, f64), tol: f64) -> bool {
-        // The cuts so far; two of them that are `tol` or less apart are one.
-        let mut cut: Vec<(f64, f64)> = Vec::new();
-        self.at.iter().rev().any(|(tip, a)| {
-            let (dx, dy) = (q.x - tip.x, q.y - tip.y);
-            if !self.flutes.near(a, dx, dy) {
-                return false;
-            }
-            let new = |(lo, hi): (f64, f64)| {
-                let (lo, hi) = (tip.z + lo, tip.z + hi);
-                let read = lo.is_finite() && hi.is_finite() && hi >= low - tol && lo <= high + tol;
-                (read && !cut.iter().any(|c| c.0 <= lo && c.1 >= hi)).then_some((lo, hi))
-            };
-            // The cylinder holds the flutes, and it is quick to read.
-            if self.flutes.cylinder(a, dx, dy).and_then(new).is_none() {
-                return false;
-            }
-            let Some((mut lo, mut hi)) = self.flutes.span(a, dx, dy).and_then(new) else { return false };
-            cut.retain(|c| {
-                let joins = c.0 <= hi + tol && c.1 >= lo - tol;
-                if joins {
-                    (lo, hi) = (lo.min(c.0), hi.max(c.1));
-                }
-                !joins
-            });
-            cut.push((lo, hi));
-            lo <= low + tol && hi >= high - tol
-        })
-    }
-
-    /// Whether the cut that ends where the rapid starts came within [`SCRAPE`]
-    /// of the metal at `q` from `low` to `high`: that metal is its own wall.
+    /// Whether the cut came within [`SCRAPE`] of the metal at `q` from `low` to
+    /// `high`: that metal is its own wall.
     pub(super) fn scrapes(&self, q: Point2, (low, high): (f64, f64)) -> bool {
-        self.at.iter().skip(self.last).rev().any(|(tip, a)| {
+        self.at.iter().rev().any(|(tip, a)| {
             let (dx, dy) = (q.x - tip.x, q.y - tip.y);
             let span = if self.wide.near(a, dx, dy) { self.wide.span(a, dx, dy) } else { None };
             span.is_some_and(|(lo, hi)| tip.z + lo <= high && tip.z + hi >= low)

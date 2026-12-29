@@ -40,23 +40,22 @@
 //! so near to is read in full ([`meets`]).
 //!
 //! Limits. A sliver of stock that is thinner than half a cell can pass between
-//! the points of the lattice. A cut of this path is a vertical disc of the
-//! cutter's radius about its tip, also where the feed leaned, as law (c) reads
-//! it, so a leaning feed can hide metal that its flutes left. What they cut
-//! beside that disc is air ([`Carved`]). Raw stock under
-//! an overhang of the part is read as air also where nothing cut it: a column
-//! can not tell the two apart. Law (d) has the same limit.
+//! the points of the lattice. What a leaning cut of this path left over its
+//! flutes stands ([`super::rapid_stack_lean_cuts`], #9769). Raw stock under an
+//! overhang of the part is read as air also where nothing cut it: a column can
+//! not tell the two apart. Law (d) has the same limit.
 
 use super::midpose::{self, Pose};
 use super::probe::Cutter;
 use super::rapid_stack::StandingStock;
+use super::rapid_stack_lean_cuts::{upright_only_path, LeaningCuts};
 use super::rest::Rest;
 use super::stock_top_shell::closed_shell;
 use super::tilt_band;
 use super::types::{Mode, VerifyContext, Warning};
 use super::upright::is_upright;
 
-use crate::cl::{normalize_axis, Move, MoveKind, Toolpath};
+use crate::cl::{axis_to_angles, normalize_axis, Move, MoveKind, Toolpath};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
@@ -64,14 +63,15 @@ use crate::geometry::Point3;
 mod lattice;
 use lattice::Placed;
 #[path = "rapid_stack_flutes.rs"]
-mod flutes;
+pub(super) mod flutes;
 use flutes::Flutes;
 #[path = "rapid_stack_meets.rs"]
 mod meets;
 use meets::{meets, Rapid};
 
 /// The most travel at the stack's far end between two poses, mm:
-/// [`midpose`]'s own interval. A wider one is a walk at its count cap.
+/// [`midpose`]'s own interval. A wider one is a walk at its count cap, or a turn
+/// that can go two ways round.
 const STEP: f64 = 0.5;
 /// The ladder that the overhang planes are rounded up to, mm
 /// ([`super::rapids_posed`]'s).
@@ -183,7 +183,11 @@ fn places(m: &Move, pose: (Pose, Pose), reach: f64, chord_tol: f64) -> Option<(V
     if !reach.is_finite() {
         return None;
     }
-    let ivs = midpose::intervals(m, a, b, reach, chord_tol);
+    // B more than 180 degrees apart: the letters do not say which way round the machine
+    // goes (#8085). Such a turn keeps the steps of the straight angle: too wide to read.
+    let long_way = (axis_to_angles(b)[1] - axis_to_angles(a)[1]).abs() > 180.0;
+    let walk = if long_way { midpose::intervals } else { midpose::even_intervals };
+    let ivs = walk(m, a, b, reach, chord_tol);
     let mut out: Vec<At> = Vec::with_capacity(ivs.len() + 1);
     let mut widest = 0.0f64;
     for iv in &ivs {
@@ -261,8 +265,8 @@ fn read<'f>(m: &Move, pose: (Pose, Pose), tool: &'f Tool, part: Part, cx: &Verif
         };
     }
     let Some((at, widest)) = places(m, pose, reach, cx.gouge_tol) else { return Reading::Unread };
-    // A walk at its count cap: between two of its poses the stack can come
-    // lower by that much, so only a rapid that is clear by more is clear.
+    // A walk at its count cap, or the long way round: between two of its poses the
+    // stack can come lower by that much, so only a rapid that is clear by more is clear.
     let coarse = widest > STEP + 1e-6;
     let top = if coarse { top + widest } else { top };
     match low_bands(&bands, flutes, &at, excess, top) {
@@ -310,7 +314,10 @@ pub fn leaning_stack_hits(
     }
     let Some(tool) = Tool::of(cx) else { return };
     let poses = midpose::poses(path);
-    let rest = Rest::new(path, cx, cx.gouge_tol, bodies);
+    // #9769: the rest model reads the upright cuts alone, and `lean_cuts` the others.
+    let upright_path = upright_only_path(path, &poses, cx.mode);
+    let rest = Rest::new(upright_path.as_ref().unwrap_or(path), cx, cx.gouge_tol, bodies);
+    let lean_cuts = if upright_path.is_some() { LeaningCuts::new(path, &poses, cx) } else { LeaningCuts::empty() };
     // An open shell bounds nothing: the raw stock then stands to its cap.
     let stock = &StandingStock { solid: stock.solid.filter(|s| stock.prior.is_none() && closed_shell(s)), ..*stock };
     for i in open {
@@ -319,7 +326,7 @@ pub fn leaning_stack_hits(
         let hit = |part: Part, scrape: bool| match read(m, pose, &tool, part, cx) {
             Reading::Clear => false,
             Reading::Unread => true,
-            Reading::Low(placed) => meets(&rest, stock, &rapid, &placed, scrape),
+            Reading::Low(placed) => meets(&rest, &lean_cuts, stock, &rapid, &placed, scrape),
         };
         let out = leaves_cut(path, i, pose);
         if hit(Part::Stack, false) {
@@ -333,3 +340,7 @@ pub fn leaning_stack_hits(
 #[cfg(test)]
 #[path = "rapid_stack_lean_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "rapid_stack_lean_9769_tests.rs"]
+mod tests_9769;

@@ -1,12 +1,15 @@
-//! The scoped salt of #9001. The shank and the holder on a lateral rapid are
+//! The scoped salt of #9001 and #9049. The shank and the holder on a lateral rapid are
 //! now read against the standing stock. A cache made before can hold such a
-//! rapid with a clean verdict, so it reads Stale once and cannot post. A shank
-//! or a holder starts over the flutes. So an op whose lowest tip height plus
-//! the flute length is at or over the stock top never had one in question, and
-//! it keeps its stamp. The lowest tip height is the lower plane of an upright
+//! rapid with a clean verdict, so it reads Stale once and cannot post. The law
+//! reads only a shank or a holder that is wider than the cutter. So an op whose
+//! first such band is at or over the stock top at the lowest tip height never
+//! had one in question, and it keeps its stamp. The lowest tip height is the lower plane of an upright
 //! Drill's rapids, the bottom of each other kind, and the bottom of the stock
-//! where a kind states none. A 3+2 op is measured along its tool axis, as
-//! generate measures it. An op whose heights, tool or stock can not be read is
+//! where a kind states none. A fine bore shifts off the wall by a rapid at the
+//! bottom of its hole, so it is always salted. A 3+2 op is measured along its tool axis, as
+//! generate measures it. The law reads the tip lower by the excess of a coarse
+//! model, and so does this rule. A round stock is read to its true circle (#9258),
+//! so an op on one reads Stale once more. An op whose heights, tool or stock can not be read is
 //! salted. The modes that the law does not read keep their stamp.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #8825
 //! pattern); no vendor material.
@@ -16,23 +19,43 @@ use std::hash::Hasher;
 use flecs_ecs::prelude::World;
 
 use super::{OpParams, SrcRef};
-use crate::geometry::Point3;
+use crate::geometry::{Point3, Triangle};
 use crate::verify::Mode;
 
 /// Whether this op can hold a rapid that #9001 judges.
-fn applies(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> bool {
+fn applies(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams, round: Option<&[Triangle]>) -> bool {
     if matches!(params.kind().info().mode, Mode::Undercut | Mode::Radial | Mode::Rotary | Mode::Revolve) {
         return false;
     }
-    let flute = crate::model::find_by_name(world, tool_name).and_then(|e| crate::model::tool_of(world, &e)).map(|t| t.flute_len);
-    let reach = flute.zip(lowest_and_top(world, setup, src, params));
+    let reach = first_wide(world, tool_name).zip(lowest_and_top(world, setup, src, params));
+    // The true top of a round that does not stand upright is over its mesh.
+    let along = params.tilt().and_then(|t| t.frame());
+    let reach = reach.map(|(above, (low, top))| {
+        let z = |p: Point3| along.as_ref().map_or(p.z, |f| f.z_local(p) + f.origin.z);
+        (above, (low, round.into_iter().flatten().flat_map(|t| [t.a, t.b, t.c]).map(z).fold(top, f64::max)))
+    });
     // A number that is not finite proves nothing: salted.
-    !reach.is_some_and(|(flute, (low, top))| low + flute >= top)
+    let excess = super::material::judged_excess(world, setup, src).max(0.0);
+    !reach.is_some_and(|(above, (low, top))| low - excess + above >= top)
+}
+
+/// How far over the tip the first shank or holder band starts that is wider
+/// than the cutter, as the law reads it; infinite when the tool has none. A
+/// tool with a drawn neck or body is read from the end of its flutes, under
+/// which no band starts. `None`: a height that is no number.
+fn first_wide(world: &World, tool_name: &str) -> Option<f64> {
+    let entity = crate::model::find_by_name(world, tool_name)?;
+    let tool = crate::model::tool_of(world, &entity)?;
+    if !crate::tool_cutter::neck_of(world, &entity, &tool).is_empty() || crate::tool_body::body_of(world, &entity).is_some() {
+        return Some(tool.flute_len);
+    }
+    let bands = crate::verify::wide_bands(&tool.geom(), None, 0.0);
+    bands.iter().all(|(above, _)| above.is_finite()).then(|| bands.iter().map(|&(above, _)| above).fold(f64::INFINITY, f64::min))
 }
 
 /// The lowest height that a rapid's tip can have, and the highest that the
 /// stock or the part stands, both along the op's tool axis.
-fn lowest_and_top(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> Option<(f64, f64)> {
+pub(super) fn lowest_and_top(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> Option<(f64, f64)> {
     let frame = match params.tilt() {
         Some(t) => Some(t.frame()?),
         None => None,
@@ -46,23 +69,81 @@ fn lowest_and_top(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpP
     let (floor, top) = corners.map(along).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
     let hl = super::resolve_params_folded(world, setup, Some(src), params, frame.as_ref()).ok()?;
     let low = match params {
+        // Its shift off the wall is a rapid at the hole's bottom, whatever the
+        // Retract is: no plane bounds it, so it is salted.
+        OpParams::Drill { cycle: crate::drilling::CycleChoice::FineBore { .. }, .. } => return None,
         OpParams::Drill { cross, .. } if cross.is_empty() => hl.retract.map_or(hl.clearance, |r| r.min(hl.clearance)),
         _ => hl.bottom.unwrap_or(floor),
     };
     (low.is_finite() && top.is_finite()).then_some((low, top))
 }
 
+/// #9281, #9319: a member of a folder that is posted at more than its own place is read at each copy, on the stock that the program ahead
+/// leaves there. Each other operation writes nothing here, so a project without a pattern folder keeps its stamps. `true` for a member.
+fn write_copies(world: &World, op_name: &str, setup: Option<&str>, places: &[[f64; 3]], h: &mut std::hash::DefaultHasher) -> bool {
+    let copies = places != [[0.0; 3]];
+    if copies && !skip_salt() {
+        h.write(b"each-rapid-at-each-copy-9281");
+        // Stock that is thinner than a column, and a part with a hollow, are read since then.
+        h.write(b"thin-stock-at-a-copy-9331");
+        // The shank and the holder on a feed are read since then.
+        h.write(b"each-feed-at-each-copy-9342");
+        places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
+        crate::rest::write_ahead(world, op_name, setup, h);
+    }
+    copies
+}
+
+/// #9280: the blocks that only another folder ahead shows. An operation in no folder is read beside them too, so it takes the program
+/// ahead into its stamp as a member does (`copies`: [`write_copies`] did it). The law reads no path of a rotary or a lathe kind there.
+fn write_shown(world: &World, op_name: &str, setup: Option<&str>, (params, others): (&OpParams, &Result<Vec<[f64; 3]>, String>), copies: bool, h: &mut std::hash::DefaultHasher) {
+    if skip_salt() || *others == Ok(Vec::new()) || matches!(params.kind().info().mode, Mode::Radial | Mode::Rotary | Mode::Revolve) {
+        return;
+    }
+    h.write(b"blocks-of-other-folders-9280");
+    h.write(b"thin-stock-at-a-copy-9331"); // Thin stock of such a block is read too.
+    h.write(b"feeds-beside-blocks-of-other-folders-9342"); // The shank and the holder on a feed beside such a block too.
+    others.iter().flatten().flatten().for_each(|v| h.write_u64(v.to_bits()));
+    if !copies {
+        crate::rest::write_ahead(world, op_name, setup, h);
+    }
+}
+
 /// Write the salt into `h` where [`applies`] holds.
 pub(in crate::operation) fn write(
     world: &World,
-    tool_name: &str,
+    (op_name, tool_name): (&str, &str),
     setup: Option<&str>,
     src: &SrcRef,
     params: &OpParams,
     h: &mut std::hash::DefaultHasher,
 ) {
-    if !skip_salt() && applies(world, tool_name, setup, src, params) {
-        h.write(b"rapid-stack-standing-stock-9001");
+    let places = crate::rest::places(world, op_name);
+    let copies = write_copies(world, op_name, setup, &places, h);
+    let others = crate::rest::places_of_others(world, op_name, setup);
+    write_shown(world, op_name, setup, (params, &others), copies, h);
+    // #9347: a feed straight down of a tool that does not cut at its centre. It is read at each copy, and beside a block of another folder.
+    let beside = copies || others != Ok(Vec::new());
+    super::stamp_9347::write(world, tool_name, params, beside, h);
+    let round = super::round_cover::of(world, setup, src);
+    let judged = applies(world, tool_name, setup, src, params, round.as_deref());
+    super::stamp_9059::write(world, tool_name, params, judged || beside, h); // #9059: the first reading of a boring bar with a nose radius
+    if !skip_salt() && judged {
+        // #9049 changed the text: a verdict of the law before it can miss a
+        // contact at the corner of a cell.
+        h.write(b"rapid-stack-standing-stock-9049");
+        // #9350: a verdict before it can miss metal between two slices.
+        if !skip_shadow() && !super::prism_stock::along_the_tool(world, setup, params) {
+            h.write(b"rapid-stack-each-facet-9350");
+        }
+        // #9258: a verdict on a round before it can miss metal past the mesh.
+        if round.is_some() && !skip_round() {
+            h.write(b"rapid-stack-true-round-9258");
+        }
+        // #9212: the stock is read as each copy of a pattern folder has it.
+        if copies {
+            places.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
+        }
     }
 }
 
@@ -70,11 +151,25 @@ pub(in crate::operation) fn write(
 thread_local! {
     /// Test seam: digest as a document saved before the salt did.
     static SKIP_RAPID_STACK_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The same for the salt of #9258 alone.
+    static SKIP_ROUND_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The same for the word of #9350 alone.
+    static SKIP_SHADOW_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]
 fn skip_salt() -> bool {
     SKIP_RAPID_STACK_SALT.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+fn skip_round() -> bool {
+    SKIP_ROUND_SALT.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+const fn skip_round() -> bool {
+    false
 }
 
 #[cfg(not(test))]
@@ -83,67 +178,15 @@ const fn skip_salt() -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::commands::{AddTool, History, SetStock};
-    use crate::operation::{Height, OpType, Tilt, current_stamp, seed_params};
-    use crate::schema::Location;
-    use crate::stock::StockShape;
-
-    /// A 30 mm block and an 8 mm end mill with a flute of `flute` mm.
-    fn world(flute: f64) -> World {
-        let world = crate::world::new_world();
-        let mut h = History::default();
-        let mill = crate::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0800-4FL").map(|(_, t)| t).expect("end mill");
-        h.execute(&world, AddTool::new(&world, "EM8", crate::tools::Tool { flute_len: flute, ..mill }).expect("tool"));
-        h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 80.0, dy: 50.0, dz: 30.0 }, Location::default()).expect("stock"));
-        world
-    }
-
-    /// Whether the salt moves the stamp of `p`.
-    fn salted(world: &World, p: &OpParams) -> bool {
-        let stamp = |before: bool| {
-            SKIP_RAPID_STACK_SALT.with(|c| c.set(before));
-            let s = current_stamp(world, "EM8", &SrcRef::Stock, p, "Op", None).expect("digest");
-            SKIP_RAPID_STACK_SALT.with(|c| c.set(false));
-            s
-        };
-        stamp(true) != stamp(false)
-    }
-
-    fn drill(clearance: f64, hop: Option<f64>) -> OpParams {
-        let mut p = seed_params(OpType::Drill.ordinal());
-        if let OpParams::Drill { clearance_z, retract_z, top_z, .. } = &mut p {
-            (*clearance_z, *retract_z, *top_z) = (Height::fixed(clearance), hop.map(Height::fixed), Height::fixed(5.0));
-        }
-        p
-    }
-
-    fn face(cut: f64, lean: Option<Tilt>) -> OpParams {
-        let mut p = seed_params(OpType::Face.ordinal());
-        if let OpParams::Face { cut_z, clearance_z, tilt, .. } = &mut p {
-            (*cut_z, *clearance_z, *tilt) = (Height::fixed(cut), Height::fixed(50.0), lean);
-        }
-        p
-    }
-
-    #[test]
-    fn only_an_op_whose_stack_can_ride_under_the_stock_top_reads_stale() {
-        let w = world(19.0);
-        assert!(salted(&w, &drill(50.0, Some(10.0))), "the shank starts at Z29: stale");
-        assert!(!salted(&w, &drill(50.0, Some(11.0))), "the shank starts at the top: kept");
-        assert!(!salted(&w, &drill(50.0, None)), "no hop: kept");
-        assert!(salted(&w, &drill(10.0, None)), "a Clearance in the stock: stale");
-        assert!(salted(&w, &face(10.0, None)), "a cut deeper than the flutes: stale");
-        assert!(!salted(&w, &face(11.0, None)), "a cut as deep as the flutes: kept");
-    }
-
-    /// A side plane reads the block's own height along the tool: 50 mm of
-    /// block over the plane at Y -25, whatever the world Z of the top.
-    #[test]
-    fn a_tilted_op_is_measured_along_its_tool() {
-        let lean = Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [0.0, 0.0, 0.0] };
-        assert!(salted(&world(19.0), &face(0.0, Some(lean))), "25 mm of block over the cut: stale");
-        assert!(!salted(&world(26.0), &face(0.0, Some(lean))), "flutes longer than that: kept");
-    }
+fn skip_shadow() -> bool {
+    SKIP_SHADOW_SALT.with(std::cell::Cell::get)
 }
+
+#[cfg(not(test))]
+const fn skip_shadow() -> bool {
+    false
+}
+
+#[cfg(test)]
+#[path = "stamp_9001_tests.rs"]
+mod tests;

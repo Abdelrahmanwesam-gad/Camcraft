@@ -51,7 +51,7 @@ fn last(moves: Vec<Move>, flute_len: f64, real: Option<Cutter>) -> Vec<Warning> 
         stock: Some(&outline), region: &outline, model: Some(&part), tool: &t, cutter: real, mode: Mode::Area,
         stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default()
     };
-    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), prior: None };
+    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
     let mut w = verify(&path, &cx);
     leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
     w.retain(|w| matches!(*w, Warning::RapidInStock { at: i } | Warning::ShankHit { at: i, .. } if i == at));
@@ -129,7 +129,7 @@ fn a_rapid_out_of_the_slot_of_a_leaning_feed_is_named() {
     let ((solid, outline), t) = (bar(), tool(10.0));
     let path = Toolpath::new(vec![rapid, again]);
     let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
-    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), prior: None };
+    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
     let mut w = Vec::new();
     leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
     assert_eq!(w, vec![Warning::RapidInStock { at: 0 }], "a later cut is no alibi");
@@ -179,12 +179,29 @@ fn a_wall_that_no_cut_touched_gets_no_scrape() {
 
 /// The findings of this law alone on `moves`, with no part.
 fn alone(moves: Vec<Move>, flute_len: f64, model_excess: f64) -> Vec<Warning> {
-    let ((solid, outline), t, path) = (bar(), tool(flute_len), Toolpath::new(moves));
-    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), prior: None };
-    let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, model_excess, ..Default::default() };
+    alone_with(moves, &tool(flute_len), None, model_excess)
+}
+
+/// [`alone`] with the tool `t` and the real tip of its cutter.
+fn alone_with(moves: Vec<Move>, t: &ToolGeom, real: Option<Cutter>, model_excess: f64) -> Vec<Warning> {
+    let ((solid, outline), path) = (bar(), Toolpath::new(moves));
+    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
+    let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: t, cutter: real, mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, model_excess, ..Default::default() };
     let mut w = Vec::new();
     leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
     w
+}
+
+/// The tips: flat, ball, bull nose and point.
+fn tips() -> [Option<Cutter>; 4] {
+    [None, Some(cutter(3.0, 0.0, 10.0)), Some(cutter(1.0, 0.0, 10.0)), Some(cutter(0.0, 90.0, 10.0))]
+}
+
+/// A leaning slot along X, then these rapids.
+fn in_slot(rapids: &[(P, P)], real: Option<Cutter>, model_excess: f64) -> Vec<Warning> {
+    let mut moves = vec![go(MoveKind::Feed, (-15.0, 0.0, 16.0), (10.0, 0.0, 16.0), lean(-30.0))];
+    moves.extend(rapids.iter().map(|&(from, to)| go(MoveKind::Rapid, from, to, lean(-30.0))));
+    alone_with(moves, &tool(10.0), real, model_excess)
 }
 
 /// The rapid and the cut are read with the same excess, so it refuses no rapid
@@ -193,14 +210,71 @@ fn alone(moves: Vec<Move>, flute_len: f64, model_excess: f64) -> Vec<Warning> {
 fn the_model_excess_is_on_the_cut_too() {
     let (start, end) = ((-15.0, 0.0, 16.0), (10.0, 0.0, 16.0));
     for model_excess in [0.0, 0.0115, 0.0125, 0.015, 0.05, 0.1, 0.2] {
-        let after = |rapids: &[(P, P)]| {
-            let mut moves = vec![go(MoveKind::Feed, start, end, lean(-30.0))];
-            moves.extend(rapids.iter().map(|&(from, to)| go(MoveKind::Rapid, from, to, lean(-30.0))));
-            alone(moves, 10.0, model_excess)
-        };
-        // No cut ends where the second one starts, so it may not scrape.
-        assert_eq!(after(&[(end, start), (start, end)]), vec![], "back and forth in the slot, excess {model_excess}");
-        assert_eq!(after(&[(end, (10.0, 0.5, 16.0))]), vec![Warning::RapidInStock { at: 1 }], "into its wall, excess {model_excess}");
+        for real in tips() {
+            // No cut ends where the second one starts, so it may not scrape.
+            assert_eq!(in_slot(&[(end, start), (start, end)], real, model_excess), vec![], "back and forth in the slot, excess {model_excess}, {real:?}");
+            assert_eq!(in_slot(&[(end, (10.0, 0.5, 16.0))], real, model_excess), vec![Warning::RapidInStock { at: 1 }], "into its wall, excess {model_excess}, {real:?}");
+        }
+    }
+}
+
+/// The corner of a bull nose and the cone of a point cut too. A rapid that goes
+/// back and 0.8 mm up the axis is in the slot. One into its floor or its wall is
+/// not. The first rapid leaves the cut, so the second one gets no scrape.
+#[test]
+fn a_tip_that_is_no_ball_goes_back_through_its_own_slot() {
+    let (start, end) = ((-15.0, 0.0, 16.0), (10.0, 0.0, 16.0));
+    let (s, c) = 30f64.to_radians().sin_cos();
+    for real in tips() {
+        let second = |to: P| in_slot(&[(end, start), (start, to)], real, 0.0);
+        assert_eq!(second((5.0, -0.8 * s, 16.0 + 0.8 * c)), vec![], "along the slot and up the axis, {real:?}");
+        let hit = vec![Warning::RapidInStock { at: 2 }];
+        assert_eq!(second((5.0, 0.5 * s, 16.0 - 0.5 * c)), hit, "down the axis into the floor, {real:?}");
+        assert_eq!(second((5.0, 0.5 * c, 16.0 + 0.5 * s)), hit, "across the axis into the wall, {real:?}");
+    }
+}
+
+/// The turn law of #9766 for the flutes alone: 8 mm of them and nothing behind.
+/// From B 100 to B -100 a machine can go through the upright or under the tip.
+/// The flutes are 4.3 mm under the tip at both ends and 8 mm on the way under it.
+#[test]
+fn a_turn_of_the_flutes_that_can_go_two_ways_round_is_named() {
+    let t = ToolGeom { shank_len: 0.0, holder_len: 0.0, ..tool(8.0) };
+    let b = |deg: f64| Some([deg.to_radians().sin(), 0.0, deg.to_radians().cos()]);
+    let swing = |z: f64, from: f64| {
+        let at = (10.0, 0.0, z);
+        alone_with(vec![go(MoveKind::Rapid, at, at, b(from)), go(MoveKind::Rapid, at, at, b(-from))], &t, None, 0.0)
+    };
+    for from in [100.0, -100.0] {
+        assert_eq!(swing(24.6, from), vec![Warning::RapidInStock { at: 1 }], "clear at both ends, from B {from}");
+        assert_eq!(swing(40.0, from), vec![], "clear each way, from B {from}");
+    }
+    for from in [80.0, -80.0] {
+        assert_eq!(swing(23.1, from), vec![], "one short way, over the top, from B {from}");
+    }
+}
+
+/// [`Flutes::sweep_holds`] against [`Flutes::span`] at places along the way.
+#[test]
+fn a_sweep_holds_the_points_of_each_place_and_no_others() {
+    let (p0, p1) = (Point3::new(-4.0, 1.0, 2.0), Point3::new(5.0, -1.0, 3.0));
+    for (real, deg) in tips().into_iter().flatten().flat_map(|c| [10.0, 45.0, 90.0].map(|d| (c, d))) {
+        let f = Flutes::of(&real, 0.0).expect("flutes");
+        assert!(f.is_convex(), "{real:?}");
+        let a = lean(deg).expect("axis");
+        for (i, j, k) in (-9..=9).flat_map(|i| (-9..=9).flat_map(move |j| (-9..=9).map(move |k| (i, j, k)))) {
+            let p = Point3::new(f64::from(i), 1.3 * f64::from(j), 1.3 * f64::from(k));
+            // How far the point is inside the span of the nearest place.
+            let deep = (0..=400).map(|n| f64::from(n) / 400.0).filter_map(|t| {
+                let tip = Point3::new(p0.x + 9.0 * t, p0.y - 2.0 * t, p0.z + t);
+                f.span(&a, p.x - tip.x, p.y - tip.y).map(|(lo, hi)| (p.z - tip.z - lo).min(tip.z + hi - p.z))
+            });
+            let deep = deep.fold(f64::NEG_INFINITY, f64::max);
+            let held = f.sweep_holds((p0, p1), &a, p, 0.0);
+            assert!(!(deep > 1e-6 && !held), "{real:?} at {deg}: {p:?} is {deep} mm inside");
+            // Places 0.023 mm apart: a point that is out by more than a step is out.
+            assert!(!(held && deep < -0.3), "{real:?} at {deg}: {p:?} is {deep} mm outside");
+        }
     }
 }
 
@@ -232,7 +306,7 @@ fn time_of_many_lifts() {
     let outline = Region::new(vec![Loop::new(vec![p(0.0, 0.0), p(100.0, 0.0), p(100.0, 100.0), p(0.0, 100.0)]).expect("loop")]).expect("region");
     let solid = cube(Point3::new(0.0, 0.0, 0.0), Point3::new(100.0, 100.0, 20.0));
     let t = tool(20.0);
-    for (real, passes) in [(None, 40), (None, 120), (Some(cutter(3.0, 0.0, 20.0)), 40), (Some(cutter(3.0, 0.0, 20.0)), 160)] {
+    for (real, passes) in [(None, 40), (None, 120), (Some(cutter(3.0, 0.0, 20.0)), 40), (Some(cutter(3.0, 0.0, 20.0)), 160), (Some(cutter(1.0, 0.0, 20.0)), 40), (Some(cutter(1.0, 0.0, 20.0)), 160)] {
         let mut moves = Vec::new();
         for k in 0..passes {
             let y = 10.0 + 0.5 * f64::from(k);
@@ -242,11 +316,11 @@ fn time_of_many_lifts() {
         }
         let path = Toolpath::new(moves);
         let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, cutter: real, mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
-        let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), prior: None };
+        let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
         let mut w = Vec::new();
         let start = std::time::Instant::now();
         leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
-        println!("{} passes {passes}: {:?}, {} named", if real.is_some() { "ball" } else { "flat" }, start.elapsed(), w.len());
+        println!("corner {:?} passes {passes}: {:?}, {} named", real.map(|c| c.corner_r), start.elapsed(), w.len());
     }
 }
 
@@ -289,7 +363,7 @@ fn a_span_is_the_line_through_the_body() {
 #[test]
 fn what_can_not_be_read_is_named() {
     let (solid, outline) = bar();
-    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), prior: None };
+    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
     let path = Toolpath::new(vec![hop(0.0, 60.0, 30.0)]);
     for t in [ToolGeom { radius: f64::NAN, ..tool(4.0) }, ToolGeom { flute_len: f64::NAN, ..tool(4.0) }] {
         let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, mode: Mode::Area, stock_top_z: 20.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };

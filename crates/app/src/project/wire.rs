@@ -120,6 +120,7 @@ pub fn collect(world: &World) -> ProjectFile {
                     vise: d.vise.as_ref().and_then(super::fixture_keys::vise_value),
                     accessory: d.accessory.as_ref().and_then(super::fixture_keys::accessory_value),
                     hangs: d.hangs.as_ref().and_then(|h| serde_json::to_value(h).ok()),
+                    fitted: d.fitted.as_ref().and_then(|f| serde_json::to_value(f).ok()),
                     plate: super::plate_dto::plate_value(&d.plate),
                     on_plate: super::plate_dto::on_plate_value(&d.plate),
                     mod_jaw: super::modvise_dto::value(d.mod_jaw.as_ref()),
@@ -222,6 +223,7 @@ pub fn collect(world: &World) -> ProjectFile {
                     .then(|| crate::stock_material::of_entity(world, &entity))
                     .flatten()
                     .map(super::StockMaterialWord),
+                stock_proposed: model::is_stock(world, &entity) && crate::stock_proposal::is_proposed(world, &entity),
                 stock,
                 tool,
                 operation,
@@ -236,6 +238,7 @@ pub fn collect(world: &World) -> ProjectFile {
                     .then(|| crate::setup_wcs_flip::of_entity(world, &entity))
                     .filter(|f| f.iter().any(|v| *v))
                     .map(|[x, y, z]| super::WcsFlipDto { x, y, z }),
+                stock_anchor: super::wcs_stock_anchor_dto::collect(world, &entity, kind),
             }
         })
         .collect();

@@ -41,7 +41,7 @@ impl Placed<'_> {
     }
 
     /// The heights at which the band stands on `q`, `None` beside it.
-    fn span(&self, q: Point2) -> Option<(f64, f64)> {
+    pub(super) fn span(&self, q: Point2) -> Option<(f64, f64)> {
         let (above, r, len) = self.band;
         let (dx, dy) = (q.x - self.tip.x, q.y - self.tip.y);
         if let Some(f) = self.flutes {
