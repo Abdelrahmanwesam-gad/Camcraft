@@ -342,3 +342,35 @@ fn setup_change_in_same_offset_retracts_and_resets_modal_position() {
         }
     }
 }
+
+#[test]
+fn g98_with_known_initial_height_rapids_z_up_before_xy() {
+    let recs = vec![
+        p("OperationName", json!("Op1")),
+        p("WorkOffset", json!(1)),
+        p("SpindleSpeed", json!(4000.0)),
+        Record::Tool { number: 1, name: "DRILL 6MM".into() },
+        Record::Section { begin: true },
+        mv(MoveKind::Rapid, -18.0, 0.0, 26.0, None),
+        cyc(CycleKind::Drill, (-18.0, 0.0), 21.0, 16.0, 1, 620.0),
+        mv(MoveKind::Feed, -18.0, 0.0, 16.0, Some(620.0)),
+        mv(MoveKind::Rapid, -18.0, 0.0, 26.0, None),
+        Record::Section { begin: false },
+        p("OperationName", json!("Op2")),
+        p("WorkOffset", json!(1)),
+        p("SpindleSpeed", json!(4000.0)),
+        Record::Tool { number: 1, name: "DRILL 6MM".into() },
+        Record::Section { begin: true },
+        mv(MoveKind::Rapid, 30.0, 15.0, 35.0, None),
+        mv(MoveKind::Feed, 30.0, 15.0, 18.0, Some(620.0)),
+        Record::Section { begin: false },
+    ];
+    let out = run_mill(&recs, &json!({ "cycleRetract": "G98" }));
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(out.program.contains("G98 G81 X-18. Y0. Z16. R21. F620."), "Op1 G98 G81:\n{}", out.program);
+    let after_g80: Vec<&str> = out.program.lines().skip_while(|l| *l != "G80").collect();
+    let i_z = after_g80.iter().position(|l| *l == "G00 Z35.").expect("G00 Z35. after G80");
+    let i_xy = after_g80.iter().position(|l| *l == "G00 X30. Y15.").expect("G00 X30. Y15. after G80");
+    let i_feed = after_g80.iter().position(|l| *l == "G01 X30. Y15. Z18. F620.").expect("Op2 G01");
+    assert!(i_z < i_xy && i_xy < i_feed, "G98 from known Z26 -> Z35 up before X30 Y15:\n{after_g80:?}");
+}

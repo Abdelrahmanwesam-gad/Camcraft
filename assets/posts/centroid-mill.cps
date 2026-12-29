@@ -98,6 +98,7 @@ var xyKnown = false;
 var zKnown = false;
 var zAtSafe = true;
 var needOffsetRetract = false;
+var offsetOrSetupReset = false;
 var setupNext = "";
 var clearZ = null, hopZ = null;
 var statedStart = {};
@@ -105,6 +106,7 @@ var inCycle = false;
 var cycleSig = "";
 var cycX = 0, cycY = 0, cycR = 0;
 var cycleInitZ = 0;
+var cycleInitZKnown = false;
 var seatKnown = false;
 var tapLeft = false;
 var compG = "";
@@ -319,10 +321,12 @@ function onOpen() {
 }
 
 // ----------------------------------------------------------- parameters
-function resetModalPosition() {
+function resetModalPosition(fromOffsetOrSetup) {
   xyKnown = false;
   zKnown = false;
   cycleInitZ = 0;
+  cycleInitZKnown = false;
+  if (fromOffsetOrSetup) offsetOrSetupReset = true;
 }
 
 function onParameter(name, value) {
@@ -333,19 +337,19 @@ function onParameter(name, value) {
       if (nextIdx !== wcsIndex) {
         wcsIndex = nextIdx;
         wcsWord = workOffsetName(wcsIndex);
-        resetModalPosition();
+        resetModalPosition(!firstSection);
         if (!firstSection) needOffsetRetract = true;
       }
     }
   } else if (name === "OriginX") {
     var ox = Number(value) || 0;
-    if (ox !== orgX) { orgX = ox; resetModalPosition(); if (!firstSection) needOffsetRetract = true; }
+    if (ox !== orgX) { orgX = ox; resetModalPosition(!firstSection); if (!firstSection) needOffsetRetract = true; }
   } else if (name === "OriginY") {
     var oy = Number(value) || 0;
-    if (oy !== orgY) { orgY = oy; resetModalPosition(); if (!firstSection) needOffsetRetract = true; }
+    if (oy !== orgY) { orgY = oy; resetModalPosition(!firstSection); if (!firstSection) needOffsetRetract = true; }
   } else if (name === "OriginZ") {
     var oz = Number(value) || 0;
-    if (oz !== orgZ) { orgZ = oz; resetModalPosition(); if (!firstSection) needOffsetRetract = true; }
+    if (oz !== orgZ) { orgZ = oz; resetModalPosition(!firstSection); if (!firstSection) needOffsetRetract = true; }
   }
   else if (name === "ClearancePlane" && has(value)) { clearZ = Number(value); }
   else if (name === "RetractPlane" && has(value)) { hopZ = Number(value); }
@@ -509,7 +513,7 @@ function endPreamble() {
         if (setupNext) writeComment("SETUP CHANGE - NEXT: " + setupNext);
         block([ask === "optional-stop" ? "M01" : "M00"]);
       }
-      if (setupNext) resetModalPosition();
+      if (setupNext) resetModalPosition(true);
     }
   }
   sectionOpen = false;
@@ -618,7 +622,7 @@ function emitRapidTo(tx, ty, tz, applyComp) {
     if (words.length > 1) block(words);
   }
   curX = tx; curY = ty; curZ = tz;
-  xyKnown = true; zKnown = true; zAtSafe = false;
+  xyKnown = true; zKnown = true; zAtSafe = false; offsetOrSetupReset = false;
 }
 
 // One guard for all motion hooks (rapid, feed, arc, cycle):
@@ -652,11 +656,16 @@ function ensureKnownPosition(kind, p) {
     else if (has(hopZ)) startZ = Math.max(hopZ, Number(p.R));
     else if (statedStart.StartZ && has(p.StartZ)) startZ = Math.max(Number(p.StartZ), Number(p.R));
     else if (retractG === "G99") startZ = Number(p.R);
-    if (startZ === null) {
+    if (startZ !== null) {
+      emitRapidTo(Number(p.X), Number(p.Y), startZ, false);
+      return true;
+    }
+    if (offsetOrSetupReset) {
       refuse("G98 canned cycle starts with Z unknown in current offset (state ClearancePlane, RetractPlane, or StartZ) - refused");
       return false;
     }
-    emitRapidTo(Number(p.X), Number(p.Y), startZ, false);
+    // #9780: in the same offset/setup after M06 or safe retract, G98 returns
+    // to that unknown height, so cycleInitZKnown stays false.
     return true;
   }
   return false;
@@ -855,7 +864,11 @@ function onCycle() {
 
   var retractG = String(opt("cycleRetract", "G99")) === "G98" ? "G98" : "G99";
   if (!inCycle) {
-    cycleInitZ = curZ;
+    // #9725: G98 returns to the initial Z level that stood before the cycle.
+    // When Z is unknown (after M06 or safeRetractZ), the control returns to
+    // that unknown height, not to R.
+    cycleInitZKnown = zKnown;
+    cycleInitZ = zKnown ? curZ : 0;
   }
   var tapLead = (g === "G84" || g === "G74") && !floating && sRpm > 0 ? (f / sRpm) : 0;
   var sig = g + "|" + retractG + "|" + p.Z + "|" + p.R + "|" + p.Q + "|" + dwell + "|" + f + "|" + (floating ? "fl" : "rg");
@@ -893,8 +906,15 @@ function onCycle() {
   }
 
   cycX = p.X; cycY = p.Y; cycR = p.R;
-  curX = p.X; curY = p.Y; curZ = (retractG === "G98") ? cycleInitZ : Number(p.R);
-  xyKnown = true; zKnown = true; zAtSafe = false; seatKnown = true;
+  curX = p.X; curY = p.Y;
+  if (retractG === "G98") {
+    curZ = cycleInitZ;
+    zKnown = cycleInitZKnown;
+  } else {
+    curZ = Number(p.R);
+    zKnown = true;
+  }
+  xyKnown = true; zAtSafe = false; seatKnown = true;
   inCycle = true;
 }
 
