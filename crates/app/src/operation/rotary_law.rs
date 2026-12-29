@@ -67,6 +67,8 @@ pub(super) fn rotary_tolerance(params: &OpParams) -> Option<f64> {
 /// `None` (a selection source, a refused fit) falls back to today's
 /// own fit here, which fails closed as a Gouge at the first cut,
 /// never a silent pass.
+/// `round` is the bar that a declared round `stock` is: the law reads it in
+/// place of the mesh, which stands inside it (#9852).
 /// `excess` is the judged model's chord error past the import promise
 /// (`Material::excess`): each allowance shrinks by it while a positive
 /// one is left - past that the program gate refuses the operation
@@ -75,7 +77,7 @@ pub(super) fn rotary_into(
     warns: &mut Vec<Warning>,
     path: &crate::cl::Toolpath,
     part: &[Triangle],
-    stock: Option<&[Triangle]>,
+    (stock, round): (Option<&[Triangle]>, Option<verify::RoundBar>),
     cutter: &verify::Cutter,
     (tolerance, excess): (f64, f64),
     axis: Option<&crate::verify::RotaryAxis>,
@@ -84,10 +86,10 @@ pub(super) fn rotary_into(
         .map(|a| verify::RotaryAxis { origin: a.origin, dir: a.dir })
         .or_else(|| crate::multiaxis::axis::fit(part).ok().map(|ax| verify::RotaryAxis { origin: ax.origin, dir: [ax.dir.x, ax.dir.y, ax.dir.z] }))
     {
-        Some(ax) => verify::rotary_hits(
+        Some(ax) => verify::rotary_hits_in(
             path,
             &ax,
-            stock,
+            (stock, round),
             part,
             cutter,
             &verify::RotaryLaw {
