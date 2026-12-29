@@ -265,11 +265,6 @@ impl Workspace {
             self.show_issues_fitted(state);
             state.issues_view.arrive(name);
         }
-        // #7534: the Operation graph panel is not built while its setting
-        // is off: a saved panel setup or a stale ask cannot keep it open.
-        if !state.debug_op_graph && self.is_open(&Tab::OperationGraph) {
-            self.close(&Tab::OperationGraph);
-        }
         state.panels_open = self.panels_open();
         // #2262: the card's own close takes the panel away too, so the
         // flag follows.

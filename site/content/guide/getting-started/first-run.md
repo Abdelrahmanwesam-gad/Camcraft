@@ -29,18 +29,17 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
 (Cmd+N, Cmd+O and so on): CamCraft binds them to the command key there.
 
 - **The application bar** is the dark strip at the very top. At its left it
-  has the CamCraft name and the menus **File**, **Edit**, **View**,
-  **Operations**, **Window** and **Help**; then the quick actions **Save**,
+  has the CamCraft name and the menus **File** and **View**; then the quick actions **Save**,
   **Undo** and **Redo**, the **Home** button (the start page, below) and a tab
   for the open document with a close button. At its right are **Donate**,
   **Feedback**, **Help** and **Settings**. Each menu is built from the same
   command table as the ribbon, so a command is on one menu only, and a row that
   opens a dialog ends with "…". **File** also lists the recent projects (**Open
-  recent**) and models (**Import recent**). **Operations** lists Setup, Stock and Origin,
-  one submenu for each operation section, Generate, and Simulate, Paths and
-  Deviate. **View** has the **Panels** submenu (show or hide the browser,
-  properties and AI Chat panes, fold the ribbon, panel setups, reset layout) and the
-  **Theme** submenu (the themes, **Browse…** and the colour-vision modes).
+  recent**) and models (**Import recent**). **View** stands beside **File**: it has a
+  row for each card (Browser, Properties, AI Chat), **Ribbon** (fold or open
+  the ribbon), the group **Debug** (Operation graph, Debug info),
+  **Panel setups…** and **Reset layout**. It is there with the ribbon folded
+  and with every card closed. The themes are in **Settings**.
   When the window is too narrow, the menus that do not fit move behind a
   **More** menu.
 - **The ribbon** is a card under the application bar: one row of buttons with
@@ -69,7 +68,7 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
     menu of that group makes another setup active.
   - In a narrow window the last groups move into the **»** menu at the end of
     the row; no command is dropped.
-  - **View > Panels > Ribbon** folds the ribbon to the names of its groups, so
+  - **View > Ribbon** folds the ribbon to the names of its groups, so
     that the view gains the room. Each name still opens its menu. **Open
     ribbon** brings the buttons back. CamCraft keeps the choice for the next
     start.
@@ -133,7 +132,7 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
 The browser, the properties pane and the other panes are cards with rounded
 corners, a small gap between them and a soft shadow. The workspace runs on
 SolidCraft's panel host: you can open, close, fold, resize, stack and float
-a card, and save the layout as a panel setup (**View > Panels**). Panel setups
+a card, and save the layout as a panel setup (**View > Panel setups…**). Panel setups
 saved by an older build are converted when they load. A setup that cannot be
 converted is refused by name and the default layout stays; loading never
 rewrites the saved file, so an older build can still read it.

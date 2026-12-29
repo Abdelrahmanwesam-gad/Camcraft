@@ -116,8 +116,3 @@ pub(crate) fn row_label(r: ViewRow) -> &'static str {
     }
 }
 
-/// #7534: whether `row` is listed. The Operation graph row is listed only
-/// while the "DEBUG Operation graph" setting is on; each other row always.
-pub(crate) fn listed(row: ViewRow, debug_op_graph: bool) -> bool {
-    debug_op_graph || row != ViewRow::Panel(Panel::OperationGraph)
-}

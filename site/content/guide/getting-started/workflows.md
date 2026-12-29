@@ -150,10 +150,10 @@ library…** reads one back, so tools are reused across jobs.
 
 ## Save a panel arrangement
 
-Open **View > Panels > Panel setups...** after arranging the panels. Enter
+Open **View > Panel setups…** after arranging the panels. Enter
 a name and choose **Save current setup**. Choose **Load** beside a saved
-arrangement to restore it, or **Delete** to remove it. **Reset layout** returns to the
-default arrangement.
+arrangement to restore it, or **Delete** to remove it. **View > Reset layout** returns to the
+layout of a new window: closed, moved, floating, folded and resized cards all go back.
 
 The saved arrangement keeps open panels, split sizes, tab order, active
 tabs, collapsed panels and floating-window positions.
