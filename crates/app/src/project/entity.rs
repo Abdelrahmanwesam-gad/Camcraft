@@ -247,7 +247,7 @@ pub struct SetupDto {
     /// `"from_previous"`). Absent - every older file, and a setup never
     /// picked - is #317's implicit rule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stock_source: Option<String>, #[serde(default, skip_serializing_if = "Option::is_none")] pub block_material: Option<bool>, // `block_material_version`
+    pub stock_source: Option<String>,
     /// #389: the setup's own post options, additive (no version step).
     /// Absent follows the document's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -385,7 +385,7 @@ pub struct FixtureDto {
     pub gap_word: Option<serde_json::Value>,
     /// #8305: the word that the part hangs in the jaws; an older build ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hangs: Option<serde_json::Value>,
+    pub hangs: Option<serde_json::Value>, #[serde(default, skip_serializing_if = "Option::is_none")] pub fitted: Option<serde_json::Value>, // `FixtureDef::fitted`; absent: it stays where it is
 }
 
 /// An operation as files hold it: definition, the stamp the last generate

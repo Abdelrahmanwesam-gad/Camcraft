@@ -102,6 +102,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         workholding,
         fixture_meshes,
         rotary_axis: (rotary_axis, a_turn_short),
+        fixed_rotary_axis,
         part_solid,
         around_part,
         mut keep_parts,
@@ -2186,9 +2187,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 ));
             }
             path.notes.extend(picked.note.into_iter().chain(include_only.then(|| super::FINISH_INCLUDE_NOTE.to_owned())));
-            if let Some((f, w)) = &land {
-                path.notes.push(f.note(*w));
-            }
+            path.notes.extend(land.as_ref().map(|(f, w)| f.note(*w)));
+            // #8072: ground that takes the tool, but not with the stock to leave around it.
+            path.notes.extend(finishing3d::tight_spot(drive, land.as_ref().map(|_| &material.facets[..]), &path, &fp, leave, clip.as_ref())?.map(|t| super::finish3d_tool::narrow_note(&t, leave.mm(), unit, frame.is_some() || was_yaw)));
             // The holder tilt: the finished path leans about each ball
             // centre only where the tool above the ball would meet the
             // part - judged on the real model, never the lidded drive.
@@ -2597,7 +2598,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let run = |q: &Finish3DParams| if let Some(cut) = shaped.as_ref() {
                 crate::multiaxis::rotary_parallel_shaped(&material.facets, stock_facets.as_deref(), picked.as_deref(), ax, q, &axis, radial.into(), (cut, super::tool_law::shaped_options(&params, wrap, avoid_spec.is_some())?))
             } else if is_contour && wrap {
-                crate::multiaxis::rotary_contour_rings(&material.facets, stock_facets.as_deref(), &ax, &tool, q, &axis, radial.into())
+                // #9098: the rings keep the holder's own outline off the part, not its enclosing cylinders.
+                let steel = super::multiaxis_deburr_op::steel_bands(&cutter);
+                crate::multiaxis::rotary_contour_rings(&material.facets, stock_facets.as_deref(), &ax, (&tool, steel.as_ref()), q, &axis, radial.into())
             } else if is_contour {
                 crate::multiaxis::rotary_contour_stated(&material.facets, ax, q, &axis, radial.into())
             } else {
@@ -3003,12 +3006,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 max_tilt_deg: Some(*max_tilt_deg),
             };
             let shank = (*shank_avoid).then(|| shank_of(&tool));
-            let path = crate::multiaxis::contour_curve(
-                &chains,
-                &material.facets,
-                &cp,
-                &axis,
-                shank.as_ref(),
+            // #9418: a leaned cut leaves round the stock that stands over it.
+            let raw = super::contour_leave::RawStock::of(stock_facets.as_deref(), stock_region_gen.as_ref(), analytic_stock, material.excess);
+            let path = crate::multiaxis::contour_curve_in(
+                &chains, &material.facets, &cp, &axis, shank.as_ref(),
+                crate::multiaxis::LeaveStock { raw: raw.solids(), open: &mut |centre| raw.cut_over(centre, d * 0.5, &mut verify_prior) },
             )?;
             super::plunge_solid::audit_posed(
                 "Multi-Axis Contour", tool.center_cutting, stock_facets.as_deref(), m_gen, frame.as_ref(), &path, d * 0.5,
@@ -4806,7 +4808,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // a mill-turn (#3083): the post gate judges each of its links against
     // the steel (`fixture_struck::op_hits`) and refuses a struck one, so
     // no link posts unjudged; routing them would change its program.
-    let wh = verify::Workholding { a_turn_short, turning: &workholding.0, fixed: &workholding.1, axis: rotary_axis , chain: None};
+    let wh = verify::Workholding { a_turn_short, turning: &workholding.0, fixed: &workholding.1, axis: fixed_rotary_axis, chain: None };
     let mut path = if frame.is_none() && rotary_axis.is_none() && is_mill && !lathe_tool {
         let named: Vec<_> = fixture_names.iter().cloned().zip(fixture_boxes.iter().copied()).collect();
         let stack = verify::steel_stack(&steel_geom, &holder, spindle);
@@ -5173,7 +5175,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // the revolved stock standing at each instant.
             super::turning_holder::judge(&params, &path, &meridian, lathe_body.as_deref(), &tool, &mut verify_prior, &mut warns)
                 .map_err(GenError::Invalid)?;
-            warns.extend(workholding_warnings(&path, (&steel_geom, &holder), &fixture_boxes, &workholding, (rotary_axis, a_turn_short), spindle, mesh_steel));
+            warns.extend(workholding_warnings(&path, (&steel_geom, &holder), &fixture_boxes, &workholding, (fixed_rotary_axis, a_turn_short), spindle, mesh_steel));
             for w in super::turning_pick_steel::pick_and_footprint_hits(
                 &params, &path, &material.facets, &tool, (&workholding.0, &workholding.1),
             ).map_err(GenError::Invalid)? {
@@ -5395,7 +5397,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 && matches!(params.kind().info().section, Section::Mill2D | Section::Mill3D)
             {
                 super::top_stock::note(
-                    &mut path, hl.face_top.or(hl.top), &region,
+                    &mut path, v2::pocket::noted_top(&params, planner.engine() == camcraft_motion::pathkernel::PlannerEngine::New, hl.face_top.or(hl.top), lk.approach.stock_top), &region,
                     stock_facets.as_deref().unwrap_or(&material.facets), analytic_stock.then_some(&mut verify_prior),
                 );
             }
@@ -5607,7 +5609,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 (&steel_geom, &holder),
                 &fixture_boxes,
                 &workholding,
-                (rotary_axis, a_turn_short),
+                (fixed_rotary_axis, a_turn_short),
                 spindle,
                 mesh_steel,
             ));

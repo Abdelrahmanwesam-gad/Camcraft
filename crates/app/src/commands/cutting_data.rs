@@ -20,7 +20,6 @@
 
 use flecs_ecs::prelude::World;
 
-use crate::commands::block_material::after_pick;
 use crate::commands::{ChangeTool, Command, CommandError, EditOperationParams};
 use crate::cutting::{self, Suggestion};
 use crate::cutting_rows;
@@ -66,10 +65,7 @@ impl SetWorkMaterial {
             // that material's row; the rest take the new document one.
             let material = crate::stock_material::of_setup(world, op.setup.as_deref()).or(next);
             let prev_in_force = crate::stock_material::in_force(world, op.setup.as_deref());
-            let own = crate::setup::stock_entity(world, op.setup.as_deref()).and_then(|e| crate::stock_material::of_entity(world, &e));
-            let on_its_own = crate::stock_material::block_of(world, op.setup.as_deref()) == crate::setup::stock_entity_name(world, op.setup.as_deref());
-            let named = on_its_own || own.is_none() && prev_in_force != material;
-            if let Some(params) = after_pick(&op, &tool, (prev_in_force, material), next, named) {
+            if let Some(params) = cutting_rows::reseeded_params(&op.params, &tool, prev_in_force, material, next).or_else(|| crate::turn_feed::on_material_change(&op, &tool, prev_in_force, material)) {
                 ops.push(EditOperationParams::new(world, name, params)?);
             }
         }
@@ -84,10 +80,6 @@ impl SetWorkMaterial {
 }
 
 impl Command for SetWorkMaterial {
-    fn settles_feeds(&self) -> bool {
-        true
-    }
-
     fn apply(&self, world: &World) {
         cutting::material_set(world, self.next);
         for t in &self.tools {

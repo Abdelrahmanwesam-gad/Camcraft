@@ -174,23 +174,8 @@ pub fn on_tool_change(world: &World, setup: Option<&str>, params: &OpParams, own
 /// `next`. `None` when nothing moves.
 #[must_use]
 pub(crate) fn on_material_change(op: &Operation, tool: &Tool, prev: Option<WorkMaterial>, next: Option<WorkMaterial>) -> Option<OpParams> {
-    on_change(&op.params, tool, (prev, op.spindle_rpm), (next, op.spindle_rpm))
-}
-
-/// Is `v`, the plunge feed or the feed of `params`, a start value: that of the kind, or that of
-/// `tool` in any of its materials?
-pub(crate) fn is_start(params: &OpParams, tool: &Tool, (material, own): (Option<WorkMaterial>, Option<f64>), plunge: bool, v: f64) -> bool {
-    let Some(kind) = kind_start(params) else { return false };
-    let of = |s: Feeds| if plunge { s.1 } else { s.0 };
-    std::iter::once(kind).chain(Run { tool, material, own }.starts(kind)).any(|s| same(of(s), v))
-}
-
-/// The parameters `params` of an operation on `tool` when the material and the own speed go from
-/// `was` to `now`. `None` when nothing moves.
-#[must_use]
-pub(crate) fn on_change(params: &OpParams, tool: &Tool, was: (Option<WorkMaterial>, Option<f64>), now: (Option<WorkMaterial>, Option<f64>)) -> Option<OpParams> {
-    let at = |(material, own): (Option<WorkMaterial>, Option<f64>)| Run { tool, material, own };
-    follow(params, Some(at(was)), at(now))
+    let at = |material| Run { tool, material, own: op.spindle_rpm };
+    follow(&op.params, Some(at(prev)), at(next))
 }
 
 fn tool_named(world: &World, name: &str) -> Option<Tool> {

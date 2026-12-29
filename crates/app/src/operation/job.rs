@@ -19,7 +19,7 @@ use std::sync::Arc;
 use super::*;
 
 #[path = "setup_probe_aim.rs"]
-mod setup_probe_aim;
+pub(super) mod setup_probe_aim;
 
 /// Everything one generation reads from the world, and nothing else.
 /// The world-touching precomputes ride as stored `Result`s, taken at
@@ -148,6 +148,10 @@ pub struct GenJob {
     /// the machine-frame judgement down: fixed steel keeps the path-frame verdict), and whether
     /// the setup's machine posts that turn the short way (#8085, `fixture::a_turn_short_of`).
     pub(super) rotary_axis: (Option<crate::verify::RotaryAxis>, bool),
+    /// #9702: the machine axis that turns the work for fixed-fixture
+    /// verification (`Workholding::axis`); `None` when the mounted machine
+    /// tilts the head instead of turning the part about `rotary_axis`.
+    pub(super) fixed_rotary_axis: Option<crate::verify::RotaryAxis>,
     /// Whether `material` is a finished PART (a named model, or picks
     /// made only on models) rather than the setup's stock: the depth-
     /// aware verify judges the 2D kinds against its solid only then -
@@ -481,6 +485,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         stock_cover_carried = facets.filter(|_| matches!(op.params, OpParams::Contour { .. }));
     }
     let mut stack_carried = super::rapid_copies::Stock::of(world, op_name, setup, &op.src, carried.stock.is_some(), super::plunge_copies::reads(&op.params, &tool));
+    let uncut = carried.stock.is_none();
     if let Some((facets, aabb)) = carried.stock {
         if matches!(op.src, SrcRef::Stock) {
             material.facets = facets.clone();
@@ -496,6 +501,9 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
     let facets = if matches!(op.src, SrcRef::Stock) { &material.facets[..] } else { stock_facets.as_deref().unwrap_or(&[]) };
     let face_stock = super::face_job::FaceStock { facets, aabb: stock_aabb, entered };
     super::face_job::floor_refusal(world, &op.params, &hs, &face_stock, frame.as_ref())?;
+    if uncut {
+        super::round_top::hold_carried(world, setup, &op.src, &mut material, &mut stock_aabb); // #9412
+    }
     let (carried_overhang, over_note) = (carried.overhang, carried.over_note);
     let prior_staged = match &op.params {
         OpParams::Pocket3D { .. } | OpParams::MultiAxisRough { .. } => {
@@ -587,6 +595,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
     let unread_steel = crate::fixture::unreadable_for(world, setup);
     let fixture_meshes = crate::fixture::meshes_for(world, setup);
     let rotary_axis = crate::fixture::rotary_axis_of(world, op);
+    let fixed_rotary_axis = crate::fixture::fixed_rotary_axis_of(world, op);
     let mounted = crate::machine::of_setup(world, setup).1;
     let spindle = mounted
         .as_ref()
@@ -625,7 +634,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
     let wcs_yaw = super::wcs_yaw::WcsYaw::from_world(world, setup, machine_kind, &op.params);
     let (keep_parts, keep_bodies) = super::keep_law::parts_in_stock(world, setup, &op.params, part_solid);
     let mut params = super::waterjet_recipe::resolved(world, op, &tool, &hs)?;
-    let standing = setup_probe_aim::aim(world, op_name, setup, (carried.incoming.as_ref(), carried.distrust_prior), tool.diameter * 0.5, &mut params, &mut hs.clearance)?;
+    let standing = setup_probe_aim::aim(world, op_name, setup, (carried.incoming.as_ref(), carried.distrust_prior, carried.declared_taller), tool.diameter * 0.5, &mut params, &mut hs.clearance)?;
     // #8770: the box of what stands, as a carried body is judged (#319).
     if let (Some(top), Some((lo, hi))) = (standing, stock_aabb) {
         let hi = Point3::new(hi.x, hi.y, top);
@@ -689,6 +698,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         workholding,
         fixture_meshes,
         rotary_axis: (rotary_axis, crate::fixture::a_turn_short_of(world, setup)),
+        fixed_rotary_axis,
         part_solid,
         around_part,
         keep_parts,

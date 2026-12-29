@@ -170,7 +170,7 @@ impl CreateSetup {
                 machine: None,
                 post: None, post_source: Default::default(),
                 relative_to: None,
-                stock_source: None, own_material: false,
+                stock_source: None,
                 post_options: None,
                 post_properties: None,
                 nose_to_axis: None,
@@ -204,7 +204,7 @@ impl CreateSetup {
                 // the clone does not follow the source's later edits.
                 relative_to: None,
                 // #320: a new setup takes the default stock source.
-                stock_source: None, own_material: false,
+                stock_source: None,
                 // #389: the post's options ride the post (#343's transfer).
                 post_options: datum_from.and_then(|f| setup::def_of(world, f)).and_then(|d| d.post_options),
                 post_properties: datum_from.and_then(|f| setup::def_of(world, f)).and_then(|d| d.post_properties),
@@ -251,8 +251,7 @@ impl CreateSetup {
                     file_tolerance: crate::model_fidelity::file_tolerance_of(world, &entity),
                     coarse_cause: crate::model_fidelity::cause_of(world, &entity),
                     hole: crate::mesh_open::hole_of(world, &entity),
-                    // #9632: the piece that the setup cuts, also where it takes that over.
-                    material: crate::stock_material::of_setup(world, Some(from)),
+                    material: crate::stock_material::of_entity(world, &entity),
                     proposed: crate::stock_proposal::is_proposed(world, &entity),
                 });
             }

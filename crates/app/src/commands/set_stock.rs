@@ -40,9 +40,6 @@ pub struct SetStock {
     /// #1094: any new stock - another shape, or the same model again -
     /// drops the raw-stock-only mark; only undo brings it back.
     marks: super::stock_source_only::MarkDrops,
-    /// #9632: a new stock of a setup that takes a block over gets the word of
-    /// that block, as it is now. `None`: the stock has a word or gets none.
-    word: Option<crate::tools::WorkMaterial>,
     /// #8281: each WCS anchored on a point of this stock goes to the same
     /// point of the new box, in this one undo step.
     follow: super::wcs_follow_stock::WcsFollow,
@@ -230,11 +227,8 @@ impl SetStock {
         } else {
             super::wcs_follow_stock::WcsFollow::of(world, changed)?
         };
-        // A stock that somebody stated, and one that has a word, keep what they have.
-        let stated = prev.as_ref().is_some_and(|p| !p.proposed) || model::find_by_name(world, &stock_name).is_some_and(|e| crate::stock_material::of_entity(world, &e).is_some());
         Ok(SetStock {
             follow,
-            word: if stated { None } else { setup.and_then(|setup| crate::stock_material::of_block_taken_over(world, setup)) },
             marks: super::stock_source_only::MarkDrops::of_stock(world, &stock_name),
             stock_name,
             shape,
@@ -266,9 +260,6 @@ impl Command for SetStock {
             .entity_view(world)
             .set(StockDef { shape: self.shape.clone() });
         crate::stock_proposal::land_entity(world, &entity, self.proposed);
-        if self.word.is_some() {
-            crate::stock_material::land_entity(world, &entity, self.word);
-        }
         entity
             .entity_view(world)
             .remove(world.component::<crate::schema::CopiedStock>());
@@ -283,9 +274,6 @@ impl Command for SetStock {
         };
         match &self.prev {
             Some(prev) => {
-                if self.word.is_some() {
-                    crate::stock_material::land_entity(world, &entity, None);
-                }
                 let view = entity.entity_view(world);
                 match prev.location {
                     Some(location) => {

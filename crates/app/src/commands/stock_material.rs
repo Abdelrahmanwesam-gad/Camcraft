@@ -1,6 +1,5 @@
 //! SetStockMaterial (#2015): state the workpiece material of the active
-//! setup's stock (the one that it takes over, #9632, and with it the own stock of each setup on
-//! that piece, so that no old word comes back) - and seed it: every operation on it takes its
+//! setup's stock - and seed it: every operation of that setup takes its
 //! tool's seeds for the material now in force there (the feed of a row
 //! naming it, the row's stepdown / stepover; `cutting_rows`), all in one
 //! undo step. `None` clears it, and the document's material speaks for
@@ -15,21 +14,17 @@
 
 use flecs_ecs::prelude::World;
 
-use crate::commands::block_material::after_pick;
 use crate::commands::{Command, CommandError, EditOperationParams};
+use crate::cutting_rows;
 use crate::model;
 use crate::setup;
 use crate::stock_material;
 use crate::tools::WorkMaterial;
 
 pub struct SetStockMaterial {
-    /// The stock entity that the active setup works on, at construction.
+    /// The stock entity, resolved from the active setup at construction.
     stock_name: String,
-    /// Each stock of the piece with its word of before: that stock, and the own one of each setup
-    /// that takes it over. It is one piece of metal, so no old word can come back.
-    words: Vec<(String, Option<WorkMaterial>)>,
-    /// The setups on this block that ran a material of their own since a project of before.
-    own: Vec<String>,
+    prev: Option<WorkMaterial>,
     next: Option<WorkMaterial>,
     ops: Vec<EditOperationParams>,
 }
@@ -39,21 +34,12 @@ impl SetStockMaterial {
     /// stock already states `next`.
     pub fn new(world: &World, next: Option<WorkMaterial>) -> Result<Self, CommandError> {
         let active = setup::active(world);
-        let stock_name = stock_material::block_of(world, active.as_deref());
+        let stock_name = setup::stock_entity_name(world, active.as_deref());
         let entity = model::find_by_name(world, &stock_name)
             .filter(|e| model::is_stock(world, e))
             .ok_or_else(|| CommandError::Invalid(format!("no stock '{stock_name}' - set the stock first")))?;
         let prev = stock_material::of_entity(world, &entity);
-        let mut own = setup::names(world);
-        own.retain(|name| stock_material::block_of(world, Some(name)) == stock_name);
-        let mut words = vec![(stock_name.clone(), prev)];
-        for e in own.iter().filter_map(|name| setup::stock_entity(world, Some(name))) {
-            let Some(name) = model::name_of(world, &e).filter(|name| words.iter().all(|(n, _)| n != name)) else { continue };
-            words.push((name, stock_material::of_entity(world, &e)));
-        }
-        words.retain(|(_, word)| *word != next);
-        own.retain(|name| stock_material::keeps_its_own(world, Some(name)));
-        if words.is_empty() && own.is_empty() {
+        if prev == next {
             return Err(CommandError::Invalid(format!("'{stock_name}' already states that workpiece material")));
         }
         let material = next.or_else(|| crate::cutting::material_of(world));
@@ -61,19 +47,18 @@ impl SetStockMaterial {
         for (name, e) in model::named_entities(world) {
             let Some(op) = model::operation_of(world, &e) else { continue };
             // #8143: keyed on the stock entity, so setups that share a stock all follow it.
-            if stock_material::block_of(world, op.setup.as_deref()) != stock_name {
+            if setup::stock_entity_name(world, op.setup.as_deref()) != stock_name {
                 continue;
             }
             let Some(tool) = model::find_by_name(world, &op.tool).and_then(|t| model::tool_of(world, &t)) else {
                 continue;
             };
             let prev_in_force = stock_material::in_force(world, op.setup.as_deref());
-            let named = setup::stock_entity_name(world, op.setup.as_deref()) == stock_name;
-            if let Some(params) = after_pick(&op, &tool, (prev_in_force, material), crate::cutting::material_of(world), named) {
+            if let Some(params) = cutting_rows::reseeded_params(&op.params, &tool, prev_in_force, material, crate::cutting::material_of(world)).or_else(|| crate::turn_feed::on_material_change(&op, &tool, prev_in_force, material)) {
                 ops.push(EditOperationParams::new(world, &name, params)?);
             }
         }
-        Ok(Self { stock_name, words, own, next, ops })
+        Ok(Self { stock_name, prev, next, ops })
     }
 
     /// How many operations the material's rows re-seeded.
@@ -90,13 +75,8 @@ impl SetStockMaterial {
 }
 
 impl Command for SetStockMaterial {
-    fn settles_feeds(&self) -> bool {
-        true
-    }
-
     fn apply(&self, world: &World) {
-        self.words.iter().for_each(|(stock, _)| stock_material::land(world, stock, self.next));
-        self.own.iter().for_each(|name| stock_material::set_own(world, name, false));
+        stock_material::land(world, &self.stock_name, self.next);
         for o in &self.ops {
             o.apply(world);
         }
@@ -106,7 +86,6 @@ impl Command for SetStockMaterial {
         for o in self.ops.iter().rev() {
             o.invert(world);
         }
-        self.own.iter().for_each(|name| stock_material::set_own(world, name, true));
-        self.words.iter().for_each(|(stock, word)| stock_material::land(world, stock, *word));
+        stock_material::land(world, &self.stock_name, self.prev);
     }
 }
