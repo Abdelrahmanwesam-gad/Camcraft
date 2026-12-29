@@ -247,9 +247,8 @@ fn new_setup_makes_the_setup_opens_its_page_and_undoes_in_one_step() {
                 h.run_steps(4);
                 let state = &h.state().state;
                 assert_eq!(camcraft_app::setup::names(&state.world), before, "{what}: one undo takes it back");
-                match state.pane_target() {
-                    UiTarget::SetupNode(n, _) => assert!(before.contains(&n), "{what}: the page is of a setup that is gone: {n}"),
-                    _ => {}
+                if let UiTarget::SetupNode(n, _) = state.pane_target() {
+                    assert!(before.contains(&n), "{what}: the page is of a setup that is gone: {n}");
                 }
             }
         }
