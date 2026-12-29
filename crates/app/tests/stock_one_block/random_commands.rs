@@ -301,7 +301,7 @@ fn sequence(seed: u64, seen: &mut Seen) {
             let block = setup::stock_entity(&d.w, Some(&source));
             let word = block.as_ref().and_then(|e| stock_material::of_entity(&d.w, e));
             let own = source == setup && main.own[&setup] == d.reads(i);
-            assert!(own || block.is_some() && source != setup, "seed {seed}, {setup} is faster than `main` after {said:#?}");
+            assert!(own || block.is_some() && source != setup, "seed {seed}, {setup} on {source} (there: {}) reads {:?}, the word {word:?}, the model {:?}, `main` {:?}, document {:?}: faster after {said:#?}", block.is_some(), d.reads(i), main.own, main.plain, main.document);
             assert!(word.or(main.document) == d.reads(i), "seed {seed}, {setup} reads {:?} after {said:#?}", d.reads(i));
             *(if word.is_some() { &mut seen.picked } else { &mut seen.document }) += 1;
         }

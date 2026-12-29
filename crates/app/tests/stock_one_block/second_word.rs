@@ -432,7 +432,9 @@ fn after_a_pick_no_step_brings_another_word() {
         for _ in 0..steps {
             assert!(d.h.undo(&d.w));
         }
-        assert_eq!(project::save_text(&d.w).expect("save"), start, "seed {seed}: undo after {said:#?}");
+        let back = project::save_text(&d.w).expect("save");
+        let other: Vec<_> = back.lines().zip(start.lines()).filter(|(a, b)| a != b).take(6).collect();
+        assert!(back == start, "seed {seed}: undo of {steps} steps after {said:#?}: {other:#?}");
     }
     println!("{checked} words, doors {gone:?}");
     assert!(checked > 1500 && gone.iter().all(|n| *n > 20), "{checked} {gone:?}");
