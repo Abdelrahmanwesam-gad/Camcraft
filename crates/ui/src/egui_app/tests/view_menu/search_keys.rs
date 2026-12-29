@@ -6,7 +6,6 @@
 
 use egui::Event;
 
-use super::super::structural::painted;
 use super::*;
 
 /// Open the search with key S, type `query`, and press Enter: real key events, one frame apart.
