@@ -57,7 +57,7 @@ pub(crate) use kit_text::KIT_CLOSE;
 pub(crate) use scroll_gutter::{band_reserve, keep_scroll_gutter, note_band, pane_cut};
 pub(crate) use solidcraft::{
     kit_button, kit_checkbox, kit_choice, kit_dropdown, kit_frame_start, kit_menu,
-    kit_menu_compact, kit_number_field_preserving, kit_primary, solidcraft_check_row,
+    kit_number_field_preserving, kit_primary, solidcraft_check_row,
 };
 #[cfg(test)]
 pub(crate) mod auto_probe;

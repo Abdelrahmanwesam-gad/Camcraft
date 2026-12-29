@@ -35,6 +35,16 @@ pub(crate) const OFFLINE_ONLY: &str = "Offline only";
 pub(crate) const LINK_HOLDERS: &str = "Tool holders: in Settings\u{2026}";
 pub(crate) const LINK_OFFLINE: &str = "Offline only: in Settings\u{2026}";
 
+/// A link to one section of the Settings window. True when it was clicked
+/// (the window is then open on `section`), so a menu can close.
+pub(crate) fn link(ui: &mut Ui, state: &mut State, text: &str, section: Section) -> bool {
+    let clicked = ui.link(text).on_hover_text("Open this setting in the Settings window.").clicked();
+    if clicked {
+        settings_window::open_at(state, section);
+    }
+    clicked
+}
+
 /// The Graphics section's "Show origin names" row, through the browser's
 /// old setter (`State::set_gizmo_names`, kept in `view.json`).
 pub(crate) fn origin_names_row(ui: &mut Ui, state: &mut State) {

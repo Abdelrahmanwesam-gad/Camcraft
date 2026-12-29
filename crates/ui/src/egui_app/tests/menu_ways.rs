@@ -256,4 +256,3 @@ fn each_switch_of_the_view_is_in_the_bottom_bar_and_in_no_other_menu() {
         assert!(!elsewhere.iter().any(|l| l == switch), "{switch} is also a row of the View menu of the top bar");
     }
 }
-}

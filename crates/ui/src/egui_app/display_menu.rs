@@ -139,7 +139,7 @@ fn items(state: &State, compact: bool, nav: &[super::viewport_bar::Nav]) -> Vec<
     // #9962: what the view shows besides the model: the toolpaths, and the machine with its
     // envelope and operator side in one flyout (so that the menu keeps its height).
     rows.push(Item {
-        tip: Some(super::panes::tip_of(super::panes::Cmd::Paths, state)),
+        tip: Some(if state.show_all_paths { "Hide every toolpath" } else { "Show every cached toolpath" }.to_owned()),
         ..switch(TOOLPATHS_ID, TOOLPATHS, state.show_all_paths, "")
     });
     rows.push(Item::submenu(MACHINE_ID, GROUP_MACHINE, "", machine_rows(state)));
