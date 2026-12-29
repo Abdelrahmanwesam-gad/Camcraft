@@ -37,6 +37,11 @@ the part is clear on both readings and the steel that stands still is clear on
 the posted way of the first reading that strikes. The joints of the first
 reading are those of the post.
 
+**With #9863.** The turns of a lone A table about X are one more reading of the
+same loop, and each piece reports its own move. No machine has the two laws:
+#9863 needs one rotary, and the other way round needs a table and a head. So a
+strike on such a piece is always a strike of the posted way.
+
 **A turn under 180 deg has one way.** The posted turn is then the short way.
 A control that goes the long way round for a small turn could not run a
 tilted cut. At 180 deg exactly there is no short way, so both are judged.
