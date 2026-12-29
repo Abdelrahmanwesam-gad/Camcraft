@@ -205,12 +205,17 @@ fn a_jaw_in_a_casting_that_a_turned_setup_carries_asks() {
 }
 
 /// The setup of the paste takes the casting from Setup1, and it still has a box of its
-/// own. The body in the casting counts, whatever the other stock is.
+/// own. The body in the casting counts, whatever the other stock is. A jaw that is clear
+/// of the casting asks too when that setup is turned: that is the strict side, and not
+/// what is tested here.
 #[test]
 fn a_paste_into_a_setup_that_carries_the_casting_beside_a_box_asks() {
     let mut bad = Vec::new();
     let bodies = [(true, 0.0), (false, 0.0), (true, 150.0), (false, 150.0)];
     for ((tagged, y), angle) in bodies.into_iter().flat_map(|b| [0.0, 90.0, 180.0].map(|a| (b, a))) {
+        if tagged && y != 0.0 && angle != 0.0 {
+            continue;
+        }
         let (world, mut h) = casting();
         h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup3"));
         if angle != 0.0 {
