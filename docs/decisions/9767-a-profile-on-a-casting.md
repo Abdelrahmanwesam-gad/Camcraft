@@ -28,6 +28,16 @@ lies on, and the stock that its setup takes from the setup before it. So a jaw t
 into that stock asks. A paste asks too when a turn gave the setup that stock after the copy,
 also with no jaw there: the copy was on one stock and is on two now. That is the strict side.
 
+**The carried stock adds a question and takes none away.** A second stock can hide a change
+at the first one: the lists of stocks are not equal any more, or the part that left the box
+is in the other stock. So a paste reads the operation two times (`Lay::each`): with the
+stock of its setup only, and with the two stocks. It asks when one of the two asks. A box
+with the same name is the same box at a paste, also when its size changed.
+
+**A turn from one turned pose to another** also asks for a tagged jaw that stands where the
+casting is when the setup is not turned. That is the strict side, and an operation on the
+stock does the same.
+
 **Dropped.** To read the move of the profile only: a setup that is turned over keeps the
 XY of the profile, and the jaw is then under another side of the casting.
 

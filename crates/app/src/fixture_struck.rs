@@ -100,7 +100,10 @@ pub fn op_hits_at(
     // above its neck start).
     let holder = crate::tool_body::stack(&tool.geom(), body.as_ref()).with_neck(neck);
     let geom = crate::undercut::fixture_geom(&tool);
-    let mut hits = padded_hits(path, (&geom, &holder), &wh, spindle, meshes, (operation::GOUGE_TOL, swell));
+    // #9833: a table alone that cannot give the frame of the steel that stands still.
+    crate::fixture_lone_table::judged(world, op, path, (&geom, &holder), &wh, spindle, (meshes, swell))?;
+    // At the table angle (#9778) and at the B (#9840) that the post writes.
+    let mut hits = crate::fixture_pole_b::swept_hits(world, op, path, (&geom, &holder), &wh, (spindle, meshes, swell))?;
     for w in operation::picked_tool_steel_hits(world, op, path, &tool, (turning, fixed))? {
         if !hits.contains(&w) { hits.push(w); }
     }
@@ -122,7 +125,7 @@ pub fn op_hits_at(
 }
 
 /// The box with each face moved out by `d` (#5773).
-fn grown(b: &FixtureBox, d: f64) -> FixtureBox {
+pub(crate) fn grown(b: &FixtureBox, d: f64) -> FixtureBox {
     let out = |p: Point3, k: f64| Point3::new(p.x + k, p.y + k, p.z + k);
     FixtureBox { min: out(b.min, -d), max: out(b.max, d) }
 }
@@ -280,7 +283,7 @@ pub(crate) fn swollen_hits(
 
 /// [`path_hits_at`] with each steel band of the mesh read grown by `pad`
 /// (#5773: the smoothing deviation).
-fn padded_hits(
+pub(crate) fn padded_hits(
     path: &ClPath,
     (geom, holder): (&crate::tools::ToolGeom, &camcraft_tools::holder_profile::HolderStack),
     wh: &crate::verify::Workholding<'_>,
