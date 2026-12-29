@@ -51,16 +51,6 @@ fn run_past_bottom(params: &OpParams) -> Option<f64> {
     }
 }
 
-/// Whether `setup` takes a round bar from the setup before. With a side of its
-/// mesh on top, `judged_top` is under the true top that the laws read (#9412), so
-/// the height test says nothing there (#9920).
-fn on_a_carried_round(world: &World, setup: Option<&str>) -> bool {
-    crate::setup_stock::uses_carried_stock(world, setup)
-        && crate::setup_stock::effective_stock_entity(world, setup)
-            .and_then(|e| model::stock_def_of(world, &e))
-            .is_some_and(|shape| matches!(shape, crate::stock::StockShape::Cylinder { .. }))
-}
-
 /// Whether the laws judge the shank and the holder of this kind on a feed. A
 /// Trace and an Engrave have their own condition ([`super::stamp_9814`]).
 pub(in crate::operation) fn judged(params: &OpParams) -> bool {
@@ -84,7 +74,8 @@ pub(in crate::operation) fn under_the_top(world: &World, tool_name: &str, setup:
     if params.tilt().is_some() || params.kind().info().section == super::Section::MultiAxis {
         return true;
     }
-    if on_a_carried_round(world, setup) {
+    // `judged_top` reads the mesh of a round, and the laws its true top (#9920).
+    if super::stamp_9814::on_a_carried_round(world, setup) {
         return true;
     }
     let bottom = super::resolve_params(world, setup, Some(src), params).ok().and_then(|h| h.bottom);

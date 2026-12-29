@@ -23,7 +23,7 @@ pub(in crate::operation) fn judged_on_stock(world: &World, setup: Option<&str>, 
 
 /// Whether the setup takes a declared round from the setup before. The height test reads the top of its mesh, and the laws the true top,
 /// which is higher where a side of the mesh is on top (#9412). So no height is asked there.
-fn on_a_carried_round(world: &World, setup: Option<&str>) -> bool {
+pub(in crate::operation) fn on_a_carried_round(world: &World, setup: Option<&str>) -> bool {
     let shape = || crate::setup_stock::effective_stock_entity(world, setup).and_then(|e| crate::model::stock_def_of(world, &e));
     crate::setup_stock::uses_carried_stock(world, setup) && matches!(shape(), Some(crate::stock::StockShape::Cylinder { .. }))
 }
