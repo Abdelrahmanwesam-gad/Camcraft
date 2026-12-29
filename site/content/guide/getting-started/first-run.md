@@ -36,12 +36,12 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
   command table as the ribbon, so a command is on one menu only, and a row that
   opens a dialog ends with "…". **File** also lists the recent projects (**Open
   recent**) and models (**Import recent**). **View** stands beside **File**: it has a
-  row for each card (Browser, Properties, AI Chat), **Ribbon** (fold or open
-  the ribbon), the group **Debug** (Operation graph, Debug info), and the
-  group **Panel setups**: each saved setup by name (a click loads it),
-  **Save current setup…**, **Delete setup**, **Open as at the last close**
-  and **Reset to default**. It is there with the ribbon folded and with
-  every card closed. The themes are in **Settings > Appearance**.
+  row for each card (Browser, Properties, AI Chat), **Ribbon**, the group
+  **Debug** (Operation graph, Debug info), and the group **Panel setups**:
+  each saved setup by name (a click loads it), **Save current setup…**,
+  **Delete setup**, **Open as at the last close** and **Reset to default**.
+  It is there with the ribbon folded and with every card closed. The themes
+  are in **Settings > Appearance**.
   When the window is too narrow, the menus that do not fit move behind a
   **More** menu.
 - **The ribbon** is a card under the application bar: one row of buttons with
