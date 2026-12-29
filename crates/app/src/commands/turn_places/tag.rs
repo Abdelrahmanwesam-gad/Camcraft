@@ -125,13 +125,15 @@ fn has_share_as_fixture(world: &World, body: &str, block: &str) -> bool {
 /// How a body that stands still in a setup with the carried block lies to that
 /// block as its own setup holds it. The block turns from the one setup to the
 /// other (`setup_relative::transform_between`), and a fixture does not.
-pub(super) fn carried_turns(world: &World, block: &str) -> Vec<Location> {
-    let turn = |setup: &str| alignment(world, Some(setup)).unwrap_or_default();
-    let carried = setup::names(world).into_iter().filter_map(|s| {
-        let (origin, _) = crate::setup_stock::walk_carried_origin(world, Some(&s), false)?;
-        (setup::stock_entity_name(world, Some(&origin)) == block).then(|| compose(turn(&origin), inverse(turn(&s))))
-    });
-    carried.collect()
+fn carried_turns(world: &World, block: &str) -> Vec<Location> {
+    setup::names(world).into_iter().filter_map(|s| carried_turn(world, Some(&s), block)).collect()
+}
+
+/// The same for the one `setup`. `None` when it does not take the block from another one.
+pub(super) fn carried_turn(world: &World, setup: Option<&str>, block: &str) -> Option<Location> {
+    let turn = |setup: Option<&str>| alignment(world, setup).unwrap_or_default();
+    let (origin, _) = crate::setup_stock::walk_carried_origin(world, setup, false)?;
+    (setup::stock_entity_name(world, Some(&origin)) == block).then(|| compose(turn(Some(&origin)), inverse(turn(setup))))
 }
 
 /// Whether the operation can cut `body`, for a tag or an untag of it. A clamp

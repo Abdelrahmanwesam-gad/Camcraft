@@ -10,7 +10,7 @@ confirmed and moved back to a different place gave no note, and the job posted.
 | A jaw or a part comes into the casting | none; the old program posted | asks |
 | The casting comes onto a part or a jaw that stands still | none | the places go along, and it asks |
 | A turn of the setup puts the casting onto a jaw | none | the places turn, and it asks |
-| A paste, when a body came into that stock after the copy | none | asks, also in another setup with an equal stock, turned or not |
+| A paste, when a move or a tag brought a body into that stock after the copy | none | asks, also in another setup with an equal stock, turned or not |
 | A jaw comes into a casting that a turned setup takes from the setup before it | none | asks |
 
 In the tests of the second and the third row the gouge check held the post before
@@ -28,8 +28,13 @@ block, at the place after the command, and nothing is written for the test.
 
 **A stock is known by what it is**, and not by its name or its setup only. At a paste a
 block of the same shape is the same one (`Lay::brought_in`): a setup that holds the part
-turned has its own copy of it at another place. A setup that takes the casting over holds it in its own way, so a
-fixture is tested at that place too (`carried_turns`).
+turned has its own copy of it at another place. One equal stock is enough: that setup can
+have a second stock.
+
+**A setup that takes the stock over holds it in its own way**, and a fixture stands still.
+So a fixture is tested at that place too, for the operations of that setup only
+(`castings::sunk_for`). An operation of the first setup cuts the stock in another place:
+parallels that go up under the part in the second setup ask it nothing.
 
 **Dropped.** To read only the end place: a body that leaves the stock must ask too.
 

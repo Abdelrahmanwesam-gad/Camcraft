@@ -9,7 +9,7 @@
 
 use flecs_ecs::prelude::World;
 
-use super::castings::{in_castings, made_from, shares, sunk};
+use super::castings::{in_castings, made_from, shares, sunk_for};
 use super::in_block::{Moved, lies_in, share_in_each};
 use super::source_profiles;
 use crate::model;
@@ -177,9 +177,9 @@ pub(super) struct Lay {
     /// of [`super::castings::stocks_of`], those in the carried box ([`cuts_unnamed`]) and those in a
     /// casting ([`in_castings`]).
     others: Vec<(String, Option<Location>)>,
-    /// Where each body of the document lay: one that was away from the stock can be
-    /// in it at the paste (#9754).
-    all: Vec<(String, Option<Location>)>,
+    /// Where each body of the document lay, and whether it had a tag: one that was away
+    /// from the stock can be in it at the paste (#9754).
+    all: Vec<((String, Option<Location>), bool)>,
     /// Those of `bodies` and `others` with a tag, and whether the setup held the
     /// part turned.
     tagged: Vec<String>,
@@ -225,14 +225,14 @@ impl Lay {
         let held = names.iter().filter(|n| in_stocks(world, n, &stocks)).cloned().collect();
         let at = |n: String| { let at = lies(world, &n); (n, at) };
         let fixtures: Vec<_> = model::model_entities(world).into_iter().filter(|(_, e)| model::is_fixture(world, e)).map(|(n, _)| n).collect();
-        let mut others: Vec<_> = fixtures.iter().filter(|n| stocks.iter().any(|(stock, ..)| sunk(world, n, stock, Moved::Nothing))).cloned().map(at).collect();
+        let mut others: Vec<_> = fixtures.iter().filter(|n| stocks.iter().any(|(stock, ..)| sunk_for(world, op, n, stock, Moved::Nothing))).cloned().map(at).collect();
         let castings = in_castings(world, op, |_| Moved::Nothing).into_iter().filter(|n| !tagged_now(world, n));
         others.extend(in_carried_box(world, op).into_iter().chain(castings).map(at));
         let bodies: Vec<_> = names.into_iter().map(at).collect();
         let tagged = bodies.iter().chain(&others).map(|(n, _)| n).filter(|n| tagged_now(world, n)).cloned().collect();
         let turned = alignment(world, op.setup.as_deref()).is_some();
         let beside = fixtures.into_iter().filter(|n| stocks.iter().any(|(stock, ..)| super::tag::has_share(world, n, stock))).collect();
-        let all = model::model_entities(world).into_iter().map(|(n, _)| at(n)).collect();
+        let all = model::model_entities(world).into_iter().map(|(n, _)| { let tag = tagged_now(world, &n); (at(n), tag) }).collect();
         Self { bodies, stocks, held, others, all, tagged, turned, beside }
     }
 
@@ -245,14 +245,17 @@ impl Lay {
             || self.brought_in(world, op)
     }
 
-    /// Whether a body came into the stock of the copy since then (#9754). A block of the
-    /// same shape is the same one, also in another setup: a setup that holds the part
-    /// turned has its own one at another place, and the carried one with it.
+    /// Whether a body came into the stock of the copy since then (#9754), by a move or by
+    /// a tag. A block of the same shape is the same one, also in another setup: a setup
+    /// that holds the part turned has its own one at another place. It can have a second
+    /// stock beside the carried one, so one of them is enough.
     fn brought_in(&self, world: &World, op: &Operation) -> bool {
         let now = Self::of(world, op);
         let same = now.stocks.iter().map(|s| &s.0).eq(self.stocks.iter().map(|s| &s.0))
-            || now.stocks.iter().all(|s| self.stocks.iter().any(|copied| copied.1 == s.1));
-        same && now.others.iter().any(|body| !self.all.contains(body))
+            || now.stocks.iter().any(|s| self.stocks.iter().any(|copied| copied.1 == s.1));
+        let turned = self.turned || now.turned;
+        let was_there = |body: &(String, Option<Location>)| self.all.iter().any(|(b, tag)| b == body && (!turned || *tag == tagged_now(world, &b.0)));
+        same && now.others.iter().any(|body| !was_there(body))
     }
 
     /// Whether the operation can cut a different body where it goes, and no
