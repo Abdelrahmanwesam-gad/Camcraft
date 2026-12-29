@@ -18,13 +18,16 @@ use std::collections::HashSet;
 use flecs_ecs::prelude::World;
 
 use super::across::{Chain, Segment, chain_of};
-use super::ahead::all_ahead;
+use super::ahead::{Ahead, all_ahead};
 use super::copies::{V, back, turns_after};
 use super::cut_reading::{by_columns, taken};
 use super::one_part::OnePart;
 use super::others::{Proof, level, stays_on};
 use crate::stock_sim::{CarryTurn, Cut, cut_of};
 use crate::stock_sim::carry::{Entry, entry, one_machine};
+
+/// The radius that a cut left out gives to the step of the columns, mm.
+const NO_CUT_R: f64 = 3.0;
 
 /// What a cut that the columns cannot follow takes off the part.
 #[derive(Clone, Copy, PartialEq)]
@@ -84,13 +87,11 @@ impl<'a> OnTheTable<'a> {
 /// The part that `chain` leaves for its last setup.
 fn part_of(world: &World, chain: Option<&Chain>, unfollowed: Unfollowed) -> OnePart {
     let Some(chain) = chain else { return OnePart::Cut(None) };
-    if unfollowed == Unfollowed::Reach {
-        return OnePart::laid(world, chain, |a, work| taken(world, a, work));
-    }
-    let mut chain = chain.clone();
-    let mut work = 0;
-    chain.segments.iter_mut().for_each(|s| s.ops.retain(|a| by_columns(world, a, &mut work).is_some()));
-    OnePart::of_chain(world, &chain)
+    OnePart::laid(world, chain, |a, work| match unfollowed {
+        Unfollowed::Reach => taken(world, a, work),
+        // It stays in the chain with no cut: so the part is read, and two uncut blocks are not taken for one part.
+        Unfollowed::Nothing => by_columns(world, a, work).or_else(|| Some(vec![Ahead { cut: false, moves: Vec::new(), radius: NO_CUT_R, ..a.clone() }])),
+    })
 }
 
 /// The moves up to the setup of `name`, or with `at_start` up to the one that its chain starts in, with the turns from there. It goes back

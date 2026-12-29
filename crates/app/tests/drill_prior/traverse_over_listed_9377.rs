@@ -16,9 +16,9 @@ enum Bar {
     Milled,
 }
 
-/// A bar of 60 x 30 in a mill-turn whose head tilts. Setup2 has its own stock in the same hold, and a slot with a copy 45 beside it: over
-/// the end of a part of 40 mm. Then a disc with the tool along Y-.
-fn bar(cut: Bar, clearance: f64) -> Doc {
+/// A bar of 60 x 30 in a mill-turn whose head tilts. Setup2 has its own stock in the same hold, and a slot with a copy `apart` beside it. Then
+/// a disc with the tool along Y-.
+fn bar(cut: Bar, apart: f64, clearance: f64) -> Doc {
     let round = StockShape::Cylinder { diameter: 60.0, height: 30.0 };
     let mut d = Doc::carrying(None, round.clone(), Default::default());
     let w = &d.world;
@@ -61,14 +61,14 @@ fn bar(cut: Bar, clearance: f64) -> Doc {
     d.declare(round);
     d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 15.0));
     let w = &d.world;
-    let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 2, spacing: 45.0 };
+    let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 2, spacing: apart };
     d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Slot".to_owned()]).expect("folder"));
     d.generate("Slot");
     tilted_disc(&mut d, clearance);
     d
 }
 
-/// The columns take a turned bar as cut in one strip only, so it went over the place of the copy as before, and the program posted under a
+/// A part of 40 mm does not go over a place 45 beside it. The columns take a turned bar as cut in one strip only, so it went over the place of the copy as before, and the program posted under a
 /// second bar.
 #[test]
 fn a_bar_that_was_turned_thin_is_no_proof() {
@@ -78,8 +78,16 @@ fn a_bar_that_was_turned_thin_is_no_proof() {
         (Bar::Turned, 65.0, Some(75.0)),
         (Bar::Turned, 90.0, None),
     ] {
-        let d = bar(cut, clearance);
+        let d = bar(cut, 45.0, clearance);
         assert_eq!((verdict(&d, "Disc").0, live(&d, "Disc")), (want, want), "{cut:?}, clearance {clearance}");
+    }
+    // The text says "one part" only where the uncut bar goes over the two places.
+    for (apart, named) in [(45.0, true), (80.0, false)] {
+        let d = bar(Bar::Turned, apart, 65.0);
+        let why = verdict(&d, "Disc").1.expect_err("held");
+        assert!(why.contains("under the stock top"), "{apart}: {why}");
+        assert_eq!(why.contains("the cut of 'Turn' in an earlier setup cannot be followed"), named, "{apart}: {why}");
+        assert_eq!(why.contains("raise the clearance height"), !named, "{apart}: {why}");
     }
 }
 
