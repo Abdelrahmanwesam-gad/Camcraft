@@ -154,3 +154,11 @@ fn a_way_down_that_only_a_pattern_copy_could_clear_keeps_the_plan() {
         assert!(m.post.is_err_and(|e| e.contains("travels through stock")));
     }
 }
+
+/// With copy 1 off, `E` is not cut at its own place, so the patch stands there. Needs #9101.
+#[test]
+fn a_way_down_over_a_folder_whose_own_place_is_off_keeps_the_plan() {
+    let ((m, _), (plan, _)) = (closed_way_down(PATCH.0, Some(1), false), closed_way_down(PATCH.0, Some(1), true));
+    assert_plan(&m, &plan, "copy 1 off");
+    assert!(m.post.is_err_and(|e| e.contains("travels through stock")));
+}
