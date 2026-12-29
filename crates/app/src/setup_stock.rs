@@ -32,6 +32,9 @@ use crate::setup;
 use crate::setup_align;
 use crate::setup_relative;
 
+#[path = "setup_stock_stop.rs"]
+mod stop;
+
 /// The stock a setup starts from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StockSource {
@@ -128,7 +131,7 @@ pub fn carry_refusal(world: &World, name: &str) -> Option<String> {
     let limit = setup::names(world).len().max(1);
     let mut cur = name.to_string();
     for _ in 0..limit {
-        let Some(prev) = previous(world, &cur) else {
+        let Some(prev) = stop::before(world, &cur) else {
             return Some(format!(
                 "'{cur}' is the first setup - there is no setup before it to take stock from"
             ));
@@ -167,7 +170,7 @@ pub(crate) fn walk_carried_origin(
     let limit = setup::names(world).len();
     let mut cur = target.clone();
     for _ in 0..limit {
-        let prev = previous(world, &cur)?;
+        let prev = stop::before(world, &cur)?;
         if require_valid_carry {
             match crate::stock_sim::carry::entry(world, Some(&prev), Some(&cur)) {
                 Ok(crate::stock_sim::carry::Entry::Carry(_)) => {}

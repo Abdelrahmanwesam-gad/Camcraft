@@ -122,17 +122,83 @@ fn machine_between(with_path: bool, hold: f64, last: f64, clearance: f64) -> (Wo
     (world, made)
 }
 
-/// The carry into the other machine is refused, with a path on record and
-/// without one, for the right program and for the one of the old copy.
+/// #9181. A setup that cuts nothing is not a stop, so the machine of Setup2
+/// refuses nothing and `Last` is judged on the block Setup1 left. A path on
+/// record still refuses the carry. This is the old
+/// `a_left_out_setup_on_another_machine_still_refuses_the_carry`, changed to
+/// that decision.
 #[test]
 fn a_left_out_setup_on_another_machine_still_refuses_the_carry() {
-    for with_path in [false, true] {
-        for (last, clearance) in [(38.5, 80.0), (19.0, 24.0)] {
-            let why = machine_between(with_path, 180.0, last, clearance).1.expect_err("the carry is refused");
-            let named = why.contains(rest::REST_CARRY_REFUSAL) && why.contains(CARRY_MACHINE_CHANGE_REFUSAL) && why.contains("'Setup2'");
-            assert!(named, "path {with_path}, Last to Z {last}: {why}");
+    for (last, clearance, posts) in [(38.5, 80.0, true), (19.0, 24.0, false)] {
+        let (world, made) = machine_between(false, 180.0, last, clearance);
+        made.expect("Last is generated");
+        let (origin, block) = rest::carried_stock_block(&world, "Last", Some("Setup4")).expect("a carry").expect("a block");
+        assert_eq!(origin, "Setup1");
+        let (body, _) = rest::carried_stock_body(&world, "Last", Some("Setup4"), 25.0, block, camcraft_app::stock_sim::TiltRead::Covering)
+            .expect("a body")
+            .expect("material");
+        assert!((body.1.z - 39.5).abs() < 1e-6, "the block that Last meets: {}", body.1.z);
+        let posted = posting::post_setup_unwritten(&world);
+        match &posted {
+            Ok(_) => assert!(posts, "Last to Z {last} posted"),
+            Err(why) => {
+                assert!(!posts, "Last to Z {last} refused: {why}");
+                assert!(!why.contains(CARRY_MACHINE_CHANGE_REFUSAL), "{why}");
+            }
         }
     }
+    for (last, clearance) in [(38.5, 80.0), (19.0, 24.0)] {
+        let why = machine_between(true, 180.0, last, clearance).1.expect_err("a cut on record still refuses");
+        let named = why.contains(rest::REST_CARRY_REFUSAL) && why.contains(CARRY_MACHINE_CHANGE_REFUSAL) && why.contains("'Setup2'");
+        assert!(named, "path, Last to Z {last}: {why}");
+    }
+}
+
+/// Three setups. Setup2 is the other machine. When it cuts, Setup3 takes that
+/// stock directly and the carry is refused. When it cuts nothing, Setup3 takes
+/// the block Setup1 left and the machine is not named.
+#[test]
+fn a_setup_that_takes_stock_directly_from_another_machine_is_refused() {
+    let (_world, made) = direct_from_other(true);
+    let why = made.expect_err("the other machine still counts");
+    let named = why.contains(rest::REST_CARRY_REFUSAL) && why.contains(CARRY_MACHINE_CHANGE_REFUSAL) && why.contains("'Setup2'");
+    assert!(named, "{why}");
+
+    let (world, made) = direct_from_other(false);
+    made.expect("a setup that cuts nothing is not a stop");
+    let (origin, block) = rest::carried_stock_block(&world, "Last", Some("Setup3")).expect("a carry").expect("a block");
+    assert_eq!(origin, "Setup1");
+    let (body, _) = rest::carried_stock_body(&world, "Last", Some("Setup3"), 25.0, block, camcraft_app::stock_sim::TiltRead::Covering)
+        .expect("a body")
+        .expect("material");
+    assert!((body.1.z - 39.5).abs() < 1e-6, "the block that Last meets: {}", body.1.z);
+}
+
+/// Setup1 cuts. Setup2 is on the other machine and holds only `Middle`.
+/// Setup3, back on the first machine, takes the stock straight from Setup2
+/// when that cut counts.
+fn direct_from_other(with_path: bool) -> (World, Result<(), String>) {
+    let (world, mut h) = start();
+    next(&world, &mut h, "Setup1");
+    if AlignPartToSetup::angles(&world, "Setup2", [0.0, 0.0, 90.0]).is_ok() {
+        turn(&world, &mut h, "Setup2", 90.0);
+    }
+    next(&world, &mut h, "Setup2");
+    if AlignPartToSetup::angles(&world, "Setup3", [0.0, 0.0, 180.0]).is_ok() {
+        turn(&world, &mut h, "Setup3", 180.0);
+    }
+    set_stock(&world, &mut h, "Setup1", square(40.0), 0.0);
+    face_from(&world, &mut h, "Setup1", "Face1", 39.5, 80.0);
+    face_from(&world, &mut h, "Setup2", "Middle", 39.0, 80.0);
+    face_from(&world, &mut h, "Setup3", "Last", 38.5, 80.0);
+    generate(&world, &mut h, "Face1").expect("Face1");
+    if with_path {
+        generate(&world, &mut h, "Middle").expect("Middle");
+    }
+    h.execute(&world, SetSetupMachine::builtin(&world, "Setup2", "Tormach 770M").expect("machine"));
+    suppress(&world, &mut h, "Middle");
+    let made = generate(&world, &mut h, "Last");
+    (world, made)
 }
 
 /// With the hold of Setup2, Setup4 is an old copy itself: the stock is not

@@ -132,8 +132,7 @@ fn chain_of_with(world: &World, name: &str, setup: Option<&str>, with_moves: boo
     } else {
         all_segments(world, name, setup, with_moves)
     };
-    // #9143: a boundary of a left-out setup that refuses the carry still does.
-    reached(world, &mut segments)?;
+    // #9181: a setup that cuts nothing is left out before any boundary is asked.
     segments = passed(world, steps_of(segments), crate::setup::effective(world, setup));
     loop {
         let start = reached(world, &mut segments)?;

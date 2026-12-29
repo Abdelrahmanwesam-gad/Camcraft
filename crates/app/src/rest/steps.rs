@@ -17,9 +17,10 @@
 //!   with one is refused.
 //! - **An operation of the sim that has no credit here** (an undercut head) is
 //!   a step in both.
-//! - **A refusal is not passed.** The chain first asks each boundary with every
-//!   operation as a stop. A carry that is refused there, for example into a
-//!   left-out setup on a different machine, refuses the chain.
+//! - **A refusal is not passed.** A setup that cuts nothing is not a stop
+//!   (#9181). A probe, or a suppressed operation with no path, is left out
+//!   before any boundary is asked. A different machine still refuses when the
+//!   setup has a cut on record or a step of the sim.
 //!
 //! Provenance: our own design; the steps are the ones of the program sim.
 
