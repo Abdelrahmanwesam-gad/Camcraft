@@ -95,6 +95,20 @@ impl Piece {
         (!says.is_empty()).then(|| format!("{} for the same piece. The post waits until {agree} agree.", says.join(", ")))
     }
 
+    /// What the page of `setup` says after that line, or alone for a warning: the own stock is in force
+    /// there and nobody picked it, so a click on it says that it is another piece.
+    #[must_use]
+    pub fn can_pick(&self, setup: &str) -> bool {
+        let about = |s: &Said| if self.is_held() { self.note(setup).is_some() } else { self.silent().contains(&s) };
+        self.0.iter().skip(1).any(|s| s.setup == setup && !s.picked && s.block.is_some() && about(s))
+    }
+
+    /// The instruction where one pick is not enough.
+    #[must_use]
+    pub fn each_pick(&self) -> Option<&'static str> {
+        (self.with_own_stock().is_none() && self.with_each_own_stock()).then_some("pick \"Its own stock\" for each setup that is another piece")
+    }
+
     /// How to give `material` to the piece, in words.
     #[must_use]
     pub fn way(&self, material: WorkMaterial) -> String {
@@ -116,9 +130,8 @@ impl Piece {
         let mut ways: Vec<String> = self.materials().iter().map(|m| self.way(*m)).collect();
         if let Some(name) = self.with_own_stock() {
             ways.push(format!("let {name} start from its own stock if it is another piece"));
-        } else if self.with_each_own_stock() {
-            ways.push("pick \"Its own stock\" for each setup that is another piece".to_owned());
         }
+        ways.extend(self.each_pick().map(str::to_owned));
         let (title, ways) = (self.title(), ways.join(", or "));
         if self.is_held() {
             format!("{}, and {} - {ways}", title.replacen("One", "one", 1), self.facts())

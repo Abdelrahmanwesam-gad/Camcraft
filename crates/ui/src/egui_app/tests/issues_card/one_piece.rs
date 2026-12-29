@@ -248,6 +248,92 @@ fn a_copy_in_the_same_hold_is_one_piece_until_somebody_picks() {
     }
 }
 
+/// Setups in the same hold with a Face each, and nobody picked a source.
+fn in_one_hold(materials: &[WorkMaterial]) -> State {
+    let mut st = piece(&[("Setup1", materials[0])]);
+    let face = (0..camcraft_app::operation::KindInfo::ALL.len()).map(seed_params).find(|p| matches!(p, OpParams::Face { .. })).expect("a Face");
+    for (i, m) in materials.iter().enumerate() {
+        if i > 0 {
+            st.history.execute(&st.world, CreateSetup::new(&st.world, Some(&format!("Setup{}", i + 1)), Some("Setup1")).expect("a copy"));
+            // The copy has the word of Setup1, and a pick of that one is refused.
+            if let Ok(pick) = SetStockMaterial::new(&st.world, Some(*m)) {
+                st.history.execute(&st.world, pick);
+            }
+        }
+        st.history.execute(&st.world, CreateOperation::new(&st.world, &format!("Op{}", i + 1), "T", SrcRef::Stock, face.clone()).expect("operation"));
+    }
+    st.doc_version += 1;
+    st.ui_target = UiTarget::Stock;
+    st
+}
+
+/// The page says how to tell that it is another piece, and after the click it does not. Then it names the
+/// setup that it still waits for.
+#[test]
+fn the_stock_page_says_that_nobody_picked() {
+    const ASK: &str = "If it is another piece, click \"Its own stock\".";
+    let mut st = in_one_hold(&[STEEL, BRASS, WorkMaterial::Copper]);
+    active(&mut st, "Setup2");
+    let mut h = window(st);
+    let line = |h: &H, words: &str| h.query_by_label_contains(words).map(|n| n.accesskit_node().value().or_else(|| n.accesskit_node().label()).unwrap_or_default());
+    let said = line(&h, "for the same piece. The post waits").expect("the note");
+    assert!(said.starts_with("Setup1 says Mild steel, Setup3 says Copper (C11000) for the same piece.") && said.ends_with(ASK), "{said}");
+    h.get_by_role_and_label(Role::RadioButton, "Its own stock").click();
+    h.run_steps(3);
+    assert_eq!(setup_stock::stored(&h.state().state.world, "Setup2"), Some(StockSource::Own));
+    assert_eq!(line(&h, "for the same piece").as_deref(), Some("Setup3 says Copper (C11000) for the same piece. The post waits until the two agree."));
+    // The first setup has nothing to pick, and the last one still has.
+    for (setup, asks) in [("Setup1", false), ("Setup3", true)] {
+        active(&mut h.state_mut().state, setup);
+        h.run_steps(3);
+        assert_eq!(line(&h, ASK).is_some(), asks, "{setup}");
+    }
+    h.get_by_role_and_label(Role::RadioButton, "Its own stock").click();
+    h.run_steps(3);
+    assert!(row(&h.state().state).is_none() && line(&h, "for the same piece").is_none());
+}
+
+/// Without a hold and a warning a click on the marked line does nothing, as before: no step, nothing stale.
+#[test]
+fn a_click_on_the_own_stock_says_nothing_where_the_two_agree() {
+    let mut st = in_one_hold(&[STEEL, STEEL]);
+    let made = camcraft_app::commands::GenerateOperation::new(&st.world, "Op2").expect("a path");
+    st.history.execute(&st.world, made);
+    active(&mut st, "Setup2");
+    let mut h = window(st);
+    let (text, steps) = (camcraft_app::project::save_text(&h.state().state.world).expect("save"), h.state().state.history.done_len());
+    h.get_by_role_and_label(Role::RadioButton, "Its own stock").click();
+    h.run_steps(3);
+    let st = &h.state().state;
+    assert_eq!((camcraft_app::project::save_text(&st.world).expect("save"), st.history.done_len()), (text, steps));
+    let op = camcraft_app::model::find_by_name(&st.world, "Op2").expect("Op2");
+    assert_eq!(camcraft_app::operation::status_of(&st.world, &op), camcraft_app::operation::OpStatus::Ok);
+}
+
+/// A warning asks the same on the page, and the page has no mark: the post does not wait.
+#[test]
+fn a_setup_with_no_material_can_say_that_it_is_another_piece() {
+    let mut st = in_one_hold(&[STEEL, STEEL]);
+    st.history.execute(&st.world, SetStockMaterial::of(&st.world, Some("Setup2"), None).expect("none"));
+    active(&mut st, "Setup2");
+    assert!(!marked(&st, "Setup2"));
+    let mut h = window(st);
+    assert!(h.query_by_label("If it is another piece, click \"Its own stock\".").is_some());
+    h.get_by_role_and_label(Role::RadioButton, "Its own stock").click();
+    h.run_steps(3);
+    assert_eq!(setup_stock::stored(&h.state().state.world, "Setup2"), Some(StockSource::Own));
+    assert!(h.query_by_label_contains("If it is another piece").is_none());
+}
+
+/// Three metals: no button for the own stock, so the closed row says what to do.
+#[test]
+fn the_closed_row_says_to_pick_for_each_setup() {
+    let h = window(in_one_hold(&[STEEL, BRASS, WorkMaterial::Copper]));
+    let found = row(&h.state().state).expect("the row");
+    assert!(found.subtitle().ends_with("Setup2 and Setup3 cut what Setup1 leaves behind; pick \"Its own stock\" for each setup that is another piece"), "{}", found.subtitle());
+    assert!(h.query_by_role_and_label(Role::Button, "Setup2 has its own stock").is_none());
+}
+
 /// An empty Setup3 with no stock reads the brass of the document. It is not counted: "for both".
 #[test]
 fn the_button_does_not_count_an_empty_setup_without_a_stock() {

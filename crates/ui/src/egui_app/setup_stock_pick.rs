@@ -25,8 +25,9 @@ pub(super) fn picker(ui: &mut Ui, state: &mut State, name: &str) {
     };
     let refusal = setup_stock::carry_refusal(&state.world, name);
     let mut pick = None;
-    // #9854: a click also picks it where it is only in force: another piece lies there.
-    if ui.radio(now == StockSource::Own, "Its own stock").clicked() && (now != StockSource::Own || setup_stock::stored(&state.world, name).is_none()) {
+    // #9854: it is in force and nobody picked it. The click picks it where a piece with two materials is about
+    // this setup: another piece lies there. Else it says nothing new, and it does nothing.
+    if ui.radio(now == StockSource::Own, "Its own stock").clicked() && (now != StockSource::Own || super::issues_card::one_piece_rows::can_pick(state, name)) {
         pick = Some(StockSource::Own);
     }
     let carried = ui

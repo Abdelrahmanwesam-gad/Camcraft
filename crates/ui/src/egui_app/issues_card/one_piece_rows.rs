@@ -42,7 +42,20 @@ pub(crate) fn pieces(state: &State) -> Arc<Vec<Piece>> {
     found
 }
 
-/// What the page of `setup` says about it.
+/// Whether a click on the own stock that is in force says something: nobody picked it, and a piece with a
+/// hold or a warning is about this setup.
+pub(crate) fn can_pick(state: &State, setup: &str) -> bool {
+    pieces(state).iter().any(|piece| piece.can_pick(setup))
+}
+
+/// The lines of the stock page of `setup`: the other material, and how to say that it is another piece.
+pub(crate) fn page_note(state: &State, setup: &str) -> Option<String> {
+    let ask = can_pick(state, setup).then(|| "If it is another piece, click \"Its own stock\".".to_owned());
+    let lines: Vec<String> = note(state, Some(setup)).into_iter().chain(ask).collect();
+    (!lines.is_empty()).then(|| lines.join(" "))
+}
+
+/// What the page of `setup` says about the other material.
 pub(crate) fn note(state: &State, setup: Option<&str>) -> Option<String> {
     pieces(state).iter().find_map(|piece| piece.note(setup?))
 }
@@ -116,12 +129,14 @@ pub(crate) fn rows(state: &State) -> Vec<IssueRow> {
         let (level, say) = if piece.is_held() { (Level::Failed, Say::stops()) } else { (Level::Review, Say::default()) };
         // A material without a button: a setup beside the piece has the same stock.
         let shared = piece.materials().into_iter().filter(|_| piece.without_stock().is_none()).find_map(|m| piece.why_not(m));
+        // One pick is not enough, so there is no button for it: the closed row says what to do.
+        let more = shared.or_else(|| piece.each_pick().map(str::to_owned));
         IssueRow {
             level,
             cause: format!("{}.", piece.problem().replacen("one", "One", usize::from(piece.is_held()))),
             fix: Fix::OnePiece(Box::new(ask)),
             op: None,
-            say: Say { title: Some(format!("{}.", piece.title())), facts: shared.map_or_else(|| piece.facts(), |why| format!("{}; {why}", piece.facts())), ..say },
+            say: Say { title: Some(format!("{}.", piece.title())), facts: more.map_or_else(|| piece.facts(), |why| format!("{}; {why}", piece.facts())), ..say },
         }
     };
     pieces(state).iter().map(row).collect()
