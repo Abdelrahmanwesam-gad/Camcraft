@@ -38,7 +38,7 @@ pub mod field_ring;
 pub(crate) mod field_mark;
 // #6443: the command search's find-a-field request.
 pub(crate) mod field_find;
-// #1122: the page status banner and the action bar (split from `form`).
+// #1122: the page status banner (split from `form`).
 mod status;
 pub(crate) use controls::*;
 pub(crate) use form::*;
