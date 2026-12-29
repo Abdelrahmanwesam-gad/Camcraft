@@ -126,7 +126,11 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan, 
                     // length (BLOCKER 1). A tilted block stays in the reading
                     // with no plan of its own (BLOCKER 2).
                     let spans = block_spans(o, foot, height, plan);
-                    let (lo, hi) = (spans[1].0, spans[1].1);
+                    // #9721 review, SHOULD-FIX: the across span is cut to the X
+                    // range of the vise before it is read: a slanted block that
+                    // lies past the end of the vise says nothing of the jaw
+                    // steel where no corner of its footprint stands.
+                    let (lo, hi) = block_across_within(o, foot, height, plan, &[(-0.5 * p.width, 0.5 * p.width)]);
                     let (zbot, ztop) = (spans[2].0 - v.at.pos.z, spans[2].1 - v.at.pos.z);
                     // #9721 pre-check, cause 1: the steel of a jaw is a finite
                     // band jaw_body_depth deep behind its face, and the reading
@@ -135,12 +139,22 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan, 
                     // far it stands in, not how far its far edge reaches.
                     let into = |a: f64, b: f64| (b.min(hi) - a.max(lo)).max(0.0);
                     let (deep_lo, deep_hi) = (into(jaws.0 - p.jaw_body_depth, jaws.0), into(jaws.1, jaws.1 + p.jaw_body_depth));
+                    // #9721 review, BLOCKER 1: what the block carries is read
+                    // before the height gate. Stock drawn with its top at or
+                    // under the vise floor still stands over the block, and
+                    // the seat then refuses the job by number instead of
+                    // dropping the block (its floor text names how far the
+                    // stock stands over the floor).
+                    let carries = own.is_some_and(|q| s.held.heights(&q, foot).is_some());
                     // #9733: the selection asks whether the height range of the
                     // block meets the vise, not where the range starts: a block
                     // that stands on the table and reaches up into the vise is
                     // in it; one that is fully under it carries nothing and
-                    // stays out.
-                    let meets = zbot < jaw_top && ztop > TOL;
+                    // stays out. #9721 review, BLOCKER 1: a block that carries
+                    // stock stays in the reading while it stands within the
+                    // reach of the vise in height, as the bars of a pair do.
+                    let meets = (zbot < jaw_top && ztop > TOL)
+                        || (carries && zbot > -p.base_height && zbot < p.jaw_height + (s.all.max.z - s.all.min.z));
                     // The steel of the vise's own jaw is where a block cannot
                     // stand, and it is only jaw_height high: a block above it
                     // stands over the vise, not in it (#9721 pre-check, cause 3).
@@ -153,7 +167,6 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan, 
                     // back_overlap rows of the pre-check), and gating it out
                     // here would silence exactly those.
                     let inside = spans[0].0 < 0.5 * p.width && spans[0].1 > -0.5 * p.width;
-                    let carries = own.is_some_and(|q| s.held.heights(&q, foot).is_some());
                     let jaw = if in_steel { deep_lo.max(deep_hi) } else { 0.0 };
                     // #9721: the block stays in the reading while it meets the
                     // vise in height and reaches a jaw steel band, the opening,
@@ -168,25 +181,113 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan, 
         .collect()
 }
 
-/// The (along, across, Z) spans of a block's eight corners through its own
-/// rotation, in the plan `plan` (#9669). The selection of what stands between
-/// the jaws, the reading of its place and its height range share this one
-/// rule, so a rotated block that reaches the jaws is kept whichever of the
-/// three reads it, and a block that lies on its side is read by its real box.
-/// The pattern is `Soft::steel_box`'s.
-pub(super) fn block_spans(steel: &Steel, foot: Foot, height: f64, plan: &Plan) -> [Range; 3] {
+/// The eight corners of a block, turned with it and read in the plan `plan`
+/// (#9669): (along, across, Z) of each. The selection of what stands between
+/// the jaws, the reading of its place, its height range and its across span
+/// share this one rule, so a rotated block that reaches the jaws is kept
+/// whichever of the reads it, and a block that lies on its side is read by
+/// its real box. The pattern is `Soft::steel_box`'s.
+pub(super) fn block_corners(steel: &Steel, foot: Foot, height: f64, plan: &Plan) -> [(f64, f64, f64); 8] {
     let at = &steel.at;
-    let mut spans = [(f64::INFINITY, f64::NEG_INFINITY); 3];
+    let mut out = [(0.0, 0.0, 0.0); 8];
     for k in 0..8 {
         let pick = |bit: i32, a: f64, b: f64| if k & bit == 0 { a } else { b };
         let corner = Point3::new(pick(1, foot.0.0, foot.0.1), pick(2, foot.1.0, foot.1.1), pick(4, 0.0, height));
         let d = quat_rotate_point(at.rot, corner);
         let (along, across) = plan.local(at.pos.x + d.x, at.pos.y + d.y);
-        for (r, v) in spans.iter_mut().zip([along, across, at.pos.z + d.z]) {
+        out[k as usize] = (along, across, at.pos.z + d.z);
+    }
+    out
+}
+
+/// The (along, across, Z) spans of a block's eight corners through its own
+/// rotation, in the plan `plan` (#9669).
+pub(super) fn block_spans(steel: &Steel, foot: Foot, height: f64, plan: &Plan) -> [Range; 3] {
+    let mut spans = [(f64::INFINITY, f64::NEG_INFINITY); 3];
+    for (a, b, z) in block_corners(steel, foot, height, plan) {
+        for (r, v) in spans.iter_mut().zip([a, b, z]) {
             *r = (r.0.min(v), r.1.max(v));
         }
     }
     spans
+}
+
+/// The convex hull of the points, counter-clockwise (monotone chain). A
+/// block footprint is convex, so its hull is the footprint itself; a degenerate
+/// block (all corners in one place) gives an empty hull.
+fn hull(pts: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut p: Vec<(f64, f64)> = pts.to_vec();
+    p.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    p.dedup();
+    let cross = |o: (f64, f64), a: (f64, f64), b: (f64, f64)| (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0);
+    let mut lower: Vec<(f64, f64)> = Vec::new();
+    for q in &p {
+        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], *q) <= 0.0 {
+            lower.pop();
+        }
+        lower.push(*q);
+    }
+    let mut upper: Vec<(f64, f64)> = Vec::new();
+    for q in p.iter().rev() {
+        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], *q) <= 0.0 {
+            upper.pop();
+        }
+        upper.push(*q);
+    }
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    lower
+}
+
+/// Clip the convex polygon `poly` to the slab `x_lo <= first <= x_hi`
+/// (Sutherland-Hodgman), one pass per bound: an edge with both ends outside
+/// the slab can still cross it, so one pass would be wrong.
+fn clip_x(poly: &[(f64, f64)], x_lo: f64, x_hi: f64) -> Vec<(f64, f64)> {
+    if poly.is_empty() {
+        return Vec::new();
+    }
+    let half = |inp: &[(f64, f64)], bound: f64, keep_less: bool| -> Vec<(f64, f64)> {
+        let side = |q: (f64, f64)| if keep_less { q.0 <= bound } else { q.0 >= bound };
+        let mut out: Vec<(f64, f64)> = Vec::new();
+        for i in 0..inp.len() {
+            let (a, b) = (inp[i], inp[(i + 1) % inp.len()]);
+            if side(a) {
+                out.push(a);
+                if side(b) != side(a) {
+                    let t = (bound - a.0) / (b.0 - a.0);
+                    out.push((bound, a.1 + t * (b.1 - a.1)));
+                }
+            } else if side(b) {
+                let t = (bound - a.0) / (b.0 - a.0);
+                out.push((bound, a.1 + t * (b.1 - a.1)));
+                out.push(b);
+            }
+        }
+        out
+    };
+    let first = half(poly, x_lo, false);
+    half(&first, x_hi, true)
+}
+
+/// The across span of a block's footprint, cut to each of the `x` along
+/// ranges first (#9721 review, SHOULD-FIX): the hull of the eight corners,
+/// clipped to each range and read by its across span. A range the footprint
+/// does not reach says nothing and adds nothing; when no range is reached the
+/// span is empty (INFINITY, NEG_INFINITY), and every reader of it takes that
+/// for "no steel here". An axis-aligned block whose along span meets a range
+/// reads its full across span, as before.
+pub(super) fn block_across_within(steel: &Steel, foot: Foot, height: f64, plan: &Plan, x: &[(f64, f64)]) -> Range {
+    let pts: Vec<(f64, f64)> = block_corners(steel, foot, height, plan).into_iter().map(|(a, b, _)| (a, b)).collect();
+    let poly = hull(&pts);
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for &(x_lo, x_hi) in x {
+        for q in clip_x(&poly, x_lo, x_hi) {
+            lo = lo.min(q.1);
+            hi = hi.max(q.1);
+        }
+    }
+    (lo, hi)
 }
 
 /// The highest ones that carry the part: the part lies on these. A block that

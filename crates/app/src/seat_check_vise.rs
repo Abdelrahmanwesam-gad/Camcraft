@@ -213,7 +213,11 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     }
     let up = to - floor;
     let side = gaps(jaws, on);
-    let loose: Vec<&Shim> = shims.iter().filter(|t| t.over.abs() > TOL || t.across()).collect();
+    // #9721 review, SHOULD-FIX: a block that carries nothing says nothing of
+    // its floor: a stop that stands beside the stock is no finding. Only a
+    // block that carries stock, or a pair that runs across the jaws, is
+    // loose.
+    let loose: Vec<&Shim> = shims.iter().filter(|t| (t.carries && t.over.abs() > TOL) || t.across()).collect();
     // #9447: a pair whose bar stands in a jaw steel cannot carry the part
     // where it is. It is a hold, and the text names the pair. #9674: a block
     // that stands in a jaw steel is named the same way.
@@ -276,6 +280,12 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     };
     if let Err(why) = seat {
         f.refusal = Some(why);
+    }
+    // #9721 review, point 5: a block that stands in a jaw steel cannot be
+    // seated again: no step moves the steel out of the jaw, so the seat is
+    // dead. The refusal wins over a seat error, and the finding seats nothing.
+    if in_jaw.iter().any(|(t, _)| matches!(t.kind, Kind::Block { .. })) {
+        f.refusal = Some("stand the block between the jaws".into());
     }
     seen(s.unless_said(f, v), false)
 }
@@ -379,13 +389,21 @@ fn steps(f: &mut Finding, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[Shim]
                 }
                 vec![((a0, a1), (b0, b1))]
             }
-            // A tilted block has no plan of its own and keeps no feet in the
-            // vise plan; the seat filter keeps it out of the seat, so it
-            // reaches no step here (#9669 review, BLOCKER 2).
+            // A block that carries nothing has no plan of its own (tilted, or
+            // upside down): it keeps no feet in the vise plan, and its origin
+            // is over the part, so a Move step would drive its steel into the
+            // vise base (#9721 review, BLOCKER 2). It is not seated: it keeps
+            // its drawn place.
             Kind::Block { plan: None, .. } => Vec::new(),
         };
         after.push((moves, feet, t));
-        f.steps.push(Step::Move(t.steel.name.clone(), pose));
+        // #9721 review, BLOCKER 2: a block that carries nothing must not move
+        // either. The seat never makes a job that posts where the block was
+        // held before with it in another place.
+        let seats_it = t.carries && !matches!(t.kind, Kind::Block { plan: None, .. });
+        if seats_it {
+            f.steps.push(Step::Move(t.steel.name.clone(), pose));
+        }
     }
     // Two pieces that would stand in one place after the seat: the seat
     // refuses by name, and the word names the two pieces (#9461).

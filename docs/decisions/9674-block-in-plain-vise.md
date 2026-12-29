@@ -42,11 +42,9 @@ height reading of the part clean, as the issue table demands.
 (`between`), and both readers of `highest` (the plain judge and the soft
 judge) take the filter unchanged. The tuple of `between` grew one element.
 
-**Re-fit note for #9669.** When #9669 (soft jaws, #9499) merges, its seat
-filter takes a no-stock block out of the shim list before the in-jaw
-reading: the reviewer of #9669 stated the place of the block must be read
-before that filter. This PR reads the place inside `between`, before any
-filter, so the merge re-fits to a move of the reading, not a new reading.
-The soft path of this branch never reads a block's `jaw` (`out_of_place`
-stays Bars-only here); the block reading on the soft path is #9669/#9499
-territory and re-fits with it.
+**Re-fit note for #9669, landed.** #9669 and #9499 merged: the soft path
+reads a block by its footprint too, and the plain path of this branch keeps
+its reading inside `between`, before any filter. The whole contact class of
+the block reading - the finite jaw bands, the height gate, the across span
+cut to the vise, and the seat rules of the rework - is decided in
+`docs/decisions/9721-block-contact-class.md`.

@@ -73,7 +73,13 @@ fully-under exclusion.
 - Main's `level` gate for blocks (`zsel > -base_height`). Dropped: that lower
   bound is exactly the #9733 omission; `meets` replaces it for blocks, and
   the fully-under exclusion (`ztop > TOL`) keeps a block that carries nothing
-  out.
+  out. Amended by the review of this branch (BLOCKER 1): `meets` has two
+  branches - the #9733 form above, and, for a block that carries stock, the
+  bars' own reach (`zbot > -base_height && zbot < jaw_height + the stock's
+  height`). Stock drawn with its top at or under the vise floor still stands
+  over the block, and the seat then refuses the job by number ("15.000/20.000/
+  50.000 mm off its floor", pinned by number) instead of dropping the block;
+  a block 75 mm under stays out, as on main.
 - Z interval against `[0, jaw_height]` only, with no `jaw_top`. Dropped: a
   block above the vise jaw top but within the soft jaw's steel would go
   silent - a regression against main, which keeps it and `out_of_place` names
@@ -107,3 +113,30 @@ first compile-clean run of the three test binaries failed three tests, all in
   clearance in `block_in_plain_vise.rs` moves to `TALL + 45` so the post
   answers for the seat check alone. No assertion of the probe or of the other
   tests changes; the seat-check readings are untouched.
+
+**The rework of the two reviews of this branch (ORDER of the coordinator),
+one rule each.** The seat never makes a job that posts where it was held
+before with a block in another place:
+
+- `steps` never moves a block that carries nothing (BLOCKER 2): an
+  upside-down block has no plan of its own, its origin stands over the part,
+  and a `Move` step would drive its steel into the vise base. The pin: no
+  `Step::Move` for the block, the seat still applies, and the job ends clean.
+- A block that stands in a jaw steel refuses the seat (point 5): no step
+  moves the steel out of the jaw, so the refusal "stand the block between the
+  jaws" wins over a seat error and `seats()` is false.
+- A block that carries nothing says nothing of its floor (SHOULD-FIX): the
+  loose filter reads `(carries && over off the floor) || across bars`, so a
+  stop that stands beside the stock is no finding.
+- The across span of a block is cut to the X range of the vise before it is
+  read (SHOULD-FIX, `block_across_within`): a slanted block that lies past
+  the end of the vise says nothing of the jaw steel where no corner of its
+  footprint stands. The soft path cuts to the vise and to each soft jaw the
+  same way. Pinned: a 30 x 8 block turned 45 degrees, 10 mm past the end of
+  the vise, reads no finding at Y15 and "3.657 mm in a jaw" at Y30, on both
+  vises.
+- The nest is read in the jaw's own frame (point 3): the direction test of
+  the review pins it - a nest x 0 to 20 of each jaw, cut through, and a
+  10 x 8 block at X+10 and X-10 at Y+28 and Y-28: the blocks in the nests
+  give no finding, the blocks at the other ends are held with "10.000 mm in
+  the soft jaw". The code was already right; the test is new.

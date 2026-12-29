@@ -281,9 +281,16 @@ fn out_of_place(t: &Shim, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft])
         Kind::Block { foot, .. } => {
             // #9669: the one footprint rule, shared with the selection; the Z
             // span is the block's real height range through its rotation
-            // (review, BLOCKER 2).
+            // (review, BLOCKER 2). #9721 review, SHOULD-FIX: the across span
+            // is cut to the X range of the vise and of each soft jaw before
+            // it is read: a slanted block that lies past the end of a jaw
+            // says nothing of the jaw steel where no corner of its footprint
+            // stands.
             let spans = shims::block_spans(t.steel, *foot, t.height, plan);
-            (spans[0], spans[1], spans[2], "stand the block between the jaws", None)
+            let mut x = vec![(-0.5 * p.width, 0.5 * p.width)];
+            x.extend(soft.iter().map(|j| j.steel_box(plan)[0]));
+            let across = shims::block_across_within(t.steel, *foot, t.height, plan, &x);
+            (spans[0], across, spans[2], "stand the block between the jaws", None)
         }
     };
     let own = vise_grip::jaws(p);

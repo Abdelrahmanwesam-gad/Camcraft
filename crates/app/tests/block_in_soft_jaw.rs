@@ -50,14 +50,24 @@ struct Job {
 
 /// The stock between two soft jaws of `width`, on the floor of a vise.
 fn job(size: &str, width: f64, quarter: bool) -> Job {
-    job_parts(size, width, quarter, true, None)
+    job_parts(size, width, quarter, true, &[])
+}
+
+/// A nest of a soft jaw: `side` is the side of the vise frame's +y the jaw
+/// stands on, `depth` how deep the pocket is cut down from the jaw top, and
+/// `x` the along range of the outline in the jaw's own frame, from its
+/// clamping face 15 into the jaw.
+struct NestAt {
+    side: f64,
+    depth: f64,
+    x: (f64, f64),
 }
 
 /// The job of `job`. With `soft: false` the vise is plain: its opening is the
 /// stock and it carries no soft jaws (#9669 review, BLOCKER 3). `nest` gives
-/// the +y soft jaw a nest of that depth: an outline 20 wide at x -10 to 10,
+/// each soft jaw whose `side` matches a nest: an outline cut to `depth`,
 /// going 15 into the jaw from its clamping face (#9669 review, BLOCKER 2).
-fn job_parts(size: &str, width: f64, quarter: bool, soft: bool, nest: Option<f64>) -> Job {
+fn job_parts(size: &str, width: f64, quarter: bool, soft: bool, nest: &[NestAt]) -> Job {
     let world = new_world();
     let mut h = History::default();
     let (dx, dy) = if quarter { (2.0 * HALF, 60.0) } else { (60.0, 2.0 * HALF) };
@@ -73,18 +83,18 @@ fn job_parts(size: &str, width: f64, quarter: bool, soft: bool, nest: Option<f64
     j.h.execute(&j.world, cmd);
     if soft {
         for (side, deg) in [(1.0, 0.0), (-1.0, 180.0)] {
-            let spec = match (side > 0.0, nest) {
-                (true, Some(depth)) => JawSpec {
+            let spec = match nest.iter().find(|n| (n.side > 0.0) == (side > 0.0)) {
+                Some(n) => JawSpec {
                     nest: Some(Nest {
                         shape: NestShape::Outline {
-                            loops: vec![vec![[-10.0, 0.0], [10.0, 0.0], [10.0, 15.0], [-10.0, 15.0]]],
+                            loops: vec![vec![[n.x.0, 0.0], [n.x.1, 0.0], [n.x.1, 15.0], [n.x.0, 15.0]]],
                         },
-                        depth,
+                        depth: n.depth,
                         clearance: 0.0,
                     }),
                     ..JawSpec::default()
                 },
-                _ => JawSpec::default(),
+                None => JawSpec::default(),
             };
             let soft = Accessory::SoftJaw { width, height: UNDER + 10.0, thickness: THICK, spec };
             let at = j.spot(0.0, side * HALF, 0.0, deg);
@@ -300,7 +310,7 @@ fn a_high_block_upside_down_in_the_soft_jaw_holds_the_post() {
 #[test]
 fn an_upside_down_block_below_a_nest_floor_holds_the_post() {
     for upside_down in [false, true] {
-        let mut j = job_parts(CENTRED, 100.0, false, true, Some(10.0));
+        let mut j = job_parts(CENTRED, 100.0, false, true, &[NestAt { side: 1.0, depth: 10.0, x: (-10.0, 10.0) }]);
         j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
         let (up, rot) = if upside_down { (15.0, [1.0, 0.0, 0.0, 0.0]) } else { (0.0, [0.0, 0.0, 0.0, 1.0]) };
         let at = Location { pos: Point3::new(0.0, 28.0, up - UNDER), rot };
@@ -324,7 +334,7 @@ fn a_turned_block_in_a_cut_through_nest_holds_the_post() {
     // The nest is cut through the whole jaw: its floor is at no height.
     let depth = UNDER + 10.0;
     // Upright: 15 x 8 x 10 at x 7.5 — its steel stands x 0 to 15, z -15 to 0.
-    let mut j = job_parts(CENTRED, 100.0, false, true, Some(depth));
+    let mut j = job_parts(CENTRED, 100.0, false, true, &[NestAt { side: 1.0, depth, x: (-10.0, 10.0) }]);
     j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
     let at = Location { pos: Point3::new(7.5, 28.0, 10.0 - UNDER), rot: [0.0, 0.0, 0.0, 1.0] };
     let block = j.insert(&Accessory::Block { length: 15.0, width: 8.0, height: 10.0 }, at);
@@ -335,7 +345,7 @@ fn a_turned_block_in_a_cut_through_nest_holds_the_post() {
     );
     assert!(j.hole(-15.5).is_err(), "upright: the post went through");
     // The same steel turned: 10 x 8 x 15 at x 0, 90 degrees about Y.
-    let mut j = job_parts(CENTRED, 100.0, false, true, Some(depth));
+    let mut j = job_parts(CENTRED, 100.0, false, true, &[NestAt { side: 1.0, depth, x: (-10.0, 10.0) }]);
     j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
     let q = std::f64::consts::FRAC_PI_4;
     let at = Location { pos: Point3::new(0.0, 28.0, 5.0 - UNDER), rot: [0.0, q.sin(), 0.0, q.cos()] };
@@ -347,11 +357,33 @@ fn a_turned_block_in_a_cut_through_nest_holds_the_post() {
     );
     assert!(j.hole(-15.5).is_err(), "turned: the post went through");
     // The control: an upright 10 x 8 block that is clear in the cut-through nest.
-    let mut j = job_parts(CENTRED, 100.0, false, true, Some(depth));
+    let mut j = job_parts(CENTRED, 100.0, false, true, &[NestAt { side: 1.0, depth, x: (-10.0, 10.0) }]);
     j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
     j.block(10.0, 8.0, j.spot(0.0, 28.0, 0.0, 0.0));
     assert!(j.found().is_empty(), "clear: {:?}", j.found());
     assert!(j.hole(15.5).expect("the post was held").contains("M30"), "clear");
+}
+
+/// #9721 review, point 3: the nest is read in the jaw's own frame, so a nest
+/// that is not symmetric tells the two jaws apart. A nest x 0 to 20 of the
+/// jaw, cut through, in each of the two jaws: a 10 x 8 block at X+10 and at
+/// X-10, at Y+28 and Y-28. The block in the nest has no finding; the block at
+/// the other end is held with "10.000 mm in the soft jaw".
+#[test]
+fn the_nest_is_read_in_the_jaws_own_frame() {
+    let depth = UNDER + 10.0;
+    let nests = [NestAt { side: 1.0, depth, x: (0.0, 20.0) }, NestAt { side: -1.0, depth, x: (0.0, 20.0) }];
+    let mut j = job_parts(CENTRED, 100.0, false, true, &nests);
+    j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+    let in_nest_plus = j.block(10.0, 8.0, j.spot(10.0, 28.0, 0.0, 0.0));
+    let in_steel_plus = j.block(10.0, 8.0, j.spot(-10.0, 28.0, 0.0, 0.0));
+    let in_steel_minus = j.block(10.0, 8.0, j.spot(10.0, -28.0, 0.0, 0.0));
+    let in_nest_minus = j.block(10.0, 8.0, j.spot(-10.0, -28.0, 0.0, 0.0));
+    let said = j.hold();
+    assert!(said.contains(&in_steel_plus) && said.contains(&in_steel_minus), "{said}");
+    assert!(said.contains("10.000 mm in the soft jaw"), "{said}");
+    assert!(!said.contains(&in_nest_plus) && !said.contains(&in_nest_minus), "{said}");
+    assert!(j.hole(-15.5).is_err(), "the post went through");
 }
 
 /// #9669 review, BLOCKER 3, now the full answer (#9674, #9721): in a plain
@@ -367,7 +399,7 @@ fn a_block_past_a_plain_vise_jaw_is_read_by_its_footprint() {
     let rows = [(CENTRED, 45.0, 25.0), (CENTRED, 55.0, 25.0), (FIXED, 45.0, 63.0), (FIXED, 55.0, 73.0)];
     for (size, y, deep) in rows {
         let case = format!("{size} at {y}");
-        let mut j = job_parts(size, 100.0, false, false, None);
+        let mut j = job_parts(size, 100.0, false, false, &[]);
         let block = j.block(80.0, 8.0, j.spot(0.0, y, 0.0, 90.0));
         let found = j.found();
         let word = format!("{deep:.3} mm in a jaw");
@@ -428,6 +460,7 @@ fn a_block_past_the_vise_base_that_reaches_the_jaw_holds_the_post() {
         };
         j.insert(&Accessory::Block { length: 30.0, width: 8.0, height: 15.0 }, at);
         assert!(j.found().is_empty(), "{case}: {:?}", j.found());
-        assert!(j.hole(15.5).expect("{case}: the post was held").contains("M30"), "{case}");
+        let posted = j.hole(15.5).unwrap_or_else(|e| panic!("{case}: the post was held: {e}"));
+        assert!(posted.contains("M30"), "{case}");
     }
 }
