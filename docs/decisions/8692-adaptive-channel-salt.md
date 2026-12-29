@@ -73,3 +73,22 @@ without rest) and of the three kinds under the `Adaptive` strategy (a
 Pocket3D shell level keeps its cache), once after this merges. Adding
 a kind later is one match arm in `applies`; the test matrix names the
 kinds, their strategies and the forms kept.
+
+**Saved examples.** The shipped stamp this salt covers is renewed in
+this PR (the #9581 pattern, commit `aa6bf2c5ff`): a scan of all 29
+`.camproj` files under `examples/` with the app's own loader and
+`current_stamp` finds exactly one operation the salt covers -
+`Adaptive rough` of `examples/catalog/2d/adaptive-pocket/adaptive-pocket.camproj`.
+Its stamp moves from the digest without this salt
+(`13878055125008772688`) to the digest with it (`15669048363305547306`,
+the value the app's own generation stores); nothing else in the file
+changes, the saved moves stay, and the operation regenerates with the
+same moves and the same findings (13222 moves, the same path
+signature `6281394115400926053`). No test pins the old value. The
+other eleven stale readings among the shipped projects are kinds this
+salt does not cover and predate this branch (identical files and
+digest code on `main`); they are left as they are - renewing a cache
+whose current output is unknown would show an old path as current -
+and `posted_feed` skips them (not `Ok`). The train check of #9786
+failed on `2D Adaptive` alone, the one shipped path of that kind this
+renewal restores.
