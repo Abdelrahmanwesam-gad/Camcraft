@@ -353,6 +353,10 @@ impl Engine {
             host.note_egui_context(ctx, false);
             host.set_gap(gap)?;
             host.set_wide_grab(true);
+            // The drag shows where a card lands (an outline, or the live card), and a drop
+            // on the empty view floats it there: SolidCraft's own host setup.
+            host.set_live_drag(true);
+            host.set_float_on_empty_drop(true);
             host.capture_metrics(runtime, &*models)?;
             host.capture_reservations(runtime, &*store)?;
             host.prepare_in_domain(runtime, area, area, &[])
