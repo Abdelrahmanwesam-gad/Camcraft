@@ -164,6 +164,8 @@ pub struct GateReport {
     /// problems together; a post file reads its own setups through
     /// [`crate::posting_mesh_judged::texts`].
     pub mesh_judged: Vec<crate::fixture_carried::MeshJudged>,
+    /// #9632: read one time for a post; each file takes its own warnings from it.
+    pub(crate) one_piece: crate::stock_one_piece::Reading,
     pub problem_ops: Vec<(usize, Vec<String>)>, // #4812: the op keys a problem names, by its index; `problems` only grows
     /// #5859: the kind of each problem, in the order of `problems`. Read
     /// through [`GateReport::kind_of`]: a problem pushed to `problems`

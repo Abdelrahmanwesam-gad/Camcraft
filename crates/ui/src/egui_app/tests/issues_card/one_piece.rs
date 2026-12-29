@@ -272,7 +272,7 @@ fn a_setup_with_no_material_is_a_review() {
         st.history.execute(&st.world, SetStockMaterial::of(&st.world, Some("Setup2"), None).expect("none"));
         st.doc_version += 1;
         let found = silent(&st).expect("the row");
-        assert_eq!(found.subtitle(), "Review \u{b7} Setup2 runs the general speeds and feeds of its tools");
+        assert_eq!(found.subtitle(), "Review \u{b7} its tools do not take their numbers for Mild steel");
         assert!(found.level == Level::Review && !found.say.stops && row(&st).is_none());
         assert!(!marked(&st, "Setup2"), "the post does not wait");
         let mut h = window(st);
@@ -281,41 +281,54 @@ fn a_setup_with_no_material_is_a_review() {
         let st = &h.state().state;
         assert_eq!((says(st)[1], silent(st)), (after, None), "{words}: {}", st.status.as_str());
     }
-    // Without a stock of its own there is no place for the material: the row opens the stock.
+    // Without a stock of its own there is no place for the material: the button opens the stock.
     let mut st = piece(&TWO);
     st.history.execute(&st.world, SetStockMaterial::of(&st.world, Some("Setup2"), None).expect("none"));
     let gone = camcraft_app::commands::DeleteEntity::new(&st.world, "Setup2/Stock").expect("the stock");
     st.history.execute(&st.world, gone);
-    st.doc_version += 1;
-    assert_eq!(silent(&st).expect("the row").fix, Fix::CheckStock("Setup2".to_owned()));
+    active(&mut st, "Setup1");
+    let mut h = window(st);
+    assert!(h.query_by_role_and_label(Role::Button, "Mild steel for Setup2").is_none());
+    h.get_by_role_and_label(Role::Button, "Check stock").click();
+    h.run_steps(3);
+    let st = &h.state().state;
+    assert_eq!((setup::active(&st.world).as_deref(), matches!(st.ui_target, UiTarget::Stock)), (Some("Setup2"), true));
 }
 
-/// Setup2 has no stock of its own and reads the document. Brass goes to the document, where no other
-/// setup cuts in it; else that button is not there.
+/// Setup2 has no stock of its own and reads the document: only the material that goes on the block is
+/// offered, beside the way to the stock. No button writes the document.
 #[test]
 fn a_setup_without_a_stock_has_the_answers_that_work() {
-    let job = || {
-        let mut st = piece(&[("Setup1", BRASS), ("Setup2", STEEL)]);
-        let gone = camcraft_app::commands::DeleteEntity::new(&st.world, "Setup2/Stock").expect("the stock");
-        st.history.execute(&st.world, gone);
-        st.history.execute(&st.world, camcraft_app::commands::SetWorkMaterial::new(&st.world, Some(STEEL)).expect("document"));
-        st.doc_version += 1;
-        st
-    };
-    assert_eq!(row(&job()).expect("the row").title(), "One piece, two materials: Setup1 says Brass, Setup2 says Mild steel (document).");
-    for words in ["Brass for both", "Mild steel for both"] {
-        let mut h = window(job());
-        assert!(h.query_by_role_and_label(Role::Button, "Setup2 has its own stock").is_none());
-        h.get_by_role_and_label(Role::Button, words).click();
-        h.run_steps(3);
-        assert!(row(&h.state().state).is_none(), "{words}: {}", h.state().state.status.as_str());
-    }
-    let mut st = job();
-    let face = (0..camcraft_app::operation::KindInfo::ALL.len()).map(seed_params).find(|p| matches!(p, OpParams::Face { .. })).expect("a Face");
-    st.history.execute(&st.world, CreateSetup::new(&st.world, Some("Setup3"), None).expect("setup"));
-    st.history.execute(&st.world, SetStock::new(&st.world, StockShape::Box { dx: 80.0, dy: 80.0, dz: 40.0 }, Default::default()).expect("stock"));
-    st.history.execute(&st.world, CreateOperation::new(&st.world, "Op3", "T", SrcRef::Stock, face).expect("operation"));
+    let mut st = piece(&[("Setup1", BRASS), ("Setup2", STEEL)]);
+    let gone = camcraft_app::commands::DeleteEntity::new(&st.world, "Setup2/Stock").expect("the stock");
+    st.history.execute(&st.world, gone);
+    st.history.execute(&st.world, camcraft_app::commands::SetWorkMaterial::new(&st.world, Some(STEEL)).expect("document"));
     st.doc_version += 1;
+    assert_eq!(row(&st).expect("the row").title(), "One piece, two materials: Setup1 says Brass, Setup2 says Mild steel (document).");
+    let mut h = window(st);
+    for gone in ["Brass for both", "Setup2 has its own stock"] {
+        assert!(h.query_by_role_and_label(Role::Button, gone).is_none(), "{gone}");
+    }
+    assert!(h.query_by_role_and_label(Role::Button, "Check stock").is_some());
+    h.get_by_role_and_label(Role::Button, "Mild steel for both").click();
+    h.run_steps(3);
+    let st = &h.state().state;
+    assert_eq!((says(st), row(st), camcraft_app::cutting::material_of(&st.world)), (vec![Some(STEEL), None], None, Some(STEEL)));
+}
+
+/// A file in which a setup beside the piece has the stock of Setup1: no button gives that stock a
+/// material, and the row says why.
+#[test]
+fn a_shared_stock_has_no_button() {
+    let mut st = piece(&TWO);
+    st.history.execute(&st.world, CreateSetup::new(&st.world, Some("Setup3"), None).expect("setup"));
+    let mut file: serde_json::Value = serde_json::from_str(&camcraft_app::project::save_text(&st.world).expect("save")).expect("json");
+    let three = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == "Setup3").expect("Setup3");
+    three["setup"]["stock"] = serde_json::json!("Stock");
+    let st = State::new();
+    camcraft_app::project::open(&st.world, &file.to_string()).expect("open");
+    let found = row(&st).expect("the row");
+    assert!(found.subtitle().ends_with("Setup2 cuts what Setup1 leaves behind; the stock of Setup1 is the one of Setup3 too, which works on another piece"), "{}", found.subtitle());
     let h = window(st);
     assert!(h.query_by_role_and_label(Role::Button, "Brass for both").is_none());
     assert!(h.query_by_role_and_label(Role::Button, "Mild steel for both").is_some());

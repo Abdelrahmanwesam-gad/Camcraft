@@ -4,11 +4,18 @@
 use camcraft_app::commands::{AddTool, CreateOperation, CreateSetup, SetOperationSetup};
 use camcraft_app::commands::operation::ReorderSetup;
 use camcraft_app::operation::{KindInfo, SrcRef, seed_params};
-use camcraft_app::stock_one_piece::{Piece, pieces, problems};
+use camcraft_app::stock_one_piece::{Piece, Reading, pieces};
 use camcraft_app::tools::catalog;
+
+use flecs_ecs::prelude::World;
 
 use super::doc::*;
 use super::oracle;
+
+/// What holds the post.
+pub fn problems(w: &World) -> Vec<String> {
+    Reading::of(w).problems()
+}
 
 /// Steel in Setup1; Setup2 has brass, takes the stock over and has a Face.
 pub fn pair() -> Doc {
@@ -59,6 +66,53 @@ fn each_condition_of_the_law_is_needed() {
     let mut d = pair();
     d.delete_setup(1);
     assert!(!held(&d), "Setup1 is gone");
+}
+
+/// The word of a setup with no cut counts only as the reference: the root, or the first one that states
+/// a material.
+#[test]
+fn an_empty_setup_counts_only_as_the_reference() {
+    // Setup1 states none, and Setup2 with no cut is the first one that does.
+    let mut d = Doc::blocks(&[None, STEEL, BRASS]);
+    d.takes(2);
+    d.takes(3);
+    d.face(3);
+    assert!(held(&d));
+    assert_eq!(one(&d).facts(), "Setup3 cuts what Setup2 leaves behind");
+    // The job of two metals in one piece whose first setup is silent.
+    d.face(2);
+    assert!(held(&d));
+    // Setup2 is empty and has an old brass: nothing cuts in it.
+    let mut d = Doc::blocks(&[STEEL, BRASS, STEEL]);
+    d.takes(2);
+    d.takes(3);
+    d.face(3);
+    assert!(!held(&d) && pieces(&d.w).is_empty() && d.posts().is_ok());
+    d.face(2);
+    assert!(held(&d), "its first cut");
+    let piece = one(&d);
+    assert_eq!((piece.facts().as_str(), piece.note("Setup3").as_deref()), ("Setup2 cuts what Setup1 leaves behind", Some("Setup2 says Brass for the same piece. The post waits until the two agree.")));
+    d.suppress(2, true);
+    assert!(!held(&d), "the cut is off");
+    d.suppress(2, false);
+    assert!(held(&d), "the cut is back");
+}
+
+/// The mark of a center punch takes no material away.
+#[test]
+fn a_center_punch_is_no_cut() {
+    let mut d = pair();
+    d.h.execute(&d.w, AddTool::new(&d.w, "M", catalog().into_iter().find(|(n, _)| *n == "PT-KERF-150").expect("a torch").1).expect("tool"));
+    // No mill makes the mark, but a file can have one.
+    let mark = seed_params(KindInfo::ALL.iter().position(|k| k.label == "Center Punch").expect("kind"));
+    let mut file: serde_json::Value = serde_json::from_str(&d.text()).expect("json");
+    let op = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == "Op2").expect("Op2");
+    op["operation"]["tool"] = serde_json::json!("M");
+    assert!(held(&Doc::open(&file.to_string())), "a cut with the torch");
+    let op = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == "Op2").expect("Op2");
+    op["operation"]["params"] = camcraft_app::project::params_to_json(&mark);
+    let marked = Doc::open(&file.to_string());
+    assert!(!held(&marked) && pieces(&marked.w).is_empty());
 }
 
 /// The block of a chain is the one of its first setup, and it does not matter that the one between cuts.

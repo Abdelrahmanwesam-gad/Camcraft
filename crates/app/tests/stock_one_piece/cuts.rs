@@ -144,7 +144,7 @@ fn no_example_project_is_held() {
         let text = std::fs::read_to_string(path).expect("a project");
         let world = camcraft_app::world::new_world();
         project::open(&world, &text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        assert_eq!(camcraft_app::stock_one_piece::problems(&world), Vec::<String>::new(), "{}", path.display());
+        assert_eq!(super::held::problems(&world), Vec::<String>::new(), "{}", path.display());
         several += usize::from(camcraft_app::setup::names(&world).len() > 1);
     }
     println!("{} projects, {several} with several setups", all.len());

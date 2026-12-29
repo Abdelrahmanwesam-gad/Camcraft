@@ -340,6 +340,26 @@ pub fn all() -> Vec<(String, Doc)> {
     d.face(1);
     d.face(3);
     job("a copy without a cut between", d);
+    // Setup1 states nothing, and two later setups cut in two metals.
+    let mut d = Doc::blocks(&[None, STEEL, BRASS]);
+    d.takes(2);
+    d.takes(3);
+    d.face(2);
+    d.face(3);
+    job("none, steel, brass: cuts in the last two", Doc::open(&d.text()));
+    d.suppress(2, true);
+    job("none, steel with no cut, brass", d);
+    // Setup2 is empty and has an old brass.
+    let mut d = Doc::blocks(&[STEEL, BRASS, STEEL]);
+    d.takes(2);
+    d.takes(3);
+    d.face(1);
+    d.face(3);
+    job("steel, an empty brass, steel", Doc::open(&d.text()));
+    d.face(2);
+    job("steel, brass with its first cut, steel", Doc::open(&d.text()));
+    d.suppress(2, true);
+    job("steel, brass with its cut off, steel", d);
     // Two loose parts of the same size, and nobody picked a source.
     let mut d = Doc::blocks(&[STEEL, BRASS]);
     d.face(1);

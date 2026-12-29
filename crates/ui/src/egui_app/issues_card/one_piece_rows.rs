@@ -18,7 +18,7 @@ use egui::Ui;
 
 use super::rows::{Fix, IssueRow, Level, Say};
 use crate::egui_app::layout::kit_button;
-use crate::state::{ErrorScope, State};
+use crate::state::{ErrorScope, State, UiTarget};
 
 /// The document, its revision, and its pieces with a row.
 type Found = (u64, u64, Arc<Vec<Piece>>);
@@ -54,6 +54,8 @@ pub(crate) enum Answer {
     Material(WorkMaterial),
     /// The setup starts from its own stock.
     OwnStock,
+    /// Open the stock page of the setup that has none: there is no place for the material.
+    CheckStock,
 }
 
 /// An answer to the piece that the user saw, and the document that it was in.
@@ -67,23 +69,26 @@ pub(crate) struct Ask {
 impl Ask {
     /// The setup that the block is of.
     pub(crate) fn setup(&self) -> &str {
-        self.piece.first()
+        self.piece.0.first().map_or("", |s| &s.setup)
     }
 
     /// The answers, in the order that they are read.
-    fn answers(&self) -> Vec<Answer> {
-        let materials = self.piece.materials().into_iter().filter(|m| self.piece.can_be(*m)).map(Answer::Material);
-        materials.chain(self.piece.with_own_stock().map(|_| Answer::OwnStock)).collect()
+    pub(crate) fn answers(&self) -> Vec<Answer> {
+        let piece = &self.piece;
+        let materials = piece.materials().into_iter().filter(|m| piece.why_not(*m).is_none()).map(Answer::Material);
+        let own = piece.with_own_stock().map(|_| Answer::OwnStock);
+        materials.chain(own).chain(piece.without_stock().map(|_| Answer::CheckStock)).collect()
     }
 
     fn words(&self, answer: Answer) -> String {
         match answer {
             Answer::Material(m) if self.piece.is_held() => {
-                let all = self.piece.said.iter().filter(|s| s.material.is_some()).count();
+                let all = self.piece.0.iter().filter(|s| s.material.is_some()).count();
                 format!("{} for {}", m.label(), if all == 2 { "both" } else { "all" })
             }
-            Answer::Material(m) => format!("{} for {}", m.label(), stock_one_piece::list(&self.piece.silent())),
+            Answer::Material(m) => format!("{} for {}", m.label(), stock_one_piece::list(&self.piece.to_change(m))),
             Answer::OwnStock => format!("{} has its own stock", self.piece.with_own_stock().unwrap_or_default()),
+            Answer::CheckStock => "Check stock".to_owned(),
         }
     }
 
@@ -91,6 +96,7 @@ impl Ask {
         match answer {
             Answer::Material(m) => format!("{} (one undo step)", self.piece.way(m).replacen("state", "State", 1)),
             Answer::OwnStock => format!("It is another piece: {} starts from its own stock (one undo step)", self.piece.with_own_stock().unwrap_or_default()),
+            Answer::CheckStock => format!("Open the stock of {}: it has none to state a material on", self.piece.without_stock().unwrap_or_default()),
         }
     }
 }
@@ -108,15 +114,15 @@ pub(crate) fn in_document(ask: &Ask, document: &str) -> Ask {
 pub(crate) fn rows(state: &State) -> Vec<IssueRow> {
     let row = |piece: &Piece| {
         let ask = Ask { document: state.document_key(), piece: piece.clone(), answer: None };
-        // A setup without a stock has no place for the material: the row opens its stock.
-        let bare = piece.silent().first().map(|s| s.setup.clone()).filter(|_| ask.answers().is_empty());
         let (level, say) = if piece.is_held() { (Level::Failed, Say::stops()) } else { (Level::Review, Say::default()) };
+        // A material without a button: a setup beside the piece has the same stock.
+        let shared = piece.materials().into_iter().filter(|_| piece.without_stock().is_none()).find_map(|m| piece.why_not(m));
         IssueRow {
             level,
             cause: format!("{}.", piece.problem().replacen("one", "One", usize::from(piece.is_held()))),
-            fix: bare.map_or_else(|| Fix::OnePiece(Box::new(ask)), Fix::CheckStock),
+            fix: Fix::OnePiece(Box::new(ask)),
             op: None,
-            say: Say { title: Some(format!("{}.", piece.title())), facts: piece.facts(), ..say },
+            say: Say { title: Some(format!("{}.", piece.title())), facts: shared.map_or_else(|| piece.facts(), |why| format!("{}; {why}", piece.facts())), ..say },
         }
     };
     pieces(state).iter().map(row).collect()
@@ -148,6 +154,9 @@ pub(super) fn run(state: &mut State, ask: Ask) {
         return;
     }
     let Some(answer) = ask.answer else { return };
+    if answer == Answer::CheckStock {
+        return state.show_in(ask.piece.without_stock().unwrap_or_default(), UiTarget::Stock);
+    }
     // The entities of another document can have the same names and numbers.
     let made = if ask.document != state.document_key() {
         Err(CommandError::Invalid(CHANGED.to_owned()))
@@ -155,6 +164,7 @@ pub(super) fn run(state: &mut State, ask: Ask) {
         match answer {
             Answer::Material(m) => give_material(&state.world, &mut state.history, &ask.piece, m),
             Answer::OwnStock => keep_own_stock(&state.world, &mut state.history, &ask.piece, ask.piece.with_own_stock().unwrap_or_default()).map(|()| 0),
+            Answer::CheckStock => return,
         }
     };
     match made {
