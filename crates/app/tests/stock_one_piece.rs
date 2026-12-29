@@ -7,6 +7,14 @@
 //! one_piece_two_materials).
 //! Provenance: our own tests.
 
+#[path = "stock_one_piece/random.rs"]
+mod random;
+#[path = "stock_one_piece/held.rs"]
+mod held;
+#[path = "stock_one_piece/doors.rs"]
+mod doors;
+#[path = "stock_one_piece/cuts.rs"]
+mod cuts;
 #[path = "stock_one_piece/doc.rs"]
 mod doc;
 #[path = "stock_one_piece/jobs.rs"]

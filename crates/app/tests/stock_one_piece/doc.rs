@@ -163,6 +163,17 @@ impl Doc {
         d
     }
 
+    /// The same; an operation that the app cannot generate stays as it is.
+    pub fn generated_where_it_can(&self) -> Self {
+        let mut d = Self::open(&self.text());
+        for (op, _) in setup::operation_order(&d.w) {
+            if let Ok(made) = GenerateOperation::new(&d.w, &op) {
+                d.h.execute(&d.w, made);
+            }
+        }
+        d
+    }
+
     /// The program of the whole document, or why the post refuses it.
     pub fn program(&self) -> Result<String, String> {
         posting::post_setup_unwritten(&self.generated().w).map(|posted| posted.program)

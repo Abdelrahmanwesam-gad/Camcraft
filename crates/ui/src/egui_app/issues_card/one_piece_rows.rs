@@ -90,6 +90,16 @@ impl Ask {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn answered(ask: &Ask, answer: Answer) -> Ask {
+    Ask { answer: Some(answer), ..ask.clone() }
+}
+
+#[cfg(test)]
+pub(crate) fn in_document(ask: &Ask, document: &str) -> Ask {
+    Ask { document: document.to_owned(), ..ask.clone() }
+}
+
 pub(crate) fn rows(state: &State) -> Vec<IssueRow> {
     let row = |piece: &Piece| {
         let say = Say { title: Some(format!("{}.", piece.title())), facts: piece.cut(), ..Say::stops() };

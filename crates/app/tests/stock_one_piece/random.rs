@@ -1,0 +1,185 @@
+//! Random commands over four setups, with undo, redo and save and open between them. After each one
+//! the post is held exactly where the text of the project has such a pair ([`super::oracle`]), and
+//! the hold names each setup of it.
+//! Provenance: our own tests.
+
+use camcraft_app::commands::CreateSetup;
+use camcraft_app::commands::operation::ReorderSetup;
+use camcraft_app::commands::{AlignPartToSetup, DeleteEntity, DeleteOperation, DeleteSetup, EditOperationParams, KeepOwnStock, SetOperationSetup, SetPieceMaterial, SetSetupStockSource};
+use camcraft_app::operation::SrcRef;
+use camcraft_app::setup_stock::StockSource;
+use camcraft_app::stock_one_piece::pieces;
+use camcraft_app::tools::WorkMaterial;
+use camcraft_app::{commands::CreateOperation, model, setup};
+
+use super::doc::*;
+use super::oracle;
+
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, of: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(self.0 >> 33).expect("a small number") % of
+    }
+}
+
+/// The command of the roll, where the program takes it. What it was, for the report.
+fn step(d: &mut Doc, dice: &mut Dice, made: &mut usize) -> Option<String> {
+    let setups = setup::names(&d.w);
+    let s = setups[dice.roll(setups.len())].clone();
+    let i: usize = s.trim_start_matches("Setup").parse().expect("a number");
+    let ops: Vec<String> = setup::operation_order(&d.w).into_iter().map(|(n, _)| n).collect();
+    let op = (!ops.is_empty()).then(|| ops[dice.roll(ops.len())].clone());
+    let m = [STEEL, BRASS, Some(WorkMaterial::Copper), None][dice.roll(4)];
+    macro_rules! run {
+        ($command:expr) => {{
+            let command = $command.ok()?;
+            d.h.execute(&d.w, command);
+        }};
+    }
+    Some(match dice.roll(20) {
+        0..=2 => {
+            d.material(i, m);
+            format!("{m:?} for the stock of {s}")
+        }
+        3 | 4 => {
+            d.document(m);
+            format!("{m:?} for the document")
+        }
+        5..=7 => {
+            let source = [StockSource::Own, StockSource::FromPrevious, StockSource::FromPrevious][dice.roll(3)];
+            run!(SetSetupStockSource::new(&d.w, &s, source));
+            format!("{source:?} for {s}")
+        }
+        8 => {
+            run!(DeleteEntity::new(&d.w, &setup::stock_entity_name(&d.w, Some(&s))));
+            format!("the stock of {s} is deleted")
+        }
+        9 => {
+            let dz = [20.0, 20.0, 30.0][dice.roll(3)];
+            d.block(i, dz);
+            format!("a stock of {dz} for {s}")
+        }
+        10 if setups.len() < 5 => {
+            let from = (dice.roll(2) == 0).then_some(s.as_str());
+            run!(CreateSetup::new(&d.w, None, from));
+            format!("a new setup from {from:?}")
+        }
+        11 if setups.len() > 2 => {
+            run!(DeleteSetup::new(&d.w, &s));
+            format!("{s} is deleted")
+        }
+        12 => {
+            let to = dice.roll(setups.len());
+            run!(ReorderSetup::new(&d.w, &s, to));
+            format!("{s} to place {to}")
+        }
+        13 | 14 => {
+            d.on(i);
+            *made += 1;
+            let face = camcraft_app::operation::KindInfo::ALL.iter().position(|k| k.label == "Face").expect("kind");
+            run!(CreateOperation::new(&d.w, &format!("New{made}"), "T", SrcRef::Stock, camcraft_app::operation::seed_params(face)));
+            format!("New{made} in {s}")
+        }
+        15 => {
+            let op = op?;
+            let off = model::find_by_name(&d.w, &op).and_then(|e| model::operation_of(&d.w, &e)).is_some_and(|op| !op.suppressed);
+            run!(EditOperationParams::with_suppressed(&d.w, &op, off));
+            format!("{op} off: {off}")
+        }
+        16 => {
+            let op = op?;
+            run!(SetOperationSetup::new(&d.w, &op, Some(&s)));
+            format!("{op} to {s}")
+        }
+        17 => {
+            let op = op?;
+            run!(DeleteOperation::new(&d.w, &op));
+            format!("{op} is deleted")
+        }
+        18 => {
+            let turn = [Some([180.0, 0.0, 0.0]), None][dice.roll(2)];
+            match turn {
+                Some(turn) => run!(AlignPartToSetup::angles(&d.w, &s, turn)),
+                None => run!(AlignPartToSetup::new(&d.w, &s, None)),
+            }
+            format!("{s} turned {turn:?}")
+        }
+        _ => {
+            let piece = pieces(&d.w).into_iter().next()?;
+            let material = piece.materials()[dice.roll(2)];
+            if let (0, Some(own)) = (dice.roll(3), piece.with_own_stock()) {
+                run!(KeepOwnStock::new(&d.w, &piece, own));
+                assert!(pieces(&d.w).iter().all(|p| p.0.iter().skip(1).all(|s| s.setup != own)), "{own} is still on a piece of another setup");
+                format!("{own} has its own stock")
+            } else {
+                run!(SetPieceMaterial::new(&d.w, &piece, material));
+                let first = &piece.first().expect("a first").setup;
+                assert!(pieces(&d.w).iter().all(|p| p.first().is_none_or(|f| f.setup != *first)), "the piece of {first} still asks");
+                format!("{material:?} for the piece of {first}")
+            }
+        }
+    })
+}
+
+/// Held exactly where a pair is, and the lines name each one.
+fn judge(d: &Doc, said: &[String]) -> bool {
+    let (pairs, pieces) = (oracle::pairs(d), pieces(&d.w));
+    let here = pieces
+        .iter()
+        .flat_map(|p| p.0.iter().filter(|s| s.differs).map(|s| (s.setup.clone(), p.first().expect("a first").setup.clone())))
+        .collect();
+    assert_eq!(pairs, here, "after {said:#?}");
+    let lines: Vec<String> = camcraft_app::stock_one_piece::problems(&d.w);
+    assert_eq!(lines.is_empty(), pairs.is_empty());
+    assert!(pairs.iter().all(|(a, b)| lines.iter().any(|l| l.contains(a.as_str()) && l.contains(b.as_str()))), "{lines:?}, {pairs:?}");
+    !pairs.is_empty()
+}
+
+#[test]
+fn the_post_is_held_exactly_where_a_pair_is() {
+    let (mut held, mut free, mut undone, mut chains) = (0, 0, 0, 0);
+    for seed in 0..250 {
+        let mut dice = Dice(9632 + seed);
+        let mut d = Doc::blocks(&[STEEL, BRASS, None]);
+        d.part();
+        let (mut said, mut made) = (Vec::new(), 0);
+        for _ in 0..40 {
+            match dice.roll(12) {
+                0 => {
+                    let (steps, before) = (1 + dice.roll(3), d.text());
+                    let back = (0..steps).take_while(|_| d.h.undo(&d.w)).count();
+                    judge(&d, &said);
+                    if dice.roll(2) == 0 {
+                        (0..back).for_each(|_| assert!(d.h.redo(&d.w)));
+                        assert_eq!(d.text(), before, "redo after {said:#?}");
+                    }
+                    undone += 1;
+                    said.push(format!("undo {back}"));
+                }
+                1 => {
+                    d.reopen();
+                    said.push("saved and opened".to_owned());
+                }
+                _ => {
+                    let Some(what) = step(&mut d, &mut dice, &mut made) else { continue };
+                    said.push(what);
+                }
+            }
+            if judge(&d, &said) {
+                held += 1;
+                // The gate says it, and under its own name.
+                if held % 40 == 0 {
+                    let gate = camcraft_app::posting::verification_report(&d.w);
+                    assert!(gate.kind_names().contains(&Some("one_piece_two_materials")));
+                }
+            } else {
+                free += 1;
+            }
+            chains += usize::from(setup::names(&d.w).len() > 3);
+        }
+    }
+    println!("held {held}, free {free}, undone {undone}, with four setups or more {chains}");
+    assert!(held > 1000 && free > 3000 && undone > 400 && chains > 1000, "{held} {free} {undone} {chains}");
+}
