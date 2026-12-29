@@ -95,6 +95,19 @@ fn a_pick_in_an_empty_setup_before_the_strap_counts() {
     }
 }
 
+/// In another hold the own stock is a new block, and the line has no word of the part of Setup1: it is not
+/// in that hold.
+#[test]
+fn a_pick_in_another_hold_has_no_part_to_take_over() {
+    let mut d = Doc::blocks(&[STEEL, STEEL]);
+    d.part();
+    d.turned(2);
+    d.own(2);
+    d.face_to(1, Some(10.0));
+    let lines = judge(&strapped(d, 2).w).problems;
+    assert!(lines.len() == 1 && lines[0].contains("the stock 'Setup2/Stock'") && !lines[0].contains("leaves behind"), "{lines:?}");
+}
+
 /// The strap is in the finished part too: another stock does not end that, so the line does not say it.
 #[test]
 fn a_strap_in_the_finished_part_has_no_other_stock_as_its_way_out() {

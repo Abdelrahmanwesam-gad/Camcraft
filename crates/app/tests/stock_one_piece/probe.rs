@@ -221,6 +221,24 @@ fn a_pick_before_the_probe_counts_for_it() {
     }
 }
 
+/// Two picks: the part of the last one lies there. It has no cut of the setup with the first pick.
+#[test]
+fn the_last_pick_counts() {
+    let mut d = Doc::blocks(&[STEEL, STEEL, STEEL]);
+    d.own(2);
+    d.own(3);
+    d.face_to(1, Some(19.7));
+    d.face_to(2, Some(19.0));
+    let mut d = probed(d, 3, 16.0);
+    let lines = holds(&d);
+    assert!(lines.len() == 1 && lines[0].contains("at Z 19 mm") && lines[0].contains("the own stock of 'Setup3' was picked, and the top of that part is at Z 20 mm"), "{lines:?}");
+    assert!(d.program().is_err());
+    // No cut in Setup1 and Setup2: the probe expects that part.
+    d.suppress(1, true);
+    d.suppress(2, true);
+    assert!(holds(&d).is_empty() && d.program().is_ok());
+}
+
 /// The numbers are compared as the program has them: three decimals.
 #[test]
 fn a_difference_that_the_program_has_is_held() {
