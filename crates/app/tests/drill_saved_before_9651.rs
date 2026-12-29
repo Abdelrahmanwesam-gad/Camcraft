@@ -11,6 +11,11 @@
 //! (`RECORD_PRE_9651_DRILL=1`, main at 35a7785693). Never record it again on
 //! a later tree: it must hold the old law's path.
 //!
+//! The second fixture `fixtures/drill_refheights_pre_9651.camproj` (same
+//! recorder run) carries the review's BLOCKER rows: Drills whose heights are
+//! references - the shape the panel makes - resolve to at-or-under the R
+//! plane and salt too; the reference clearance over R keeps its stamp.
+//!
 //! The three clearances (50 at R, 45 under R, 60 over R) all stand above the
 //! stock top (40), so #9585's under-stock gate holds nothing and the
 //! regenerated document posts; the salt reads the R plane, not the stock.
@@ -27,7 +32,7 @@ use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, Histor
 use camcraft_app::drilling::{CycleChoice, Hole};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::model;
-use camcraft_app::operation::{self, Height, OpParams, OpStatus, SrcRef};
+use camcraft_app::operation::{self, Height, HeightReference, OpParams, OpStatus, SrcRef};
 use camcraft_app::posting;
 use camcraft_app::project;
 use camcraft_app::schema::PostRef;
@@ -46,6 +51,15 @@ fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/drill_opening_rapid_pre_9651.camproj")
 }
 
+/// The reference-heights fixture: a project saved before #9651 whose Drill
+/// heights are references, the shape the panel makes (a fresh Drill's R is a
+/// reference and its clearance reads from the stock). The salt resolves the
+/// heights as the generator reads them, so these rows pin the resolved
+/// comparison, not the fixed words.
+fn refheights_fixture() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/drill_refheights_pre_9651.camproj")
+}
+
 fn drill_tool() -> Tool {
     let mut t = catalog()
         .into_iter()
@@ -62,15 +76,15 @@ fn drill_tool() -> Tool {
     t
 }
 
-/// One drill op at the stated clearance, the R plane fixed at `R_PLANE`, the
-/// hole 30 mm deep from the stock top.
-fn drill_op(clearance_z: f64) -> OpParams {
+/// One drill op at the stated heights, the hole 30 mm deep from the stock
+/// top.
+fn drill_op_with(clearance_z: Height, top_z: Height) -> OpParams {
     OpParams::Drill {
         break_through: None,
         break_through_from: Default::default(),
-        clearance_z: Height::fixed(clearance_z),
+        clearance_z,
         retract_z: None,
-        top_z: Height::fixed(R_PLANE),
+        top_z,
         bottom_z: Some(Height::fixed(FLOOR)),
         cycle: CycleChoice::Drill,
         peck: 0.0,
@@ -91,6 +105,11 @@ fn drill_op(clearance_z: f64) -> OpParams {
     }
 }
 
+/// One drill op at the stated clearance, the R plane fixed at `R_PLANE`.
+fn drill_op(clearance_z: f64) -> OpParams {
+    drill_op_with(Height::fixed(clearance_z), Height::fixed(R_PLANE))
+}
+
 /// The document as a user saved it before #9651: DR at the R plane, DU under
 /// it, DO over it (the control whose chain the fix does not move).
 fn saved_world() -> World {
@@ -105,6 +124,35 @@ fn saved_world() -> World {
         h.execute(
             &world,
             CreateOperation::new(&world, name, "5MM DRILL", SrcRef::Stock, drill_op(clearance)).expect("create"),
+        );
+        h.execute(&world, GenerateOperation::new(&world, name).expect("generate"));
+    }
+    world
+}
+
+/// The document as a user saved it before #9651 with reference heights: RR
+/// carries both heights as references ("Top of stock" + 2, the shape the
+/// panel makes - both resolve to the R plane at 42), RM mixes one reference
+/// and one fixed height (both resolve to 42), and RC is the control - a
+/// reference clearance 8 over the stock top (48) over the fixed R plane
+/// (42): over R the chain is unchanged and the stamp is kept.
+fn saved_refheights_world() -> World {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, LoadMachine::builtin(&world, "EMCO VMC-200").expect("VMC-200 mounts"));
+    let stock = SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 40.0, dz: STOCK_TOP }, Default::default());
+    h.execute(&world, stock.expect("stock"));
+    h.execute(&world, AddTool::new(&world, "5MM DRILL", drill_tool()).expect("T1"));
+    h.execute(&world, SelectPost::new(&world, PostRef::Named("Haas".into())).expect("Haas"));
+    let at_r = Height::of(HeightReference::TopOfStock, 2.0);
+    for (name, clearance, top) in [
+        ("RR", at_r, at_r),
+        ("RM", at_r, Height::fixed(STOCK_TOP + 2.0)),
+        ("RC", Height::of(HeightReference::TopOfStock, 8.0), Height::fixed(STOCK_TOP + 2.0)),
+    ] {
+        h.execute(
+            &world,
+            CreateOperation::new(&world, name, "5MM DRILL", SrcRef::Stock, drill_op_with(clearance, top)).expect("create"),
         );
         h.execute(&world, GenerateOperation::new(&world, name).expect("generate"));
     }
@@ -148,6 +196,46 @@ fn a_drill_saved_before_9651_loads_stale_and_does_not_post() {
     // Generated again, every op follows the new law and the document posts.
     let mut h = History::default();
     for name in ["DR", "DU", "DO"] {
+        h.execute(&world, GenerateOperation::new(&world, name).expect("generate"));
+        assert_eq!(status(&world, name), OpStatus::Ok, "{name} after regenerate");
+    }
+    posting::post_setup_unwritten(&world).expect("it posts once generated again");
+}
+
+#[test]
+fn record_the_pre_9651_refheights_fixture() {
+    // Records only on request, and only on a tree before #9651.
+    if std::env::var_os("RECORD_PRE_9651_DRILL").is_none() {
+        return;
+    }
+    let world = saved_refheights_world();
+    for name in ["RR", "RM", "RC"] {
+        assert_eq!(status(&world, name), OpStatus::Ok, "{name} generates clean on the old tree");
+    }
+    project::save(&world, &refheights_fixture()).expect("save the fixture");
+}
+
+#[test]
+fn a_drill_with_reference_heights_saved_before_9651_loads_stale_and_does_not_post() {
+    let world = new_world();
+    project::load_noted(&world, &refheights_fixture()).expect("the fixture opens");
+    // The review's BLOCKER: a Drill whose heights are references - the shape
+    // the panel makes - salts too. The salt resolves the heights as the
+    // generator reads them: RR's two references resolve to the R plane (42
+    // at 42) and RM's reference resolves to the same number - both chains
+    // moved, both read Stale once.
+    assert_eq!(status(&world, "RR"), OpStatus::Stale, "two reference heights at the R plane must be generated again");
+    assert_eq!(status(&world, "RM"), OpStatus::Stale, "a reference and a fixed height at the R plane must be generated again");
+    // The control: a reference clearance over R keeps the generator's own
+    // approach, and its stamp.
+    assert_eq!(status(&world, "RC"), OpStatus::Ok, "a reference clearance over the R plane keeps its stamp");
+    let err = posting::post_setup_unwritten(&world).map(|_| ()).expect_err("a stale cache never posts");
+    // The refusal names the first stale operation it reaches (RR, the first
+    // op of the setup) and stops there.
+    assert!(err.contains("RR: inputs moved since generation"), "{err}");
+    // Generated again, every op follows the new law and the document posts.
+    let mut h = History::default();
+    for name in ["RR", "RM", "RC"] {
         h.execute(&world, GenerateOperation::new(&world, name).expect("generate"));
         assert_eq!(status(&world, name), OpStatus::Ok, "{name} after regenerate");
     }

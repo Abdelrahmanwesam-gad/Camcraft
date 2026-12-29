@@ -67,9 +67,13 @@ as above) and repairs the readers instead:
   there the opening rapid replaced the dropped zero-length move and the chain
   changed, so those caches read Stale once. With the clearance over R the
   generator's own rapid has real length and the chain is unchanged: no salt,
-  the control keeps its stamp. Both heights must be fixed numbers to compare
-  (a non-fixed height takes no salt, as the traverse salts read the stated
-  heights). No GENERATOR_OUTPUT_VERSION bump: the salt is scoped to the Drill
+  the control keeps its stamp. The salt reads the two heights resolved,
+  through the generator's own seam (`resolve_params_folded`, the op's tilt
+  frame when it states one): a reference height compares by the number the
+  generator used, never by the word it stands as, so a Drill the panel made
+  (reference heights) salts too. A height that does not resolve cannot be
+  compared here, so the salt is written - never silent when it cannot
+  compare. No GENERATOR_OUTPUT_VERSION bump: the salt is scoped to the Drill
   variant, every other op's stream is unchanged.
 - **The rows.** The posted-text rows carry the job of the issue: with the
   deep-hole group set, the six posts the issue names (Centroid mill, Fanuc,
@@ -77,9 +81,16 @@ as above) and repairs the readers instead:
   with a rapid first - red on `main` for all six (each posted a feed first:
   `G01 ... Z48`), green on this tree. The postable row (R 2 over the top,
   clearance 1 over the top) proves a job a user can post opens with a rapid
-  through the app path; it is green on `main` too - with the clearance under R
-  that shape already opened with a rapid - so it is a postability guard, not a
-  red pin. The fine-bore row pins the Haas G76 at R through the helper's cut
+  through the app path; it is green on `main` too - not because a clearance
+  under R opened with a rapid there (main seeds the chain at
+  `clearance_z.max(r_z)`, `crates/motion/src/drilling/cycle.rs`: under R the
+  chain starts with the cut, as at R), but because the Haas post states its
+  own traverse at the program start (`xyFirst` in `assets/posts/haas.cps`,
+  #1633/#5201: the safe-Z lift, then X Y, then Z), so the first posted
+  motion line is a rapid whatever the chain's first motion is - the review's
+  reading, checked against the post script here, not run. So it is a
+  postability guard, not a red pin.
+  The fine-bore row pins the Haas G76 at R through the helper's cut
   place (red at the first PR head: "no shift move at the bottom of its
   chain" - the anchor occupied the first-move slot the shift reading needed).
   The clamp row pins the safety law the pre-read asked to keep: a clamp higher
@@ -105,3 +116,55 @@ field-identical since 35a7785693 (verified: `git diff 35a7785693 <head> --
 crates/app/src/` empty at the rework start). If `main` bumps the version or
 adds a stamp input to another op before this merges, the over-R control and
 the fixture's stamps must be re-checked against the new tree.
+
+## Review round 1 (PR #9923) - the salt reads resolved heights
+
+The first counted review of this PR (a `P1` safety floor, two reviews ordered
+at the same head) returned one BLOCKER and one NIT. Both are answered here;
+the record is the review itself.
+
+- **The BLOCKER: the salt skipped reference heights.** The first form of the
+  salt compared the two heights as they stand (`is_fixed()` on both, then
+  `offset <= offset`). A height that is a reference - what the panel makes: a
+  fresh Drill's R is "Top of model" + 2 and its clearance reads from "Top of
+  stock" - took no salt, while the generator reads the resolved numbers and
+  the old path still posted the slanted feed. The review ran it: a project
+  saved with the old path, both heights "Top of stock" + 2 over a Z40 stock
+  top, loads `Ok` on the fixed head and posts `G01 X20. Y15. Z40. F100.` as
+  its first motion. **Chosen:** the salt now resolves the two heights
+  through the generator's own seam (`resolve_params_folded` with the op's
+  tilt frame - the same call `job.rs` makes) and salts unless both heights
+  resolve AND the resolved clearance stands over the resolved R plane. A
+  height that does not resolve takes the salt: never silent when it cannot
+  compare (the review's rule for the class). **Dropped:** the earlier
+  fixed-numbers-only limit, which the decision text above had stated as
+  intended; that text is corrected in place.
+- **The NIT: the postable row's reason.** The row's green-on-`main` was
+  attributed to "the clearance under R already opened with a rapid" there.
+  The review is right that this does not agree with the code: `main` seeds
+  the chain at `clearance_z.max(r_z)` (`crates/motion/src/drilling/cycle.rs`),
+  so under R the chain starts with the cut, as at R. The row is green on
+  `main` because the Haas post states its own traverse at the program start
+  (`xyFirst` in `assets/posts/haas.cps`, #1633/#5201: the safe-Z lift, then
+  X Y, then Z), so the first posted motion line is a rapid whatever the
+  chain's first motion is. **Chosen:** name the post as the cause (the
+  review's first option), checked against the post script, not run.
+  **Dropped:** running the row with Centroid mill as a red pin (the review's
+  second option) - it needs a `main` build for a fact the script already
+  states.
+- **The pins** (`crates/app/tests/drill_saved_before_9651.rs`, second
+  fixture `fixtures/drill_refheights_pre_9651.camproj`, recorded at
+  35a7785693 in the same recorder run): RR carries both heights as
+  references resolving to the R plane (42 at 42) and loads Stale; RM mixes
+  one reference and one fixed height (42 and 42) and loads Stale; RC is the
+  control - a reference clearance 8 over the stock top (48) over the fixed R
+  (42) - and keeps its stamp Ok. Red without the resolved comparison (the
+  review's own probe), green with it.
+- **The merge of `main` in the same push.** The branch conflicts with `main`
+  in `stamp.rs`: `main` added the #8692 salt call right after #8191, where
+  #9651's call also sits. Both sides added - keep both, in order. The merge
+  keeps the fixture's controls sound: #8692 salts only the planner kinds
+  (Adaptive2D Spiral, Pocket3D/MultiAxisRough/RotaryOffset under Adaptive -
+  never a Drill), and #9402's term in `stamp_9001` salts only tilted ops;
+  the fixture's ops are untilted Drills, so their stamp stream is unchanged
+  by the merge (GENERATOR_OUTPUT_VERSION stays 8 on both sides).
