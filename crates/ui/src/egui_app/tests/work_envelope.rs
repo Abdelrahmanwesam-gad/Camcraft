@@ -129,3 +129,19 @@ fn mill_envelope_stays_on_table_with_shifted_origin_and_inverted_z() {
         assert!(crate::work_envelope::tooltip(&st).contains("floor"));
     }
 }
+
+#[test]
+fn probe_envelope_rows() {
+    let mut h = shell_harness();
+    testkit::machine(&h.state().state.world, "test.mch", Some(&mill(true)));
+    open_view_menu(&mut h);
+    for l in ["Show", "Toolpaths", "Grid", "Origin axes", "Show machine", "Show work envelope", "Show operator side"] {
+        for n in h.query_all_by_label(l) {
+            eprintln!("PROBE {l}: {:?} disabled={}", n.rect(), n.accesskit_node().is_disabled());
+        }
+    }
+    eprintln!("PROBE window {:?}", h.ctx.content_rect());
+    h.get_by_label("Show work envelope").click();
+    h.run_steps(3);
+    eprintln!("PROBE after click env={} machine={}", h.state().state.show_work_envelope, h.state().state.show_machine);
+}
