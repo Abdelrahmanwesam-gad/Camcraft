@@ -184,6 +184,8 @@ fn new_setup_in_the_menu_makes_the_setup_opens_its_page_and_undoes_in_one_step()
         state.run(CommandKind::AddSetup { carry: false });
         let before = camcraft_app::setup::names(&state.world);
         let one = camcraft_app::setup::active(&state.world).expect("an active setup");
+        // The page of the setup is open, as it is when its "..." button is pressed.
+        crate::actions::target(state, UiTarget::SetupNode(one.clone(), crate::state::SetupPage::Settings));
         let depth = state.history.done_len();
         let ctx = egui::Context::default();
         let id = crate::egui_app::setup_home::menu::items(state, Some(&one)).into_iter().find(|i| i.label == "New setup").expect("the row").id;
