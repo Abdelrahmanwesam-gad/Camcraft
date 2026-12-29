@@ -116,6 +116,9 @@ fn a_typed_number_survives_the_drag_of_its_card() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::NodeT;
     let mut h = shell();
+    // The Passes group holds number fields.
+    h.query_all_by_label("Passes").next().expect("the Passes group").click();
+    h.run_steps(3);
     let (label, spin) = {
         let spin = h.query_all_by_role(Role::SpinButton).next().expect("a number field in Properties");
         (spin.accesskit_node().label().unwrap_or_default().to_string(), spin.rect())
