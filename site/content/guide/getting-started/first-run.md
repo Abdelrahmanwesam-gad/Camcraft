@@ -72,9 +72,10 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
     that the view gains the room. Each name still opens its menu. **Open
     ribbon** brings the buttons back. CamCraft keeps the choice for the next
     start.
-  - **Show machine type on the ribbon** (Settings > Appearance) adds a button
-    at the left of the row. It names the machine type of the active setup, and
-    its list changes that setup's machine.
+  - The **machine type** button stands at the left of the row, always. It
+    names the machine type of the active setup (Milling, Turning, Wire EDM and
+    so on), and its list changes that setup's machine. If the setup has
+    operations, CamCraft asks first, and one Undo gives the machine back.
 - **Search commands** is the field at the right of the application bar. Press
   **S** (when no text field has the keyboard) or click it, type a part of a
   name, a group or a menu path, and press Enter or click a row to run the

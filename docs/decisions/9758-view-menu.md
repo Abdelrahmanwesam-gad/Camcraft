@@ -54,3 +54,17 @@ the cards look as if they cannot be docked.
 **Considered and dropped.** A setting for the preview: SolidCraft has one, but
 the owner wants the same behaviour as in SolidCraft, and a setting would be one
 more place for a user to look.
+
+## #9760 - The machine type button is always in the ribbon
+
+**What was decided.** The button (Milling, Turning, Wire EDM, ...) stands at
+the left of the ribbon always. The preference "Show machine type on the
+ribbon" is gone (the row in Settings, the state field, `mode_pref`'s row). A
+stored `showMachineType` key still loads with no note and is not written again.
+
+**Why.** Users did not find how to change to Turning or Wire EDM. The button
+changes the machine of the active setup: an action on the job, which the
+ribbon rule (actions only) allows.
+
+**Considered and dropped.** Keep the preference and turn it on by default: a
+user with `false` stored would still not see the button.

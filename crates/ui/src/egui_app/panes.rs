@@ -41,7 +41,6 @@ mod menu_bar;
 pub(in crate::egui_app) mod menu_rows;
 mod mode_button;
 mod mode_pref;
-pub(crate) use mode_pref::row as machine_type_row;
 pub(super) mod op_field_search;
 mod ribbon_fit;
 mod ribbon_fold;

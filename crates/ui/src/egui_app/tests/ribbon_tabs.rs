@@ -307,10 +307,9 @@ fn ribbon_height_and_button_size_come_from_the_kit_tokens() {
     assert!((panes::BUTTON_MIN_W - kit::BUTTON_MIN_WIDTH).abs() < f32::EPSILON, "the narrowest button is the kit's");
 }
 
-/// A shell with the machine type button on (43c: it is a preference).
+/// A seeded shell at 1366 points.
 fn with_mode_button() -> Harness<'static, ShellUi> {
     let mut h = Harness::builder().with_size(Vec2::new(1366.0, 768.0)).build_ui_state(frame, ShellUi::seeded());
-    h.state_mut().state.session_prefs.library.show_machine_type = true;
     h.run();
     h
 }
@@ -319,13 +318,13 @@ fn press_mode(h: &mut Harness<'static, ShellUi>) {
     h.get_by_role_and_label(Role::Button, &format!("{}: Milling", panes::MODE_NAME)).click();
 }
 
-/// D32: off by default the row has no machine type button; on, it stands
-/// left of the Setup group, the row makes room, and its list changes the
-/// machine through the question of #5489.
+/// #9760: the row always has the machine type button. It stands left of
+/// the Setup group, the row makes room, and its list changes the machine
+/// through the question of #5489.
 #[test]
 fn the_machine_type_button_stands_left_of_the_setup_group() {
     let h = shell_on(1366.0, 768.0, Kind::Mill);
-    assert!(h.query_by_role_and_label(Role::Button, &format!("{}: Milling", panes::MODE_NAME)).is_none(), "off by default");
+    assert!(h.query_by_role_and_label(Role::Button, &format!("{}: Milling", panes::MODE_NAME)).is_some(), "a new window shows the button, with no preference");
     let mut h = with_mode_button();
     let button = h.get_by_role_and_label(Role::Button, &format!("{}: Milling", panes::MODE_NAME)).rect();
     let row = drawn(&h);

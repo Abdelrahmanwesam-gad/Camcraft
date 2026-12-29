@@ -102,7 +102,6 @@ fn recent_dropdown_rows_expose_menu_items() {
 #[test]
 fn the_machine_type_list_exposes_accesskit_nodes_and_switches() {
     let mut h = shell_harness();
-    h.state_mut().state.session_prefs.library.show_machine_type = true; // 43c: the button is a preference
     h.run();
     h.get_by_role_and_label(Role::Button, &format!("{}: Milling", panes::MODE_NAME)).click();
     h.run_steps(2);

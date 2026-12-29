@@ -69,7 +69,8 @@ v Heights     Clearance 47.000 · Top 20.000 · Bottom 17.500
 
 A ribbon button is an action. What opens a place (a page, a list) or changes
 the window (a card, the layout, the look) stands in the Browser, the View menu
-or Settings, not in the ribbon (the UI owner, 29 December 2026; #9758).
+or Settings, not in the ribbon (the UI owner, 29 December 2026; #9758). The
+machine type button stays: it changes the machine of the setup, an action on the job (#9760).
 
 ## The other surfaces
 
