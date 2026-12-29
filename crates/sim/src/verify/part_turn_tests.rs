@@ -98,6 +98,61 @@ fn a_turn_that_is_the_same_on_both_ways_is_left_out() {
     assert!(same.path.moves.is_empty());
 }
 
+/// The moves that [`posted_turns`] reads on an A table under a B head, at the poses [A, B] of the joints.
+fn read_as_posted(poses: &[[f64; 2]]) -> (Vec<usize>, PartTurn) {
+    let p = Point3::new(1.0, 2.0, 3.0);
+    let poses: Vec<_> = poses.iter().map(|[a, b]| at(*a, *b)).collect();
+    let path = Toolpath::new(poses.iter().map(|q| Move { axis: Some(axis_in_part(HeadTilt::B, *q)), ..Move::new(MoveKind::Rapid, p, p, None) }).collect());
+    let turn = posted_turns(&path, &poses, HeadTilt::B, REACH).expect("read");
+    let mut moves: Vec<_> = (0..turn.path.moves.len()).filter_map(|i| turn.source(i)).collect();
+    moves.dedup();
+    (moves, turn)
+}
+
+/// #9934: the posted turn is read where the letters of the axes go another way, and only there. A 120 is
+/// the letters A 60 B 180. One letter alone is the same turn on the two readings.
+#[test]
+fn the_posted_turn_is_read_where_the_letters_go_another_way() {
+    let (moves, turn) = read_as_posted(&[[120.0, 0.0], [-120.0, 0.0]]);
+    assert_eq!(moves, vec![1]);
+    let near = turn.path.moves.iter().map(|m| apart(m.axis.expect("stated"), [0.0, 0.0, 1.0])).fold(f64::INFINITY, f64::min);
+    assert!(near * REACH <= turn.pad + 1e-9, "the turn goes through the upright");
+    for (poses, read) in [
+        (&[[0.0, 0.0], [60.0, 0.0], [-80.0, 0.0]][..], vec![]),
+        (&[[0.0, 0.0], [0.0, 70.0], [0.0, -70.0]][..], vec![]),
+        (&[[30.0, 20.0], [30.0, 20.0]][..], vec![]),
+        (&[[0.0, 0.0], [60.0, 60.0]][..], vec![1]),
+        (&[[60.0, 0.0], [60.0, 60.0]][..], vec![1]),
+        (&[[80.0, 0.0], [100.0, 0.0]][..], vec![1]),
+    ] {
+        assert_eq!(read_as_posted(poses).0, read, "{poses:?}");
+    }
+}
+
+/// A move that is left out stands within the tolerance of the letters, by a count along it. One that is
+/// just past it is read.
+#[test]
+fn a_small_turn_that_is_left_out_is_the_turn_of_the_letters() {
+    let mut left = 0;
+    for (a, b) in (-8..=8).flat_map(|a| (-8..=8).map(move |b| (f64::from(a) * 10.0, f64::from(b) * 10.0))) {
+        for step in [0.2, 0.5, 1.0, 1.5, 3.0] {
+            let (from, to) = (at(a, b), at(a + step, b - step));
+            if !read_as_posted(&[[from.table, from.head], [to.table, to.head]]).0.is_empty() {
+                continue;
+            }
+            left += 1;
+            let ends = [from, to].map(|p| axis_to_angles(axis_in_part(HeadTilt::B, p)));
+            for s in [0.25, 0.5, 0.75] {
+                let true_axis = axis_in_part(HeadTilt::B, at(a + step * s, b - step * s));
+                let read = angles_to_axis(std::array::from_fn(|k| ends[0][k] + (ends[1][k] - ends[0][k]) * s)).expect("finite");
+                assert!(apart(true_axis, read) * REACH <= LETTERS_TOL + 1e-9, "A{a} B{b} by {step}");
+            }
+        }
+    }
+    assert!(left > 100, "{left} moves were left out");
+    assert_eq!(read_as_posted(&[[40.0, 40.0], [43.0, 37.0]]).0, vec![1]);
+}
+
 #[test]
 fn what_cannot_be_read_is_refused_by_name() {
     let (posted, way) = ([at(120.0, 0.0), at(-120.0, 0.0)], [at(120.0, 0.0), at(240.0, 0.0)]);

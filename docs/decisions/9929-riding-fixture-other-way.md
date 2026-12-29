@@ -39,9 +39,8 @@ job that holds one tilt gets no new hold for a line that stands a little off.
 
 **Limits that stay.**
 
-- The posted way of an A table under a B head is still read by the letters of
-  the path. For a turn from A120 to A-120 they do not go where the table goes,
-  and a jaw at A30 to A90 is not found. This was so before this change: #9934.
+- The posted way of an A table under a B head was still read by the letters of
+  the path here. #9934 repairs it.
 - A feed on the other way is read wider than the tool. The law of a leaning feed
   puts the tool in a vertical column, and here each piece gets one. A jaw
   beside the tool can be held with some mm of air. It never passes one that is

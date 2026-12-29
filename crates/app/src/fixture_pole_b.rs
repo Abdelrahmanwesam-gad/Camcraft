@@ -84,7 +84,8 @@ fn in_half_turn(b: f64) -> f64 {
 ///
 /// The second list has those of the hits that only the other way round of the
 /// table has (#9841): no strike on the posted way is known for the move. The
-/// steel that rides the part is read on the other way too (#9929).
+/// steel that rides the part is read on the other way too (#9929), and on the
+/// posted turn of an A table under a B head by the joints (#9934).
 ///
 /// # Errors
 /// By name, when the pose of the machine cannot be read.
@@ -124,10 +125,14 @@ pub(crate) fn swept_hits(
             }
         }
     }
-    // Each reading has the same angles of the table: its other ways are read one time.
-    for w in riding_hits(world, op, path, tool, wh.turning, (spindle, meshes, swell))? {
-        if !hits.iter().any(|(h, _)| same_move(h, &w)) {
-            hits.push((w, true));
+    // Each reading has the same angles of the table: its turns are read one time.
+    for (w, other) in riding_hits(world, op, path, tool, wh.turning, (spindle, meshes, swell))? {
+        let mut known = false;
+        for (_, only_other) in hits.iter_mut().filter(|(h, _)| same_move(h, &w)) {
+            (*only_other, known) = (*only_other && other, true);
+        }
+        if !known {
+            hits.push((w, other));
         }
     }
     let other_way = hits.iter().filter(|(_, other)| *other).map(|(w, _)| *w).collect();

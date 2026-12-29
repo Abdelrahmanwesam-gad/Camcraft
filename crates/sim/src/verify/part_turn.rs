@@ -1,5 +1,6 @@
 //! The tool against steel that rides the part, on a way round of the table
-//! that is not the posted one (#9929). The part and its steel stand still
+//! that is not the posted one (#9929), and on the posted one where the letters
+//! of the path do not go the way of the table (#9934). The part and its steel stand still
 //! here and the tool goes round them: at the table angle `t` and the head
 //! angle `h` the tool stands on `R(t) tool(h)`. The tip runs on its line, and
 //! the two letters run linearly with it (the law of [`super::table_turn`]).
@@ -17,7 +18,7 @@
 
 use super::arc_bulge::Bulge;
 use super::table_turn::{HeadTilt, TablePose, axis_in_part};
-use crate::cl::{Move, MoveKind, Toolpath};
+use crate::cl::{Move, MoveKind, Toolpath, axis_to_angles};
 use crate::geometry::Point3;
 
 /// The most (mm) that the far end of the tool turns in one piece: the step
@@ -33,6 +34,11 @@ const SAME_TURN: f64 = 1.0;
 /// The tool axis of the path and the one of the joints agree this closely
 /// (the letters stand on a 0.001 deg lattice).
 const AXIS_TOL: f64 = 1e-4;
+/// The far end of the tool can stand this far (mm) off the sweep of the letters
+/// and still be the tool that the fixture laws read.
+const LETTERS_TOL: f64 = 0.01;
+/// Two angles (deg) closer than this are one: the step of an angle in a program.
+const SAME_ANGLE: f64 = 1e-3;
 
 /// The turns of a path that go another way round, in the frame of the part.
 #[derive(Clone, Debug, Default)]
@@ -64,6 +70,51 @@ pub fn part_turns(path: &Toolpath, posted: &[TablePose], way: &[TablePose], tilt
     if posted.len() != path.moves.len() || way.len() != path.moves.len() {
         return Err("the table angles do not belong to the path".to_owned());
     }
+    let turn = |of: &[TablePose], i: usize| of[i].table - of[i - 1].table;
+    // A NaN is not the same turn: it goes on to its refusal.
+    in_pieces(path, way, tilt, reach, |i, _| (turn(way, i) - turn(posted, i)).abs() <= SAME_TURN)
+}
+
+/// The moves of `path` that the angles `posted` do not turn as the letters A
+/// and B of its axes do (#9934). An A table under a B head has A outside, and
+/// the letters have B outside. So the two agree only where one of the letters
+/// stays at zero, or where a move turns so little that the far end of the
+/// tool, `reach` mm from its tip, stands within [`LETTERS_TOL`] on the two.
+///
+/// # Errors
+/// As [`part_turns`].
+pub fn posted_turns(path: &Toolpath, posted: &[TablePose], tilt: HeadTilt, reach: f64) -> Result<PartTurn, String> {
+    in_pieces(path, posted, tilt, reach, |i, axes| as_the_letters(tilt, [posted[i - 1], posted[i]], axes, reach))
+}
+
+/// True when the turn between two poses is the one that the letters of the two
+/// tool axes make. Both run linearly and agree at the ends, so between the
+/// ends they stand apart by at most an eighth of their second derivatives.
+fn as_the_letters(tilt: HeadTilt, poses: [TablePose; 2], axes: [[f64; 3]; 2], reach: f64) -> bool {
+    if poses[0] == poses[1] {
+        return true;
+    }
+    let joints = poses.map(|p| match tilt {
+        HeadTilt::A => [p.head, p.table],
+        HeadTilt::B => [p.table, p.head],
+    });
+    let letters = axes.map(|axis| {
+        let [a, b, _] = axis_to_angles(axis);
+        [a, b]
+    });
+    let same = |x: f64, y: f64| (x - y).abs() <= SAME_ANGLE;
+    // Letter `k` stays at zero on the two readings, and the other one is the same.
+    let one_letter = |k: usize| joints.iter().zip(&letters).all(|(j, l)| same(j[k], 0.0) && same(l[k], 0.0) && same(j[1 - k], l[1 - k]));
+    let bend = |[p, q]: [[f64; 2]; 2]| ((q[0] - p[0]).abs() + (q[1] - p[1]).abs()).to_radians().powi(2);
+    one_letter(0) || one_letter(1) || (bend(joints) + bend(letters)) / 8.0 * reach <= LETTERS_TOL
+}
+
+/// The moves of `path` on the angles `way`, in pieces, without each move for
+/// which `skip` is true. `skip` gets the move and the tool axis at its two ends.
+fn in_pieces(path: &Toolpath, way: &[TablePose], tilt: HeadTilt, reach: f64, skip: impl Fn(usize, [[f64; 3]; 2]) -> bool) -> Result<PartTurn, String> {
+    if way.len() != path.moves.len() {
+        return Err("the table angles do not belong to the path".to_owned());
+    }
     if !(reach.is_finite() && reach >= 0.0) {
         return Err("the length of the tool is not finite".to_owned());
     }
@@ -75,8 +126,7 @@ pub fn part_turns(path: &Toolpath, posted: &[TablePose], way: &[TablePose], tilt
         let Some(prev) = i.checked_sub(1) else { continue };
         let (from, to) = (way[prev], way[i]);
         let (turn, tilts) = (to.table - from.table, to.head - from.head);
-        // A NaN is not the same turn: it goes on to its refusal.
-        if (turn - (posted[i].table - posted[prev].table)).abs() <= SAME_TURN {
+        if skip(i, [before, held]) {
             continue;
         }
         if m.rotary.is_some() {

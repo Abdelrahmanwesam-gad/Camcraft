@@ -172,8 +172,8 @@ fn at_a180() -> FixtureBox {
 }
 
 /// One job that needs the two laws. The swing to the pole strikes the steel that rides the part at the
-/// posted B 0 only (#9840). The turn from A 120 to A -120 goes through A 0 as posted, and a control that
-/// wraps the table goes through A 180, where a clamp stands still (#9841).
+/// posted B 0 only (#9840). The turn from A 120 to A -120 goes through A 0 as posted, past the same steel at
+/// A 45 (#9934), and a control that wraps the table goes through A 180, where a clamp stands still (#9841).
 #[test]
 fn the_posted_b_and_the_other_way_round_are_both_judged() {
     let rides = [on_the_tool(15.0, 45.0, 0.0)];
@@ -182,11 +182,11 @@ fn the_posted_b_and_the_other_way_round_are_both_judged() {
         let path = swing(kind, &[[0.0, 0.0], [90.0, 60.0], [120.0, 0.0], [-120.0, 0.0]]);
         for rollover in [Some(true), None] {
             let m = a_table_b_head(rollover);
-            assert_eq!(struck_on(&m, &path, (&rides, &clamp), 3.0), (vec![1, 3], vec![3]), "{kind:?} {rollover:?}");
-            assert_eq!(struck_on(&m, &path, (&rides, &[]), 3.0), (vec![1], vec![]), "{kind:?} {rollover:?}: no clamp");
+            assert_eq!(struck_on(&m, &path, (&rides, &clamp), 3.0), (vec![1, 3], vec![]), "{kind:?} {rollover:?}");
+            assert_eq!(struck_on(&m, &path, (&rides, &[]), 3.0), (vec![1, 3], vec![]), "{kind:?} {rollover:?}: no clamp");
             assert_eq!(struck_on(&m, &path, (&[], &clamp), 3.0), (vec![3], vec![3]), "{kind:?} {rollover:?}: the clamp alone");
         }
-        assert_eq!(struck_on(&a_table_b_head(Some(false)), &path, (&rides, &clamp), 3.0), (vec![1], vec![]), "{kind:?}: one way");
+        assert_eq!(struck_on(&a_table_b_head(Some(false)), &path, (&rides, &clamp), 3.0), (vec![1, 3], vec![]), "{kind:?}: one way");
     }
 }
 
@@ -309,6 +309,60 @@ fn a_jaw_is_found_in_a_turn_that_tilts_and_in_a_short_one() {
             assert_eq!(got, (struck.clone(), struck), "{poses:?} {rollover:?}");
         }
     }
+}
+
+/// #9934: the posted turn of an A table under a B head, from A 120 to A -120 through A 0. The letters of the
+/// two ends are A 60 B 180 and A -60 B 180, and they do not go that way: they swing over +X
+/// while A is positive and over -X while it is negative. That older reading still holds a jaw there, so the
+/// control stands on the other side.
+#[test]
+fn a_jaw_on_the_posted_turn_of_an_a_table_is_found() {
+    for kind in KINDS {
+        let path = swing(kind, &[[120.0, 0.0], [-120.0, 0.0]]);
+        for rollover in [Some(false), Some(true), None] {
+            let m = a_table_b_head(rollover);
+            for at in [-90.0, -60.0, -30.0, 0.0, 30.0, 60.0, 90.0] {
+                let mut jaw = on_the_tool(15.0, at, 0.0);
+                assert_eq!(struck_on(&m, &path, (&[jaw], &[]), 3.0), (vec![1], vec![]), "{kind:?} {rollover:?} at A{at}");
+                if at == 0.0 {
+                    continue;
+                }
+                let side = -10.0 * f64::signum(at);
+                (jaw.min.x, jaw.max.x) = (jaw.min.x + side, jaw.max.x + side);
+                assert_eq!(struck_on(&m, &path, (&[jaw], &[]), 3.0), (vec![], vec![]), "{kind:?} {rollover:?} beside A{at}");
+            }
+        }
+        let far = on_the_tool(15.0, 180.0, 0.0);
+        assert_eq!(struck_on(&a_table_b_head(Some(false)), &path, (&[far], &[]), 3.0), (vec![], vec![]), "{kind:?} at A180");
+    }
+}
+
+/// #9934: the table and the head turn together, from the upright to A 60 B 60. Halfway the tool is at A 30 B 30
+/// of the joints, and the letters are on another way there. A table line that is a little off X is refused by
+/// name, with one way round too, and a turn of the table alone is not.
+#[test]
+fn a_turn_of_an_a_table_and_its_head_is_read_by_the_joints() {
+    let axis = |a: f64, b: f64| {
+        let ((sa, ca), (sb, cb)) = (a.to_radians().sin_cos(), b.to_radians().sin_cos());
+        [sb, -sa * cb, ca * cb]
+    };
+    let mut path = swing(MoveKind::Rapid, &[[0.0, 0.0], [60.0, 0.0]]);
+    let alone = path.clone();
+    path.moves[1].axis = Some(axis(60.0, 60.0));
+    let [a, b, _] = axis_to_angles(axis(30.0, 30.0));
+    let jaw = on_the_tool(28.0, a, b);
+    let mut m = a_table_b_head(Some(false));
+    assert_eq!(struck_on(&m, &path, (&[jaw], &[]), 3.0), (vec![1], vec![]));
+
+    m.axes.iter_mut().find(|x| x.rotary && x.name == "A").expect("the A").axis = Some([0.9992, 0.04, 0.0]);
+    let (world, _h, _) = seam_world();
+    let e = crate::model::find_by_name(&world, "OP").expect("op");
+    let op = crate::model::operation_of(&world, &e).expect("operation");
+    machine::set(&world, "m.mch", Some(&m));
+    let said = |path: &Toolpath| crate::fixture_struck::op_hits(&world, &op, path, &[jaw], &[], &[]);
+    let why = said(&path).expect_err("a line off X");
+    assert!(why.starts_with("a fixture that rides the part is not judged") && why.contains("table rotary is not along"), "{why}");
+    assert!(said(&alone).is_ok(), "the table alone, as before");
 }
 
 /// The B along each path, by the machine: held, zero, or as stated.

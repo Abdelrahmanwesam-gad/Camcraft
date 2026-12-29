@@ -11,6 +11,8 @@
 //! the other way to the same pose (#9841). Its path is then read on each way.
 //! Steel that rides the part is read on the other ways too, in the frame of
 //! the part (#9929): there the tool goes round the part on the other side.
+//! Under a B head the letters of the path do not turn as an A table does, so
+//! the posted way is read by the joints there too (#9934).
 //!
 //! Provenance: rotation about a fixed line (J. J. Craig, "Introduction to
 //! Robotics", ch. 2-4) and RS-274 rotary letters, through our own joint
@@ -30,7 +32,7 @@ use crate::posting::swing_pivot;
 use crate::operation;
 use crate::schema::Operation;
 use crate::tools::ToolGeom;
-use crate::verify::{HeadTilt, MachinePath, PartTurn, TablePose, Warning, machine_path, other_ways, part_turns, steel_stack};
+use crate::verify::{HeadTilt, MachinePath, PartTurn, TablePose, Warning, machine_path, other_ways, part_turns, posted_turns, steel_stack};
 
 /// `path` in the frame of the machine, when the op's machine has one
 /// rotary of the A/B pair under the part and the other over the head and
@@ -240,8 +242,9 @@ fn hits_on(
 }
 
 /// #9929: the steel that rides the part, on each way round that the table of the op's
-/// machine can take instead of the posted one. Empty when the posted way is the only
-/// one: the caller has read that one.
+/// machine can take instead of the posted one. #9934: and on the posted one, where the
+/// letters that the caller has read do not turn as the table does. One report for each
+/// move, and if only another way round has it.
 ///
 /// # Errors
 /// By name, when the angles of the table cannot be read. The steel is then not judged
@@ -253,7 +256,7 @@ pub(crate) fn riding_hits(
     tool: (&ToolGeom, &HolderStack),
     riding: &[FixtureBox],
     (spindle, meshes, swell): (Option<(f64, f64)>, &[MeshedFixture], f64),
-) -> Result<Vec<Warning>, String> {
+) -> Result<Vec<(Warning, bool)>, String> {
     if riding.is_empty() || !leans(path) {
         return Ok(Vec::new());
     }
@@ -262,20 +265,38 @@ pub(crate) fn riding_hits(
     let reach = bands.iter().map(|b| b.lo.abs().max(b.hi.abs()).hypot(b.r)).fold(0.0, |a, b| if b > a || b.is_nan() { b } else { a });
     // The smoothing deviation grows a band at its end and at its side.
     let reach = reach + std::f64::consts::SQRT_2 * swell.abs();
-    let mut out: Vec<Warning> = Vec::new();
-    for turn in riding_turns(&m, path, reach)? {
+    let mut out: Vec<(Warning, bool)> = Vec::new();
+    // The posted turn is the first one: its strike is not one of another way only.
+    for (turn, other) in riding_turns(&m, path, reach)? {
         for w in hits_on((&turn.path, turn.pad), |at| turn.source(at), tool, riding, (spindle, meshes, swell)) {
-            if !out.iter().rev().any(|h| same_move(h, &w)) {
-                out.push(w);
+            if !out.iter().rev().any(|(h, _)| same_move(h, &w)) {
+                out.push((w, other));
             }
         }
     }
     Ok(out)
 }
 
-/// The turns of [`riding_hits`] on machine `m`, for a tool that reaches `reach` mm from its tip.
-fn riding_turns(m: &Machine, path: &Toolpath, reach: f64) -> Result<Vec<PartTurn>, String> {
-    let Some((tilt, table)) = table_and_head(m).filter(|(_, table)| way_unknown(table)) else { return Ok(Vec::new()) };
+/// The turns of [`riding_hits`] on machine `m`, for a tool that reaches `reach` mm from its
+/// tip, each with "not the posted way".
+fn riding_turns(m: &Machine, path: &Toolpath, reach: f64) -> Result<Vec<(PartTurn, bool)>, String> {
+    let Some((tilt, table)) = table_and_head(m) else { return Ok(Vec::new()) };
+    let mut turns = Vec::new();
+    // The letters have B outside, as a B table under an A head has it.
+    if tilt == HeadTilt::B {
+        let read = || -> Result<PartTurn, String> {
+            let turn = posted_turns(path, &posted_poses(m, tilt, path)?, tilt, reach)?;
+            if !turn.path.moves.is_empty() {
+                exact_lines(m, tilt, table)?;
+            }
+            Ok(turn)
+        };
+        let turn = read().map_err(|why| format!("a fixture that rides the part is not judged: {why} ({} turns the table on {} and tilts the head)", m.model, table.name))?;
+        turns.push((turn, false));
+    }
+    if !way_unknown(table) {
+        return Ok(turns);
+    }
     let read = || -> Result<Vec<PartTurn>, String> {
         let posted = posted_poses(m, tilt, path)?;
         let ways = other_ways(&posted);
@@ -284,7 +305,9 @@ fn riding_turns(m: &Machine, path: &Toolpath, reach: f64) -> Result<Vec<PartTurn
         }
         ways.iter().map(|way| part_turns(path, &posted, way, tilt, reach)).collect()
     };
-    read().map_err(|why| format!("a fixture that rides the part is not judged: {}: {why} on {}", m.model, other_way(table)))
+    let others = read().map_err(|why| format!("a fixture that rides the part is not judged: {}: {why} on {}", m.model, other_way(table)))?;
+    turns.extend(others.into_iter().map(|turn| (turn, true)));
+    Ok(turns)
 }
 
 #[cfg(test)]
