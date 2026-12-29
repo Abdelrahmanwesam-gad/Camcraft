@@ -20,6 +20,9 @@ mod common;
 // #9716: a neck in stock over the flutes, in a path of short moves.
 #[path = "drill_prior/neck_short_moves_9716.rs"]
 mod neck_short_moves_9716;
+// #9814: the neck and the shank on a Trace or an Engrave of the outline of the stock.
+#[path = "drill_prior/stock_outline_9814.rs"]
+mod stock_outline_9814;
 // #2443: Auto reads the depth in material over the stock the program
 // ahead leaves.
 #[path = "drill_prior/auto_material.rs"]

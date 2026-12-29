@@ -362,6 +362,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             crate::verify::Mode::Radial
         }
         OpParams::Drill { .. } if lathe_axial => crate::verify::Mode::Revolve,
+        // #9814: on the part or on a sketch the mark law judges the stack. The outline of the stock is cut as a slot is.
+        OpParams::Trace { .. } | OpParams::Engrave { .. } if part_solid || sketch_mark.is_some() => crate::verify::Mode::Mark,
         _ => params.kind().info().mode,
     };
 
