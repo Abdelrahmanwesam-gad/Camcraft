@@ -31,7 +31,10 @@ struct BarMenu {
 }
 
 /// The menus right of File, in bar order.
-const MENUS: [BarMenu; 1] = [BarMenu { key: "view", label: "View", name: VIEW_MENU, rows: menu_items_of_view }];
+const MENUS: [BarMenu; 2] = [
+    BarMenu { key: "view", label: "View", name: VIEW_MENU, rows: menu_items_of_view },
+    BarMenu { key: "library", label: "Library", name: super::library_menu::LIBRARY_MENU, rows: super::library_menu::items },
+];
 
 /// Draw the menus right of `file` (the kit's File button), each with its
 /// popup. Gives the x where the app's part of the bar may go on.

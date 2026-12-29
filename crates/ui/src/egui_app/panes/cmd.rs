@@ -276,7 +276,7 @@ pub(in crate::egui_app) fn tip_of(c: Cmd, state: &State) -> String {
         Cmd::Save => with_key("Save the project", c),
         Cmd::SaveAs => with_key("Save the project under a new name", c),
         Cmd::Post => with_key("Post NC program (validation gate), then review it", c),
-        Cmd::Setups => "The page of the active setup: machine, stock, work zero, tools and workholding".into(),
+        Cmd::Setups => "Add the next setup and open its page: machine, stock, work zero, tools and workholding".into(),
         Cmd::Activate(n) => setup_named(state, n)
             .map_or_else(String::new, |name| format!("Make {name} the active setup: the ribbon shows the operations of its machine")),
         Cmd::Stock => "Stock definition".into(),

@@ -31,7 +31,9 @@ pub(in crate::egui_app) fn run_cmd(c: Cmd, state: &mut State) {
         Cmd::SaveAs => actions::save_project_as(state),
         Cmd::Post => actions::post_program(state),
         Cmd::Setups => {
-            // A document that names no setup has a page too (`""`).
+            // #7698: the next setup, with its own stock, and its page: one undo step. A
+            // document that names no setup gets its first one in the same step.
+            state.add_setup(false);
             let active = camcraft_app::setup::active(&state.world).unwrap_or_default();
             actions::target(state, UiTarget::SetupNode(active, crate::state::SetupPage::Settings));
         }

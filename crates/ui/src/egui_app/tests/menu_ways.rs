@@ -116,6 +116,9 @@ const OTHER_PLACES: &[(Cmd, &str)] = &[
     (Cmd::Paste, "the context menu of an operation in the Browser"),
     (Cmd::Delete, "the context menu of an operation in the Browser"),
     (Cmd::ApplyCutRecipe, "the Operations row of the Browser"),
+    (Cmd::Stock, "the Stock row of the setup in the Browser"),
+    (Cmd::Origin, "the Work zero row of the setup in the Browser"),
+    (Cmd::Tools, "the Library menu of the bar (#9761)"),
 ];
 
 /// Commands that only the command search and a key reach, each with its
@@ -143,5 +146,19 @@ fn each_command_has_a_visible_place_or_stands_in_the_search_only_list() {
         let listed = SEARCH_ONLY.iter().any(|(c, why)| *c == r.cmd && !why.is_empty());
         assert!(visible.contains(&r.cmd) || listed, "{} has no visible place and is not in the search-only list", r.label);
         assert!(!(listed && visible.contains(&r.cmd)), "{} is in the search-only list but has a visible place", r.label);
+    }
+}
+
+/// #7698: each button of the ribbon is an action (the rule of the UI owner, 29 Dec):
+/// no button only opens a place or changes the window. Setup adds a setup; the
+/// operation kinds, Generate, Simulate and Post act on the job.
+#[test]
+fn each_button_of_the_ribbon_is_an_action() {
+    use camcraft_app::machine::Kind;
+    for kind in [Kind::Mill, Kind::Lathe, Kind::WireEdm] {
+        for cmd in panes::ribbon_cmds(kind, &[]) {
+            let action = matches!(cmd, Cmd::Setups | Cmd::Create(_) | Cmd::More(_) | Cmd::Run | Cmd::Simulate | Cmd::Post | Cmd::RegenerateStale | Cmd::RegenerateAll | Cmd::Paths | Cmd::Deviate);
+            assert!(action, "{cmd:?} on {kind:?} only opens a place or changes the window: it does not belong in the ribbon");
+        }
     }
 }

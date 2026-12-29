@@ -58,6 +58,7 @@ mod status_bar;
 pub(crate) mod status_chips;
 pub(super) mod table;
 mod app_bar_view;
+pub(in crate::egui_app) mod library_menu;
 mod view_menus;
 
 pub use app_bar::app_bar;

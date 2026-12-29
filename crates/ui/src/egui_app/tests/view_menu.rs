@@ -220,22 +220,85 @@ fn panel_setups_open_from_view_and_a_saved_setup_loads() {
     assert!(h.state().state.panel_setups.setups.iter().all(|s| s.name != "Mine"), "the setup is deleted from View");
 }
 
-/// 1366 x 768 with a long project name: File, View, the tab and the search
-/// do not overlap.
+/// 1024, 1280 and 1366 with a long project name: File, View, Library, the tab and
+/// the search do not overlap.
 #[test]
 fn a_long_project_name_overlaps_nothing_in_the_bar() {
-    let mut h = shell_harness();
-    h.set_size(egui::Vec2::new(1366.0, 768.0));
-    h.state_mut().state.project_path = Some(std::path::PathBuf::from(format!("{}.camproj", "a-very-long-project-name-".repeat(6))));
-    h.run_steps(4);
-    let file = h.get_by_role_and_label(Role::Button, panes::FILE_MENU).rect();
-    let view = h.get_by_role_and_label(Role::Button, VIEW_MENU).rect();
-    let tab = h.get_by_role_and_label(Role::Tab, &panes::document_name(&h.state().state)).rect();
-    let search = h.query_all_by_label(panes::SEARCH_NAME).map(|n| n.rect()).next().expect("the search field");
-    let row = [("File", file), ("View", view), ("tab", tab), ("search", search)];
-    for (i, (a, ra)) in row.iter().enumerate() {
-        for (b, rb) in &row[i + 1..] {
-            assert!(!ra.intersects(*rb), "{a} {ra:?} overlaps {b} {rb:?}");
+    for width in [1024.0_f32, 1280.0, 1366.0] {
+        let mut h = shell_harness();
+        h.set_size(egui::Vec2::new(width, 768.0));
+        h.state_mut().state.project_path = Some(std::path::PathBuf::from(format!("{}.camproj", "a-very-long-project-name-".repeat(6))));
+        h.run_steps(4);
+        let file = h.get_by_role_and_label(Role::Button, panes::FILE_MENU).rect();
+        let view = h.get_by_role_and_label(Role::Button, VIEW_MENU).rect();
+        let library = h.get_by_role_and_label(Role::Button, panes::library_menu::LIBRARY_MENU).rect();
+        let tab = h.get_by_role_and_label(Role::Tab, &panes::document_name(&h.state().state)).rect();
+        let search = h.query_all_by_label(panes::SEARCH_NAME).map(|n| n.rect()).next().expect("the search field");
+        let row = [("File", file), ("View", view), ("Library", library), ("tab", tab), ("search", search)];
+        for (i, (a, ra)) in row.iter().enumerate() {
+            for (b, rb) in &row[i + 1..] {
+                assert!(!ra.intersects(*rb), "{width}: {a} {ra:?} overlaps {b} {rb:?}");
+            }
         }
     }
+}
+
+/// #9761: the Library menu lists the libraries, with the ribbon open and folded; each row
+/// opens its window; Threads is grey with its reason; the ribbon has no Tools button.
+#[test]
+fn the_library_menu_opens_each_library() {
+    let button = |h: &H| h.get_by_role_and_label(Role::Button, panes::library_menu::LIBRARY_MENU);
+    let mut h = shell();
+    assert!(h.query_by_role_and_label(Role::Button, "Tools").is_none(), "no Tools button in the ribbon");
+    for folded in [false, true] {
+        if folded {
+            pick(&mut h, panes::RIBBON);
+        }
+        button(&h).click();
+        h.run_steps(3);
+        for row in [panes::library_menu::TOOLS, panes::library_menu::MACHINES, panes::library_menu::POSTS, panes::library_menu::FIXTURES, panes::library_menu::THREADS, panes::library_menu::RECIPES] {
+            assert!(h.query_all_by_label(row).count() > 0, "the row {row:?} shows (ribbon folded: {folded})");
+        }
+        let threads = h.query_all_by_label(panes::library_menu::THREADS).next().expect("threads");
+        assert!(threads.accesskit_node().is_disabled(), "Threads is grey");
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+    }
+    let click_row = |h: &mut H, row: &str| {
+        let before = tops(h, row);
+        h.get_by_role_and_label(Role::Button, panes::library_menu::LIBRARY_MENU).click();
+        assert!(super::menu_acts::run_until(h, |h| tops(h, row).iter().any(|t| !before.contains(t))), "the row {row:?} shows");
+        let node = h.query_all_by_label(row).find(|n| n.accesskit_node().bounding_box().is_some_and(|b| !before.contains(&(b.y0.round() as i32)))).expect("the row");
+        node.click();
+        h.run_steps(4);
+    };
+    click_row(&mut h, panes::library_menu::MACHINES);
+    assert!(h.state().state.machines_pane.window.is_some(), "the Machines window opens");
+    click_row(&mut h, panes::library_menu::POSTS);
+    assert!(h.state().state.post_window.is_some(), "the Post process window opens");
+    click_row(&mut h, panes::library_menu::FIXTURES);
+    assert!(h.state().state.fixture_lib.is_some(), "the fixture library opens");
+    click_row(&mut h, panes::library_menu::TOOLS);
+    assert!(matches!(h.state().state.ui_target, crate::state::UiTarget::Tool(_)), "the Tool library opens");
+}
+
+/// #7698: a click on Setup adds the next setup and opens its page, in one undo step; the
+/// first setup stays; a document with no setup gets its first one in the same step.
+#[test]
+fn a_click_on_setup_makes_the_next_setup_and_opens_its_page() {
+    let mut h = shell();
+    let names = |h: &H| camcraft_app::setup::names(&h.state().state.world);
+    let before = names(&h);
+    let steps = h.state().state.history.done_entry_ids().len();
+    h.get_by_role_and_label(Role::Button, "Setup").click();
+    h.run_steps(4);
+    let after = names(&h);
+    assert_eq!(after.len(), before.len().max(1) + 1, "one setup more: {before:?} -> {after:?}");
+    assert!(before.iter().all(|n| after.contains(n)), "the setups of before stay");
+    assert_eq!(h.state().state.history.done_entry_ids().len(), steps + 1, "one undo step");
+    let active = camcraft_app::setup::active(&h.state().state.world).expect("a setup is active");
+    assert!(matches!(&h.state().state.ui_target, crate::state::UiTarget::SetupNode(n, _) if *n == active), "its page is open");
+    let st = h.state_mut();
+    assert!(st.history.undo(&st.world));
+    assert_eq!(camcraft_app::setup::names(&h.state().state.world), before, "one Undo gives the same setups back");
 }
