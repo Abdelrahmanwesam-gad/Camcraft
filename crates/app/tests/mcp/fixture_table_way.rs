@@ -1,0 +1,34 @@
+//! The way round that a B table takes to a pose under an A head (#9841), through MCP: the
+//! job of #9778 turns the table from B0 to B180 between its passes. The posted turn lifts
+//! the bar over the line of the table, and the other way takes it under the line.
+//! Provenance: our own bar and clamps; the shipped tilt-head file with its B put under the part.
+//!
+//! Gate map: covers app::fixture_table_head, app::fixture_struck.
+
+use super::super::tmp_dir;
+use super::fixture_fixed::table_head_job_on;
+use serde_json::json;
+
+/// A clamp under the line, where the tool comes only when B goes 0 to -180.
+const LOW: ([f64; 3], [f64; 3]) = ([-10.0, 40.0, -70.0], [10.0, 200.0, -50.0]);
+
+#[test]
+fn a_clamp_on_the_other_way_of_the_table_is_struck_unless_rollover_is_false() {
+    for (rollover, held) in [(None, true), (Some(true), true), (Some(false), false)] {
+        let dir = tmp_dir(&format!("fixture_table_way_{rollover:?}").replace(['(', ')'], "_"));
+        let mut c = table_head_job_on(&dir, None, LOW, [0.0; 3], rollover);
+        let findings = c.ok("get_fixture_findings", json!({}));
+        assert_eq!(findings["judged"], json!(true), "{findings}");
+        assert_eq!(findings["findings"] != json!([]), held, "{rollover:?}: {findings}");
+        let nc = dir.join("out.nc");
+        let (err, why) = c.call("post", json!({ "output": nc.display().to_string(), "post": "Fanuc" }));
+        assert_eq!(err, held, "{rollover:?}: {why}");
+        assert_eq!(nc.exists(), !held, "a refused post writes nothing");
+        if held {
+            assert!(why.to_string().contains("strikes a fixture (clamp"), "{why}");
+        } else {
+            assert!(std::fs::read_to_string(&nc).expect("nc").contains("B180"), "the job turns the table");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

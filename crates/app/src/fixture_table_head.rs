@@ -7,6 +7,9 @@
 //! setup's rotary pivot (`verify::machine_path`). A pose that cannot be read
 //! is an `Err`, and the post gate then refuses the operation by name.
 //!
+//! A table that states `rollover: true`, or does not state it, can go round
+//! the other way to the same pose (#9841). Its path is then read on each way.
+//!
 //! Provenance: rotation about a fixed line (J. J. Craig, "Introduction to
 //! Robotics", ch. 2-4) and RS-274 rotary letters, through our own joint
 //! solver and post gate; no vendor source consulted.
@@ -22,23 +25,25 @@ use crate::posting::index_swing::{self, RotaryLine};
 use crate::posting::swing_pivot;
 use crate::operation;
 use crate::schema::Operation;
-use crate::verify::{HeadTilt, MachinePath, TablePose, Warning, machine_path};
+use crate::verify::{HeadTilt, MachinePath, TablePose, Warning, machine_path, other_ways};
 
 /// `path` in the frame of the machine, when the op's machine has one
 /// rotary of the A/B pair under the part and the other over the head and
 /// the post turns the table on this path. None: no such machine, or the
 /// table stays at zero, where the frame of the part is that of the machine.
+/// The first path is the turn as posted; the others are the ways that the
+/// control can take instead (#9841). The steel must clear each of them.
 ///
 /// # Errors
 /// By name, when the pose of the machine cannot be read. The steel is then
 /// not judged, never read as clear.
-pub(crate) fn machine_path_of(world: &World, op: &Operation, path: &Toolpath) -> Result<Option<MachinePath>, String> {
+pub(crate) fn machine_path_of(world: &World, op: &Operation, path: &Toolpath) -> Result<Option<Vec<MachinePath>>, String> {
     let Some(m) = machine::of_setup(world, op.setup.as_deref()).1 else { return Ok(None) };
     on_machine(&m, path, || swing_pivot::about(world, op.setup.as_deref()).point)
 }
 
 /// [`machine_path_of`] on machine `m`, its rotary pivot at `pivot`.
-fn on_machine(m: &Machine, path: &Toolpath, pivot: impl FnOnce() -> [f64; 3]) -> Result<Option<MachinePath>, String> {
+fn on_machine(m: &Machine, path: &Toolpath, pivot: impl FnOnce() -> [f64; 3]) -> Result<Option<Vec<MachinePath>>, String> {
     if let Some(a) = half_stated(m).filter(|_| leans(path)) {
         return Err(format!(
             "a fixture that stands still is not judged: {} states for one rotary of its A/B pair whether it turns the part, and not for {} - load the machine again",
@@ -86,7 +91,7 @@ fn table_and_head(m: &Machine) -> Option<(HeadTilt, &AxisLimits)> {
     }
 }
 
-fn read(m: &Machine, tilt: HeadTilt, table: &AxisLimits, path: &Toolpath, pivot: Point3) -> Result<Option<MachinePath>, String> {
+fn read(m: &Machine, tilt: HeadTilt, table: &AxisLimits, path: &Toolpath, pivot: Point3) -> Result<Option<Vec<MachinePath>>, String> {
     if !leans(path) {
         return Ok(None); // the letters stay at zero
     }
@@ -124,7 +129,23 @@ fn read(m: &Machine, tilt: HeadTilt, table: &AxisLimits, path: &Toolpath, pivot:
     if index_swing::off_origin(table) {
         return Err("the stated pivot or offset of its table rotary moves the line off the WCS origin".to_owned());
     }
-    machine_path(path, &poses, tilt, pivot).map(Some)
+    let mut runs = vec![machine_path(path, &poses, tilt, pivot)?];
+    if way_unknown(table) {
+        for way in other_ways(&poses) {
+            runs.push(machine_path(path, &way, tilt, pivot).map_err(|why| {
+                format!("{why} on the other way round of its table - state the rollover of {} (true or false)", table.name)
+            })?);
+        }
+    }
+    Ok(Some(runs))
+}
+
+/// #9841: nothing says which way round the control turns `table` to a pose.
+/// `rollover: false` keeps the way of the posted angles. A stated travel
+/// under a whole turn does too: the two ways together cover the circle, so
+/// the other one leaves the travel.
+fn way_unknown(table: &AxisLimits) -> bool {
+    table.rollover != Some(false) && table.travel.is_none_or(|(lo, hi)| hi - lo >= 360.0 - 1e-6)
 }
 
 /// Two reports of a fixture struck by one move.
@@ -132,27 +153,29 @@ pub(crate) fn same_move(a: &Warning, b: &Warning) -> bool {
     matches!((a, b), (Warning::FixtureHit { at: x, .. }, Warning::FixtureHit { at: y, .. }) if x == y)
 }
 
-/// #9778: the steel that stands still against the path as the machine runs
-/// it, one report for each move of the source path. The steel grows by the
+/// #9778: the steel that stands still against each path that the machine can
+/// run, one report for each move of the source path. The steel grows by the
 /// pad of that path, as `fixture_struck::op_hits_at` grows it by the smoothing deviation.
 pub(crate) fn standing_hits(
-    run: &MachinePath,
+    runs: &[MachinePath],
     tool: (&crate::tools::ToolGeom, &camcraft_tools::holder_profile::HolderStack),
     fixed: &[FixtureBox],
     spindle: Option<(f64, f64)>,
     meshes: &[MeshedFixture],
     swell: f64,
 ) -> Vec<Warning> {
-    let steel: Vec<_> = fixed.iter().map(|b| grown(b, run.pad)).collect();
-    let meshes: Vec<_> = meshes.iter().map(|m| MeshedFixture::new(m.name.clone(), grown(&m.aabb, run.pad), m.triangles().into())).collect();
-    let wh = crate::verify::Workholding { a_turn_short: false, turning: &steel, fixed: &[], axis: None, chain: None };
     let mut out: Vec<Warning> = Vec::new();
-    for w in padded_hits(&run.path, tool, &wh, spindle, &meshes, (operation::GOUGE_TOL, swell + run.pad)) {
-        let Warning::FixtureHit { at, fixture_part } = w else { continue };
-        let Some(&at) = run.source.get(at) else { continue };
-        let w = Warning::FixtureHit { at, fixture_part };
-        if !out.iter().rev().any(|h| same_move(h, &w)) {
-            out.push(w);
+    for run in runs {
+        let steel: Vec<_> = fixed.iter().map(|b| grown(b, run.pad)).collect();
+        let meshes: Vec<_> = meshes.iter().map(|m| MeshedFixture::new(m.name.clone(), grown(&m.aabb, run.pad), m.triangles().into())).collect();
+        let wh = crate::verify::Workholding { a_turn_short: false, turning: &steel, fixed: &[], axis: None, chain: None };
+        for w in padded_hits(&run.path, tool, &wh, spindle, &meshes, (operation::GOUGE_TOL, swell + run.pad)) {
+            let Warning::FixtureHit { at, fixture_part } = w else { continue };
+            let Some(&at) = run.source.get(at) else { continue };
+            let w = Warning::FixtureHit { at, fixture_part };
+            if !out.iter().rev().any(|h| same_move(h, &w)) {
+                out.push(w);
+            }
         }
     }
     out

@@ -96,8 +96,8 @@ pub fn op_hits_at(
     let chain = fixture::turning_chain_at(world, op_entity, op, path)?;
     // #9778: a table that turns under a tilting head carries the part away
     // from the steel that stands still: that steel is read on its own path.
-    let machine_run = if fixed.is_empty() { None } else { crate::fixture_table_head::machine_path_of(world, op, path)? };
-    let in_part_frame = if machine_run.is_some() { &[][..] } else { fixed };
+    let machine_runs = if fixed.is_empty() { None } else { crate::fixture_table_head::machine_path_of(world, op, path)? };
+    let in_part_frame = if machine_runs.is_some() { &[][..] } else { fixed };
     let wh = crate::verify::Workholding { a_turn_short: fixture::a_turn_short_of(world, op.setup.as_deref()), turning, fixed: in_part_frame, axis: fixture::fixed_rotary_axis_of(world, op), chain: chain.as_ref() };
     // The holder stands where the real tool puts it; the steel laws
     // sweep the head's whole envelope (#1444: a lollipop's ball runs on
@@ -105,8 +105,8 @@ pub fn op_hits_at(
     let holder = crate::tool_body::stack(&tool.geom(), body.as_ref()).with_neck(neck);
     let geom = crate::undercut::fixture_geom(&tool);
     let mut hits = padded_hits(path, (&geom, &holder), &wh, spindle, meshes, (operation::GOUGE_TOL, swell));
-    if let Some(run) = &machine_run {
-        for w in crate::fixture_table_head::standing_hits(run, (&geom, &holder), fixed, spindle, meshes, swell) {
+    if let Some(runs) = &machine_runs {
+        for w in crate::fixture_table_head::standing_hits(runs, (&geom, &holder), fixed, spindle, meshes, swell) {
             if !hits.iter().any(|h| crate::fixture_table_head::same_move(h, &w)) { hits.push(w); }
         }
     }
