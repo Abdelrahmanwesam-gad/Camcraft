@@ -161,7 +161,8 @@ impl Changes {
         }
         let delta = compose(new, inverse(old));
         let fixture = model::find_by_name(world, name).is_some_and(|e| model::is_fixture(world, &e));
-        let loose = if fixture { castings::stocks_of(world, name, Some(new)) } else { castings::unnamed_stocks(world, name, Some(new)) };
+        // Only an operation asks for them, and each one is a solid against the stock.
+        let loose = std::cell::LazyCell::new(|| if fixture { castings::stocks_of(world, name, Some(new)) } else { castings::unnamed_stocks(world, name, Some(new)) });
         let stock_moves = |n: &str| ride(n).is_some();
         let follows = |op: &Operation| match &op.src {
             SrcRef::Entity(n) => n == name || stock_moves(n),
