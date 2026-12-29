@@ -13,7 +13,8 @@
 //!
 //! How a stock enters a setup depends on the setup directly before it. So the
 //! way is each setup, one after the other, or the one step when that step gives
-//! the same stock. It never jumps over some of them.
+//! the same stock. It jumps over one kind only: a setup on another machine that
+//! cuts nothing (#9181, `setup_stock::way`). The program never goes there.
 //!
 //! In each other case the way is the one step that it was, so the paths, the
 //! stamps and the verdicts of such a document stay.
@@ -35,7 +36,7 @@ enum Kind {
 }
 
 fn kind(world: &World, from: &str, to: &str) -> Kind {
-    match setup_stock::between(world, from, to) {
+    match setup_stock::entering(world, from, to) {
         StockSource::FromPrevious => Kind::Carry,
         StockSource::Own if setup_stock::same_hold(world, from, to) => Kind::Clip,
         StockSource::Own => Kind::NewBlock,
@@ -79,7 +80,7 @@ fn from_the_start(world: &World, name: &str) -> Option<Vec<String>> {
     }
     let mut way = vec![name.to_owned()];
     while setup_stock::uses_carried_stock(world, Some(&way[0])) {
-        let Some(before) = setup_stock::previous(world, &way[0]) else { break };
+        let Some(before) = setup_stock::stop_before(world, &way[0]) else { break };
         way.insert(0, before);
     }
     Some(way)
@@ -100,11 +101,13 @@ pub(crate) fn carried_copy_is_old(
 /// Each setup after `from`, when the one step from `from` to `name` gives a
 /// different stock; `None` when it gives the same.
 fn between(world: &World, from: &str, name: &str) -> Option<Vec<String>> {
-    let names = crate::setup::names(world);
-    let at = |name: &str| names.iter().position(|n| n == name);
-    let (a, b) = at(from).zip(at(name)).filter(|(a, b)| a + 1 < *b)?;
+    let names = setup_stock::way(world, from, name)?;
+    let b = names.len() - 1;
+    if b < 2 {
+        return None;
+    }
     let other = |i: usize| old_copy::own_other_block(world, &names[i - 1], &names[i]);
-    let own_stock_between = (a + 1..b).any(|i| match kind(world, &names[i - 1], &names[i]) {
+    let own_stock_between = (1..b).any(|i| match kind(world, &names[i - 1], &names[i]) {
         Kind::NewBlock => true,
         Kind::Clip => other(i),
         Kind::Carry => false,
@@ -117,5 +120,5 @@ fn between(world: &World, from: &str, name: &str) -> Option<Vec<String>> {
         (Kind::Carry, Kind::Clip) => old_copy::is_old(world, Some(name)),
         _ => true,
     };
-    (own_stock_between || last_differs()).then(|| names[a + 1..=b].to_vec())
+    (own_stock_between || last_differs()).then(|| names[1..].to_vec())
 }
