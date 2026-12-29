@@ -2,7 +2,7 @@
 //! ahead (#9212) and the rapids at a copy (#9319). Two parts of 40 mm can stand 45 apart, and two uncut bars of 60 mm cannot.
 //! Provenance: our own synthetic fixtures, specced from the job of the issue.
 //!
-//! Gate map (#9809): covers app::rest (one_part, on_the_table, copies, cut_reading), app::operation (rapid_copies).
+//! Gate map (#9809): covers app::rest (one_part, on_the_table, copies, cut_reading), app::operation (rapid_copies, rapid_on_the_part).
 
 use camcraft_app::commands::EditOperationParams;
 
@@ -274,4 +274,48 @@ fn the_holder_of_a_tilted_cut_of_the_setup_before_is_in_the_stamp_of_the_hop() {
     d.generate("Disc");
     assert_eq!(path(&d), before, "the same moves");
     assert!(!d.fresh("Drill1"), "a wider holder");
+}
+
+/// Setup1 has a block 40 wide with four holes, and the setup after it declares one of 20 at the same place. By the declared stock a second
+/// part stands 30 beside the first one. The document says the two things, so the cuts before it never free the place: not with holes
+/// through the block, and not in a third setup that carries the narrow stock on.
+#[test]
+fn holes_before_a_narrower_own_stock_free_no_place() {
+    for floor in [None, Some(10.0), Some(-3.0)] {
+        for own_copy in [false, true] {
+            for third in [false, true] {
+                let mut d = block(false, StockSource::Own);
+                if let Some(floor) = floor {
+                    d.activate("Setup1");
+                    let mut holes = drill(0.0, 35.0, 3.0);
+                    if let OpParams::Drill { holes: at, .. } = &mut holes {
+                        *at = [(-42.0, -14.0), (42.0, -14.0), (-42.0, 14.0), (42.0, 14.0)].iter().map(|(x, y)| Hole { xy: Point2::new(*x, *y), radius: 3.0, entry_z: 30.0, floor_z: floor, through: floor < 0.0, stepped: false }).collect();
+                    }
+                    let w = &d.world;
+                    d.history.execute(w, AddTool::new(w, "Long", Tool { diameter: 6.0, flute_len: 60.0, ..catalog_tool("DR-0600") }).expect("tool"));
+                    d.add("Holes", "Long", SrcRef::Entity("part".into()), holes);
+                    d.activate("Setup2");
+                }
+                d.declare(StockShape::Box { dx: 100.0, dy: 20.0, dz: 30.0 });
+                if third {
+                    d.add("Top", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
+                    let w = &d.world;
+                    d.history.execute(w, CreateSetup::new(w, Some("Setup3"), None).expect("Setup3"));
+                    stock_from(&mut d, "Setup3", StockSource::FromPrevious);
+                    d.activate("Setup3");
+                }
+                let _ = hop(&mut d, [(-61.0, -35.0), (61.0, -35.0)]);
+                if own_copy {
+                    folder_of(&mut d, "Drill1", 2, 30.0);
+                } else {
+                    d.add("Slot", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
+                    folder_of(&mut d, "Slot", 2, 30.0);
+                    d.generate("Slot");
+                }
+                d.generate("Drill1");
+                let (warnings, posted) = answer(&d, "Drill1", &format!("narrower-{floor:?}-{own_copy}-{third}"));
+                assert!(!warnings.is_empty() && posted.is_err(), "floor {floor:?}, its own copy: {own_copy}, a third setup: {third}: {warnings:?}, {posted:?}");
+            }
+        }
+    }
 }

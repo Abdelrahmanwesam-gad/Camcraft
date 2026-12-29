@@ -24,6 +24,7 @@ use crate::verify::{self, Reads, StandingStock, VerifyContext, Warning};
 
 use super::drill_prior::PriorCell;
 use super::rapid_clip::ClippedBlocks;
+use super::rapid_on_the_part::OnThePart;
 use super::rapid_stack::{self, RawStock, Span, TrueStock, share_a_point};
 
 pub(super) type V = [f64; 3];
@@ -43,8 +44,8 @@ struct Copies {
     others: Option<Vec<V>>,
     /// How much longer each shift can be meant than it is (#9402).
     stretch: f64,
-    /// For each copy, does it stand on the part of the first place? None where no earlier setup cut the part: its uncut shape decides.
-    one_part: Option<Vec<bool>>,
+    /// What the part proves that earlier setups cut. None where none did: its uncut shape decides.
+    one_part: Option<OnThePart>,
     /// How far a stock of this setup stands past its mesh.
     own_error: f64,
     /// What the operations ahead cut at each copy.
@@ -56,7 +57,7 @@ struct Copies {
 /// The most copies and the most places of other folders with a block of their own that are read one by one, the most blocks near a path,
 /// and the most facets of them all.
 const MOST_COPIES: usize = 256;
-const MOST_OTHERS: usize = 1024;
+pub(super) const MOST_OTHERS: usize = 1024;
 const MOST_SOLIDS: usize = 1024;
 const MOST_FACETS: usize = 4_000_000;
 /// Two shifts nearer than this (mm) are one.
@@ -78,12 +79,7 @@ impl Stock {
         }
         let behind = crate::rest::BehindClip::of(world, op_name, setup);
         first.behind = super::rapid_clip::ClippedBlocks::of(world, &behind);
-        let part = (boxed || crate::rest::cuts_behind(world, op_name, setup)).then(|| crate::rest::OnePart::of(world, op_name, setup)).filter(crate::rest::OnePart::is_cut);
-        // Too many of them stay whole: they are not read, but how high they stand is (`judge`).
-        if let (Some(part), Some(others)) = (&part, others.as_mut().filter(|o| o.len() <= MOST_OTHERS)) {
-            others.retain(|c| !(behind.one_block(*c) && part.holds(*c, || false)));
-        }
-        let one_part = part.map(|part| places.iter().map(|(_, c)| behind.one_block(*c) && part.holds(*c, || false)).collect());
+        let one_part = OnThePart::of(world, (op_name, setup), &places, &mut others, &behind, boxed);
         let own_error = if boxed { 0.0 } else { super::contour_stock::allowance(world, setup).unwrap_or(0.0) };
         Self { first, copies: Copies { places, others, stretch, one_part, own_error, cuts: crate::rest::CutsThere::of(world, op_name, setup).ok(), plunges } }
     }
@@ -124,9 +120,10 @@ impl Copies {
     /// of the stock is in the two). That proof is not made between two other copies: where the block of the one is, is not known. Each
     /// one of `others` shows a block in the same way.
     fn blocks(&self, others: &[V], shared: impl Fn(V) -> bool) -> Vec<V> {
-        let on_the_first = |i: usize, c: V| self.one_part.as_ref().map_or_else(|| shared(c), |known| known.get(i).copied().unwrap_or(false));
-        std::iter::once([0.0; 3]).chain(self.places.iter().enumerate().filter(|(i, (_, c))| !on_the_first(*i, *c)).map(|(_, (_, c))| *c))
-            .chain(others.iter().copied().filter(|c| self.one_part.is_some() || !shared(*c)))
+        // The proof by the cut part is one more condition, or it has the cuts of the stock itself.
+        let (part, declared) = (self.one_part.as_ref(), |c: V| self.one_part.as_ref().is_some_and(|p| p.alone) || shared(c));
+        std::iter::once([0.0; 3]).chain(self.places.iter().enumerate().filter(|(i, (_, c))| !(part.is_none_or(|p| p.copies.get(*i) == Some(&true)) && declared(*c))).map(|(_, (_, c))| *c))
+            .chain(others.iter().enumerate().filter(|(i, c)| !(part.is_none_or(|p| p.others.get(*i) == Some(&true)) && declared(**c))).map(|(_, c)| *c))
             .collect()
     }
 

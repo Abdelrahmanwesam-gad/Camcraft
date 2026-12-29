@@ -26,8 +26,9 @@ use crate::stock_sim::carry_overlap::Solid;
 pub(crate) enum OnePart {
     /// No earlier setup cut the stock: its uncut shape is the proof, and each reader has it.
     Uncut,
-    /// The part as the earlier setups left it; none where it cannot be read.
-    Cut(Option<Solid>),
+    /// The part as the earlier setups left it, once for each block that the way back starts on: a copy must be on each one. None where one
+    /// cannot be read.
+    Cut(Option<Vec<Solid>>),
 }
 
 impl OnePart {
@@ -52,13 +53,21 @@ impl OnePart {
         let uncut = turned_facets(world, chain, crate::setup::effective(world, chain.origin()).as_deref());
         // Nothing tells where the material of a mesh that is not surely closed is, so it proves nothing.
         let uncut = uncut.ok().and_then(|uncut| closed_bodies(&uncut, CLOSE_TOL));
-        Self::Cut(body.zip(uncut).map(|(b, uncut)| Solid::of(&b, &uncut)))
+        Self::Cut(body.zip(uncut).map(|(b, uncut)| vec![Solid::of(&b, &uncut)]))
     }
 
     /// For the operation `name`; a chain that is refused proves nothing. A setup with its own stock in the same hold starts a chain without
     /// the cuts of the setups before it: they count all the same (#9809).
     pub(crate) fn of(world: &World, name: &str, setup: Option<&str>) -> Self {
         super::on_the_table::part(world, name, setup)
+    }
+
+    /// The two proofs together. One more can only hold more.
+    pub(super) fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Uncut, one) | (one, Self::Uncut) => one,
+            (Self::Cut(a), Self::Cut(b)) => Self::Cut(a.zip(b).map(|(a, b)| a.into_iter().chain(b).collect())),
+        }
     }
 
     pub(crate) fn is_cut(&self) -> bool {
@@ -69,7 +78,7 @@ impl OnePart {
     pub(crate) fn holds(&self, c: V, uncut: impl FnOnce() -> bool) -> bool {
         match self {
             Self::Uncut => uncut(),
-            Self::Cut(part) => c[2] == 0.0 && part.as_ref().is_some_and(|p| p.meets_itself([c[0], c[1]])),
+            Self::Cut(part) => c[2] == 0.0 && part.as_ref().is_some_and(|all| all.iter().all(|p| p.meets_itself([c[0], c[1]]))),
         }
     }
 

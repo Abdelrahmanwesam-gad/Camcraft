@@ -92,14 +92,16 @@ impl<'a> OnTheTable<'a> {
 
 /// The part that stands where `name` starts: for each reader that asks if a copy is on the first one (#9809). In a setup that the chain of
 /// `name` has, only a cut that the columns follow leaves a proof, as before. In one behind it, where no cut was read, all of the list does.
+/// The way back is one more proof, and takes the place of none: the own stock of the chain can be smaller than the block behind it.
 pub(super) fn part(world: &World, name: &str, setup: Option<&str>) -> OnePart {
-    let Ok(own) = chain_of(world, name, setup, false) else { return OnePart::Cut(None) };
-    if !own.crosses() && !narrowed(world, name, &own) {
-        return OnePart::Uncut;
+    let Ok(own) = chain_of(world, name, setup, true) else { return OnePart::Cut(None) };
+    let part = OnePart::laid(world, &own, |a, work| by_columns(world, a, work));
+    if !narrowed(world, name, &own) {
+        return part;
     }
     let Some((chain, _)) = chain_into(world, name, setup, (false, true)) else { return OnePart::Cut(None) };
     let in_the_chain = |a: &Ahead| own.segments.iter().any(|s| s.setup == a.setup);
-    OnePart::laid(world, &chain, |a, work| if in_the_chain(a) { by_columns(world, a, work) } else { taken(world, a, work) })
+    part.and(OnePart::laid(world, &chain, |a, work| if in_the_chain(a) { by_columns(world, a, work) } else { taken(world, a, work) }))
 }
 
 /// [`narrowed`] for the chain of `name`.
@@ -131,8 +133,8 @@ fn moves_nothing(turn: &CarryTurn) -> bool {
     })
 }
 
-/// `a` cuts nothing under `floor`: a cutter takes nothing under its tip. A status asks this on each frame, so it reads the stored height only. One with no path cuts nothing yet, and no program is posted with it. Its
-/// path moves the stamp if it goes lower.
+/// `a` cuts nothing under `floor`: a cutter takes nothing under its tip. A status asks this on each frame, so it reads the stored height
+/// only. One with no path cuts nothing yet, and no program is posted with it. Its path moves the stamp if it goes lower.
 fn stays_over(world: &World, a: &Ahead, floor: f64) -> bool {
     let op = crate::model::find_by_name(world, &a.name);
     if op.as_ref().and_then(|e| crate::model::operation_of(world, e)).is_some_and(|op| cut_of(world, &op) == Cut::Nothing) {

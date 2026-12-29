@@ -4,6 +4,7 @@
 
 - A setup with its own stock in the same hold starts a chain without the cuts of the setups before it. The uncut shape of that stock was the proof. A bar that Setup1 had cut from 60 mm to 40 mm thus counted as one bar with a copy 45 mm beside it, and a low rapid through the second bar posted with no warning. Now the proof goes back through those cuts, to the block that was put on the table.
 - Where each cut of those setups stays 0.1 mm or more over the bottom of an upright box, the bottom still has the whole size of the box, so the uncut box is the proof as before. Such a job keeps its verdict and its stamp. Without this rule a 4 mm slot in Setup1 held right jobs and made paths out of date.
+- The cut part is one more proof, and takes the place of none. The stock that the setup declares, and the own chain of the operation, must agree as before: that stock can be smaller than the block of the setup before. So no place that was held gets free.
 - Only a cut on the list of `rest/cut_reading.rs` counts, also for a carried stock. After each other one there is no proof, and a copy counts as a block of its own. In a carried stock an outer bound of what a tilted tool or a T-slot cutter reaches is no proof for these two readings, as before: a job that they held stays held.
 - A place that another folder shows on the declared box was known as "on the first block". It is asked now, if a setup before the chain cut the part.
 - The stamp of such a path has what the proof reads: the cuts of the setups before, their places, how each one is read, and the size of its tool with the holder. A project with no such setup, and with only cuts that the columns follow, keeps each stamp.
@@ -22,5 +23,6 @@
 - After a turning operation, a jet, a torch, a wire, an electrode or a cut that turns the work, each copy counts as a block of its own. A clear low rapid can be refused there. The way out is a rapid over the stock, or the places without a pattern folder.
 - A path beside an own stock with a cut before it reads Stale one time.
 - What was cut from the second block counts as standing.
+- A copy that is switched off counts as cut, also behind an own stock. So a clear job can be held there; that is the safe side.
 
 **Cost to change later:** one function and one part of the stamp. No stored field and no file format changes.
