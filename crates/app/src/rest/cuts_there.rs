@@ -20,11 +20,6 @@ pub(crate) struct CutsThere {
 }
 
 impl CutsThere {
-    /// Whether no earlier cutting operation exists in this setup.
-    pub(crate) fn is_empty(&self) -> bool {
-        self.ops.is_empty()
-    }
-
     /// # Errors
     /// A refused carry.
     pub(crate) fn of(world: &World, name: &str, setup: Option<&str>) -> Result<Self, String> {

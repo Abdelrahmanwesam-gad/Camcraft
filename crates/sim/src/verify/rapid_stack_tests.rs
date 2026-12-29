@@ -42,9 +42,13 @@ fn judged(moves: Vec<Move>, mode: Mode, solid_known: bool, prior: Option<&Dexel>
 
 /// [`judged`] with `facets` as the known solid of the block.
 fn judged_on(moves: Vec<Move>, mode: Mode, facets: Option<&[Triangle]>, prior: Option<&Dexel>) -> Vec<Warning> {
+    judged_with(&TOOL, moves, mode, facets, prior)
+}
+
+fn judged_with(tool: &ToolGeom, moves: Vec<Move>, mode: Mode, facets: Option<&[Triangle]>, prior: Option<&Dexel>) -> Vec<Warning> {
     let (_, outline) = block();
     let path = Toolpath::new(moves);
-    let cx = VerifyContext { stock: Some(&outline), tool: &TOOL, mode, stock_top_z: 30.0, clearance_z: 50.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
+    let cx = VerifyContext { stock: Some(&outline), tool, mode, stock_top_z: 30.0, clearance_z: 50.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
     let columns = prior.map(Columns::of_grid);
     let stock = StandingStock { solid: facets, outline: Some(&outline), facets, prior: columns.as_ref() };
     let mut w = Vec::new();
@@ -302,8 +306,12 @@ fn a_shape_that_is_not_proved_keeps_each_suspect() {
 
 /// #9281: what [`Reads::Whole`] names on the uncut block, with the solid read first as for a copy.
 fn whole(moves: Vec<Move>, mode: Mode) -> Vec<Warning> {
+    whole_with(&TOOL, moves, mode)
+}
+
+fn whole_with(tool: &ToolGeom, moves: Vec<Move>, mode: Mode) -> Vec<Warning> {
     let path = Toolpath::new(moves);
-    let cx = VerifyContext { tool: &TOOL, mode, stock_top_z: 30.0, clearance_z: 50.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
+    let cx = VerifyContext { tool, mode, stock_top_z: 30.0, clearance_z: 50.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
     let low = rapid_suspects(&path, &cx, None, Reads::Whole);
     let struck = rapid_unproved(&path, &cx, &[block().0.facets.to_vec()], 0.0, &low, Reads::Whole);
     let grid = grid(0.375, |_| false);
@@ -335,7 +343,6 @@ fn the_whole_tool_is_read_on_a_rapid_down_and_on_a_lateral_one() {
 fn cone_of_a_drill_clears_a_wall_beside_the_tip_at_a_copy() {
     use crate::verify::Cutter;
     let cutter = Cutter { tip_angle: 118.0, ..Cutter::flat(&TOOL) };
-    let wall = cube(Point3::new(-17.0, 0.0, 0.0), Point3::new(17.0, 0.5, 30.0)).facets.to_vec();
     let mut g = Dexel::block(-17.0, -20.0, 17.0, 20.0, 30.0, 0.375).expect("grid");
     for k in 0..g.nx * g.ny {
         let p = g.center(k % g.nx, k / g.nx);
@@ -365,5 +372,35 @@ fn cone_of_a_drill_clears_a_wall_beside_the_tip_at_a_copy() {
     let mut warns_flat = Vec::new();
     rapid_hits(&path, &cx_flat, &[], (&[0], Reads::Whole), &StandingStock { solid: None, outline: None, facets: None, prior: Some(&Columns::of_grid(&g)) }, &mut warns_flat);
     assert_eq!(warns_flat, vec![Warning::RapidInStock { at: 0 }], "180-deg flat end hits Z30 wall");
-    let _ = wall;
+}
+
+/// #9059: a nose radius alone does not make a turned path. A boring bar on a
+/// mill is read; a ride on the nose centre (`Envelope`) is not.
+#[test]
+fn a_boring_bar_with_a_nose_radius_is_read_and_a_turning_ride_is_not() {
+    let solid = block().0.facets;
+    for nose_radius in [0.0, 0.4, 2.0] {
+        let bar = ToolGeom { nose_radius, ..TOOL };
+        for (mode, named) in [(Mode::Boundary, true), (Mode::Area, true), (Mode::Envelope, nose_radius == 0.0), (Mode::Revolve, false)] {
+            let expected = if named { hit(0) } else { vec![] };
+            assert_eq!(judged_with(&bar, vec![hop(24.0, 12.0)], mode, Some(&solid), None), expected, "{mode:?}, nose {nose_radius}");
+            assert_eq!(judged_with(&bar, vec![hop(30.1, 12.0)], mode, Some(&solid), None), vec![], "clear, {mode:?}, nose {nose_radius}");
+        }
+    }
+}
+
+/// #9059: the same where the whole tool is read, at a copy of a pattern folder. The cutter counts in each of these modes.
+#[test]
+fn the_holder_of_a_boring_bar_with_a_nose_is_read_at_a_copy() {
+    let down = |y: f64| vec![go(MoveKind::Rapid, (0.0, y, 50.0), (0.0, y, 12.0))];
+    for nose_radius in [0.0, 0.4, 2.0] {
+        let bar = ToolGeom { nose_radius, ..TOOL };
+        for (mode, holder) in [(Mode::Boundary, true), (Mode::Envelope, nose_radius == 0.0)] {
+            let expected = if holder { hit(0) } else { vec![] };
+            assert_eq!(whole_with(&bar, vec![hop(24.0, 12.0)], mode), expected, "{mode:?}, nose {nose_radius}: a hop");
+            assert_eq!(whole_with(&bar, down(24.0), mode), expected, "{mode:?}, nose {nose_radius}: down beside the block");
+            assert_eq!(whole_with(&bar, down(30.1), mode), vec![], "{mode:?}, nose {nose_radius}: clear");
+            assert_eq!(whole_with(&bar, down(0.0), mode), vec![Warning::RapidInStock { at: 0 }], "{mode:?}, nose {nose_radius}: the cutter");
+        }
+    }
 }
