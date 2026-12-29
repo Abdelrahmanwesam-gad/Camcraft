@@ -112,7 +112,9 @@ pub(in crate::egui_app) fn group_name(title: &str) -> String {
 /// The natural width of a command's button: the kit's, with the room of the
 /// arrow where the button opens a menu.
 pub(super) fn width_of(painter: &egui::Painter, c: Cmd) -> f32 {
-    let w = kit::button_width(painter, &text_of(c));
+    // A whole point: the kit paints a label that is as wide as its cell, with no slack, and
+    // cuts it ("Chamf…") when the cell is a fraction narrow at its pixel (#9760).
+    let w = kit::button_width(painter, &text_of(c)).ceil();
     if matches!(c, Cmd::More(_) | Cmd::Run) { w + ARROW_W } else { w }
 }
 

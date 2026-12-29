@@ -319,19 +319,3 @@ fn the_run_group_stands_at_one_place_at_the_right() {
         }
     }
 }
-
-#[test]
-fn probe_chamfer_cut() {
-    let h = shell_on(1366.0, 768.0, Kind::Mill);
-    let row = drawn(&h);
-    let painter = h.ctx.layer_painter(egui::LayerId::background());
-    for c in &row.cells {
-        let label = panes::text_of(c.cmd);
-        let nat = kit::button_width(&painter, &label);
-        eprintln!("PROBE cell {label:?} rect {:?} width {:.1} natural {:.1}", c.rect, c.rect.width(), nat);
-    }
-    for (t, p, w) in texts(&h) {
-        if t.contains("Cham") { eprintln!("PROBE painted {t:?} at {p:?} width {w:.1}"); }
-    }
-    for g in &row.groups { eprintln!("PROBE group {:?}", g.rect); }
-}
