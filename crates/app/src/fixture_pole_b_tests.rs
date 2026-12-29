@@ -221,9 +221,11 @@ fn a_turn_on_from_the_seam_is_read_on_the_side_of_the_table() {
     let m = endless_b_table();
     for kind in KINDS {
         let path = swing(kind, &[[20.0, 180.0], [90.0, 70.0], [35.0, 60.0]]);
-        // Half way out of the pole the joints are A 62.5 B 120; the letters are at B 65.
-        assert_eq!(struck_by(&m, &path, on_the_tool(15.0, 62.5, 120.0), false, 3.0), vec![2], "{kind:?}");
-        assert_eq!(struck_by(&m, &path, on_the_tool(15.0, 62.5, -120.0), false, 3.0), Vec::<usize>::new(), "{kind:?}: the other side");
+        // Half way out of the pole the joints are A 62.5 B 120; the letters are at B 65. (The letters of move 1
+        // pass near that box too: the stated way counts as before.)
+        let hits = struck_by(&m, &path, on_the_tool(15.0, 62.5, 120.0), false, 3.0);
+        assert!(hits.contains(&2), "{kind:?}: {hits:?}");
+        assert_eq!(struck_by(&m, &path, on_the_tool(15.0, 62.5, 0.0), false, 3.0), Vec::<usize>::new(), "{kind:?}: off the way");
     }
 }
 
@@ -236,7 +238,7 @@ fn a_chain_with_a_outside_is_read_in_its_joints_with_no_pole() {
         let half = at_joints(&m, &path, 1, 0.5);
         let steel = around(along(path.moves[1].to, half, 15.0), 0.5);
         assert_eq!(struck_by(&m, &path, steel, false, 3.0), vec![1], "{kind:?}");
-        let mirror = around(along(path.moves[1].to, [-half[0], half[1], half[2]], 15.0), 0.5);
+        let mirror = around(along(path.moves[1].to, [half[0], -half[1], half[2]], 15.0), 0.5);
         assert_eq!(struck_by(&m, &path, mirror, false, 3.0), Vec::<usize>::new(), "{kind:?}: the mirror image");
     }
 }
@@ -299,4 +301,42 @@ fn no_random_strike_on_the_way_of_the_joints_is_missed() {
             assert!(hits.contains(&at), "{name}, case {case}: {poses:?}, move {at} at {s}, {up} up, {out} out: {hits:?}");
         }
     }
+}
+
+/// Steel that stands still is not read in the frame of the part where the table turns: a half turn of the table
+/// takes the tool past this clamp there, and on the machine the tool stays clear of it.
+#[test]
+fn a_clamp_that_stands_still_is_read_at_the_table_and_not_in_the_part() {
+    let m = endless_b_table();
+    let path = swing(MoveKind::Rapid, &[[20.0, 0.0], [20.0, 180.0]]);
+    for up in [12.0, 15.0, 18.0] {
+        let steel = on_the_tool(up, 20.0, -30.0);
+        assert_eq!(struck_by(&m, &path, steel, false, 3.0), vec![1], "{up}: it rides the part");
+        assert_eq!(struck_by(&m, &path, steel, true, 3.0), Vec::<usize>::new(), "{up}: it stands still");
+    }
+}
+
+/// The clearance report measures the stated way only, so it does not pass a turn that the machine makes on its own way.
+#[test]
+fn the_clearance_report_says_that_a_way_of_the_machine_is_not_checked() {
+    use crate::commands::{GenerateOperation, ImportModel, TagFixture};
+    let (world, mut h, _) = seam_world();
+    let far = on_the_tool(400.0, 90.0, 0.0);
+    h.execute(&world, ImportModel::from_mesh("jaw", crate::geometry::cube(far.min, far.max)));
+    h.execute(&world, TagFixture::new(&world, "jaw", None).expect("a fixture"));
+    let e = crate::model::find_by_name(&world, "OP").expect("op");
+    let endless = endless_b_table();
+    let limited = crate::pole_swing::tests::with_travel(endless.clone(), "B", (-360.0, 360.0));
+    let mut why = |m: &Machine| {
+        machine::set(&world, "m.mch", Some(m));
+        h.execute(&world, GenerateOperation::new(&world, "OP").expect("generate"));
+        e.entity_view(&world).set(crate::schema::Toolpath::new(swing(MoveKind::Feed, &[[0.0, 0.0], [90.0, 90.0]]), Vec::new()));
+        let report = crate::fixture_clearance::for_setup(&world, None);
+        let op = report.operations.iter().find(|o| o.key == "OP").expect("the row of the operation");
+        op.not_checked_reason.clone().unwrap_or_default()
+    };
+    let said = why(&endless);
+    assert!(said.starts_with("OP: ") && said.contains("on its own way is not computed"), "{said}");
+    let said = why(&limited);
+    assert!(!said.contains("on its own way") && !said.contains("not current"), "B turns as stated: {said}");
 }

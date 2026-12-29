@@ -26,11 +26,15 @@ fn half_way(m: &Machine, poses: &[[f64; 2]]) -> Vec<(usize, [f64; 3])> {
     let Some(swings) = of(m, &rapids(poses)) else { return Vec::new() };
     let mut out = Vec::new();
     for at in 0..poses.len() {
-        let own = |i: usize| swings.posted.source(i) == Some(at);
-        let mut pieces = swings.posted.path.moves.iter().enumerate().filter(|(i, _)| own(*i)).map(|(_, mv)| mv).peekable();
-        if pieces.peek().is_some() {
-            let half = pieces.find(|mv| (mv.to.x - (10.0 * at as f64 - 5.0)).abs() < 1e-9).expect("the half is the end of a piece");
-            out.push((at, half.axis.expect("posed")));
+        let mid = 10.0 * at as f64 - 5.0;
+        for (i, w) in swings.posted.path.moves.windows(2).enumerate() {
+            let (a, b) = (w[1].from.x, w[1].to.x);
+            if swings.posted.source(i + 1) != Some(at) || mid <= a + 1e-9 || mid > b + 1e-9 {
+                continue;
+            }
+            // The half is mostly the end of a piece. Else it is on the chord of a piece of one degree.
+            let (t, from, to) = (((mid - a) / (b - a)).min(1.0), w[0].axis.expect("posed"), w[1].axis.expect("posed"));
+            out.push((at, [0, 1, 2].map(|k| from[k] + (to[k] - from[k]) * t)));
         }
     }
     out
@@ -145,8 +149,8 @@ fn a_chain_with_a_outside_turns_to_a_lean_with_two_letters_in_its_joints() {
         let (p, q) = (joints(from[0], from[1]), joints(to[0], to[1]));
         let want = crate::cl::tilt_chain::chain_axis([0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])]);
         let last = way.last().expect("a way of its own");
-        // The post writes a joint at 0.001 degrees.
-        assert!(last.0 == 2 && (0..3).all(|k| (last.1[k] - want[k]).abs() < 3e-5), "{from:?} to {to:?}: {way:?}, not {want:?}");
+        // The post writes a joint at 0.001 degrees, and the half can be on the chord of a piece.
+        assert!(last.0 == 2 && (0..3).all(|k| (last.1[k] - want[k]).abs() < 1e-4), "{from:?} to {to:?}: {way:?}, not {want:?}");
     }
     assert_eq!(half_way(&chain, &[[0.0, 0.0], [40.0, 0.0], [-30.0, 0.0]]), vec![], "one letter: the joints are the letters");
 }
