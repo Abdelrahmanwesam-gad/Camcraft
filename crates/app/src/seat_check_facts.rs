@@ -42,8 +42,8 @@ pub struct ViseFact {
     /// What stands between the jaws, whatever it is.
     pub steel: Vec<String>,
     /// What of that steel stands in the steel of the vise too: in a jaw, or in its bed. No
-    /// machine has it so. The seat check holds a block that stands in a jaw by its words
-    /// (#9674, #9721); a block in the bed it does not judge.
+    /// machine has it so. The seat check holds a block that stands in a jaw, or in the
+    /// bed, by its words (#9674, #9721).
     pub sunk: Vec<String>,
     /// A jaw meets an edge of the stock, and no flat face of it and no round.
     pub on_edges: bool,
