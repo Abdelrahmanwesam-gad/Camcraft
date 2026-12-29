@@ -6,7 +6,7 @@
 //! Reads the same workholding list (`fixture::for_each_workholding_box`),
 //! meshes (`fixture::meshes_for`), mill tool/neck/holder stack (`tool_body`,
 //! `verify::steel_stack`), smoothing deviation (`smoothing::deviation_of`,
-//! #5773), arc chord flattening, rotary axis (`fixture::rotary_axis_of`), and
+//! #5773), arc chord flattening, rotary axis (`fixture::fixed_rotary_axis_of`), and
 //! active pattern-folder shifted copies (`pattern_folder::enabled_offsets`,
 //! `cl::transform::copies`) as the post gate (`fixture_struck::op_hits` and
 //! `posting_pattern::pattern_problems`), and folds `picked_tool_steel_hits`

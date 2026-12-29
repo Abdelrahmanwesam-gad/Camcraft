@@ -335,27 +335,33 @@ fn axis_unit(a: &crate::machine::AxisLimits) -> Option<[f64; 3]> {
     }
 }
 
-/// #9702: the machine axis that turns the work about [`rotary_axis_of`]
-/// for fixed-fixture verification (`Workholding::axis`), or `None` when
-/// the mounted machine tilts the head instead of turning the part about
-/// that axis (so fixed steel is judged in the path frame rather than
-/// counter-rotated upright into a fictional table pose). With no machine
-/// mounted, preserves [`rotary_axis_of`].
+/// #9702: the line for fixed-fixture verification (`Workholding::axis`): [`rotary_axis_of`] when
+/// the mounted machine turns the part about it, else `None`, and fixed steel is read in the
+/// path frame, against the leaning tool. The line acquits fixed steel, so only a positive proof
+/// gives it: a rotary that does not state `turns_part` (a job saved before #804) counts as one
+/// that does not turn the part. A vertical C stays, as in `rotary_stated::lines_of`: it is the
+/// line of the spindle C (`verify::c_steel`), and it stands no leaning pose upright, so it
+/// acquits nothing. With no machine mounted, [`rotary_axis_of`].
+///
+/// Limit (#9778): `None` is not the pose of the machine where a table turns about a different
+/// line in the same move (a B table under an A head, at B180). That is not judged here.
 #[must_use]
 pub fn fixed_rotary_axis_of(
     world: &World,
     op: &crate::schema::Operation,
 ) -> Option<camcraft_sim::verify::RotaryAxis> {
+    use crate::posting::index_swing::{RotaryLine, rotary_line};
     let ax = rotary_axis_of(world, op)?;
     let (_, machine) = crate::machine::of_setup(world, op.setup.as_deref());
     let Some(m) = machine else {
         return Some(ax);
     };
     let u = unit_vec(ax.dir)?;
+    let spindle_c = |a: &crate::machine::AxisLimits| a.name.trim().eq_ignore_ascii_case("C") && rotary_line(a) == RotaryLine::Vertical;
     let turns_about_ax = m
         .axes
         .iter()
-        .filter(|a| a.rotary && a.turns_part != Some(false))
+        .filter(|a| a.rotary && (a.turns_part == Some(true) || spindle_c(a)))
         .filter_map(axis_unit)
         .any(|v| (v[0] * u[0] + v[1] * u[1] + v[2] * u[2]).abs() >= 1.0 - 1e-5);
     turns_about_ax.then_some(ax)

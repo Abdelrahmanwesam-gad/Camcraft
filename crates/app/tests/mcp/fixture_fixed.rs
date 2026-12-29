@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 /// A box from `lo` to `hi` as ASCII STL, wound outward.
-fn write_box(path: &Path, lo: [f64; 3], hi: [f64; 3]) {
+pub(super) fn write_box(path: &Path, lo: [f64; 3], hi: [f64; 3]) {
     let v = |i: usize| -> [f64; 3] {
         [if i & 1 == 0 { lo[0] } else { hi[0] }, if i & 2 == 0 { lo[1] } else { hi[1] }, if i & 4 == 0 { lo[2] } else { hi[2] }]
     };
@@ -192,7 +192,7 @@ fn write_round_bar_x(path: &Path, x0: f64, x1: f64, r: f64) {
     std::fs::write(path, s).expect("write bar stl");
 }
 
-fn tilting_bar_clamp_job(
+pub(super) fn tilting_bar_clamp_job(
     dir: &Path,
     machine_name: &str,
     clamp_bounds: ([f64; 3], [f64; 3]),

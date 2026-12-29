@@ -253,3 +253,109 @@ fn fixed_rotary_axis_of_follows_work_turning_kinematics_not_head_tilts() {
     );
 }
 
+/// The hits of one feed move at `axis` (and spindle C `c`) against `fixed` steel, by the post gate's law.
+fn fixed_hits(world: &flecs_ecs::prelude::World, (from, to): (Point3, Point3), axis: [f64; 3], c: Option<f64>, fixed: &[FixtureBox]) -> usize {
+    let e = crate::model::find_by_name(world, "OP").expect("op");
+    let op = crate::model::operation_of(world, &e).expect("operation");
+    let mv = Move::new(MoveKind::Feed, from, to, Some(500.0)).with_axis(axis);
+    let mv = match c {
+        Some(deg) => mv.with_rotary(deg),
+        None => mv,
+    };
+    let warns = crate::fixture_struck::op_hits(world, &op, &Toolpath::new(vec![mv]), &[], fixed, &[]).expect("judged");
+    crate::fixture_struck::warned_moves(&warns).len()
+}
+
+/// `m` as a job saved before #804 has it: no rotary states what it turns.
+fn unstated(m: &Machine) -> Machine {
+    let mut m = m.clone();
+    for a in m.axes.iter_mut().filter(|a| a.rotary) {
+        assert!(a.turns_part.take().is_some(), "{}: a parsed file states it", a.name);
+    }
+    m
+}
+
+/// #9702: the machine's own table under a tool that leans 80 deg about X,
+/// its holder in the table. Only a rotary that states that it turns the
+/// part acquits the table; a head and an unstated rotary do not.
+#[test]
+fn only_a_stated_work_turning_rotary_acquits_the_machine_table() {
+    let (world, _h, _) = seam_world();
+    let mut v: Value = serde_json::from_str(&mch("assets/machines/tilthead.mch")).expect("JSON");
+    let z = v.pointer_mut("/kinematics/default/parts/0/parts/1").expect("the Z column");
+    z["travel"]["min"] = json!(-35.0);
+    let head = parse_mch(&v.to_string()).expect("tilthead, its table 35 mm under the bar");
+    let lean = 80.0_f64.to_radians();
+    let (tip, axis) = ((Point3::new(-2.0, 12.0, -28.0), Point3::new(2.0, 12.0, -28.0)), [0.0, lean.sin(), lean.cos()]);
+
+    crate::machine::set(&world, "tilthead.mch", Some(&head));
+    let table = crate::fixture::workholding_for(&world, None).1;
+    assert_eq!(table.len(), 1, "the derived Machine/Table is the one fixed box");
+    assert_eq!(fixed_hits(&world, tip, axis, None, &table), 1, "a head: the holder is in the table");
+    crate::machine::set(&world, "tilthead.mch", Some(&unstated(&head)));
+    assert_eq!(fixed_hits(&world, tip, axis, None, &table), 1, "the head unstated: the same");
+
+    // The same steel and move on an A table: the part turns and the tool stands upright.
+    crate::machine::set(&world, "microarc.mch", Some(&machine(None)));
+    assert_eq!(fixed_hits(&world, tip, axis, None, &table), 0, "a stated A table acquits");
+    crate::machine::set(&world, "microarc.mch", Some(&unstated(&machine(None))));
+    assert_eq!(fixed_hits(&world, tip, axis, None, &table), 1, "the A table unstated does not");
+}
+
+/// #9702: the shipped mill-turn has its head inside the spindle C, so its
+/// C states that it does not turn the part. With C at rest the path alone
+/// gives no C line; the law takes it from the machine, and with no line it
+/// fails closed on each fixed box, the machine's own table included.
+#[test]
+fn the_shipped_mill_turn_keeps_its_c_line_with_c_at_rest() {
+    let world = crate::world::new_world();
+    let mut h = History::default();
+    let (name, tool) = crate::tools::catalog().into_iter().find(|(n, _)| *n == "BN-0600").expect("catalog ball");
+    h.execute(&world, AddTool::new(&world, name, tool).expect("tool"));
+    let cyl = crate::geometry::cylinder(12.0, 32.0, 32);
+    let s = |p: Point3| Point3::new(p.x, p.y, p.z - 16.0);
+    let bar = Mesh::from_facets(cyl.facets.iter().map(|t| Triangle::new(s(t.a), s(t.b), s(t.c))).collect());
+    h.execute(&world, ImportModel::from_mesh("bar", bar));
+    let params = OpParams::RotaryContour {
+        tolerance: 0.05,
+        chord_tolerance: None,
+        clearance_z: Height::fixed(40.0),
+        retract_z: None,
+        top_z: Height::fixed(6.0),
+        bottom_z: Height::fixed(-6.0),
+        clearance_r: None,
+        retract_r: None,
+        top_r: None,
+        bottom_r: None,
+        feed: 500.0,
+        plunge_feed: 100.0,
+        climb: true,
+        lead_deg: 0.0,
+        lag_deg: 0.0,
+        max_tilt_deg: 60.0,
+        pass_lead: crate::multiaxis::RotaryLead::None,
+        stated_axis: None,
+        picks: Default::default(),
+    };
+    let op = CreateOperation::new(&world, "OP", name, SrcRef::Entity("bar".into()), params);
+    h.execute(&world, op.expect("create"));
+    let shipped = parse_mch(&mch("assets/machines/millturn.mch")).expect("millturn");
+    let c = shipped.axes.iter().find(|a| a.rotary).expect("the C");
+    assert_eq!((c.name.as_str(), c.turns_part), ("C", Some(false)), "the head is inside the C");
+    crate::machine::set(&world, "millturn.mch", Some(&shipped));
+
+    let e = crate::model::find_by_name(&world, "OP").expect("op");
+    let op = crate::model::operation_of(&world, &e).expect("operation");
+    let line = crate::fixture::fixed_rotary_axis_of(&world, &op).expect("the C line stays");
+    assert!(line.dir[2].abs() > 0.999, "along Z: {:?}", line.dir);
+
+    let down = (Point3::new(10.0, 0.0, 6.0), Point3::new(10.0, 0.0, -6.0));
+    let hits = |fixed: &[FixtureBox]| fixed_hits(&world, down, [1.0, 0.0, 0.0], Some(0.0), fixed);
+    let block = |x0: f64, x1: f64| [FixtureBox { min: Point3::new(x0, -10.0, -10.0), max: Point3::new(x1, 10.0, 10.0) }];
+    assert_eq!(hits(&block(250.0, 270.0)), 0, "a block past the whole tool is clear");
+    let table = crate::fixture::workholding_for(&world, None).1;
+    assert_eq!(table.len(), 1, "the derived Machine/Table");
+    assert_eq!(hits(&table), 0, "the machine's own table is clear");
+    assert_eq!(hits(&block(40.0, 60.0)), 1, "a block on the tool is struck");
+}
+
