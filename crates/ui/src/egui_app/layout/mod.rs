@@ -115,4 +115,3 @@ pub(crate) fn row_label(r: ViewRow) -> &'static str {
         ViewRow::Reset => "Reset layout",
     }
 }
-

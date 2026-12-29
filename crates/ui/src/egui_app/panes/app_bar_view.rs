@@ -33,6 +33,12 @@ struct BarMenu {
 /// The menus right of File, in bar order.
 const MENUS: [BarMenu; 1] = [BarMenu { key: "view", label: "View", name: VIEW_MENU, rows: menu_items_of_view }];
 
+/// The keys of the menus in the bar (the guard of the visible places reads them).
+#[cfg(test)]
+pub(super) fn menu_keys() -> Vec<&'static str> {
+    MENUS.iter().map(|m| m.key).collect()
+}
+
 /// Draw the menus right of `file` (the kit's File button), each with its
 /// popup. Gives the x where the app's part of the bar may go on.
 pub(super) fn menu_buttons(ui: &mut Ui, state: &mut State, file: Rect) -> f32 {

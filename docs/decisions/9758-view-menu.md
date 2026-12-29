@@ -4,17 +4,16 @@
 with the kit's own bar control and menu popup, always there (ribbon open or
 folded, all cards closed). Its rows are flat: a check row for each card
 (Browser, Properties, AI Chat), Ribbon, a separator, the group "Debug"
-(Operation graph, Debug info), a separator, "Panel setups…" and "Reset
-layout". Theme is not repeated: it is in Settings. Nothing is added to the
-ribbon. The two switches of the kit's panel host `live drag` and `float on
-empty drop` are on, as in SolidCraft.
+(Operation graph, Debug info), a separator, and the group "Panel setups":
+each saved setup by name (all of them; the kit menu scrolls), "Save current
+setup…", "Delete setup" (a submenu with the names), "Open as at the last
+close" (a check row) and "Reset to default". Theme is not repeated: it is in
+Settings. Nothing is added to the ribbon. The two switches of the kit's panel
+host `live drag` and `float on empty drop` are on, as in SolidCraft.
 
-**The row "Panel setups…" is there only until the page exists.** The cards
-stand in View directly, each with a check; the window of the saved setups is
-reached by "Panel setups…" so that #9758 has a visible way to them. The
-follow-up change makes the setups (save, load, delete, load at start) a page
-of Settings with no switches of the panels, and the row leaves View; the
-command search then opens that page.
+**"Save current setup…" opens the present window for the name** until the small
+name dialog of the next pull request replaces it; the rest of the old window
+is in the menu. The command search "Panels" opens the View menu.
 
 **The Operation graph and its setting.** The setting "DEBUG Operation graph"
 is gone from Settings, and no code reads it. The card is the one truth: the
@@ -23,7 +22,7 @@ other card. The stored value in `prefs.json` is not read; the field stays in
 the prefs file format of the app crate and is written as off. Removing it
 from that format is left for a later change.
 
-**Reset layout.** It gives the layout of a new window: the arrangement of the
+**Reset to default.** It gives the layout of a new window: the arrangement of the
 engine is replaced by the default, the folds and the card below the view are
 forgotten. A test compares the arrangement after the reset with a new window
 after cards were closed, floated, folded and resized.
@@ -54,3 +53,12 @@ the cards look as if they cannot be docked.
 **Considered and dropped.** A setting for the preview: SolidCraft has one, but
 the owner wants the same behaviour as in SolidCraft, and a setting would be one
 more place for a user to look.
+
+**Floats and the bottom (#9759).** The default and seed height of a card is 240
+points (it was 600): a float was stored under the window and drawn clamped, and a
+card dropped at the bottom was refused for no room. Bottom cards are 120 to 480
+points high (`set_bottom_heights`, as SolidCraft; the Issues card keeps its own).
+`workspace/float_room.rs` stores the drawn rect of a free float once the pointer is
+up. It runs before `settle`: after it, a clamp on a window resize looked like a move by
+the user and the float was swallowed into the zone below the view. Pins: a float
+survives a window that shrinks and grows, with the width of the side column.

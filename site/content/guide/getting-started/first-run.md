@@ -40,8 +40,6 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
   **Debug** (Operation graph, Debug info) and the group **Panel setups** (each
   saved setup by name, **Save current setup…**, **Delete setup**, **Open as at
   the last close**, **Reset to default**). The themes are in **Settings > Appearance**.
-  When the window is too narrow, the menus that do not fit move behind a
-  **More** menu.
 - **The ribbon** is a card under the application bar: one row of buttons with
   their names. It has no tabs. The machine of the active setup decides what is
   in it, so it stays the same while you select operations.
@@ -303,9 +301,7 @@ reader or an automated test can name them.
 
 The theme list on the **Appearance** page of **Settings** has **Dark** and
 **Light** first, then the built-in themes of SolidCraft's look, such as
-Nord, Gruvbox, Tokyo Night and SolidCraft 95. The short theme list
-(**Settings > Appearance**) ends in **More themes…**,
-which opens that page. A theme changes the windows, menus and panels; the
+Nord, Gruvbox, Tokyo Night and SolidCraft 95. A theme changes the windows, menus and panels; the
 3D view keeps the ground of Dark or Light, so toolpaths, moves and
 warnings read the same in every theme. **Browse…** loads a theme file in
 CamCraft's own format or in SolidCraft's theme format. A theme that the

@@ -1,6 +1,6 @@
 //! The View menu (#4498, #9758): the flat card rows of the bar's View menu
-//! (the card toggles, the debug cards, Panel setups, Reset layout) and Theme (the switcher rows and the
-//! colour-vision modes), as SolidCraft kit items (#5959). They file layout
+//! (the card toggles, the debug cards, the panel setups, Reset to default) and the Theme
+//! rows (not in the bar: the themes are in Settings), as SolidCraft kit items (#5959). They file layout
 //! requests and commands; nothing here changes state of its own. Our own
 //! code; no vendor material.
 
@@ -42,8 +42,6 @@ pub(in crate::egui_app) const DELETE_SETUP: &str = "Delete setup";
 pub(in crate::egui_app) const AUTO_LOAD: &str = "Open as at the last close";
 /// The help of the auto-load row: the whole text of the switch.
 const AUTO_LOAD_HELP: &str = "Open with the panels as they were at the last close";
-/// How many saved setups the menu lists; the rest are not listed.
-const MAX_SETUPS: usize = 8;
 
 /// The row of the Debug info card in the View menu.
 pub(in crate::egui_app) const DEBUG_INFO: &str = "Debug info";
@@ -71,11 +69,11 @@ pub(super) fn panels(rows: &mut Rows, state: &State) -> Vec<Item> {
     out.push(rows.item(DEBUG_INFO, Act::Layout(LayoutRequest::ToggleDebugInfo)).checked(state.debug_info_open));
     out.push(Item::sep());
     out.push(Item::heading(SETUPS));
-    // The saved setups by name, the first MAX_SETUPS. No check mark: the menu cannot know that a setup is in force
-    // and unchanged.
+    // The saved setups: all of them, by name (the kit menu scrolls when the list is higher than
+    // the window). No check mark: the menu cannot know that a setup is in force and unchanged.
     let mut names: Vec<&str> = state.panel_setups.setups.iter().map(|s| s.name.as_str()).collect();
     names.sort_unstable();
-    for name in names.iter().take(MAX_SETUPS) {
+    for name in names.iter() {
         out.push(rows.item(name, Act::LoadSetup((*name).to_owned())));
     }
     // The name is typed in the Panel setups window until a small dialog replaces it.

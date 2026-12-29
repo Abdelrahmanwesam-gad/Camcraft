@@ -13,6 +13,18 @@ use solidcraft_panel_layout::Zone;
 use super::{bind_weights, body_margin, kind_of, registry, spec, weights_bound};
 use crate::egui_app::shell::Tab;
 
+/// #9759: a card at the bottom has a height of 480 points at most (as SolidCraft bounds its
+/// bottom cards); with `set_bottom_heights` off the bound is the whole 4000.
+#[test]
+fn a_card_at_the_bottom_is_at_most_480_points_high() {
+    let registry = registry().expect("the registry");
+    for tab in [Tab::Browser, Tab::Properties, Tab::AiChat, Tab::OperationGraph] {
+        let spec = registry.get(&kind_of(&tab).expect("a panel")).expect("its spec");
+        let (_, max) = spec.size_bounds(Zone::Bottom);
+        assert!(max.height <= 480.0, "{}: at most 480 points at the bottom, not {}", tab.title(), max.height);
+    }
+}
+
 #[test]
 fn an_empty_weight_family_is_bound_to_the_regular_faces() {
     let mut fonts = FontDefinitions::default();
