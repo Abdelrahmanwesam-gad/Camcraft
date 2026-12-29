@@ -59,7 +59,7 @@ pub(super) struct Wish {
 impl Wish {
     /// A layout that was just loaded: its stored rects are what the user gave.
     pub(super) fn of(layout: &Layout) -> Self {
-        let rects: Vec<(SectionId, Rect)> = layout.sections.iter().filter(|s| s.zone == Zone::Floating).filter_map(|s| Some((s.id.clone(), stored_of(s)?))).collect();
+        let rects: Vec<(SectionId, Rect)> = layout.sections.iter().filter_map(|s| Some((s.id.clone(), stored_of(s)?))).collect();
         Self { user: rects.clone(), ours: rects, window: None }
     }
 
@@ -80,7 +80,6 @@ impl Wish {
         layout
             .sections
             .iter()
-            .filter(|s| s.zone == Zone::Floating)
             .filter_map(|s| {
                 let (stored, user) = (stored_of(s)?, Self::at(&self.user, &s.id)?);
                 (Self::at(&self.ours, &s.id).is_some_and(|o| same(o, stored)) && !same(user, stored)).then(|| set(&s.id, user))
@@ -144,7 +143,7 @@ pub(super) fn keep_drawn(engine: &mut Engine, wish: &mut Wish, ctx: &egui::Conte
             steps.push(set(&id, drawn));
         }
     }
-    let live: Vec<SectionId> = engine.layout().sections.iter().filter(|s| s.zone == Zone::Floating).map(|s| s.id.clone()).collect();
+    let live: Vec<SectionId> = engine.layout().sections.iter().filter(|s| stored_of(s).is_some()).map(|s| s.id.clone()).collect();
     wish.user.retain(|(i, _)| live.contains(i));
     wish.ours.retain(|(i, _)| live.contains(i));
     if steps.is_empty() {
