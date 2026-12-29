@@ -94,13 +94,18 @@ fn the_steel_grows_by_the_pad() {
             standing_hits(&[run], (&tool, &stack), &[steel], None, meshes, 0.0)
         };
         assert_eq!(hits(0.0), vec![], "{kind}: clear of the holder");
-        assert!(matches!(hits(1.0)[..], [Warning::FixtureHit { at: 7, .. }]), "{kind}: {:?}", hits(1.0));
+        assert!(matches!(hits(1.0)[..], [(Warning::FixtureHit { at: 7, .. }, false)]), "{kind}: {:?}", hits(1.0));
     }
 }
 
 /// The moves that strike a box round `at` when the tip stands 100 mm from the line of the
 /// table and the table goes through `angles` with the head at A30.
 fn struck(m: &Machine, angles: &[f64], at: [f64; 3]) -> Vec<usize> {
+    struck_by_way(m, angles, at).into_iter().map(|(at, _)| at).collect()
+}
+
+/// [`struck`], and for each move if the posted way is clear.
+fn struck_by_way(m: &Machine, angles: &[f64], at: [f64; 3]) -> Vec<(usize, bool)> {
     let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 10.0, shank_radius: 3.0, shank_len: 10.0, holder_radius: 10.0, holder_len: 20.0 };
     let stack = camcraft_tools::holder_profile::HolderStack::cylinder(&tool);
     let tip = Point3::new(100.0, 0.0, 0.0);
@@ -110,7 +115,7 @@ fn struck(m: &Machine, angles: &[f64], at: [f64; 3]) -> Vec<usize> {
     standing_hits(&runs, (&tool, &stack), &[steel], None, &[], 0.0)
         .into_iter()
         .map(|w| match w {
-            Warning::FixtureHit { at, .. } => at,
+            (Warning::FixtureHit { at, .. }, other) => (at, other),
             w => panic!("{w:?}"),
         })
         .collect()
@@ -128,8 +133,9 @@ fn a_table_that_can_wrap_is_judged_on_both_ways() {
     for rollover in [Some(true), None] {
         for travel in [None, Some((-360.0, 360.0))] {
             let m = b_table(rollover, travel);
-            assert_eq!(struck(&m, &[120.0, -120.0], AT_B180), [1], "{rollover:?} {travel:?}");
-            assert_eq!(struck(&m, &[120.0, -120.0], AT_B0), [1], "{rollover:?} {travel:?}");
+            // The posted way is the one through B0.
+            assert_eq!(struck_by_way(&m, &[120.0, -120.0], AT_B180), [(1, true)], "{rollover:?} {travel:?}");
+            assert_eq!(struck_by_way(&m, &[120.0, -120.0], AT_B0), [(1, false)], "{rollover:?} {travel:?}");
             assert_eq!(struck(&m, &[120.0, -120.0], [0.0, 100.0, 0.0]), Vec::<usize>::new(), "clear of both ways");
         }
     }
@@ -146,13 +152,20 @@ fn a_table_that_states_no_rollover_keeps_its_way() {
     assert_eq!(struck(&limited, &[120.0, -120.0], AT_B0), [1], "it goes back through B0");
 }
 
-/// A travel under a whole turn has no room for the other way.
+/// A stated `rollover` decides, whatever the travel says. When it is not stated, a travel
+/// shorter than a whole turn by more than one step of the control has no room for the other way.
 #[test]
-fn a_table_with_a_short_travel_has_one_way() {
-    for rollover in [Some(true), None] {
-        let m = b_table(rollover, Some((-150.0, 150.0)));
-        assert_eq!(struck(&m, &[120.0, -120.0], AT_B180), Vec::<usize>::new(), "{rollover:?}");
-        assert_eq!(struck(&m, &[120.0, -120.0], AT_B0), [1], "{rollover:?}");
+fn a_stated_rollover_decides_and_a_short_travel_only_without_it() {
+    let short = [(-150.0, 150.0), (-179.0, 180.0), (-179.98, 180.0)];
+    let whole = [(-179.99, 180.0), (-179.999, 180.0), (-180.0, 180.0)];
+    let rows = short.map(|t| (t, false)).into_iter().chain(whole.map(|t| (t, true)));
+    for (travel, wraps) in rows {
+        for (rollover, both) in [(Some(true), true), (None, wraps), (Some(false), false)] {
+            let m = b_table(rollover, Some(travel));
+            let at_b180 = if both { vec![1] } else { vec![] };
+            assert_eq!(struck(&m, &[120.0, -120.0], AT_B180), at_b180, "{rollover:?} {travel:?}");
+            assert_eq!(struck(&m, &[120.0, -120.0], AT_B0), [1], "{rollover:?} {travel:?}: the posted way");
+        }
     }
 }
 

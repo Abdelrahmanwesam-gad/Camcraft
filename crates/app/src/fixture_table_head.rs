@@ -141,19 +141,34 @@ fn read(m: &Machine, tilt: HeadTilt, table: &AxisLimits, path: &Toolpath, pivot:
     if way_unknown(table) {
         for way in other_ways(&poses) {
             runs.push(machine_path(path, &way, tilt, pivot).map_err(|why| {
-                format!("{why} on the other way round of its table - state the rollover of {} (true or false)", table.name)
+                format!("{why} on {}", other_way(table))
             })?);
         }
     }
     Ok(Some(runs))
 }
 
-/// #9841: nothing says which way round the control turns `table` to a pose.
-/// `rollover: false` keeps the way of the posted angles. A stated travel
-/// under a whole turn does too: the two ways together cover the circle, so
-/// the other one leaves the travel.
+/// A control that wraps an axis can show it one step short of a whole turn
+/// (0 to 359.999): a travel this near to 360 deg is not a shorter stroke.
+const DISPLAY_STEP: f64 = 0.01;
+
+/// #9841: the control can turn `table` to a pose on a way that is not the
+/// posted one. A stated `rollover` decides, whatever the travel says. When it
+/// is not stated, only a travel shorter than a whole turn keeps the posted
+/// way: the two ways together cover the circle, so the other one leaves it.
 fn way_unknown(table: &AxisLimits) -> bool {
-    table.rollover != Some(false) && table.travel.is_none_or(|(lo, hi)| hi - lo >= 360.0 - 1e-6)
+    table.rollover.unwrap_or_else(|| table.travel.is_none_or(|(lo, hi)| hi - lo >= 360.0 - DISPLAY_STEP - 1e-9))
+}
+
+/// The other way round of `table` by name, and the key that says it is not taken.
+fn other_way(table: &AxisLimits) -> String {
+    format!("the other way round of table {0}, not the posted one (if the control always turns {0} the posted way, state rollover false for {0} in the machine file)", table.name)
+}
+
+/// What a refusal adds for a strike that no posted turn has (#9841).
+pub(crate) fn other_way_note(world: &World, op: &Operation) -> Option<String> {
+    let m = machine::of_setup(world, op.setup.as_deref()).1?;
+    table_and_head(&m).map(|(_, table)| format!(" on {}", other_way(table)))
 }
 
 /// Two reports of a fixture struck by one move.
@@ -164,6 +179,7 @@ pub(crate) fn same_move(a: &Warning, b: &Warning) -> bool {
 /// #9778: the steel that stands still against each path that the machine can
 /// run, one report for each move of the source path. The steel grows by the
 /// pad of that path, as `fixture_struck::op_hits_at` grows it by the smoothing deviation.
+/// Each report says if its move is clear on the posted way, the first of `runs`.
 pub(crate) fn standing_hits(
     runs: &[MachinePath],
     tool: (&crate::tools::ToolGeom, &camcraft_tools::holder_profile::HolderStack),
@@ -171,9 +187,9 @@ pub(crate) fn standing_hits(
     spindle: Option<(f64, f64)>,
     meshes: &[MeshedFixture],
     swell: f64,
-) -> Vec<Warning> {
-    let mut out: Vec<Warning> = Vec::new();
-    for run in runs {
+) -> Vec<(Warning, bool)> {
+    let mut out: Vec<(Warning, bool)> = Vec::new();
+    for (way, run) in runs.iter().enumerate() {
         let steel: Vec<_> = fixed.iter().map(|b| grown(b, run.pad)).collect();
         let meshes: Vec<_> = meshes.iter().map(|m| MeshedFixture::new(m.name.clone(), grown(&m.aabb, run.pad), m.triangles().into())).collect();
         let wh = crate::verify::Workholding { a_turn_short: false, turning: &steel, fixed: &[], axis: None, chain: None };
@@ -181,8 +197,8 @@ pub(crate) fn standing_hits(
             let Warning::FixtureHit { at, fixture_part } = w else { continue };
             let Some(&at) = run.source.get(at) else { continue };
             let w = Warning::FixtureHit { at, fixture_part };
-            if !out.iter().rev().any(|h| same_move(h, &w)) {
-                out.push(w);
+            if !out.iter().rev().any(|(h, _)| same_move(h, &w)) {
+                out.push((w, way > 0));
             }
         }
     }
