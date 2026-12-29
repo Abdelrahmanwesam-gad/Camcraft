@@ -130,3 +130,65 @@ Autonomous always):**
 restores the refusal. The `round_stock` flag rides `GenJob` from
 `job.rs`; dropping it widens the credit to every stock shape, which
 the grid cannot prove sound.
+
+## #9850 gate re-run - the refusal fires only where the rapid crosses material
+
+**Fixed (2026-12-29), found by the quick gate of the first design.** The
+first design's refusal fired for every present-but-not-carrying hole, at
+every R plane. Its quick gate was red on one test:
+`f0_thread_entry::a_tap_after_a_shallow_drill_in_a_lying_bar_is_refused`
+(`crates/app/tests/thread_entry.rs`) - an M8 tap (disc radius 4) over a
+shallow tap-drill hole (radius 3.4) in a lying D40 bar, R plane Z 20 =
+the bar top. The credit's refusal replaced the tap's own pilot law
+("not drilled yet ... above the tap's lowest point",
+`crates/app/src/operation/tap_entry.rs`), and its message named Z 20.000
+- the value the test's #8212 guard keeps out of the refusal. Both are
+refusals, but the pinned diagnostic changed: the tap law owns the pilot
+sufficiency of a tap, and at R = the material top the rapid stops on the
+surface - it crosses no stock.
+
+**The fix.** `r_plane_open` takes `crosses: bool`, proved at the call
+site (`drill_reach.rs`): the raw material top over the tool disc -
+`top_over(part, stock, ..., None)`, the facets as they stand, before the
+prior - disproves the crossing when it stands at or below the R plane
+(`r_z >= t - TOL`, the same tolerance `r_plane_clear` passes at), for
+then the rapid stops on the surface and the cycle's own laws judge the
+hole. Where the top cannot be read - the rim, air around the disc, the
+stock facets do not reach the read disc - the refusal stands: the safe
+side of the Prime Directive, and the grid's read there is exactly the
+read that cannot be trusted. Both refusals (the hole that does not
+carry, the folder place without a hole) take the gate; the credit itself
+is unchanged.
+
+**Why the gate is the raw top and not the grid's read.** The grid read
+(`prior`) cannot prove the absence of a crossing: at the rim it reads air
+at or below the R plane while the uncut ring stands at Z 30 (the
+laundering path of point 3 above), and the five limit rows refuse with
+the grid read at or below the R plane. The facet read proves the top
+only where the facets reach the disc - an interior hole - which is
+exactly where the tap fixture stands and the rim rows do not. The gate
+is pinned from both sides by existing tests: the fixture (interior, R =
+top: the refusal must step aside) and the five limit rows (rim: the
+refusal must stand); dropping or inverting the gate turns one of them
+red.
+
+**Considered and dropped.**
+
+- *Excluding the tap cycle kinds from the credit.* Dropped: a tap with
+  the R plane under the stock top has a real rapid crossing (its disc
+  rim sweeps the uncut annulus), and dropping the credit for taps would
+  refuse it with the grid's padded read - the false refusal #9337 fixes.
+- *Gating the refusal on the grid's read (`r_z >= prior`).* Dropped: the
+  limit rows sit at the rim, where the grid read is at or below the R
+  plane (point 3) - that gate would let all five rows post.
+- *Moving the tap pilot law ahead of the R plane law.* Dropped: the tap
+  law reads the stock the program ahead leaves with its own read, and
+  the law order is the generation order; the crossing proof keeps the R
+  plane law out of the tap's business exactly where it is wrong.
+- *A new pinning test for the gate.* Not needed: the fixture and the
+  limit rows pin both sides of it, and both mutations (gate removed,
+  gate inverted) turn one of them red.
+
+**Cost to change later.** `crosses` is one parameter of `r_plane_open`
+and three lines at the call site; dropping the parameter restores the
+unconditional refusal.

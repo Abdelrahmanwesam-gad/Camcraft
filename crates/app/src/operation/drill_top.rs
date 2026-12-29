@@ -171,6 +171,16 @@ pub(super) fn r_plane_clear(
 /// ahead nothing is invented and the grid's read stands; a drill far
 /// from the disc says nothing about it.
 ///
+/// A refusal fires only where the rapid truly crosses material
+/// (`crosses`, proved at the call site): the raw material top over the
+/// disc - the facets as they stand, before the prior - disproves the
+/// crossing when it stands at or below the R plane, for then the rapid
+/// stops on the surface and the cycle's own laws judge the hole (a tap
+/// after a shallow drill keeps its pilot law). Where the top cannot be
+/// read - the rim, air around the disc - the refusal stands: the safe
+/// side of the Prime Directive, and the grid's read there is exactly the
+/// read that cannot be trusted.
+///
 /// The credit is the round stock's job - the rim hole #9337 names: a box
 /// or model stock keeps the grid's read, and a lathe's meridian read is
 /// kept (#1631: this credit is the mill's XY). Where the grid could not
@@ -180,6 +190,7 @@ pub(super) fn r_plane_clear(
 /// of the same diameter covers exactly; bore_ahead's Z_SLACK carries the
 /// equality. #9850: the credited read goes to [`r_plane_clear`] alone -
 /// the entry, flute and holder laws keep the grid's read.
+#[allow(clippy::too_many_arguments)] // the law's inputs + the crossing proof (#9337 review)
 pub(super) fn r_plane_open(
     drills: &DrillsAhead,
     round: bool,
@@ -188,6 +199,7 @@ pub(super) fn r_plane_open(
     r_z: f64,
     body: f64,
     prior: Option<f64>,
+    crosses: bool,
 ) -> Result<Option<f64>, GenError> {
     if !round || revolved {
         return Ok(prior);
@@ -201,7 +213,10 @@ pub(super) fn r_plane_open(
         match drilled_floor(list, at, r_z, body) {
             Some(f) => floor = floor.min(f),
             None => {
-                if hole_ahead(list, at, body) {
+                // The crossing proof gates both refusals: where the rapid
+                // stops on the surface (`crosses` false) the cycle's own
+                // laws judge the hole, and this law stays out of it.
+                if crosses && hole_ahead(list, at, body) {
                     return Err(GenError::invalid_at(
                         format!(
                             "R plane Z {r_z:.3} is below the material over the hole at ({:.3}, {:.3}) - the hole \
@@ -213,7 +228,7 @@ pub(super) fn r_plane_open(
                         Point3::new(at.x, at.y, r_z),
                     ));
                 }
-                if drills.folded() {
+                if crosses && drills.folded() {
                     return Err(GenError::invalid_at(
                         format!(
                             "R plane Z {r_z:.3} stands over place {i} of the pattern folder, which shows no hole - \

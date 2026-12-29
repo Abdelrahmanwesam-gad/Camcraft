@@ -231,7 +231,17 @@ pub(super) fn axial_reach(
         // alone; the entry, flute and holder laws keep the grid's read
         // (#9850: the credit is the R plane law's, not the reach law's).
         let pb = prior_at(body);
-        let pr = r_plane_open(drills, round, prior.is_some_and(|p| p.revolved), q, c.r_z, body, pb)?;
+        // #9337 review: the credit's refusal claims the rapid down to R
+        // crosses uncut stock. The claim stands only where the crossing is
+        // not disproved: the raw material top over the disc - the facets as
+        // they stand, before the prior - disproves it when it stands at or
+        // below R, for then the rapid stops on the surface and the cycle's
+        // own laws judge the hole (a tap after a shallow drill keeps its
+        // pilot law). Where the top cannot be read - the rim, air around the
+        // disc - the refusal stands, the safe side of the Prime Directive.
+        let raw_top = top_over(part, stock, xy.x, xy.y, body, None);
+        let crosses = !raw_top.is_some_and(|t| c.r_z >= t - TOL);
+        let pr = r_plane_open(drills, round, prior.is_some_and(|p| p.revolved), q, c.r_z, body, pb, crosses)?;
         r_tops.push(r_plane_clear(part, stock, c, body, pr)?);
         let entry = top::cut_by(Some(c.entry_z), pb).unwrap_or(c.entry_z);
         let top = top_over(part, stock, xy.x, xy.y, body, pb).unwrap_or(entry).max(entry.min(r_z));
