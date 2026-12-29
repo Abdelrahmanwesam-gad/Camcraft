@@ -8,19 +8,26 @@
 //! law: the first motion after the tool call is a rapid, never a feed out
 //! of the tool-change position).
 //!
+//! The rows that carry the job of issue #9651 itself set the deep-hole
+//! GROUP (#4095): the app refuses the group on a lathe machine at its
+//! command door, so that chain is built by the motion generator and dumped
+//! straight to the posts the issue names (`MUST_WRITE`), and one row posts
+//! the same group through the app's own path at heights a user can post.
+//!
 //! Provenance: our own tests over our own posts and stream format; the
 //! posted-program law of #690.
 
 use flecs_ecs::prelude::World;
 
-use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, LoadMachine, SetStock};
-use camcraft_app::drilling::{CycleChoice, Hole};
+use camcraft_app::cl::{DeepPeck, Toolpath};
+use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, LoadMachine, SelectPost, SetStock};
+use camcraft_app::drilling::{drill, BreakThroughFrom, CycleChoice, CycleParams, Hole, THROUGH_CLEAR};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::machine::{Coolant, Machine};
 use camcraft_app::operation::{Height, OpParams, SrcRef};
-use camcraft_app::post::{cnc, engine};
+use camcraft_app::post::{cnc, dump, engine, Dump};
 use camcraft_app::posting;
-use camcraft_app::schema::PostOptions;
+use camcraft_app::schema::{PostOptions, PostRef};
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::{catalog, Tool};
 use camcraft_app::world::new_world;
@@ -60,6 +67,20 @@ const LATHE_POSTS: &[&str] = &[
     "tormach-lathe",
 ];
 
+/// The posts the issue names (#9651 rework decision): with the deep-hole
+/// group set and the clearance at the R plane, each of these must WRITE the
+/// job and open it with a rapid over the hole. The list is the point of the
+/// row: a post that starts refusing the group chain can no longer turn the
+/// test green by refusing it.
+const MUST_WRITE: &[&str] = &[
+    "centroid-mill",
+    "fanuc-lathe",
+    "haas-lathe",
+    "centroid-lathe",
+    "doosan-puma-lathe",
+    "sinumerik-lathe",
+];
+
 /// The R plane is the part's top: `generate.rs` maps `top_z` to the
 /// cycle's `r_z`, and `retract_z` to the hop plane between holes. The bug
 /// case is a clearance at or below that top.
@@ -92,13 +113,34 @@ fn drill_tool() -> Tool {
     t
 }
 
+/// The deep-hole group of the issue's job: a 0.5 mm decrement per peck off
+/// the 4 mm peck down to a 1 mm least peck, chip break at 2 mm with its
+/// retract at 1 mm, advance stop 0.5 mm, no deepened start. Every value
+/// passes the group's own law (`crates/cl/src/cl/deep_peck.rs`) at peck 4.0.
+fn group() -> DeepPeck {
+    DeepPeck {
+        decrement: 0.5,
+        min_peck: 1.0,
+        chip_break_depth: 2.0,
+        chip_break_retract: 1.0,
+        advance_stop: 0.5,
+        start_depth: 0.0,
+        preposition_feed: None,
+    }
+}
+
 fn deep_hole_op(clearance_z: f64) -> OpParams {
+    deep_hole_op_at(clearance_z, STOCK_TOP, None)
+}
+
+/// The deep-hole op at the stated clearance, R plane (`top_z`) and group.
+fn deep_hole_op_at(clearance_z: f64, top_z: f64, deep_peck: Option<DeepPeck>) -> OpParams {
     OpParams::Drill {
         break_through: None,
         break_through_from: Default::default(),
         clearance_z: Height::fixed(clearance_z),
         retract_z: None,
-        top_z: Height::fixed(STOCK_TOP),
+        top_z: Height::fixed(top_z),
         bottom_z: None,
         cycle: CycleChoice::Deep,
         peck: 4.0,
@@ -115,7 +157,7 @@ fn deep_hole_op(clearance_z: f64) -> OpParams {
         }],
         cross: Vec::new(),
         picks: Default::default(),
-        deep_peck: None,
+        deep_peck,
     }
 }
 
@@ -196,6 +238,137 @@ fn matrix(world: &World, posts: &[&str]) -> Vec<Row> {
             ((*stem).to_string(), row)
         })
         .collect()
+}
+
+/// #9651: the job of the issue as the motion generator makes it - one deep
+/// hole on the spindle axis (0, 0), the deep-hole group set, the clearance
+/// AT the R plane (the part's top). Built by `drilling::drill` itself, not
+/// by the app's command door: the app refuses the group on a lathe machine
+/// by name, and the posts the issue names include four lathes, so the chain
+/// goes straight to the dump. The hole stands where `generate.rs` would put
+/// an axial hole of a lathe job, and `BreakThroughFrom::Tip` is the shape
+/// that resolution states for it.
+fn issue_chain() -> Toolpath {
+    let tool = drill_tool();
+    let hole = Hole {
+        xy: Point2::new(0.0, 0.0),
+        radius: 2.5,
+        entry_z: STOCK_TOP,
+        floor_z: FLOOR,
+        through: false,
+        stepped: false,
+    };
+    let params = CycleParams {
+        material_top: &[],
+        through_clear: THROUGH_CLEAR,
+        break_through_from: BreakThroughFrom::Tip,
+        clearance_z: STOCK_TOP,
+        r_z: STOCK_TOP,
+        hop_z: None,
+        bottom_z: Some(FLOOR),
+        cycle: CycleChoice::Deep,
+        peck: 4.0,
+        dwell: 0.0,
+        feed: 180.0,
+        plunge_feed: 100.0,
+        tool: &tool,
+        holes: &[hole],
+        deep: Some(group()),
+    };
+    drill(&params).expect("the generator makes the chain of the issue's job")
+}
+
+/// The issue's chain as the posts read it: the dump of the chain with the
+/// tool and stock of the job, serialized to the stream format.
+fn issue_stream() -> String {
+    let d = Dump {
+        op_name: "Deep Hole",
+        tool_number: 1,
+        tool_name: "5MM DRILL",
+        tool_kind: "drill",
+        tool_diameter: 5.0,
+        rpm: 1800.0,
+        clearance_z: STOCK_TOP,
+        retract_z: STOCK_TOP,
+        top_z: STOCK_TOP,
+        stock: [-30.0, 30.0, -20.0, 20.0],
+        stock_top_z: STOCK_TOP,
+        stock_bottom_z: Some(0.0),
+        ..Dump::default()
+    };
+    cnc::serialize(&dump(&issue_chain(), &d))
+}
+
+/// The machine value each named post reads - the same files the #4095 chain
+/// audit gives them: the raw machine JSON for the lathes and the mill post,
+/// and for Sinumerik the lathe file parsed and mirrored, whose script walks
+/// the checker's machine grammar.
+fn machine_for(stem: &str) -> serde_json::Value {
+    if stem == "sinumerik-lathe" {
+        let parsed = camcraft_post::machine::parse_mch(&read("assets/machines/lathe.mch")).expect("the lathe file");
+        return camcraft_post::post::machine::mirror(&parsed);
+    }
+    let file = if LATHE_POSTS.contains(&stem) { "lathe.mch" } else { "3axis-vmc.mch" };
+    serde_json::from_str(&read(&format!("assets/machines/{file}"))).expect("machine json")
+}
+
+/// Run one named post over the issue's stream, with the machine options the
+/// #4095 audit gives Doosan and Sinumerik.
+fn run_issue_post(stem: &str, stream: &str) -> Result<(String, Vec<String>), String> {
+    let cps = read(&format!("assets/posts/{stem}.cps"));
+    let machine = machine_for(stem);
+    let res = if stem == "doosan-puma-lathe" {
+        let opts = serde_json::json!({
+            "gcodeSystem": "A",
+            "machineUnits": "mm",
+            "dpiMode": "0",
+            "leastInputIncrement": "0.001mm",
+            "tWordDigits": "4",
+            "spindlePWord": "none",
+            "extendedOffsets": "48",
+            "rigidTapOption": "enabled",
+            "g76Format": "two-block"
+        });
+        engine::run_with(&cps, &machine, stream, &opts)
+    } else if stem == "sinumerik-lathe" {
+        let opts = serde_json::json!({
+            "variant": "808d",
+            "toolChangeMode": "direct",
+            "toolChangeFixedPoint": "fp1"
+        });
+        engine::run_with(&cps, &machine, stream, &opts)
+    } else {
+        engine::run(&cps, &machine, stream)
+    };
+    res.map(|out| (out.program, out.warnings)).map_err(|e| format!("{e}"))
+}
+
+/// #9651 decision row: the same job a user can post end to end - the group
+/// set, the R plane 2 mm over the part's top and the clearance 1 mm over
+/// it. Below R, so the chain opens with the approach rapid; above the stock
+/// top, so #9585's gate holds nothing.
+fn postable_world() -> World {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, LoadMachine::builtin(&world, "EMCO VMC-200").expect("VMC-200 mounts"));
+    let stock =
+        SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 40.0, dz: STOCK_TOP }, Default::default());
+    h.execute(&world, stock.expect("stock"));
+    h.execute(&world, AddTool::new(&world, "5MM DRILL", drill_tool()).expect("T1"));
+    h.execute(&world, SelectPost::new(&world, PostRef::Named("Haas".into())).expect("Haas serves the mill"));
+    h.execute(
+        &world,
+        CreateOperation::new(
+            &world,
+            "Deep Hole",
+            "5MM DRILL",
+            SrcRef::Stock,
+            deep_hole_op_at(STOCK_TOP + 1.0, STOCK_TOP + 2.0, Some(group())),
+        )
+        .expect("create"),
+    );
+    h.execute(&world, GenerateOperation::new(&world, "Deep Hole").expect("generate"));
+    world
 }
 
 /// One G-code word of a posted line: a letter and the number that follows
@@ -375,4 +548,55 @@ fn the_clearance_over_r_control_keeps_the_generators_own_approach() {
              - the generator's own approach is not kept (#9651)"
         );
     }
+}
+
+/// #9651 rework decision, point 3: the job of the issue with the deep-hole
+/// group set. Every post the issue names must WRITE it - a refusal can no
+/// longer turn this test green - and the job it writes must open with a
+/// rapid over the hole, never a feed out of the tool-change position. On
+/// `main` the chain has no opening rapid and this test is red for each of
+/// the six.
+#[test]
+fn the_deep_hole_group_job_is_written_with_a_rapid_first_by_every_post_the_issue_names() {
+    let stream = issue_stream();
+    assert!(
+        !stream.contains("CYCLE"),
+        "the dump passed a canned-cycle record to the posts; the group chain must travel as plain moves"
+    );
+    // One pass collects every post's verdict, so a red run on `main` names
+    // each of the six instead of stopping at the first.
+    let mut bad: Vec<String> = Vec::new();
+    for stem in MUST_WRITE {
+        match run_issue_post(stem, &stream) {
+            Err(e) => bad.push(format!("{stem}: the post the issue names must write the job, it refused: {e}")),
+            Ok((program, warnings)) => match first_motion(&program) {
+                Some(line) if !opens_with_a_rapid(&line) => bad.push(format!(
+                    "{stem}: the first motion of the group job is a feed, not a rapid (#690, #9651): \
+                     {line} (warnings: {warnings:?})"
+                )),
+                Some(_) => {}
+                None => bad.push(format!("{stem}: the post wrote no motion line:\n{program}")),
+            },
+        }
+    }
+    assert!(bad.is_empty(), "the posts the issue names must write the job with a rapid first:\n{}", bad.join("\n"));
+}
+
+/// #9651 rework decision, point 4: a job a user can post through the app's
+/// own path - the group set, R 2 mm over the part's top, the clearance
+/// 1 mm over it (over the stock top, so nothing is held). The post must
+/// run, write its file, and open with the rapid.
+#[test]
+fn the_postable_grouped_deep_hole_opens_with_a_rapid_through_the_app_path() {
+    let world = postable_world();
+    let path = std::env::temp_dir().join(format!("camcraft_drill_9651_postable_{}.nc", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let posted = posting::post_setup(&world, &path).expect("the job a user can post must post");
+    assert!(path.exists(), "the posted file is written");
+    let _ = std::fs::remove_file(&path);
+    let line = first_motion(&posted.program).expect("the posted job carries a motion line");
+    assert!(
+        opens_with_a_rapid(&line),
+        "the first motion of the postable group job is a feed, not a rapid (#690, #9651): {line}"
+    );
 }

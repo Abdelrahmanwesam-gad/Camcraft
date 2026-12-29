@@ -47,6 +47,8 @@ mod f0_drill_reach;
 mod f0_drill_reach_fit;
 #[path = "../drill_rplane.rs"]
 mod f0_drill_rplane;
+#[path = "../drill_saved_before_9651.rs"]
+mod f0_drill_saved_before_9651;
 #[path = "../drill_undersize.rs"]
 mod f0_drill_undersize;
 #[path = "../drilling_axial.rs"]
