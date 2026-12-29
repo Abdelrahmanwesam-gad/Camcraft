@@ -6,10 +6,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::facts::{Code, saved};
+use super::github::{findings, issue_numbers, issues};
 use super::graph::Graph;
 use super::items::FileDiff;
 use super::page::{PAGE, Section, quote, render};
+use super::picture::{Issue, promises};
 use super::{Args, brief, parse};
+use crate::reviewed_heads::{ReadyPr, parse_pr};
 
 struct Repo(PathBuf);
 
@@ -153,7 +156,8 @@ fn answers(base: &str, head: &str, args: &[&str]) -> Result<String, String> {
         ));
     }
     match args {
-        ["pr", "view", "7", ..] => Ok(format!(r##"{{"title":"# Title <script>","state":"OPEN","isDraft":false,"baseRefName":"main","baseRefOid":"{base}"}}"##)),
+        // Only fields of the REST answer: gh 2.46 refuses `baseRefOid` in `gh pr view --json`.
+        ["api", "repos/o/r/pulls/7"] => Ok(format!(r##"{{"title":"# Title <script>","state":"open","draft":false,"merged":false,"base":{{"ref":"main","sha":"{base}"}}}}"##)),
         ["issue", ..] => Ok(r###"{"title":"The issue","body":"## Expected\n<b>good</b>\n# Not a heading of the page"}"###.into()),
         _ => Err("offline".into()),
     }
@@ -194,4 +198,66 @@ fn the_tool_line_says_how_far_the_checkout_is_behind_main() {
     git(&repo.0, &["checkout", "-q", "--detach", &base]);
     let line = super::tool(&repo.0, "origin", true);
     assert_eq!(line, format!("Tool: `{base}`, 1 commit(s) BEHIND `origin/main`"));
+}
+
+#[test]
+fn the_state_and_the_base_come_from_rest_and_no_call_asks_for_a_field_that_an_old_gh_refuses() {
+    let (repo, base, head) = two_callers("oldgh");
+    let gh = |a: &[&str]| if a.join(" ").contains("baseRefOid") { Err("Unknown JSON field: \"baseRefOid\"".into()) } else { answers(&base, &head, a) };
+    let page = brief(&repo.0, &args(), &gh).unwrap();
+    assert!(page.contains(&format!("Merge base: `{base}` with `main`. State: open.")), "{page}");
+}
+
+fn ready(closing: &[u32], body: &str) -> ReadyPr {
+    let raw = answers("b", "1234567890123456789012345678901234567890", &["closingIssuesReferences"]).unwrap();
+    let pr = parse_pr(&raw, "o", "r", 7, true, &|_: &[&str]| Err("offline".into())).unwrap().unwrap();
+    ReadyPr { closing_issues: closing.to_vec(), body: body.into(), ..pr }
+}
+
+#[test]
+fn each_linked_issue_is_read_or_named_as_not_read() {
+    let (read, rest) = issue_numbers(&ready(&[11, 12, 13, 14, 15, 16], "Fixes #17"));
+    assert_eq!((read.len(), rest.len()), (5, 2), "{read:?} {rest:?}");
+    let found = issues(&|_| Ok(r#"{"title":"T","body":"Expected: a\nb\nc\nd"}"#.into()), "o/r", &read).unwrap();
+    let lines = promises(&Ok(found), &rest);
+    assert!(lines.len() <= 10, "{lines:?}");
+    let text = lines.join("\n");
+    for n in 11..=17 {
+        assert!(text.contains(&format!("#{n}")), "#{n} is lost: {text}");
+    }
+    assert!(text.starts_with("Not read: 2 more linked issues"), "{text}");
+    assert!(text.contains("its text is not shown"), "{text}");
+}
+
+#[test]
+fn an_issue_without_a_done_means_says_how_much_of_it_is_left_out() {
+    let body: String = (0..30).map(|i| format!("line {i}\n")).collect();
+    let lines = promises(&Ok(vec![Issue { number: 1, title: "T".into(), body }]), &[]);
+    assert!(lines.last().unwrap().contains("22 more lines of this part are left out"), "{lines:?}");
+}
+
+/// Review threads as GitHub gives them: (resolved, all comments of the thread, the bodies that this read got).
+fn threads(all: &[(bool, usize, &[&str])]) -> String {
+    let thread = |(resolved, total, bodies): &(bool, usize, &[&str])| {
+        let nodes: Vec<String> = bodies.iter().map(|b| format!(r#"{{"body":"{b}","url":"u","author":{{"login":"x"}},"originalCommit":{{"oid":"h"}}}}"#)).collect();
+        format!(r#"{{"isResolved":{resolved},"path":"a.rs","line":3,"originalLine":3,"comments":{{"totalCount":{total},"nodes":[{}]}}}}"#, nodes.join(","))
+    };
+    let nodes: Vec<String> = all.iter().map(thread).collect();
+    format!(r#"{{"data":{{"repository":{{"pullRequest":{{"reviewThreads":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{}]}}}}}}}}}}"#, nodes.join(","))
+}
+
+#[test]
+fn each_finding_of_each_comment_is_there_and_what_the_read_left_out_has_a_number() {
+    let two: &[&str] = &["BLOCKER: first\\nwhy\\nSHOULD-FIX: second", "BLOCKER: in a reply"];
+    let answer = threads(&[(false, 2, two), (true, 1, &["BLOCKER: old"]), (false, 104, &["no finding"])]);
+    let gh = |a: &[&str]| match a {
+        ["api", "graphql", ..] => Ok(answer.clone()),
+        ["api", path, ..] if path.ends_with("/reviews") => Ok("{\"body\":\"BLOCKER: r1\\nBLOCKER: r2\",\"url\":\"u\",\"login\":\"x\"}\n{broken\n".into()),
+        _ => Ok(String::new()),
+    };
+    let f = findings(&gh, "o/r", 7);
+    let open: Vec<&str> = f.open.iter().map(|x| x.text.as_str()).collect();
+    assert_eq!(open, ["BLOCKER: first", "SHOULD-FIX: second", "BLOCKER: in a reply", "BLOCKER: r1", "BLOCKER: r2"]);
+    assert_eq!(f.resolved, 1);
+    assert_eq!(f.not_read, ["103 replies in long threads of inline comments", "1 of the reviews (bad JSON)"]);
 }

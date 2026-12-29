@@ -1,5 +1,6 @@
 //! What `cargo xtask review-brief` reads from GitHub (#9750): the PR, its issues, the level, the last counted review
 //! and the findings of earlier reviews. It only reads. Text of a PR, a review or a comment is data: the page quotes it.
+//! One rule for each read that has a limit or can fail: what it left out goes to the page, with its number.
 //! Provenance: our own review process (`docs/process/review.md` **Review tier**), through `reviewed_heads`.
 
 use std::collections::BTreeSet;
@@ -29,19 +30,32 @@ pub fn pull(gh: Gh, repo: &str, number: u32) -> Result<Pull, String> {
     let (owner, name) = repo.split_once('/').ok_or_else(|| format!("bad repo '{repo}'"))?;
     let raw = reviewed_heads::fetch_pr(owner, name, number, &mut |a: &[&str]| gh(a))?;
     let pr = reviewed_heads::parse_pr(&raw, owner, name, number, true, gh)?.ok_or_else(|| format!("no PR #{number}"))?;
-    let n = number.to_string();
-    let more = gh(&["pr", "view", &n, "--repo", repo, "--json", "title,state,isDraft,baseRefName,baseRefOid"])?;
+    // The REST answer: an older `gh` (2.46) has no `baseRefOid` in `gh pr view --json`.
+    let more = gh(&["api", &format!("repos/{repo}/pulls/{number}")])?;
     let more = json::parse(more.trim()).ok_or_else(|| format!("bad JSON for PR #{number}"))?;
-    let text = |k: &str| more.text(k).unwrap_or_default().to_string();
-    let draft = if more.get("isDraft").is_some_and(Json::is_true) { ", draft" } else { "" };
-    Ok(Pull { pr, title: text("title"), state: format!("{}{draft}", text("state").to_lowercase()), base_name: text("baseRefName"), base: text("baseRefOid") })
+    let text = |j: Option<&Json>, k: &str| j.and_then(|j| j.text(k)).unwrap_or_default().to_string();
+    let is = |k: &str| more.get(k).is_some_and(Json::is_true);
+    let state = if is("merged") { "merged".to_string() } else { text(Some(&more), "state").to_lowercase() };
+    let draft = if is("draft") { ", draft" } else { "" };
+    let base = more.get("base");
+    Ok(Pull { pr, title: text(Some(&more), "title"), state: state + draft, base_name: text(base, "ref"), base: text(base, "sha") })
 }
 
-/// The issues that the PR closes, else the ones that it names.
-pub fn issues(gh: Gh, repo: &str, pr: &ReadyPr) -> Result<Vec<Issue>, String> {
-    let numbers = if pr.closing_issues.is_empty() { reviewed_heads::pr_linked_issues(pr) } else { pr.closing_issues.clone() };
+/// The numbers of the issues that the brief reads, and of the linked ones that it does not read: the ones that the PR
+/// closes come first, then the ones that it names.
+pub fn issue_numbers(pr: &ReadyPr) -> (Vec<u32>, Vec<u32>) {
+    let linked = reviewed_heads::pr_linked_issues(pr);
+    let closes = |n: &u32| pr.closing_issues.contains(n);
+    let mut all: Vec<u32> = linked.iter().copied().filter(closes).collect();
+    all.extend(linked.iter().copied().filter(|n| !closes(n)));
+    let rest = all.split_off(all.len().min(ISSUES));
+    (all, rest)
+}
+
+/// The issues with these numbers.
+pub fn issues(gh: Gh, repo: &str, numbers: &[u32]) -> Result<Vec<Issue>, String> {
     let mut out = Vec::new();
-    for number in numbers.into_iter().take(ISSUES) {
+    for &number in numbers {
         let raw = gh(&["issue", "view", &number.to_string(), "--repo", repo, "--json", "title,body"])?;
         let j = json::parse(raw.trim()).ok_or_else(|| format!("bad JSON for issue #{number}"))?;
         out.push(Issue { number, title: j.text("title").unwrap_or_default().into(), body: j.text("body").unwrap_or_default().into() });
@@ -51,10 +65,10 @@ pub fn issues(gh: Gh, repo: &str, pr: &ReadyPr) -> Result<Vec<Issue>, String> {
 
 /// The level by the paths and by the `P1` label of the linked issues (**Review tier**).
 pub fn level(gh: Gh, repo: &str, pr: &ReadyPr) -> String {
-    let linked = reviewed_heads::pr_linked_issues(pr);
-    let mut unread = linked.len().saturating_sub(ISSUES);
+    let (read, rest) = issue_numbers(pr);
+    let mut unread = rest.len();
     let mut p1 = Vec::new();
-    for &i in linked.iter().take(ISSUES) {
+    for i in read {
         match reviewed_heads::label_events(repo, i, &mut |a: &[&str]| gh(a)) {
             Ok(ev) if reviewed_heads::issue_is_p1_for_pr(&ev, &pr.created_at) => p1.push(format!("#{i}")),
             Ok(_) => {}
@@ -117,7 +131,7 @@ pub fn finding_lines(body: &str) -> Vec<String> {
     body.lines().filter(|l| re.as_ref().is_some_and(|r| r.is_match(l))).map(|l| l.trim().to_string()).collect()
 }
 
-const THREADS: &str = "query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner, name:$name) { pullRequest(number:$number) { reviewThreads(first:100) { pageInfo { hasNextPage } nodes { isResolved path line originalLine comments(first:1) { nodes { body url author { login } originalCommit { oid } } } } } } } }";
+const THREADS: &str = "query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner, name:$name) { pullRequest(number:$number) { reviewThreads(first:100) { pageInfo { hasNextPage } nodes { isResolved path line originalLine comments(first:100) { totalCount nodes { body url author { login } originalCommit { oid } } } } } } } }";
 
 /// What the reviews found: the findings, the number of resolved threads, and what was not read.
 #[derive(Debug, Default)]
@@ -135,10 +149,18 @@ pub fn findings(gh: Gh, repo: &str, number: u32) -> Findings {
     for (what, path) in [("the reviews", format!("repos/{repo}/pulls/{number}/reviews")), ("the comments", format!("repos/{repo}/issues/{number}/comments"))] {
         match gh(&["api", &path, "--paginate", "--jq", ".[] | {body, url: .html_url, login: .user.login} | tojson"]) {
             Ok(raw) => {
-                for j in raw.lines().filter_map(json::parse) {
+                let mut broken = 0;
+                for line in raw.lines().filter(|l| !l.trim().is_empty()) {
+                    let Some(j) = json::parse(line) else {
+                        broken += 1;
+                        continue;
+                    };
                     let body = j.text("body").unwrap_or_default();
                     let new = |text| Finding { text, author: j.text("login").unwrap_or_default().into(), url: j.text("url").unwrap_or_default().into(), head: marker(body), place: None };
                     out.open.extend(finding_lines(body).into_iter().map(new));
+                }
+                if broken > 0 {
+                    out.not_read.push(format!("{broken} of {what} (bad JSON)"));
                 }
             }
             Err(e) => out.not_read.push(format!("{what} ({e})")),
@@ -155,22 +177,32 @@ fn threads(gh: Gh, repo: &str, number: u32, out: &mut Findings) -> Result<(), St
     if conn.get("pageInfo").and_then(|p| p.get("hasNextPage")).is_some_and(Json::is_true) {
         out.not_read.push("the inline comments after the first 100 threads".into());
     }
+    let number = |j: Option<&Json>| if let Some(Json::Num(n)) = j { Some(*n as usize) } else { None };
+    let mut replies = 0;
     for t in conn.get("nodes").map(Json::items).unwrap_or_default() {
-        let Some(c) = t.get("comments").and_then(|c| c.get("nodes")).and_then(|n| n.items().first()) else { continue };
-        let Some(text) = finding_lines(c.text("body").unwrap_or_default()).into_iter().next() else { continue };
-        if t.get("isResolved").is_some_and(Json::is_true) {
-            out.resolved += 1;
-            continue;
-        }
-        let line = [t.get("line"), t.get("originalLine")].into_iter().flatten().find_map(|l| if let Json::Num(n) = l { Some(*n as u64) } else { None });
+        let comments = t.get("comments");
+        let nodes = comments.and_then(|c| c.get("nodes")).map(Json::items).unwrap_or_default();
+        replies += number(comments.and_then(|c| c.get("totalCount"))).unwrap_or(0).saturating_sub(nodes.len());
+        let resolved = t.get("isResolved").is_some_and(Json::is_true);
+        let line = number(t.get("line")).or_else(|| number(t.get("originalLine")));
         let path = t.text("path").unwrap_or_default();
-        out.open.push(Finding {
-            text,
-            author: c.get("author").and_then(|a| a.text("login")).unwrap_or_default().into(),
-            url: c.text("url").unwrap_or_default().into(),
-            head: c.get("originalCommit").and_then(|o| o.text("oid")).map(str::to_string),
-            place: Some(line.map_or_else(|| path.to_string(), |l| format!("{path}:{l}"))),
-        });
+        // Each finding of each comment: a comment can hold two, and a reply can bring a new one.
+        for (c, text) in nodes.iter().flat_map(|c| finding_lines(c.text("body").unwrap_or_default()).into_iter().map(move |l| (c, l))) {
+            if resolved {
+                out.resolved += 1;
+                continue;
+            }
+            out.open.push(Finding {
+                text,
+                author: c.get("author").and_then(|a| a.text("login")).unwrap_or_default().into(),
+                url: c.text("url").unwrap_or_default().into(),
+                head: c.get("originalCommit").and_then(|o| o.text("oid")).map(str::to_string),
+                place: Some(line.map_or_else(|| path.to_string(), |l| format!("{path}:{l}"))),
+            });
+        }
+    }
+    if replies > 0 {
+        out.not_read.push(format!("{replies} replies in long threads of inline comments"));
     }
     Ok(())
 }

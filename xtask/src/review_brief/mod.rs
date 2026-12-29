@@ -112,7 +112,8 @@ pub fn brief(root: &Path, a: &Args, gh: Gh) -> Result<String, String> {
     let run = |args: &[&str]| crate::exec::git(root, args);
     let diff = Code::read(&run, &base, &head)?;
     let graph = usable_graph(root, a, &base);
-    let issues = github::issues(gh, &repo, &pull.pr);
+    let (numbers, rest) = github::issue_numbers(&pull.pr);
+    let issues = github::issues(gh, &repo, &numbers);
 
     let mut first = Section::new("Head and level", 14, 0);
     first.push(format!("Head: `{head}`{}", if head == pull.pr.head { "" } else { " (NOT the head that GitHub names now)" }));
@@ -127,7 +128,7 @@ pub fn brief(root: &Path, a: &Args, gh: Gh) -> Result<String, String> {
     let texts: Vec<&str> = std::iter::once(pull.pr.body.as_str()).chain(issues.iter().flatten().map(|i| i.body.as_str())).collect();
     let text = |p: &str| diff.at_head(p);
     let picture = picture::section(
-        &picture::promises(&issues),
+        &picture::promises(&issues, &rest),
         &picture::purposes(&diff.files, &text),
         &picture::decisions(&diff.files, &texts, &text),
         &diff.files,
@@ -202,6 +203,9 @@ fn findings(root: &Path, gh: Gh, repo: &str, a: &Args, head: &str) -> Section {
     }
     // The ones on this head first, then in the order of GitHub.
     f.open.sort_by_key(|x| x.head.as_deref() != Some(head));
+    if !f.open.is_empty() {
+        s.push(format!("{} findings, each with its first line only: open the link for the rest.", f.open.len()));
+    }
     for x in &f.open {
         s.lines.extend(finding(x, head));
     }

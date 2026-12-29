@@ -9,11 +9,13 @@ use regex::Regex;
 
 use crate::review_brief::cards::{Card, card_lines};
 use crate::review_brief::items::{FileDiff, test_file};
-use crate::review_brief::page::{Section, code, cut, plain, quote};
+use crate::review_brief::page::{Section, code, cut, list, plain, quote};
 
 /// Lines of this part without its heading and the blank line before it.
 const LINES: usize = 38;
 const PROMISE: usize = 10;
+/// Issues that the line of the ones that nobody read names.
+const NAMED: usize = 20;
 /// The area cards leave this number of lines to the purposes, and more when the cards are short.
 const PURPOSE: usize = 6;
 const DECISIONS: usize = 5;
@@ -69,22 +71,37 @@ pub fn promise(body: &str) -> Vec<String> {
     out
 }
 
-/// The lines for the promise of the issues.
-pub fn promises(issues: &Result<Vec<Issue>, String>) -> Vec<String> {
-    let issues = match issues {
-        Ok(i) if i.is_empty() => return vec!["Promise: not known. The PR names no issue.".into()],
-        Ok(i) => i,
-        Err(e) => return vec![format!("Promise: not known. {}", plain(e))],
-    };
+/// The lines for the promise of the issues; `rest` are the linked issues that the brief did not read.
+pub fn promises(issues: &Result<Vec<Issue>, String>, rest: &[u32]) -> Vec<String> {
     let mut out = Vec::new();
+    // This line stands first: a cut of the lines below cannot take it.
+    if !rest.is_empty() {
+        let names: Vec<String> = rest.iter().map(|n| format!("#{n}")).collect();
+        out.push(format!("Not read: {} more linked issues, read them yourself: {}", rest.len(), list(&names, NAMED)));
+    }
+    let issues = match issues {
+        Ok(i) if i.is_empty() => {
+            out.push("Promise: not known. The PR names no issue.".into());
+            return out;
+        }
+        Ok(i) => i,
+        Err(e) => {
+            out.push(format!("Promise: not known. {}", plain(e)));
+            return out;
+        }
+    };
     // Each issue gets its share of the lines, so the second one does not fall off.
-    let share = (PROMISE / issues.len()).max(3);
+    let share = PROMISE.saturating_sub(out.len()) / issues.len();
     for i in issues {
+        if share < 2 {
+            out.push(format!("{} - its text is not shown: read it", quote(&format!("#{} {}", i.number, i.title))));
+            continue;
+        }
         let mut lines = vec![quote(&format!("#{} {}", i.number, i.title))];
         let asks = promise(&i.body);
         if asks.is_empty() {
-            lines.push("The brief finds no part \"Expected\" or \"Done means\" in it. Its first lines:".into());
-            lines.extend(i.body.lines().filter(|l| !l.trim().is_empty()).take(share.saturating_sub(2)).map(quote));
+            lines[0] += " - no part \"Expected\" or \"Done means\" found, so from its start:";
+            lines.extend(i.body.lines().filter(|l| !l.trim().is_empty()).map(quote));
         } else {
             lines.extend(asks.iter().map(|l| quote(l)));
         }
@@ -157,7 +174,7 @@ pub fn section(promise: &[String], purpose: &[String], decisions: &[String], fil
     let few = purpose.len().min(PURPOSE - 1) + usize::from(!purpose.is_empty());
     let card = card_lines(files, cards, LINES - used - few);
     // The lines that the cards leave free go to the purposes.
-    let purpose = titled("Purpose of the changed files:", purpose, (LINES - used - card.len()).saturating_sub(1));
+    let purpose = titled("Purpose of the changed `.rs` files that are no tests and are not only moved:", purpose, (LINES - used - card.len()).saturating_sub(1));
     for v in [promise, purpose, rest, card] {
         s.lines.extend(v);
     }
