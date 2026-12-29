@@ -15,10 +15,10 @@ type H = Harness<'static, ShellUi>;
 const LARGE: Vec2 = Vec2::new(1280.0, 768.0);
 
 fn card() -> Rect {
-    Rect::from_min_size(pos2(300.0, 100.0), vec2(400.0, 520.0))
+    Rect::from_min_size(pos2(300.0, 140.0), vec2(400.0, 480.0))
 }
 
-/// A window of the large size with the Browser as a free card of 400 x 520 points; the stored
+/// A window of the large size with the Browser as a free card of 400 x 480 points; the stored
 /// rect is printed by the first assertion, so a test that did not start from it says so.
 fn with_card() -> H {
     let mut h = Harness::builder().with_size(LARGE).build_ui_state(frame, ShellUi::seeded());
