@@ -18,6 +18,10 @@ This record has the choices inside that decision.
 - A new entry `verify::rotary_hits_in` takes the round beside the mesh.
   `rotary_hits` keeps its signature and reads the mesh as it is. The caller says
   that a round is declared: a model that is a polygon is exact.
+- **The turn law of #9876 reads the same round.** `verify::rapid_turn_hit` takes the
+  round beside the mesh, and the post gate gives it the round that Generate gives to
+  `rotary_into`. No round there also compiles, but then a turn through the metal
+  between the mesh and the bar posts.
 - **The ball ends at the end of the flute.** `Shape::Nose` is the ball under a
   plane across the tool axis. `shapes` gives it for a flute that ends inside the
   ball. A flute as long as the diameter, or longer, keeps the full sphere, so its
