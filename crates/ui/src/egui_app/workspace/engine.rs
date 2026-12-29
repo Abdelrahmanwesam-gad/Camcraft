@@ -53,11 +53,8 @@ pub(super) const MAX_HEIGHT: f32 = 4000.0;
 /// a usual operation name stands whole beside its state glyph and its eye.
 pub(super) const BROWSER_WIDTH: f32 = 246.0;
 pub(super) const PROPERTIES_WIDTH: f32 = 296.0;
-/// A card's default height, for a float and for the bottom row (SolidCraft: 320; 240 keeps a card dropped at the middle off the snap band of #7534). It is at
-/// most what a 640 point window can hold, so a float is drawn where it is stored (#9759).
+/// A card's default height, for a float and the bottom row (#9759; 240 keeps a drop at the middle off the #7534 snap band).
 const DEFAULT_HEIGHT: f32 = 240.0;
-/// The tallest a card at the bottom may be.
-const BOTTOM_MAX_HEIGHT: f32 = 480.0;
 /// The Issues card (#5503): header, tab row and three rows high; the host's
 /// bottom row is full width, so its width bound is the window's.
 pub(super) const ISSUES_HEIGHT: f32 = 172.0;
@@ -127,11 +124,8 @@ pub(super) fn registry() -> PanelResult<PanelRegistry> {
         registry.register(spec(tab, kind.clone()))?;
         // #7534: a side column stays at most `MAX_WIDTH` wide, as before.
         registry.set_side_widths(&kind, vec![(MIN_WIDTH, MAX_WIDTH)])?;
-        // #9759: a card dropped at the bottom has a height that fits the window (the Issues
-        // card keeps its own), as SolidCraft sets for its bottom cards.
-        if !matches!(tab, Tab::Issues) {
-            registry.set_bottom_heights(&kind, vec![(MIN_HEIGHT, BOTTOM_MAX_HEIGHT)])?;
-        }
+        // #9759: bottom heights that fit a window, as SolidCraft; the Issues card has its own.
+        if !matches!(tab, Tab::Issues) { registry.set_bottom_heights(&kind, vec![(MIN_HEIGHT, 480.0)])?; }
     }
     Ok(registry)
 }
@@ -362,8 +356,7 @@ impl Engine {
             host.note_egui_context(ctx, false);
             host.set_gap(gap)?;
             host.set_wide_grab(true);
-            // The drag shows where a card lands (an outline, or the live card), and a drop
-            // on the empty view floats it there: SolidCraft's own host setup.
+            // #9759: the drag shows where a card lands; a drop on the free view floats it.
             host.set_live_drag(true);
             host.set_float_on_empty_drop(true);
             host.capture_metrics(runtime, &*models)?;
