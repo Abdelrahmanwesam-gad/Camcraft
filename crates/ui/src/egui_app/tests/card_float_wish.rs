@@ -7,7 +7,7 @@
 
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
-use super::card_drag::{glide, grab, press, release};
+use super::card_drag::{glide, grab, pick_up, press, release};
 use super::*;
 
 type H = Harness<'static, ShellUi>;
@@ -23,7 +23,9 @@ fn card() -> Rect {
 fn with_card() -> H {
     let mut h = Harness::builder().with_size(LARGE).build_ui_state(frame, ShellUi::seeded());
     h.run_steps(3);
-    h.state_mut().dock.float(Tab::Browser, Some(card()));
+    let at = pick_up(&mut h, &Tab::Browser);
+    release(&mut h, at);
+    h.state_mut().dock.move_float(&Tab::Browser, card());
     h.run_steps(5);
     near(&h, card(), "the input state: the card as given");
     h
