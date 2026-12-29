@@ -111,18 +111,21 @@ pub fn level(gh: Gh, repo: &str, pr: &ReadyPr, files: &[FileDiff]) -> Level {
     Level { text, p1, missing }
 }
 
-/// The head of the last counted review among the heads that `ours` accepts, and its agents.
-pub fn last_counted(gh: Gh, repo: &str, pr: &ReadyPr, p1: &BTreeSet<u32>, ours: &dyn Fn(&str) -> bool) -> Result<Option<(String, Vec<String>)>, String> {
+/// The head of the last counted review, and its agents. `paths` gives the paths that a reviewed head itself changes, or
+/// `None` for a head that does not belong here or that nobody could read: a review is judged by the files of its own
+/// head, never by `ReadyPr::files` of the newest one.
+pub fn last_counted(gh: Gh, repo: &str, pr: &ReadyPr, p1: &BTreeSet<u32>, paths: &dyn Fn(&str) -> Option<Vec<String>>) -> Result<Option<(String, Vec<String>)>, String> {
     let (collaborators, rule_from) = reviewed_heads::counting_rule(repo, &mut |a: &[&str]| gh(a))?;
     let mut records: Vec<_> = pr.records.iter().filter_map(|r| Some((&r.timestamp, marker(&r.body)?))).collect();
     records.sort_by(|a, b| b.0.cmp(a.0));
     let mut seen = BTreeSet::new();
     for (_, sha) in records {
-        if !seen.insert(sha.clone()) || !ours(&sha) {
+        if !seen.insert(sha.clone()) {
             continue;
         }
+        let Some(files) = paths(&sha) else { continue };
         let committed = pr.head_committed_date.clone().filter(|_| sha == pr.head);
-        let at = ReadyPr { head: sha.clone(), head_committed_date: committed, ..pr.clone() };
+        let at = ReadyPr { head: sha.clone(), head_committed_date: committed, files, ..pr.clone() };
         let c = reviewed_heads::count_pr(&at, &collaborators, &rule_from, p1);
         if c.have > 0 {
             return Ok(Some((sha, c.agents)));

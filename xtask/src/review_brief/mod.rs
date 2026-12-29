@@ -155,7 +155,7 @@ pub fn brief(root: &Path, a: &Args, gh: Gh) -> Result<String, String> {
     let issues = github::issues(gh, &repo, &numbers);
 
     let mut first = Section::new("Head and level", 16, 0);
-    first.push(format!("Head: `{head}`{}", if head == pull.pr.head { "" } else { " (NOT the head that GitHub names now)" }));
+    first.push(format!("Head: `{head}`{}", if head == pull.pr.head { "" } else { " (NOT the head that GitHub names now; the text of the PR, its issues and its commits are those of now)" }));
     first.push(format!("Merge base: `{base}` with {}. State: {}. Author: {}", code(&pull.base_name), pull.state, plain(&pull.pr.author)));
     first.lines.extend(note);
     first.push(quote(&pull.title));
@@ -163,7 +163,7 @@ pub fn brief(root: &Path, a: &Args, gh: Gh) -> Result<String, String> {
     first.push(format!("Size: {} files, +{} -{}", diff.files.len(), lines(|h| h.new.1), lines(|h| h.old.1)));
     let level = github::level(gh, &repo, &pull.pr, &diff.files);
     first.push(format!("Level: {}", level.text));
-    first.lines.extend(delta(root, gh, &repo, &pull, &level, &head, &tip));
+    first.lines.extend(delta(root, remote, gh, &repo, &pull, &level, &head, &tip));
     first.push(tool(root, remote, fetched.is_ok()));
 
     let texts: Vec<&str> = std::iter::once(pull.pr.body.as_str()).chain(issues.iter().flatten().map(|i| i.body.as_str())).collect();
@@ -190,20 +190,35 @@ fn usable_graph(root: &Path, a: &Args, base: &str) -> Result<Graph, String> {
     if is_ancestor(root, base, &at)? { Ok(g) } else { Err(format!("the graph of {} is older than the merge base", short(&at))) }
 }
 
+/// The paths that the commit `sha` changes against the base branch, both paths of a rename.
+fn changed_paths(root: &Path, sha: &str, tip: &str) -> Result<Vec<String>, String> {
+    let base = git(root, &["merge-base", tip, sha])?;
+    let text = git(root, &["-c", "core.quotePath=false", "diff", "--no-renames", "--name-only", &base, sha])?;
+    Ok(text.lines().map(str::to_string).collect())
+}
+
 /// The class of the commits after the last counted review.
-fn delta(root: &Path, gh: Gh, repo: &str, pull: &Pull, level: &Level, head: &str, tip: &str) -> Vec<String> {
+#[allow(clippy::too_many_arguments)]
+fn delta(root: &Path, remote: &str, gh: Gh, repo: &str, pull: &Pull, level: &Level, head: &str, tip: &str) -> Vec<String> {
     let lost = Cell::new(0);
-    let ours = |sha: &str| {
-        head == pull.pr.head
-            || before(root, sha, head).unwrap_or_else(|_| {
-                lost.set(lost.get() + 1);
-                false
-            })
+    // The paths of a reviewed head; nothing for one that is not before the printed head.
+    let read = |sha: &str| -> Result<Option<Vec<String>>, String> {
+        let sha = commit_or_fetch(root, remote, sha)?;
+        if head != pull.pr.head && !before(root, &sha, head)? {
+            return Ok(None);
+        }
+        changed_paths(root, &sha, tip).map(Some)
     };
-    let last = github::last_counted(gh, repo, &pull.pr, &level.p1, &ours);
+    let paths = |sha: &str| {
+        read(sha).unwrap_or_else(|_| {
+            lost.set(lost.get() + 1);
+            None
+        })
+    };
+    let last = github::last_counted(gh, repo, &pull.pr, &level.p1, &paths);
     let mut missing = pull.pr.unread.clone();
     if lost.get() > 0 {
-        missing.push(format!("{} reviewed heads that this clone does not have", lost.get()));
+        missing.push(format!("{} reviewed heads that git could not read", lost.get()));
     }
     let (sha, agents) = match last {
         Ok(Some(c)) => c,
@@ -286,8 +301,8 @@ fn findings(root: &Path, gh: Gh, repo: &str, a: &Args, head: &str) -> Section {
     if f.open.is_empty() {
         s.push(none("Findings", "no BLOCKER and no SHOULD-FIX line found.", &f.not_read));
     }
-    if f.resolved > 0 && a.head.is_none() {
-        s.push(format!("{} inline findings are in resolved threads.", f.resolved));
+    if f.resolved > 0 {
+        s.push(format!("{} inline findings are in resolved threads{}.", f.resolved, if a.head.is_some() { ", on any head" } else { "" }));
     }
     for n in &f.not_read {
         s.lines.insert(0, format!("Not known: {}", plain(n)));

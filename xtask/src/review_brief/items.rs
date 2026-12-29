@@ -157,7 +157,8 @@ fn start_of(code: &str) -> Option<(Kind, String, bool)> {
             "mod" => Kind::Mod,
             _ => Kind::Type,
         };
-        return Some((kind, c[4].to_string(), public(&c)));
+        // `#[macro_export]` stands on a line of its own and a macro has no `pub`: take each one as open to other crates.
+        return Some((kind, c[4].to_string(), public(&c) || &c[3] == "macro_rules!"));
     }
     re(&IMPL, r"^\s*(?:unsafe\s+)?impl\b")?.is_match(code).then(|| (Kind::Impl, String::new(), false))
 }

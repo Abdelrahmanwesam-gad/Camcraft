@@ -262,6 +262,11 @@ impl<'a> Code<'a> {
         if new > 0 {
             s.lines.insert(1, format!("{new} new items were not searched: code outside the diff can still reach one, for example through a trait."));
         }
+        let kept: HashSet<&str> = all.iter().flat_map(|f| &f.changed).map(|(i, _)| i.name.as_str()).collect();
+        let lost = gone.keys().filter(|n| !kept.contains(*n)).count();
+        if lost > 0 {
+            s.lines.insert(1, format!("{lost} removed names were not searched: a call can now reach a different item, for example the default of a trait."));
+        }
         if narrow > 0 {
             s.lines.insert(1, format!("{narrow} changed fields that are not `pub` for each crate were not searched."));
         }
