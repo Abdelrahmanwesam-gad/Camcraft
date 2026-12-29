@@ -386,3 +386,21 @@ fn the_shipped_mill_turn_keeps_its_c_line_with_c_at_rest() {
     assert_eq!(hits(&block(40.0, 60.0)), 1, "a block on the tool is struck");
 }
 
+
+/// #9778: the post gate refuses a clamp that stands still when one rotary of an A/B pair does not
+/// state what it turns. The post writes A0 B180 there. With no such clamp the gate judges on.
+#[test]
+fn a_clamp_under_a_half_stated_pair_is_refused_by_the_post_gate() {
+    let (world, _h, _) = seam_world();
+    let op = crate::model::operation_of(&world, &crate::model::find_by_name(&world, "OP").expect("op")).expect("operation");
+    let mut m = machine(Some("b_head"));
+    let b = m.axes.iter_mut().find(|a| a.rotary && a.name == "B").expect("the B head");
+    assert_eq!(b.turns_part.take(), Some(false));
+    crate::machine::set(&world, "half_stated.mch", Some(&m));
+    let mv = Move::new(MoveKind::Feed, Point3::new(20.0, 0.0, 10.0), Point3::new(20.0, 1.0, 10.0), Some(500.0)).with_axis([0.0, 0.0, -1.0]);
+    let clamp = FixtureBox { min: Point3::new(-25.0, -5.0, -15.0), max: Point3::new(-15.0, 5.0, 20.0) };
+    let said = |fixed: &[FixtureBox]| crate::fixture_struck::op_hits(&world, &op, &Toolpath::new(vec![mv]), &[], fixed, &[]);
+    let why = said(&[clamp]).expect_err("not judged");
+    assert!(why.contains("not for B"), "{why}");
+    said(&[]).expect("nothing stands still");
+}

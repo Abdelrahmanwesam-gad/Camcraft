@@ -85,3 +85,49 @@ fn at_x0() -> Toolpath {
     let p = |y: f64| Point3::new(0.0, y, 0.0);
     Toolpath::new(vec![Move::new(MoveKind::Feed, p(-1.0), p(1.0), Some(100.0))])
 }
+
+/// What the gate says of one lean at B 180 on `endless_b_table` after `change` of its (A, B).
+fn said(change: impl FnOnce(&mut AxisLimits, &mut AxisLimits)) -> Result<bool, String> {
+    let mut m = endless_b_table();
+    let at = |m: &Machine, n: &str| m.axes.iter().position(|a| a.rotary && a.name == n).expect("a rotary");
+    let (ia, ib) = (at(&m, "A"), at(&m, "B"));
+    let (mut a, mut b) = (m.axes[ia].clone(), m.axes[ib].clone());
+    change(&mut a, &mut b);
+    (m.axes[ia], m.axes[ib]) = (a, b);
+    on_machine(&m, &at_x10(&[[0.0, 180.0]]), || [0.0; 3]).map(|run| run.is_some())
+}
+
+/// The post writes A0 B180 when one rotary of the pair does not state what it turns.
+#[test]
+fn a_pair_that_states_one_rotary_only_is_refused_by_name() {
+    assert_eq!(said(|_, _| {}), Ok(true), "the two stated: read on the machine");
+    for keep in [true, false] {
+        let why = said(|a, b| { a.turns_part = None; b.turns_part = Some(keep); }).expect_err("A is not stated");
+        assert!(why.starts_with("a fixture that stands still is not judged") && why.contains("not for A"), "{why}");
+        let why = said(|a, b| { a.turns_part = Some(keep); b.turns_part = None; }).expect_err("B is not stated");
+        assert!(why.starts_with("a fixture that stands still is not judged") && why.contains("not for B"), "{why}");
+    }
+    assert_eq!(said(|a, b| { a.turns_part = None; b.turns_part = None; }), Ok(false), "a job saved before #804 (#9702)");
+    let mut m = endless_b_table();
+    m.axes.iter_mut().find(|a| a.name == "A").expect("A").turns_part = None;
+    assert!(on_machine(&m, &at_x0(), || [0.0; 3]).expect("no lean").is_none(), "an upright path turns nothing");
+}
+
+/// Each line of the table that the reading does not know is a refusal, never a clear verdict.
+#[test]
+fn a_table_line_that_cannot_be_read_is_refused_by_name() {
+    let no_pair = "its A and B rotaries do not turn about X and Y";
+    let not_level = "the line of its table rotary is not along +X or +Y";
+    let moved = "moves the line off the WCS origin";
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    let rows: [(&str, Result<bool, String>); 4] = [
+        (no_pair, said(|_, b| b.axis = Some([0.0, h, h]))),
+        (not_level, said(|_, b| b.axis = Some([0.03, 0.9995, 0.0]))),
+        (moved, said(|_, b| b.pivot = Some([1.0, 0.0, 0.0]))),
+        (moved, said(|_, b| b.offset = Some([0.0, 0.0, 1.0]))),
+    ];
+    for (want, got) in rows {
+        let why = got.expect_err(want);
+        assert!(why.starts_with("a fixture that stands still is not judged") && why.contains(want), "{want}: {why}");
+    }
+}

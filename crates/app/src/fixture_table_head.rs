@@ -34,17 +34,51 @@ use crate::verify::{HeadTilt, MachinePath, TablePose, Warning, machine_path};
 /// not judged, never read as clear.
 pub(crate) fn machine_path_of(world: &World, op: &Operation, path: &Toolpath) -> Result<Option<MachinePath>, String> {
     let Some(m) = machine::of_setup(world, op.setup.as_deref()).1 else { return Ok(None) };
-    let Some((tilt, table)) = table_and_head(&m) else { return Ok(None) };
-    let pivot = swing_pivot::about(world, op.setup.as_deref()).point;
-    read(&m, tilt, table, path, Point3::new(pivot[0], pivot[1], pivot[2])).map_err(|why| {
+    on_machine(&m, path, || swing_pivot::about(world, op.setup.as_deref()).point)
+}
+
+/// [`machine_path_of`] on machine `m`, its rotary pivot at `pivot`.
+fn on_machine(m: &Machine, path: &Toolpath, pivot: impl FnOnce() -> [f64; 3]) -> Result<Option<MachinePath>, String> {
+    if let Some(a) = half_stated(m).filter(|_| leans(path)) {
+        return Err(format!(
+            "a fixture that stands still is not judged: {} states for one rotary of its A/B pair whether it turns the part, and not for {} - load the machine again",
+            m.model, a.name
+        ));
+    }
+    let Some((tilt, table)) = table_and_head(m) else { return Ok(None) };
+    let [x, y, z] = pivot();
+    read(m, tilt, table, path, Point3::new(x, y, z)).map_err(|why| {
         format!("a fixture that stands still is not judged: {why} ({} turns the table on {} and tilts the head)", m.model, table.name)
     })
 }
 
+/// True when a move of `path` stands off the upright.
+fn leans(path: &Toolpath) -> bool {
+    path.moves.iter().any(|mv| mv.axis.is_some_and(|a| !crate::cl::is_vertical(&a)))
+}
+
+/// The rotaries A and B of `m`, when it has the two.
+fn pair(m: &Machine) -> Option<(&AxisLimits, &AxisLimits)> {
+    let find = |n: &str| m.axes.iter().find(|a| a.rotary && a.name.trim().eq_ignore_ascii_case(n));
+    Some((find("A")?, find("B")?))
+}
+
+/// The rotary of the A/B pair that does not state what it turns, when the
+/// other one does. The post still writes a pose of one letter there, so the
+/// table can turn and nothing here says which way the steel stands. A pair
+/// that states nothing is a job saved before #804 (#9702).
+fn half_stated(m: &Machine) -> Option<&AxisLimits> {
+    let (a, b) = pair(m)?;
+    match (a.turns_part, b.turns_part) {
+        (None, Some(_)) => Some(a),
+        (Some(_), None) => Some(b),
+        _ => None,
+    }
+}
+
 /// The head letter and the table rotary of a mixed A/B pair.
 fn table_and_head(m: &Machine) -> Option<(HeadTilt, &AxisLimits)> {
-    let find = |n: &str| m.axes.iter().find(|a| a.rotary && a.name.trim().eq_ignore_ascii_case(n));
-    let (a, b) = (find("A")?, find("B")?);
+    let (a, b) = pair(m)?;
     match (a.turns_part, b.turns_part) {
         (Some(false), Some(true)) => Some((HeadTilt::A, b)),
         (Some(true), Some(false)) => Some((HeadTilt::B, a)),
@@ -53,7 +87,7 @@ fn table_and_head(m: &Machine) -> Option<(HeadTilt, &AxisLimits)> {
 }
 
 fn read(m: &Machine, tilt: HeadTilt, table: &AxisLimits, path: &Toolpath, pivot: Point3) -> Result<Option<MachinePath>, String> {
-    if !path.moves.iter().any(|mv| mv.axis.is_some_and(|a| !crate::cl::is_vertical(&a))) {
+    if !leans(path) {
         return Ok(None); // the letters stay at zero
     }
     let mut track = tilt_chain::JointTrack::new(m);

@@ -20,6 +20,9 @@ A pose that cannot be read is refused by name ("a fixture that stands still
 is not judged: ..."): a C turn on the same path, a table line that is not
 along +X or +Y, a stated pivot or offset that moves the line, joints that
 the solver refuses, and joints that do not hold the tool axis of the move.
+A pair with one rotary that states what it turns and one that does not is
+refused too, on each path that leans: the post still writes a pose of one
+letter there (A0 B180), and the gate cannot know if that turns the table.
 
 **Why.** The letters of a tool that points below the horizontal are B180 and
 an A. Under an A head, B180 is a turn of the table. The gate read the clamp
@@ -49,8 +52,8 @@ read the frame of the part on such a machine; the live post gate decides. A
 job that is clear on the machine can stay held by such a warning, which is
 the safe side.
 The clearance report says "not checked" when the table turns under a tilting
-head. A rotary with no statement of what it turns keeps the decision of
-#9702.
+head. A pair where no rotary states what it turns (a job saved before #804)
+keeps the decision of #9702.
 
 **Cost to change later.** Low: `fixture_table_head` (app) selects the
 machines, `verify::table_turn` (sim) makes the path.
