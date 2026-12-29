@@ -275,7 +275,7 @@ pub(super) fn uncut_in_capsule(
 }
 
 /// One edge of the stock outline.
-type Wall = (Point2, Point2);
+pub(super) type Wall = (Point2, Point2);
 
 /// The edges of `stock` that come into the disc of radius `reach` about `c`,
 /// or `None` where the whole capsule of radius `d` along `a -> b` is in air:
@@ -294,7 +294,7 @@ fn stock_walls(stock: &Region, a: Point2, b: Point2, d: f64, c: Point2, reach: f
 }
 
 /// The edges of `walls` that come into the disc of radius `reach` about `c`.
-fn walls_near(walls: &[Wall], c: Point2, reach: f64) -> Vec<Wall> {
+pub(super) fn walls_near(walls: &[Wall], c: Point2, reach: f64) -> Vec<Wall> {
     let reach = reach + 1e-9;
     walls.iter().copied().filter(|&(p, q)| dist2_seg(c, p, q) <= reach * reach).collect()
 }
@@ -303,13 +303,13 @@ fn walls_near(walls: &[Wall], c: Point2, reach: f64) -> Vec<Wall> {
 /// chords ascend in Z, and a part island only shrinks as Z rises, so where this
 /// cut leaves an island each deeper one does too. A 3D path has a plane of its
 /// own for almost each chord, and this reads one of them for each square.
-fn highest<'r>(cuts: &'r [Cut], chords: &[usize], p: Point2, tip: f64, reach2: f64) -> Option<&'r Cut> {
+pub(super) fn highest<'r>(cuts: &'r [Cut], chords: &[usize], p: Point2, tip: f64, reach2: f64) -> Option<&'r Cut> {
     chords.iter().rev().filter_map(|&k| cuts.get(k)).find(|c| c.2 <= tip && dist2_seg(p, c.0, c.1) <= reach2)
 }
 
 /// The piece of `a -> b` that holds the nearest point of each `q` with
 /// `dist(q, p) <= hd`: the nearest point on a segment moves no more than `q`.
-fn piece_near(a: Point2, b: Point2, p: Point2, hd: f64) -> (Point2, Point2) {
+pub(super) fn piece_near(a: Point2, b: Point2, p: Point2, hd: f64) -> (Point2, Point2) {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let len = dx.hypot(dy);
     if len <= 0.0 {
@@ -325,7 +325,7 @@ fn piece_near(a: Point2, b: Point2, p: Point2, hd: f64) -> (Point2, Point2) {
 /// the whole `piece` of the rapid. The distance to a segment is convex, so the
 /// two ends decide. A point within `d` of the piece is then within `d + margin`
 /// of the cut: with `margin = r - d` the cut clears it.
-fn along_cut<'r>(cuts: &'r [Cut], chords: &[usize], tip: f64, piece: (Point2, Point2), margin: f64) -> Option<&'r Cut> {
+pub(super) fn along_cut<'r>(cuts: &'r [Cut], chords: &[usize], tip: f64, piece: (Point2, Point2), margin: f64) -> Option<&'r Cut> {
     if margin <= 0.0 {
         return None;
     }
