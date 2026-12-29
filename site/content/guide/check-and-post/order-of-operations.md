@@ -102,15 +102,17 @@ answer:
 - **Setup2 has its own stock** is for a second part. The setup then starts from
   its own stock and keeps its material.
 
-Each answer is one undo step. The row goes when the setups agree. A setup
-without a stock of its own reads the material of the document, so **Brass for
-both** can state it there. That button is not there when another setup cuts in
-the material of the document: set a stock for the setup first.
+Each answer is one undo step and changes only the setups of the piece. The row
+goes when the setups agree. A setup without a cut does not hold the post, but
+the material of the first setup counts always. A setup without a stock of its
+own reads the material of the document: **Check stock** opens its stock, so that
+you can set one and state the material there.
 
-If only one of the two states a material, the post is not held. A review row
-says that the other setup runs the general speeds and feeds of its tools, and
-**Mild steel for Setup2** states the material there. A setup without a cut has
-no row. While the post is held, the Stock group of the two setups has a mark, and a
+If a setup states no material and another setup of the piece does, the post is
+not held. A review row says that the tools do not take their numbers for that
+material, and **Mild steel for Setup2** states it there.
+
+While the post is held, the Stock group of the two setups has a mark, and a
 line under the material names the other setup and its material.
 
 A project that you saved before can be held now, when two of its setups state
