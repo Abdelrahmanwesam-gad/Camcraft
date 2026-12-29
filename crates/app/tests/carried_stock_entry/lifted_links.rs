@@ -317,3 +317,6 @@ fn a_link_through_a_sliver_is_lifted_with_the_others() {
     assert!(!cut, "the sliver stands");
     assert_lifted(&lifted, &plan, "turned");
 }
+
+#[path = "lift_around.rs"]
+mod around;
