@@ -289,7 +289,7 @@ fn holes_before_a_narrower_own_stock_free_no_place() {
                     d.activate("Setup1");
                     let mut holes = drill(0.0, 35.0, 3.0);
                     if let OpParams::Drill { holes: at, .. } = &mut holes {
-                        *at = [(-42.0, -14.0), (42.0, -14.0), (-42.0, 14.0), (42.0, 14.0)].iter().map(|(x, y)| Hole { xy: Point2::new(*x, *y), radius: 3.0, entry_z: 30.0, floor_z: floor, through: floor < 0.0, stepped: false }).collect();
+                        *at = [(-42.0, -14.0), (42.0, -14.0), (-42.0, 14.0), (42.0, 14.0)].iter().map(|(x, y)| camcraft_app::drilling::Hole { xy: Point2::new(*x, *y), radius: 3.0, entry_z: 30.0, floor_z: floor, through: floor < 0.0, stepped: false }).collect();
                     }
                     let w = &d.world;
                     d.history.execute(w, AddTool::new(w, "Long", Tool { diameter: 6.0, flute_len: 60.0, ..catalog_tool("DR-0600") }).expect("tool"));
