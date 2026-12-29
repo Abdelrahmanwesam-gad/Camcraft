@@ -19,7 +19,7 @@ use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, Histor
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Point3, cube};
 use camcraft_app::model;
-use camcraft_app::operation::{Height, OpParams, SrcRef};
+use camcraft_app::operation::{Height, OpParams, SrcRef, TWO_WAY_TURN, plunge_named};
 use camcraft_app::path_picks::{PathPick, PathPicks};
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::{Tool, catalog};
@@ -32,9 +32,12 @@ enum Walls {
     Y,
 }
 
+/// One step of a 32-bit number at 15 mm: the noise of a wall in an STL file.
+const STL_STEP: f64 = 9.5367431640625e-7;
+
 /// The rapids that turn from one of the `walls` to the other, and those of them
-/// that verify names for the holder.
-fn run(walls: Walls, clearance: f64) -> (Vec<usize>, Vec<usize>) {
+/// that verify names for the holder. The part is `wider` at its bottom on each side.
+fn run(walls: Walls, clearance: f64, wider: f64) -> (Vec<usize>, Vec<usize>) {
     let world = camcraft_app::world::new_world();
     let mut h = History::default();
     // The long side is across the two walls.
@@ -49,7 +52,11 @@ fn run(walls: Walls, clearance: f64) -> (Vec<usize>, Vec<usize>) {
     let ball = Tool { flute_len: 8.0, shank_d: 6.0, shank_len: 4.0, holder_d: 10.0, holder_len: 25.0, ..ball };
     h.execute(&world, AddTool::new(&world, "Ball", ball).expect("tool"));
     let (px, py) = turned(15.0, 10.0);
-    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-px, -py, 0.0), Point3::new(px, py, 20.0))));
+    let mut part = cube(Point3::new(-px, -py, 0.0), Point3::new(px, py, 20.0));
+    for p in std::sync::Arc::make_mut(&mut part.facets).iter_mut().flat_map(|t| [&mut t.a, &mut t.b, &mut t.c]).filter(|p| p.z == 0.0) {
+        (p.x, p.y) = (p.x + wider * p.x.signum(), p.y + wider * p.y.signum());
+    }
+    h.execute(&world, ImportModel::from_mesh("part", part));
     let at = |along: f64| {
         let (x, y) = turned(along, 0.0);
         vec![PathPick::xy(Point2::new(x, y))]
@@ -80,11 +87,17 @@ fn run(walls: Walls, clearance: f64) -> (Vec<usize>, Vec<usize>) {
     };
     let over = |k: &usize| {
         let (Some(a), Some(b)) = (moves[k - 1].axis, moves[*k].axis) else { return false };
-        moves[*k].kind == MoveKind::Rapid && a[2].abs() < 1e-9 && b[2].abs() < 1e-9 && a[side] * b[side] < -0.999
+        moves[*k].kind == MoveKind::Rapid && a[2].abs() < 1e-7 && b[2].abs() < 1e-7 && a[side] * b[side] < -0.999
     };
     let turns: Vec<usize> = (1..moves.len()).filter(over).collect();
     let named = |k: &usize| tp.warnings.iter().any(|w| matches!(w, Warning::ShankHit { at, part: false, .. } if at == k));
-    let hits = turns.iter().copied().filter(named).collect();
+    let hits: Vec<usize> = turns.iter().copied().filter(named).collect();
+    // The text names the turn and the way out, on these findings alone.
+    let op = model::operation_of(&world, &model::find_by_name(&world, "Walls").expect("op")).expect("operation");
+    for w in &tp.warnings {
+        let on_a_turn = matches!(w, Warning::ShankHit { at, part: false, .. } if turns.contains(at));
+        assert_eq!(plunge_named(w, &op, &tp.path).contains(TWO_WAY_TURN), on_a_turn, "{w:?}");
+    }
     (turns, hits)
 }
 
@@ -92,17 +105,28 @@ fn run(walls: Walls, clearance: f64) -> (Vec<usize>, Vec<usize>) {
 fn a_half_turn_from_wall_to_wall_with_the_holder_in_the_block_is_named() {
     for walls in [Walls::X, Walls::Y] {
         for clearance in [30.0, 40.0, 50.0] {
-            let (turns, hits) = run(walls, clearance);
+            let (turns, hits) = run(walls, clearance, 0.0);
             assert_eq!(turns.len(), 10, "{walls:?} at {clearance}: the rapids from wall to wall");
             assert_eq!(hits, turns, "{walls:?} at {clearance}: each turn is named");
         }
     }
 }
 
+/// The walls of an STL lean by the rounding of its numbers, and the program has the
+/// same B 90. to B -90.
+#[test]
+fn a_half_turn_between_the_walls_of_an_stl_is_named() {
+    for walls in [Walls::X, Walls::Y] {
+        let (turns, hits) = run(walls, 40.0, STL_STEP);
+        assert_eq!(turns.len(), 10, "{walls:?}: the rapids from wall to wall");
+        assert_eq!(hits, turns, "{walls:?}: each turn is named");
+    }
+}
+
 #[test]
 fn a_half_turn_from_wall_to_wall_in_clear_air_is_not_named() {
-    for walls in [Walls::X, Walls::Y] {
-        let (turns, hits) = run(walls, 100.0);
+    for (walls, wider) in [(Walls::X, 0.0), (Walls::Y, 0.0), (Walls::X, STL_STEP), (Walls::Y, STL_STEP)] {
+        let (turns, hits) = run(walls, 100.0, wider);
         assert_eq!(turns.len(), 10, "{walls:?}: the rapids from wall to wall");
         assert_eq!(hits, Vec::<usize>::new(), "{walls:?}: clear each way");
     }

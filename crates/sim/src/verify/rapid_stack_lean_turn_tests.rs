@@ -124,3 +124,42 @@ fn a_wall_on_the_way_over_the_tip_about_x_is_named_too() {
     assert_eq!(named(&|p| p.y > -29.0), hit(1), "a wall on the way through the upright");
     assert_eq!(named(&|_| true), vec![], "no wall");
 }
+
+/// #9729: the walls of an STL are not exactly vertical. A wall 20 mm high that is wider
+/// at the bottom by one step of a 32-bit number at 15 mm has its axis 2.7e-6 degrees over
+/// the horizontal. A program writes three decimals, so the turn is still B 90 to B -90. An
+/// axis that the program writes as 89.997 is under a half turn, and goes one way only.
+#[test]
+fn a_half_turn_between_the_walls_of_an_stl_is_read_both_ways() {
+    let t = tool(50.0);
+    let named = |z: f64, from: [f64; 3], to: [f64; 3]| alone(turn_at(z, from, to), &t, Mode::Envelope, None);
+    for off in [2.7e-6, 1e-4, 4.9e-4] {
+        for z in [56.0, 60.0, 66.0] {
+            assert_eq!(named(z, axis_b(90.0 - off), axis_b(off - 90.0)), hit(1), "B, {off} degrees off at Z{z}");
+            assert_eq!(named(z, axis_a(90.0 - off), axis_a(off - 90.0)), hit(1), "about X, {off} degrees off at Z{z}");
+        }
+        assert_eq!(named(80.0, axis_b(90.0 - off), axis_b(off - 90.0)), vec![], "{off} degrees off in clear air");
+    }
+    assert_eq!(named(60.0, axis_b(89.997), axis_b(-89.997)), vec![], "one way only");
+    assert_eq!(named(60.0, axis_a(89.997), axis_a(-89.997)), vec![], "one way only about X");
+}
+
+/// #9729: the text of a finding asks [`turns_two_ways`], which reads the pose that is held
+/// coming in, and the limit of the law.
+#[test]
+fn a_rapid_that_can_turn_two_ways_is_told_from_the_others() {
+    let at = |axis: Option<[f64; 3]>| go(MoveKind::Rapid, (0.0, 0.0, 60.0), (0.0, 0.0, 60.0), axis);
+    let feed = |axis: Option<[f64; 3]>| Move { kind: MoveKind::Feed, ..at(axis) };
+    let two = |moves: Vec<Move>| {
+        let n = moves.len();
+        let path = Toolpath::new(moves);
+        (0..=n).filter(|i| turns_two_ways(&path, *i)).collect::<Vec<_>>()
+    };
+    let (right, left) = (Some(axis_b(90.0)), Some(axis_b(-90.0)));
+    assert_eq!(two(vec![at(right), at(None), at(left), at(None)]), vec![2], "the pose is held up to the turn");
+    assert_eq!(two(vec![at(Some(axis_a(-90.0))), at(Some(axis_a(90.0)))]), vec![1], "about X");
+    assert_eq!(two(vec![at(right), feed(left)]), Vec::<usize>::new(), "a feed");
+    assert_eq!(two(vec![at(right), at(Some(axis_b(-89.0)))]), Vec::<usize>::new(), "179 degrees");
+    assert_eq!(two(vec![at(None), at(right)]), Vec::<usize>::new(), "from the upright");
+    assert_eq!(two(vec![at(right), at(Some([f64::NAN; 3]))]), Vec::<usize>::new(), "no direction");
+}

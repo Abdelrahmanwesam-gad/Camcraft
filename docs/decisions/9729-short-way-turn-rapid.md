@@ -3,7 +3,8 @@
 **What was decided.**
 
 - When the canonical `B` values at the two ends of a leaning rapid are 180 degrees apart or more, `rapid_stack_lean::places` reads the poses of the two ways: `midpose::even_intervals` (the canonical letters) and `midpose::even_intervals_other_way` (the same end poses, `B` round the other side). The rapid is named (`Warning::ShankHit`) when one of the two ways takes the shank or the holder into standing stock. It stays silent when the two ways are clear.
-- The limit is `180 - 1e-6` degrees. Two opposite walls at a lean of 0 give exactly 180, and rounding of the axis must not decide the verdict.
+- The limit is `180 - 1e-3` degrees, the step of an angle in a program: the posts write three decimals, so each of the two letters is up to 0.0005 off. Two opposite walls at a lean of 0 give exactly 180, and rounding must not decide the verdict. A wall 20 mm high of an STL file (32-bit numbers) that is one step wider at the bottom is 2.7e-6 degrees off, and its program has the same B90. to B-90.
+- The text of the finding says so. On a rapid that turns by 180 degrees or more, the refusal of the post, the MCP finding and the summary of the refusal name the turn, the two ways and the way out: a higher Clearance. The Issues card has it as a cause of its own, with the Clearance field. `verify::turns_two_ways` reads it from the path, so `Warning::ShankHit` has no new field and no saved file changes.
 - The same rule holds for a turn about X. When the two poses lie in the YZ plane (an X of 1e-6 at most) and are 180 degrees or more apart about X, `places` also reads the two ways about X (`midpose::turn_about_x`, `midpose::even_intervals_about_x`). The angle is an `atan2` of the axis, not the canonical `A`.
 - `short_letters` does not change: `posed_steel` uses it too, and it keeps the canonical side at exactly 180. This law has its own second way (`other_way_letters`), which is the same as `short_letters` over 180.
 - Each step of each way stays within `STEP` (0.5 mm at the far end of the stack).
@@ -19,6 +20,8 @@
 
 **Dropped.**
 
+- A limit of `180 - 1e-6` degrees (the version before): with the walls of an STL, 0 of 10 turns were named (the review of #9766).
+- The limits of the machine as a reason to read one way only: the law does not know the machine, and a saved verdict must hold on a different one. So a turn that a machine can make one way only is held too, and the text names the way out.
 - A rule on the canonical `A` letter with the tolerance of `B`: `A` stops at 90, so a turn from A-90 to one degree past the opposite wall is not seen. An axis one bit under a Y of 1 has an `A` that is 1.2e-6 degrees off 90, so rounding would decide again.
 - A refusal of each turn of 180 degrees or more: it refuses turns that are clear each way.
 - The short way alone: it misses an obstacle on the canonical way.
@@ -27,4 +30,4 @@
 
 **Cost to change.**
 
-- Small and local: three helpers in `midpose.rs`, one limit in `rapid_stack_lean.rs`, one stamp module.
+- Small and local: three helpers in `midpose.rs`, one limit and one predicate in `rapid_stack_lean.rs`, one stamp module, and the words in `plunge_text.rs`, `causes_words.rs` and `summary.rs`.
