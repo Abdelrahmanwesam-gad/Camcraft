@@ -143,6 +143,31 @@ fn the_block_that_the_page_names_counts_too() {
     assert!(pieces(&d.w).is_empty());
 }
 
+/// Setup2 has no stock, so the block that its page names is no metal. The word of the document there
+/// is not compared with Setup3, and a cut in Setup2 is not compared with the stock of Setup3.
+#[test]
+fn a_setup_without_a_stock_names_no_block() {
+    let job = |block, document, third| {
+        let mut d = Doc::blocks(&[block]);
+        d.document(document);
+        d.setup(None);
+        d.setup(None);
+        d.stock(3);
+        d.material(3, third);
+        d.takes(3);
+        assert!(unpicked(&d, 2) && setup_stock::effective(&d.w, "Setup2") == Some(StockSource::Own));
+        d
+    };
+    let mut d = job(STEEL, BRASS, STEEL);
+    d.face(3);
+    assert!(!held(&d), "{:?}", problems(&d.w));
+    let mut d = job(BRASS, BRASS, STEEL);
+    d.face(2);
+    assert!(!held(&d), "{:?}", problems(&d.w));
+    d.face(3);
+    assert!(held(&d), "its first cut in steel");
+}
+
 /// Undo and redo go over the pick of the material and over the answer, and the hold follows.
 #[test]
 fn undo_and_redo_keep_the_hold_true() {
