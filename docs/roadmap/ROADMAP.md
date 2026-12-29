@@ -6,7 +6,7 @@ Each cut has a label, such as `v0.35.0`, on its issues and pull requests, and th
 
 | Cut | Status | Entries | What it brings |
 |---|---|---|---|
-| [Cut 0.35.0](https://github.com/NeoTech/Camcraft/issues?q=label%3Av0.35.0) | active | 278 | The open P1 and P2 defects, the pull requests that are already written, the P3 defects of wrong paths and missed checks, and 2D Contour complete on Pathplanner V2. |
+| [Cut 0.35.0](https://github.com/NeoTech/Camcraft/issues?q=label%3Av0.35.0) | active | 280 | The open P1 and P2 defects, the pull requests that are already written, the P3 defects of wrong paths and missed checks, and 2D Contour complete on Pathplanner V2. |
 | [Cut 0.36.0](https://github.com/NeoTech/Camcraft/issues?q=label%3Av0.36.0) | next | 188 | Pathplanner V2 for all 2D operations (2D Pocket, 2D Adaptive, 2D Offset and the other kinds), the P2 and P3 defects that are left, and safe G-code for the common controls. The defects of the old path planner are one group: what V2 replaces can be closed. |
 | [Cut 0.37.0](https://github.com/NeoTech/Camcraft/issues?q=label%3Av0.37.0) | later | 182 | Simulation and verify, import, setup and workspace, 3D quality, one command path for the app (Session API), and Pathplanner V2 for drilling, probing and sheet profiles. |
 | [Cut 0.38.0](https://github.com/NeoTech/Camcraft/issues?q=label%3Av0.38.0) | later | 170 | Pathplanner V2 for turning, 3D Finish, EDM and multi-axis, then turning and mill-turn, sheet cutting and nesting, multi-axis, MCP, build and process. |
@@ -17,7 +17,7 @@ Safety first, then the work that is already written, so that the number of open 
 
 - Train 35-01 (safety): P1: unsafe or wrong output [simulation, other, turning, 2D] (17)
 - Train 35-02 (safety): P1: unsafe or wrong output [simulation, 2D, G-code] (21)
-- Train 35-03 (safety): P1: unsafe or wrong output [simulation, 2D, G-code, multi-axis, other] (16)
+- Train 35-03 (safety): P1: unsafe or wrong output [simulation, 2D, G-code, multi-axis, other] (18)
 - Train 35-04 (safety): P1: unsafe or wrong output [simulation, G-code, 3D, 2D, other, multi-axis] (15)
 - Train 35-05 (safety): P1: unsafe or wrong output [2D, other, simulation] (9)
 - Train 35-06 (safety): P2: main broken, or a regression with no workaround [simulation, G-code, multi-axis, 2D, other] (10)
