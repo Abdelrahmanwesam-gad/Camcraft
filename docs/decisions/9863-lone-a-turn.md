@@ -58,7 +58,9 @@ does not take these holds away.
   place of the cut at the poles. It took the held clear moves to 57 of 2852 and
   the 3+2 refusals to 0, with no missed strike. But it lets jobs post that are
   refused now, and it did not have a gate, the heavy steps or a turn of exactly
-  180 degrees. It can come later as its own change.
+  180 degrees. It can come later as its own change. The cut at the poles is
+  sufficient for the two reviews: the jobs that posted through a clamp in
+  6548736068 and in 6549164907 are tests, and each one is refused now.
 
 **Limits that stay.**
 

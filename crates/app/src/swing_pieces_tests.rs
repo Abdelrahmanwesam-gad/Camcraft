@@ -244,11 +244,19 @@ fn standing_steel_is_struck_along_a_long_travel_over_the_pole() {
     }
 }
 
-/// What the post says of a job with a rapid of 80 mm from A`a` to A`b`, and a clamp that stands still.
-fn posted_past_a_clamp((a, b): (f64, f64), clamp: (Point3, Point3)) -> Result<Vec<String>, String> {
+/// The last move of a job: its kind, its two ends along X, and the height of the tip over the line of the table.
+type Travel = (MoveKind, [f64; 2], f64);
+
+/// What the post says of a job that ends with `travel` from A`a` to A`b`, and a clamp that stands still.
+fn posted_past_a_clamp(
+    (machine, post): (&str, &str),
+    (kind, [x0, x1], r): Travel,
+    (a, b): (f64, f64),
+    clamp: (Point3, Point3),
+) -> Result<Vec<String>, String> {
     let (world, mut h, _) = seam_world();
-    crate::machine::set(&world, "m.mch", Some(&shipped("LinuxCNC 4-axis")));
-    h.execute(&world, SelectPost::new(&world, PostRef::Named("LinuxCNC".into())).expect("post"));
+    crate::machine::set(&world, "m.mch", Some(&shipped(machine)));
+    h.execute(&world, SelectPost::new(&world, PostRef::Named(post.into())).expect("post"));
     let bar = Location { pos: Point3::new(-16.0, 0.0, -6.0), ..Location::default() };
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 32.0, dy: 12.0, dz: 12.0 }, bar).expect("stock"));
     h.execute(&world, ImportModel::from_mesh("clamp", cube(clamp.0, clamp.1)));
@@ -258,14 +266,15 @@ fn posted_past_a_clamp((a, b): (f64, f64), clamp: (Point3, Point3)) -> Result<Ve
     h.execute(&world, SetSetupWcsFromPivot::new(&world, "Setup1", Some([0.0; 3])).expect("pivot"));
     h.execute(&world, GenerateOperation::new(&world, "OP").expect("generate"));
     let e = crate::model::find_by_name(&world, "OP").expect("op");
-    // The tip 40 mm off the line of the table, on the radius that stands upright at each angle.
+    // The tip `r` off the line of the table, on the radius that stands upright at each angle.
     let on = |x: f64, deg: f64, r: f64| Point3::new(x, -r * deg.to_radians().sin(), r * deg.to_radians().cos());
     let pose = |deg: f64| Some([0.0, -deg.to_radians().sin(), deg.to_radians().cos()]);
     let rapid = |from, to, deg| Move { axis: pose(deg), ..Move::new(MoveKind::Rapid, from, to, None) };
+    let feed = (kind == MoveKind::Feed).then_some(500.0);
     let path = Toolpath::new(vec![
-        rapid(on(-40.0, 0.0, 60.0), on(-40.0, 0.0, 60.0), 0.0),
-        rapid(on(-40.0, 0.0, 60.0), on(-40.0, a, 40.0), a),
-        rapid(on(-40.0, a, 40.0), on(40.0, b, 40.0), b),
+        rapid(on(x0, 0.0, 60.0), on(x0, 0.0, 60.0), 0.0),
+        rapid(on(x0, 0.0, 60.0), on(x0, a, r), a),
+        Move { axis: pose(b), ..Move::new(kind, on(x0, a, r), on(x1, b, r), feed) },
     ]);
     e.entity_view(&world).set(crate::schema::Toolpath::new(path, Vec::new()));
     let posted = crate::posting::post_setup_unwritten(&world)?;
@@ -276,9 +285,29 @@ fn posted_past_a_clamp((a, b): (f64, f64), clamp: (Point3, Point3)) -> Result<Ve
 #[test]
 fn a_job_past_the_pole_is_held_for_a_clamp_that_stands_still() {
     let on = |y: f64| (Point3::new(-0.5, y - 0.5, 54.5), Point3::new(0.5, y + 0.5, 55.5));
+    let travel = (MoveKind::Rapid, [-40.0, 40.0], 40.0);
     for way in [(88.0, 88.5), (90.0, 90.5)] {
-        posted_past_a_clamp(way, on(80.0)).unwrap_or_else(|why| panic!("{way:?}: a clear clamp posts: {why}"));
-        let why = posted_past_a_clamp(way, on(0.0)).expect_err("the shank goes through the clamp");
+        posted_past_a_clamp(SHIPPED[0], travel, way, on(80.0)).unwrap_or_else(|why| panic!("{way:?}: a clear clamp posts: {why}"));
+        let why = posted_past_a_clamp(SHIPPED[0], travel, way, on(0.0)).expect_err("the shank goes through the clamp");
         assert!(why.contains("strikes a fixture") && why.contains("clamp"), "{way:?}: {why}");
+    }
+}
+
+/// The job of review 6549164907: X60 to X120 with the tip 15 mm over the line of the table, and a clamp of 2 mm
+/// in the middle, 5 mm up the tool. At the two poles, feed and rapid, on each shipped machine.
+#[test]
+fn a_job_on_each_shipped_machine_past_each_pole_is_held_for_a_clamp_that_stands_still() {
+    let clamp = |y: f64| (Point3::new(89.0, y - 1.0, 19.0), Point3::new(91.0, y + 1.0, 21.0));
+    for (on, kind) in SHIPPED.into_iter().flat_map(|m| KINDS.map(|k| (m, k))) {
+        let travel = (kind, [60.0, 120.0], 15.0);
+        for (way, side) in [(88.0, 88.8), (90.0, 90.8), (89.6, 90.4)].into_iter().flat_map(|w| [-1.0, 1.0].map(|s| (w, s))) {
+            let way = (way.0 * side, way.1 * side);
+            // Clear on the far side of the pole. On the near side the reading by the letters, which stays, can
+            // hold a clear clamp: `docs/decisions/9863-lone-a-turn.md` names that cost.
+            let lines = posted_past_a_clamp(on, travel, way, clamp(80.0 * side));
+            assert!(lines.as_ref().is_ok_and(|l| !l.is_empty()), "{on:?} {kind:?} {way:?}: a clear clamp posts: {lines:?}");
+            let why = posted_past_a_clamp(on, travel, way, clamp(0.0)).expect_err("the tool goes through the clamp");
+            assert!(why.contains("strikes a fixture") && why.contains("clamp"), "{on:?} {kind:?} {way:?}: {why}");
+        }
     }
 }
