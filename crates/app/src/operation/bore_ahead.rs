@@ -16,6 +16,7 @@ use super::drill_prior::{PriorCell, PriorRead};
 use super::thread_entry::lowest_in;
 use crate::cl::{MoveKind, Toolpath};
 use crate::drilling::Hole;
+use crate::geo2d::Point2;
 use crate::geometry::Triangle;
 use crate::machining2d::GenError;
 use crate::rest::{DrillAhead, DrillsAhead};
@@ -99,7 +100,7 @@ pub(super) fn open_to(
     // A lathe hole is read in the meridian; this credit is the mill's XY.
     // #9212: the hole must be right at each place of a pattern folder.
     drills.each().try_for_each(|drills| {
-        let credited = (!revolved).then(|| drilled_radius(drills, hole, low)).flatten();
+        let credited = (!revolved).then(|| drilled_radius(drills, hole.xy, low)).flatten();
         answer(grid, credited, r, || Shut::Stands(raw.flatten().unwrap_or(low)))
     })
 }
@@ -121,11 +122,13 @@ fn answer(grid: Result<(), Shut>, credited: Option<f64>, r: f64, narrow: impl Fn
     grid
 }
 
-/// The widest open radius (mm) of a drill that reached `low` at `hole`'s
-/// centre, or `None` when none did. A point is full width only above
-/// `tip + radius * cot`; a flat drill (`cone: None`) is full width at
-/// the tip.
-pub(super) fn drilled_radius(drills: &[DrillAhead], hole: &Hole, low: f64) -> Option<f64> {
+/// The widest open radius (mm) of a drill that reached `low` at the
+/// centre `at`, or `None` when none did. A point is full width only
+/// above `tip + radius * cot`; a flat drill (`cone: None`) is full width
+/// at the tip. #9337: the centre is a point, not a hole record - the R
+/// plane credit of [`super::drill_reach::axial_reach`] reads it at a
+/// cycle's own centre.
+pub(super) fn drilled_radius(drills: &[DrillAhead], at: Point2, low: f64) -> Option<f64> {
     let mut best: Option<f64> = None;
     for d in drills {
         let cot = d.cone.unwrap_or(0.0).max(0.0);
@@ -134,7 +137,7 @@ pub(super) fn drilled_radius(drills: &[DrillAhead], hole: &Hole, low: f64) -> Op
             if !(vertical && m.to.z < m.from.z && m.to.x.is_finite() && m.to.y.is_finite() && m.to.z.is_finite()) {
                 continue;
             }
-            if (m.to.x - hole.xy.x).hypot(m.to.y - hole.xy.y) > SAME_HOLE || m.to.z > low + Z_SLACK {
+            if (m.to.x - at.x).hypot(m.to.y - at.y) > SAME_HOLE || m.to.z > low + Z_SLACK {
                 continue;
             }
             let open = if cot <= f64::EPSILON { d.radius } else { ((low - m.to.z) / cot).min(d.radius).max(0.0) };

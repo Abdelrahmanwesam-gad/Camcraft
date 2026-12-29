@@ -3921,6 +3921,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                             part_facets,
                             stock_read,
                             prior,
+                            &drills_ahead,
                             (&tool, cutter.body.as_ref()),
                             &tool_name,
                             unit,

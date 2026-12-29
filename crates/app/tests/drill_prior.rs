@@ -123,6 +123,9 @@ mod round_cutter_9289;
 // #9335: the same beside a round that lies on its side.
 #[path = "drill_prior/lying_round_cutter_9335.rs"]
 mod lying_round_cutter_9335;
+// #9337: a dive into a hole that was drilled at the rim before.
+#[path = "drill_prior/rim_hole_dive_9337.rs"]
+mod rim_hole_dive_9337;
 // #9400: the first traverse over a round.
 #[path = "drill_prior/first_traverse_round_9400.rs"]
 mod first_traverse_round_9400;
