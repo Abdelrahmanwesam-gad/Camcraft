@@ -325,7 +325,7 @@ impl Piece {
     fn agree_after(&self, at: &[usize]) -> bool {
         let mut said = self.0.clone();
         for i in at {
-            (said[*i].starts, said[*i].joins, said[*i].past) = (true, false, None);
+            (said[*i].joins, said[*i].past) = (false, None);
         }
         split(&said).iter().all(|part| differing(part).is_empty() && (self.is_held() || silent(part, true).is_empty()))
     }
