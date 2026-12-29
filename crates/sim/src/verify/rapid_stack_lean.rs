@@ -63,6 +63,9 @@ const STEP: f64 = 0.5;
 const PLANE: f64 = 0.5;
 /// Off-axis travel that a withdrawal along the axis may carry, mm: rounding.
 const LIFT_TOL: f64 = 1e-6;
+/// The least turn in B that a machine can make either way round, degrees: 180
+/// less the rounding of an axis (a horizontal one with a Z of 1e-9 is not at 90).
+const HALF_TURN: f64 = 180.0 - 1e-6;
 
 /// A band `(bottom over the tip, radius, length)`.
 type Band = (f64, f64, f64);
@@ -125,9 +128,9 @@ fn places(m: &Move, pose: (Pose, Pose), reach: f64, chord_tol: f64) -> Option<(V
     if !reach.is_finite() {
         return None;
     }
-    // B more than 180 degrees apart: the letters do not say which way round the machine
-    // goes (#8085, #9729), so read both the canonical way and the short way round.
-    let long_way = (axis_to_angles(b)[1] - axis_to_angles(a)[1]).abs() > 180.0;
+    // From a half turn in B on, the letters do not say which way round the machine
+    // goes (#8085, #9729): read the canonical way and the other way.
+    let two_ways = (axis_to_angles(b)[1] - axis_to_angles(a)[1]).abs() >= HALF_TURN;
     let mut out = Vec::new();
     let mut widest = 0.0f64;
     let mut push_walk = |ivs: Vec<midpose::Interval>| -> Option<()> {
@@ -147,8 +150,8 @@ fn places(m: &Move, pose: (Pose, Pose), reach: f64, chord_tol: f64) -> Option<(V
         Some(())
     };
     push_walk(midpose::even_intervals(m, a, b, reach, chord_tol))?;
-    if long_way {
-        push_walk(midpose::even_intervals_short_way(m, a, b, reach, chord_tol))?;
+    if two_ways {
+        push_walk(midpose::even_intervals_other_way(m, a, b, reach, chord_tol))?;
     }
     Some((out, widest))
 }

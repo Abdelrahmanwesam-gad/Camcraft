@@ -1,11 +1,12 @@
-//! The scoped salt of #9729. A leaning rapid whose B values are more than
-//! 180 degrees apart is now read on the short way round too (#9056 follow-up).
-//! A cache saved before this fix with a pose past 90 degrees from +Z can hold
-//! such a turn with a clean verdict, so it reads Stale once and cannot post.
-//! Only operations that can lean past 90 degrees (`max_tilt_deg > 90.0`, or
-//! `Finish3D` with `holder_tilt > 90.0`) are salted; operations with
-//! `max_tilt_deg <= 90.0` (whose poses stay in `B in [-90, 90]`), rotary kinds,
-//! and upright operations keep their stamp.
+//! The scoped salt of #9729. A leaning rapid that turns 180 degrees or more in B
+//! is now read each way round. A cache made before can hold such a turn with a
+//! clean verdict, so it reads Stale once and cannot post. The tilt cap does not
+//! tell which jobs hold one: a cap bounds the lean off the surface normal, not
+//! off +Z. A wall has its normal at 90 degrees, so the poses on two opposite
+//! walls are a half turn apart at a lean of 0, and more with a lead or a lag. So
+//! each multi-axis kind that the law reads is salted at each cap. The rotary
+//! kinds, whose rapids it does not read, and a 3D Finish, whose holder tilt is
+//! held under 90 degrees from +Z, keep their stamp, as each upright operation.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #9056
 //! pattern); no vendor material.
 
@@ -14,24 +15,9 @@ use std::hash::Hasher;
 use super::OpParams;
 use crate::verify::Mode;
 
-/// Whether this op can lean past 90 degrees in its own frame, so two poses can
-/// lie more than 180 degrees apart in B.
-fn can_turn_over_180_in_b(params: &OpParams) -> bool {
-    match params {
-        OpParams::Contour5D { max_tilt_deg, .. }
-        | OpParams::Parallel5D { max_tilt_deg, .. }
-        | OpParams::Swarf { max_tilt_deg, .. }
-        | OpParams::Flow5D { max_tilt_deg, .. }
-        | OpParams::MultiAxisContour { max_tilt_deg, .. }
-        | OpParams::MultiAxisRough { max_tilt_deg, .. } => *max_tilt_deg > 90.0,
-        OpParams::Finish3D { holder_tilt: Some(max_tilt_deg), .. } => *max_tilt_deg > 90.0,
-        _ => false,
-    }
-}
-
 /// Whether this op can hold a rapid that #9729 judges.
 fn applies(params: &OpParams) -> bool {
-    can_turn_over_180_in_b(params) && !matches!(params.kind().info().mode, Mode::Undercut | Mode::Radial | Mode::Rotary | Mode::Revolve)
+    super::first_traverse_posed::multi_axis(params) && !matches!(params.kind().info().mode, Mode::Undercut | Mode::Radial | Mode::Rotary | Mode::Revolve)
 }
 
 /// Write the salt into `h` where [`applies`] holds.
@@ -66,7 +52,7 @@ mod tests {
     use crate::stock::StockShape;
 
     #[test]
-    fn only_a_kind_that_can_lean_past_90_degrees_reads_stale() {
+    fn each_multi_axis_kind_reads_stale_at_each_tilt_cap() {
         let world = crate::world::new_world();
         let mut h = History::default();
         let ball = crate::tools::catalog().into_iter().find(|(n, _)| *n == "BN-0600").map(|(_, t)| t).expect("ball");
@@ -81,35 +67,36 @@ mod tests {
             };
             stamp(true) != stamp(false)
         };
-        let with_max_tilt = |kind: OpType, tilt: f64| {
+        let capped = |kind: OpType, cap: f64, lag: f64| {
             let mut p = seed_params(kind.ordinal());
             match &mut p {
-                OpParams::Contour5D { max_tilt_deg, .. }
-                | OpParams::Parallel5D { max_tilt_deg, .. }
-                | OpParams::Swarf { max_tilt_deg, .. }
-                | OpParams::Flow5D { max_tilt_deg, .. }
-                | OpParams::MultiAxisContour { max_tilt_deg, .. }
-                | OpParams::MultiAxisRough { max_tilt_deg, .. } => *max_tilt_deg = tilt,
-                OpParams::RotaryContour { max_tilt_deg, .. } | OpParams::RotaryParallel { max_tilt_deg, .. } => {
-                    *max_tilt_deg = tilt;
-                }
+                OpParams::Contour5D { max_tilt_deg, lag_deg, .. }
+                | OpParams::Parallel5D { max_tilt_deg, lag_deg, .. }
+                | OpParams::Flow5D { max_tilt_deg, lag_deg, .. }
+                | OpParams::MultiAxisContour { max_tilt_deg, lag_deg, .. }
+                | OpParams::MultiAxisRough { max_tilt_deg, lag_deg, .. }
+                | OpParams::RotaryContour { max_tilt_deg, lag_deg, .. } => (*max_tilt_deg, *lag_deg) = (cap, lag),
+                OpParams::Swarf { max_tilt_deg, .. } => *max_tilt_deg = cap,
                 _ => panic!("unexpected op kind {kind:?}"),
             }
             p
         };
-        for kind in [
-            OpType::MultiAxisContour,
-            OpType::Contour5D,
-            OpType::Parallel5D,
-            OpType::Swarf,
-            OpType::Flow5D,
-            OpType::MultiAxisRough,
-        ] {
-            assert!(salted_with(&with_max_tilt(kind, 110.0)), "{kind:?} over 90 deg leans past horizontal: stale");
-            assert!(!salted_with(&with_max_tilt(kind, 90.0)), "{kind:?} at 90 deg stays in [-90, 90]: kept");
-            assert!(!salted_with(&with_max_tilt(kind, 60.0)), "{kind:?} at 60 deg: kept");
+        let kinds = [OpType::MultiAxisContour, OpType::Contour5D, OpType::Parallel5D, OpType::Swarf, OpType::Flow5D, OpType::MultiAxisRough];
+        for kind in kinds {
+            for (cap, lag) in [(60.0, 15.0), (60.0, 0.0), (90.0, 0.0), (110.0, 0.0)] {
+                assert!(salted_with(&capped(kind, cap, lag)), "{kind:?}, cap {cap}, lag {lag}: stale");
+            }
         }
-        assert!(!salted_with(&with_max_tilt(OpType::RotaryContour, 110.0)), "rotary mode is not read: kept");
-        assert!(!salted_with(&seed_params(OpType::Pocket.ordinal())), "upright pocket: kept");
+        for kind in [OpType::AdvancedSwarf, OpType::MultiAxisDeburr] {
+            assert!(salted_with(&seed_params(kind.ordinal())), "{kind:?}: stale");
+        }
+        assert!(!salted_with(&capped(OpType::RotaryContour, 110.0, 0.0)), "the law does not read the rotary mode: kept");
+        for kind in [OpType::RotaryParallel, OpType::RotaryFlow, OpType::Pocket, OpType::Drill] {
+            assert!(!salted_with(&seed_params(kind.ordinal())), "{kind:?}: kept");
+        }
+        let mut finish = seed_params(OpType::Finish3D.ordinal());
+        let OpParams::Finish3D { holder_tilt, .. } = &mut finish else { panic!("the 3D Finish seed") };
+        *holder_tilt = Some(85.0);
+        assert!(!salted_with(&finish), "a holder tilt stays under 90 degrees from +Z: kept");
     }
 }

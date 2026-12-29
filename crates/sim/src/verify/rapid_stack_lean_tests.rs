@@ -7,6 +7,9 @@ use crate::stock_sim::{Columns, Dexel};
 use crate::tools::ToolGeom;
 use crate::verify::verify;
 
+#[path = "rapid_stack_lean_turn_tests.rs"]
+mod turns;
+
 /// A 6 mm cutter with a holder of `holder_d` from 12 mm over the tip.
 fn tool(holder_d: f64) -> ToolGeom {
     ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 8.0, shank_radius: 3.0, shank_len: 4.0, holder_radius: holder_d / 2.0, holder_len: 25.0 }
@@ -220,6 +223,8 @@ fn each_step_of_a_turn_is_short_enough_to_read() {
     }
     let (at, widest) = places(&still, (Some(axis([0.0, 100.0])), Some(axis([0.0, -100.0]))), 37.0, 0.01).expect("places");
     assert!(widest <= STEP + 1e-6, "B100 to B-100: a step of {widest} mm in {} places", at.len());
+    let (at, widest) = places(&still, (Some([1.0, 0.0, 0.0]), Some([-1.0, 0.0, 0.0])), 37.0, 0.01).expect("places");
+    assert!(widest <= STEP + 1e-6, "B90 to B-90: a step of {widest} mm in {} places", at.len());
 }
 
 /// From B 100 to B -100 the letters go through the upright, but a machine can go

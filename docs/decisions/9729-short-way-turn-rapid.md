@@ -1,23 +1,27 @@
-## #9729 - Verify a leaning rapid that turns more than 180 degrees in B on the short way round too
+## #9729 - Verify a leaning rapid that turns 180 degrees or more in B each way round
 
 **What was decided.**
 
-- When `rapid_stack_lean::places` sees a leaning rapid whose canonical `B` values at start and end differ by more than 180 degrees, it collects poses along both `midpose::even_intervals` (the canonical path) and `midpose::even_intervals_short_way` (the `short_letters` path through `B = +-180`).
-- `midpose` exposes `even_intervals_short_way` (`Cut::Letters` with `short = true`) so every step along the short way round stays within `STEP` (0.5 mm at the stack's far end).
-- A rapid is named (`Warning::ShankHit`) when either path brings a shank or holder band below the stock top and meets standing stock. A rapid that stays clear on both paths (such as `Z80`, or over cut-down air) stays clear.
-- Added a scoped `#3704` staleness salt (`crates/app/src/operation/stamp_9729.rs`) for operations that can lean past 90 degrees (`max_tilt_deg > 90.0` or `Finish3D` with `holder_tilt > 90.0`) so saved projects that can hold a `|B1 - B0| > 180` turn read `Stale` once instead of posting silently. Operations with `max_tilt_deg <= 90.0` keep their stamps unchanged.
+- When the canonical `B` values at the two ends of a leaning rapid are 180 degrees apart or more, `rapid_stack_lean::places` reads the poses of the two ways: `midpose::even_intervals` (the canonical letters) and `midpose::even_intervals_other_way` (the same end poses, `B` round the other side). The rapid is named (`Warning::ShankHit`) when one of the two ways takes the shank or the holder into standing stock. It stays silent when the two ways are clear.
+- The limit is `180 - 1e-6` degrees. Two opposite walls at a lean of 0 give exactly 180, and rounding of the axis must not decide the verdict.
+- `short_letters` does not change: `posed_steel` uses it too, and it keeps the canonical side at exactly 180. This law has its own second way (`other_way_letters`), which is the same as `short_letters` over 180.
+- Each step of each way stays within `STEP` (0.5 mm at the far end of the stack).
+- A `#3704` staleness salt (`crates/app/src/operation/stamp_9729.rs`) covers each multi-axis kind that the law reads, at each tilt cap: the scope of #9056 without the 3D Finish. A saved job reads `Stale` one time. The rotary kinds and the upright operations keep their stamp. A 3D Finish keeps it too: its holder tilt is 85 degrees from +Z at most, so two poses are 170 degrees apart at most.
+- The catalog example `multiaxis/five-axis` was generated again. Its three stamps are new. Its moves are the same but for the last digits of the host, so the file keeps the moves that it had. The guide example `guide-multiaxis.camproj` does not change: it is an unsafe example that never posts, its saved stamp is from before #9056, and its test generates it again.
 
 **Why.**
 
-- Previously, `places` used `midpose::intervals` along the canonical path (`B100 -> B0 -> B-100`) and relied on `coarse = widest > STEP + 1e-6` to raise the check height by `widest` (~0.6 mm). When the ends cleared the block by 0.8 mm or more (`B100` to `B-100`, `B91` to `B-91`), or when `180.2 / 179.8` stayed under `STEP` (`B90.1` to `B-90.1`), `low_bands` saw only the overhead path and returned `Clear`, missing the short way round under the tip.
-- Sampling both letter paths directly verifies the physical region either machine convention can sweep, without false positives when the whole region is air.
+- Before, `places` read the canonical way only and raised the check height by the widest step (about 0.6 mm). With ends 0.8 mm or more over the block, the way under the tip was not read, and the verdict was clean.
+- The letters do not say which way round a machine goes. At exactly 180 degrees neither way is shorter, so this is true there also.
+- The tilt cap does not bound `B`. It bounds the lean off the surface normal, and a wall has its normal at 90 degrees from +Z. A cap of 60 with a lag of 15 gives an axis at 105 degrees from +Z. So a salt that reads the cap misses saved jobs.
 
 **Dropped.**
 
-- Refusing every `|B1 - B0| > 180` turn unconditionally: rejects turns that are clear in both directions (such as `Z80` or over faced-down air).
-- Checking only `even_intervals_short_way` without `even_intervals`: would miss an obstacle hit only on the canonical overhead path if a controller writes the canonical letters directly.
-- Salting all multi-axis operations regardless of `max_tilt_deg`: unnecessary churn on `max_tilt_deg <= 90.0` projects (including `five-axis.camproj`) whose poses stay in `B in [-90, 90]`.
+- A refusal of each turn of 180 degrees or more: it refuses turns that are clear each way.
+- The short way alone: it misses an obstacle on the canonical way.
+- A salt for `max_tilt_deg > 90` only (the first version of this change): see the last point of "Why".
+- A salt that reads the lead, the lag and the shape of the part: it costs a projection for each stamp, and an error in it is a silent wrong post.
 
 **Cost to change.**
 
-- Small and local: one helper in `midpose.rs`, one walk call in `rapid_stack_lean::places`, and one scoped stamp module `stamp_9729.rs`.
+- Small and local: one helper in `midpose.rs`, one limit in `rapid_stack_lean.rs`, one stamp module.
