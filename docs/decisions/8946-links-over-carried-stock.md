@@ -24,3 +24,4 @@
 
 **Cost to change later.**
 - Small. Two modules and one call around the laws of an untilted path in `generate.rs`. Nothing else reads it but the stamp status.
+- `operation/way_down.rs` stays in `app`, though it reads none of the five of "`app` holds the document" (`docs/process/code.md`): it imports `super::lifted_links::Lifts` and `super::fixture_route::rapid_runs`, which are items of `app`, as `air_stock.rs` and `prior_reread.rs` also stand there with work on values only. A move to `camcraft-sim`, which owns `Dexel`, takes `Lifts` and `rapid_runs` along; `lifted_links.rs` and `fixture_route.rs` then import them from there.
