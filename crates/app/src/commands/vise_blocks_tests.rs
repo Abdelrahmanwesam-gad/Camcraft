@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::commands::{ConfirmHang, TagFixture};
+use crate::seat_check::Level;
 
 /// A block 10 long and 10 high.
 fn block(j: &mut Job, width: f64, to: Location) -> String {
@@ -52,15 +53,14 @@ fn a_part_that_hangs_does_not_lie_on_the_stop_beside_it() {
     assert!(f.found.is_empty() && f.seat.as_ref().map(|s| &s.on) == Some(&On::Hangs), "{f:?}");
 }
 
-/// A block beside the stock that reaches into the fixed jaw, or into the bed: the jaws cannot
-/// close there. The block in the jaw steel is held by its words, and the dead seat offers no
-/// step (#9674, #9721); the block in the bed is no finding, and no line says that the hold is
-/// right.
+/// A block beside the stock that reaches into the fixed jaw, or into the bed: no block can
+/// stand there. Each is held by its words, the dead seat offers no step, and no line says that
+/// the hold is right (#9674, #9721).
 #[test]
 fn no_good_word_with_a_block_in_the_steel_of_the_vise() {
-    for (what, width, to, held) in [
-        ("a jaw", 40.0, at(65.0, 45.0, 0.0), true),
-        ("the bed", 10.0, at(65.0, 0.0, -5.0), false),
+    for (what, width, to, words, advice) in [
+        ("a jaw", 40.0, at(65.0, 45.0, 0.0), "stands 35.000 mm in a jaw", "stand the block between the jaws"),
+        ("the bed", 10.0, at(65.0, 0.0, -5.0), "stands 5.000 mm in the bed of the vise", "stand the block on the floor of the vise"),
     ] {
         let mut j = Job::new(Some("Setup1"), (100.0, 60.0));
         let name = block(&mut j, width, to);
@@ -68,20 +68,11 @@ fn no_good_word_with_a_block_in_the_steel_of_the_vise() {
         let f = j.fact(&v);
         assert!(f.placed && f.seat.is_some(), "{what}: the input state: {f:?}");
         assert!(f.sunk == [name.clone()] && f.sound().is_none(), "{what}: {f:?}");
-        if held {
-            // #9674, #9721: the block that stands in the jaw steel is held by its
-            // words - the vise, the block, the depth - and the dead seat offers no
-            // step: first the block, then the height.
-            let hold = f.found.iter().find(|s| s.fixture == v).expect("the hold on the vise");
-            assert!(
-                hold.what.contains(&name) && hold.what.contains("35.000 mm") && hold.what.contains("in a jaw"),
-                "{what}: {hold:?}"
-            );
-            assert_eq!(hold.refusal.as_deref(), Some("stand the block between the jaws"), "{what}: {hold:?}");
-            assert!(hold.steps.is_empty(), "{what}: the dead seat offers a step: {hold:?}");
-        } else {
-            assert!(f.found.is_empty(), "{what}: the input state: {f:?}");
-        }
+        // The vise, the block and the depth; first the block, then the height.
+        let hold = f.found.iter().find(|s| s.fixture == v).expect("the hold on the vise");
+        assert!(hold.level == Level::Hold && hold.what.contains(&format!("the block '{name}' {words}")), "{what}: {hold:?}");
+        assert_eq!(hold.refusal.as_deref(), Some(advice), "{what}: {hold:?}");
+        assert!(hold.steps.is_empty(), "{what}: the dead seat offers a step: {hold:?}");
         stops(&j, &v, &name, "stands in");
     }
 }

@@ -149,7 +149,8 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan, 
                     // vise: the part does not lie on it, and the seat never
                     // sets the floor, the height steps, the offered seat or
                     // the saved word by it.
-                    let stands = lo < jaws.1 && hi > jaws.0;
+                    // A touch at the face of the opening is not a stand in it.
+                    let stands = hi.min(jaws.1) - lo.max(jaws.0) > TOL;
                     // #9721 review, BLOCKER 1: what the block carries is read
                     // before the height gate. Stock drawn with its top at or
                     // under the vise floor still stands over the block, and
@@ -182,14 +183,14 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan, 
                     // face still stands in the steel of that jaw (the
                     // back_overlap rows of the pre-check), and gating it out
                     // here would silence exactly those.
-                    let inside = spans[0].0 < 0.5 * p.width && spans[0].1 > -0.5 * p.width;
+                    // It is `beside`: a touch of the end of the vise is not in it.
                     let jaw = if in_steel { deep_lo.max(deep_hi) } else { 0.0 };
                     // #9721: the block stays in the reading while it meets the
                     // vise in height and reaches a jaw steel band or the
                     // opening; stock over its footprint keeps it only where the
                     // footprint reaches the opening (#9674, #9721 review of
                     // the rework, BLOCKER 1).
-                    let keep = inside && meets && (in_steel || stands || carries);
+                    let keep = beside && meets && (in_steel || stands || carries);
                     (height, Kind::Block { plan: own, foot }, jaw, keep, zbot, carries)
                 }
                 _ => return None,

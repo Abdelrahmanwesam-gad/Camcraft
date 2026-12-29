@@ -447,12 +447,13 @@ fn a_block_past_the_vise_base_that_reaches_the_jaw_holds_the_post() {
             assert!(j.hole(-15.5).is_err(), "{case}: the post went through");
         }
     }
-    // The control: a block wholly under the vise floor carries nothing.
+    // The control: a block under the vise, against its underside, carries nothing.
     for upside_down in [false, true] {
         let case = format!("fully under, upside down {upside_down}");
         let mut j = job(CENTRED, 100.0, false);
         j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
-        let up = if upside_down { -40.0 + 15.0 } else { -40.0 };
+        let bottom = -vise::size(CENTRED).expect(CENTRED).base_height - 15.0;
+        let up = if upside_down { bottom + 15.0 } else { bottom };
         let at = if upside_down {
             Location { pos: j.spot(0.0, 32.0, up, 0.0).pos, rot: [1.0, 0.0, 0.0, 0.0] }
         } else {

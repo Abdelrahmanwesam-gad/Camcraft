@@ -285,8 +285,9 @@ fn a_low_block_under_the_stock_holds_the_post() {
 }
 
 /// The rows of BLOCKER 1 by number, as main reads them: the block 15, 20 or
-/// 50 mm under the stock holds the post with its distance in the text, and a
-/// block 75 mm under is wholly out of the vise and says nothing, as on main.
+/// 50 mm under the stock holds the post with its distance in the text. A block
+/// 75 mm under still reaches into the bed and is held for that; main said
+/// nothing. A block 95 mm under is wholly out of the vise and says nothing.
 #[test]
 fn the_low_block_rows_match_main_by_number() {
     for size in [FIXED, CENTRED] {
@@ -301,8 +302,14 @@ fn the_low_block_rows_match_main_by_number() {
         }
         let mut j = job(size);
         j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
-        j.block(8.0, 8.0, j.spot(20.0, 0.0, -75.0, 0.0));
-        assert!(j.found().is_empty(), "{size} at -75: {:?}", j.found());
+        let low = j.block(8.0, 8.0, j.spot(20.0, 0.0, -75.0, 0.0));
+        let text = format!("the block '{low}' stands {} mm in the bed of the vise", if size == FIXED { "13.025" } else { "9.000" });
+        let found = j.found();
+        assert!(found.len() == 1 && found[0].0 == Level::Hold && found[0].1.contains(&text), "{size} at -75: {found:?}");
+        let mut j = job(size);
+        j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+        j.block(8.0, 8.0, j.spot(20.0, 0.0, -95.0, 0.0));
+        assert!(j.found().is_empty(), "{size} at -95: {:?}", j.found());
     }
 }
 
@@ -389,13 +396,14 @@ fn a_block_past_the_vise_base_that_reaches_the_jaw_holds_the_post() {
             }
         }
     }
-    // The control: a block wholly under the vise floor carries nothing.
+    // The control: a block under the vise, against its underside, carries nothing.
     for size in [FIXED, CENTRED] {
         for upside_down in [false, true] {
             let case = format!("{size}, fully under, upside down {upside_down}");
             let mut j = job(size);
             j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
-            let up = if upside_down { -40.0 + 15.0 } else { -40.0 };
+            let bottom = -vise::size(size).expect(size).base_height - 15.0;
+            let up = if upside_down { bottom + 15.0 } else { bottom };
             let at = if upside_down {
                 Location { pos: j.spot(0.0, 32.0, up, 0.0).pos, rot: [1.0, 0.0, 0.0, 0.0] }
             } else {

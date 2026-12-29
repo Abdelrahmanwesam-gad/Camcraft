@@ -281,3 +281,36 @@ fn a_touch_at_the_top_and_at_the_end_is_not_steel_in_steel() {
         assert!(why.contains(&end) && why.contains("in a jaw"), "{why}");
     }
 }
+
+/// A touch at the face of the opening and at the end of the vise is not contact either
+/// (#9721, comment 8193583165): packing on the jaw top that goes 0.01 mm over the opening
+/// does not carry the T, and a support on the table that goes 0.01 mm over the end of the
+/// vise is not in it. Both jobs post on `main`.
+#[test]
+fn a_touch_at_the_opening_and_at_the_end_of_the_vise_carries_nothing() {
+    for size in [FIXED, CENTRED] {
+        let v = vise::size(size).expect(size);
+        for over in [0.0, 0.01] {
+            let case = format!("{size}, packing {over} over the opening");
+            let mut j = tjob(size);
+            j.block(12.0, 10.0, 10.0, j.spot(0.0, 27.0 - over, v.jaw_height));
+            assert!(j.found().is_empty(), "{case}: {:?}", j.found());
+            j.press_seat(&case);
+
+            // A long bar on the block in the vise, and a support beside the vise.
+            let case = format!("{size}, a support {over} over the end of the vise");
+            let world = new_world();
+            let mut h = History::default();
+            let at = Location { pos: Point3::ZERO, ..Default::default() };
+            h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 300.0, dy: 44.0, dz: 15.0 }, at).expect("stock"));
+            let y = if size == FIXED { 22.0 } else { 0.0 };
+            let mut j = Job { world, h, vise: String::new(), top: 15.0, floor: 0.0, ceil: 15.0 };
+            let cmd = InsertVise::new(&j.world, &v.half_open().with_opening(44.0), None, VisePlacement::At(j.spot(0.0, y, 0.0))).expect("vise");
+            j.vise = cmd.name().to_owned();
+            j.h.execute(&j.world, cmd);
+            j.block(8.0, 8.0, UNDER, j.spot(0.0, 0.0, 0.0));
+            j.block(30.0, 30.0, v.base_height + UNDER, j.spot(0.5 * v.width + 15.0 - over, 0.0, -v.base_height));
+            assert!(j.found().is_empty(), "{case}: {:?}", j.found());
+        }
+    }
+}

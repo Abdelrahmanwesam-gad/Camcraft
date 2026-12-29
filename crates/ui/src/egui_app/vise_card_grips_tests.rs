@@ -106,12 +106,11 @@ fn a_block_in_a_jaw_takes_the_good_words_away() {
     }
 }
 
-/// A block sunk in the bed of the vise, on which the seat check holds nothing (it stands clear
-/// of the jaws and carries nothing), keeps the card's not-judged line: it stands in a jaw or in
-/// the bed of the vise (#9721 review of the rework, the NIT's pin). The seat check has no word
-/// of its own on such a block, so the page says where it stands.
+/// A block sunk in the bed of the vise, clear of the jaws: the page has no good word, and the
+/// seat check says why in its own words, as for a block in a jaw (#9674, #9721). The card's
+/// not-judged line stands only where the seat check has none.
 #[test]
-fn a_block_in_the_bed_keeps_the_not_judged_line() {
+fn a_block_in_the_bed_has_the_words_of_the_seat_check() {
     use camcraft_app::accessory::Accessory;
     use camcraft_app::commands::{AccessoryPlacement, InsertAccessory};
     let mut st = job(true, (100.0, 60.0));
@@ -121,14 +120,32 @@ fn a_block_in_the_bed_keeps_the_not_judged_line() {
     st.history.execute(&st.world, cmd);
     st.doc_version += 1;
     let v = place(&mut st, &listed("125 mm"), Some("Setup1"), VisePlacement::FitStock);
-    // The block's steel stands in the steel of the bed (5 mm sunk), so the fact's `sunk` is
-    // not empty and the card's word is "moved to the stock": no clean seat is claimed while
-    // anything stands sunk. The seat check holds nothing of the block itself, though, so the
-    // not-judged line below stands.
     assert_eq!(super::super::seated_words(&st, &v, Some("Setup1")), "moved to the stock");
     let h = super::page_of(st, Some("Setup1"));
+    assert!(super::good(&h).is_empty(), "{:?}", super::good(&h));
+    let words = format!("the block '{name}' stands 5.000 mm in the bed of the vise");
+    assert!(h.query_by_label_contains(&words).is_some(), "{words}");
     let why = format!("The hold is not judged: {name} stands in a jaw or in the bed of the vise.");
-    assert!(h.query_by_label(&why).is_some(), "{why}");
+    assert!(h.query_by_label(&why).is_none(), "the seat check has its own words");
+}
+
+/// Steel of a file in the bed of the vise: the seat check does not judge an imported shape, so
+/// the card's own line says where it stands (#9721, comment 5085078374).
+#[test]
+fn steel_of_a_file_in_the_bed_keeps_the_not_judged_line() {
+    use camcraft_app::commands::{ImportModel, TagFixture};
+    use camcraft_app::geometry::cube;
+    let mut st = job(true, (100.0, 60.0));
+    let stop = cube(Point3::new(60.0, -5.0, -5.0), Point3::new(70.0, 5.0, 5.0));
+    st.history.execute(&st.world, ImportModel::from_mesh("Stop", stop));
+    let tag = TagFixture::new(&st.world, "Stop", Some("Setup1")).expect("a fixture");
+    st.history.execute(&st.world, tag);
+    st.doc_version += 1;
+    place(&mut st, &listed("125 mm"), Some("Setup1"), VisePlacement::FitStock);
+    let h = super::page_of(st, Some("Setup1"));
+    assert!(super::good(&h).is_empty(), "{:?}", super::good(&h));
+    let why = "The hold is not judged: Stop stands in a jaw or in the bed of the vise.";
+    assert!(h.query_by_label(why).is_some(), "{why}");
 }
 
 /// A vise at 37 degrees that "Put the part in the vise" closed on two edges of the block: the

@@ -21,10 +21,9 @@ the height of the vise.
   meets the vise, not where the range starts); and it reaches a jaw steel
   band with its Z interval inside the jaw height (`in_steel`), the opening
   (`stands`), or stock over its footprint (`carries`, #9674).
-- `between` gains a `jaw_top` parameter. Both of its callers pass the height
-  of the vise's own jaw, `p.jaw_height`: `seat_check_facts` passes it
-  directly, and `soft::shims_between` folds it with the top of the soft-jaw
-  steel (`steel_box[2].1 - v.at.pos.z`): a soft jaw is taller than the vise's
+- `between` gains a `jaw_top` parameter. `seat_check_facts` passes the height
+  of the vise's own jaw, `p.jaw_height`, and `soft::shims_between` passes the
+  higher of that and the top of the soft-jaw steel: a soft jaw is taller than the vise's
   own jaw, and a block that reaches into it above the vise jaw top is still
   in the vise.
 - The BLOCKER 3 stopgap of #9669 in `seat_check_vise.rs` (the centre rule
@@ -229,14 +228,12 @@ reviewers tried, a pin list and a measure, and one push.
   `a_block_in_the_bed_keeps_the_not_judged_line` (SHOULD-FIX 5085078374,
   NIT 5084935731) - a block beside the stock, 5 mm in the bed and clear
   of the jaws, shows "The hold is not judged: ... stands in a jaw or in
-  the bed of the vise." A block in the bed that the post does not hold,
-  as on `main`, is its own issue; the coordinator files it at the merge.
+  the bed of the vise." (Replaced below: a block in the bed is a hold now.)
 - **The NITs of 5085078381 and of 5084935739.** The comment of
   `in_the_seat` says now that this PR is the full answer of #9674 and
   only the page facts call the function; `seat_check_shims.rs` ends with
-  a newline again; the doc of `ViseFact::sunk` says what it reads now -
-  "the steel between the jaws of the vise that shares a space with the
-  vise itself" - instead of the old silence of #9674; and "Its one
+  a newline again; the doc of `ViseFact::sunk` says that the
+  seat check holds such a block, instead of the old silence of #9674; and "Its one
   caller" above is corrected to the two callers.
 
 **Found by the pin re-run, fixed before the push.** The first run of
@@ -277,3 +274,71 @@ here that posts there, except where the block is really in the steel")
 runs in the delta reviews and the wide run that the coordinator dispatches
 after this push; the gate record of this push carries the whole app lib
 step and the pin suites named above.
+
+**A block in the bed of the vise is a hold (decision 8193938045, after the
+audit 8193873066).** The audit found jobs with a block drawn in the bed that
+`main` refuses and the head `f3fcd3bbdb` posts, and in one of them the cutter
+goes into the real block: on the machine it stands on the floor, 5 mm higher
+than it is drawn. `main` held them by luck, with the words of a soft jaw that
+the block does not touch, and it posted most jobs of the class.
+
+- **The rule.** A block that shares more than `TOL` with the bed on each axis
+  of the vise is a hold: "the block 'B' stands 5.000 mm in the bed of the
+  vise". The bed is the steel from the floor down to the table, as the vise
+  is drawn. The depth is the height of the block between the two, read only
+  where the block is over the bed, so a turned, a leaning or an overhanging
+  block says what is true.
+- **One place.** `seat_check_bed::judge` asks it for each vise and each block
+  of a setup, after the seat was judged. Plain jaws, soft jaws, a vise with no
+  stock, a tilted vise and a stock that cannot be read all get the same
+  answer. A check in the plain path and one in the soft path would have left
+  their early returns open.
+- **The seat.** The words join the hold that the vise has, else they are one
+  of their own. A seat whose steps take the block out of the bed is still
+  offered: the block that carries the part and is drawn low, and a vise that
+  stands too high over a stop. Each other seat is refused, "stand the block on
+  the floor of the vise", and the word that the part hangs does not cover it.
+- **A grip step.** The frame of such a vise is on its step, and the floor is
+  lower. A stop on that floor is right. The step itself is steel of the jaw
+  and is not read here.
+- **Dropped**: to keep the hold in the soft path only (it leaves the jobs that
+  `main` posts too), and to ask the drawn meshes, as `ViseFact::sunk` does
+  (its contact is 0.05 mm, it gives no depth, and it reads only the steel
+  between the jaws).
+
+**Expectation changes of this rule, recorded.** Each goes from silent to held:
+
+- `no_good_word_with_a_block_in_the_steel_of_the_vise` (the row of the bed) and
+  `a_block_in_the_bed_keeps_the_not_judged_line`, both named in the decision.
+  The second is now `a_block_in_the_bed_has_the_words_of_the_seat_check`. The
+  not-judged line keeps a pin of its own, with steel of a file.
+- The controls "fully under the vise floor" of the two #9733 tests, and the row
+  75 mm under of `the_low_block_rows_match_main_by_number`, stood inside the
+  bed. The row is held now, with its depth. The controls stand against the
+  underside of the vise, and a row 95 mm under is clear.
+
+**Measured.** 1,800 random jobs with one more block: three vises, no, one or
+two soft jaws, blocks turned and leaning, a contour or a hole. A separate
+calculation with separating axes says which steel the block is in. `main` is
+`2ba598f1c9`; the old head has it merged in.
+
+| Block | Jobs | `main` posts | old head posts | this head posts |
+|---|---|---|---|---|
+| in the bed only | 393 | 274 | 274 | 0 |
+| in the bed and in a jaw | 385 | 129 | 0 | 0 |
+| in a jaw only | 453 | 111 | 0 | 0 |
+| clear of all steel | 569 | 472 | 480 | 480 |
+
+Of the jobs that `main` refuses, 12 post here, all clear of all steel. Of the
+jobs in the bed that `main` refuses, 6 posted on the old head, and none does
+now. Four clear jobs that `main` posts are held, on the old head too: three
+have packing on the jaw top that reaches over the opening (#9896, row 2), and
+one has a leaning block over the jaw.
+
+**Taken in from the reviews of `f3fcd3bbdb`.** The pin that each soft jaw is
+read by its own range along the vise, with the two freed jobs of the reviews;
+and the touch at the face of the opening and at the end of the vise (`stands`
+and the along gate ask more than `TOL`, comment 8193583165). The other
+findings stay in #9896. The tests `block_in_plain_vise.rs` and
+`block_in_soft_jaw.rs` are over 400 lines too, and are deferred with the two
+source files above.

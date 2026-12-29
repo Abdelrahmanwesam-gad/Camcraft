@@ -71,6 +71,8 @@ mod f0_blind_slot;
 mod f0_block_in_plain_vise;
 #[path = "../block_in_soft_jaw.rs"]
 mod f0_block_in_soft_jaw;
+#[path = "../block_in_the_bed.rs"]
+mod f0_block_in_the_bed;
 #[path = "../bore_core.rs"]
 mod f0_bore_core;
 #[path = "../bore_cycle.rs"]
