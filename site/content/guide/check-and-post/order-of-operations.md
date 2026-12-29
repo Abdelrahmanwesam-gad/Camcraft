@@ -83,6 +83,34 @@ material the earlier ones left:
 Because of this, moving an operation can change what another one does. After
 a reorder, regenerate the operations after it and check the result.
 
+### One piece has one material
+
+**Workpiece material** in the **Stock** group states what the stock of the
+setup is made of. **As the document** reads the material of the document. The
+material picks the speeds and feeds of the tools.
+
+A setup that takes what the setup before it leaves behind cuts the same piece
+of metal. If the two state different materials, one of them has the speeds of
+the wrong metal, so the post is held. The Issues card then has a row, for
+example "One piece, two materials: Setup1 says Mild steel, Setup2 says Brass."
+A row shows "(document)" where the document states the material. Choose one
+answer:
+
+- **Mild steel for both** or **Brass for both** states that material on each
+  stock of the piece that has another one. With three setups or more, the
+  buttons say **for all**.
+- **Setup2 has its own stock** is for a second part. The setup then starts from
+  its own stock and keeps its material.
+
+Each answer is one undo step. The row goes when the setups agree. A setup
+without a cut, or a setup with no stated material, does not hold the post.
+While the post is held, the Stock group of the two setups has a mark, and a
+line under the material names the other setup and its material.
+
+A project that you saved before can be held now, when two of its setups state
+different materials for one piece. Read the speeds, choose the material that is
+in the machine, and post again.
+
 ### Refusals that depend on order
 
 CamCraft refuses rather than cut a bad program (see
