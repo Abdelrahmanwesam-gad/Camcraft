@@ -129,6 +129,72 @@ fn a_chain_that_goes_to_a_minus_90_b_180_is_read_on_that_way() {
     }
 }
 
+/// A chain with A outside, two more ways of its own: a lean that the travel of A turns to A -135 B 180, and
+/// the tool along X, where the chain keeps the A that it held.
+#[test]
+fn a_lean_at_its_other_solution_and_the_tool_along_x_are_read_on_the_joints() {
+    let chain = a_table_with(Some("b_head"));
+    let turned = with_travel(chain.clone(), "A", (-150.0, 30.0));
+    // Held at A 80: half way back to the upright the joints are A 40 B 45.
+    let from_x = crate::cl::tilt_chain::chain_axis([40.0, 45.0]).map(|v| v * 20.0);
+    let back = [[0.0, 0.0], [80.0, 0.0], [0.0, 90.0], [0.0, 0.0]];
+    for kind in KINDS {
+        for a in [45.0, 60.0] {
+            let path = swing(kind, &[[0.0, 0.0], [a, 0.0]]);
+            let (world, _h) = job(Some(FLIPPED));
+            let says = said(&world, &turned, &path);
+            assert!(wall_at(&says, 1), "{kind:?} A{a}: {says:?}");
+            assert_eq!(said(&world, &chain, &path), Vec::<String>::new(), "{kind:?} A{a}: no travel, as stated");
+        }
+        let (world, _h) = job(Some(from_x));
+        let says = said(&world, &chain, &swing(kind, &back));
+        assert!(wall_at(&says, 3), "{kind:?}: {says:?}");
+    }
+}
+
+/// The edge is on a block at the tip on each way, as in an allowed cut. The shank meets the wall of the same
+/// part on the way of the machine only, and the law of the shank says it.
+#[test]
+fn an_entry_of_the_edge_does_not_hide_the_shank() {
+    let (world, mut h) = job(None);
+    let block = |from_tip: [f64; 3], half: f64| {
+        let (lo, hi) = at(from_tip, half);
+        cube(lo, hi)
+    };
+    let mut part = block([0.0; 3], 1.0);
+    part.facets = part.facets.iter().chain(block(HALF_WAY, 1.0).facets.iter()).copied().collect();
+    h.execute(&world, ImportModel::from_mesh("wall", part));
+    let path = swing(MoveKind::Feed, &[[0.0, 0.0], [90.0, 90.0]]);
+    assert!(stated(&path, [0.0; 3]) && !stated(&path, HALF_WAY));
+    let says = said(&world, &endless_b_table(), &path);
+    assert!(wall_at(&says, 1), "{says:?}");
+}
+
+/// A small block beside the edge, and nothing at the shank: the law of the whole tool says it.
+#[test]
+fn an_entry_of_the_edge_alone_is_found() {
+    let (world, mut h) = job(None);
+    let up = 9.0 * std::f64::consts::FRAC_1_SQRT_2;
+    let (lo, hi) = at([0.0, -up, up], 0.25);
+    h.execute(&world, ImportModel::from_mesh("wall", cube(lo, hi)));
+    let path = swing(MoveKind::Feed, &[[0.0, 0.0], [90.0, 90.0]]);
+    let says = said(&world, &endless_b_table(), &path);
+    assert!(wall_at(&says, 1), "{says:?}");
+    assert_eq!(said(&world, &with_travel(endless_b_table(), "B", (-360.0, 360.0)), &path), Vec::<String>::new(), "B turns as stated");
+}
+
+/// More raw stock does not give less warning: the stated way meets this stock too.
+#[test]
+fn a_rapid_through_the_raw_stock_on_the_two_ways_is_found() {
+    let (world, mut h) = job(None);
+    let (lo, _) = at(HALF_WAY, 1.0);
+    // X -1 to 14 from the tip.
+    let pos = Point3::new(lo.x + 7.5, lo.y + 1.0, lo.z);
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 15.0, dy: 2.0, dz: 2.0 }, Location { pos, ..Location::default() }).expect("stock"));
+    let says = said(&world, &endless_b_table(), &swing(MoveKind::Rapid, &[[0.0, 0.0], [90.0, 90.0]]));
+    assert!(matches!(&says[..], [one] if one.contains("the rapid at move 1 goes through the raw stock")), "{says:?}");
+}
+
 /// The raw stock holds a rapid only: a feed is there to cut it.
 #[test]
 fn a_rapid_through_the_raw_stock_is_found() {

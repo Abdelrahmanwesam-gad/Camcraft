@@ -137,3 +137,41 @@ fn a_half_turn_with_no_pole_is_read_on_the_side_of_the_table() {
         assert_eq!(struck_by(&m, &path, on_the_tool(15.0, 20.0, -90.0), false, 3.0), vec![1], "{kind:?}");
     }
 }
+
+/// The table that stands at B 180 goes on to B 360 (finding 5086867166): out of the pole back to the upright
+/// it passes B 234 and not B 126.
+#[test]
+fn a_turn_out_of_the_pole_from_b_180_is_read_on_the_side_of_the_table() {
+    let m = endless_b_table();
+    for kind in KINDS {
+        let path = swing(kind, &[[20.0, 180.0], [90.0, 180.0], [0.0, 0.0]]);
+        assert_eq!(struck_by(&m, &path, on_the_tool(15.0, 63.0, 234.0), false, 3.0), vec![2], "{kind:?}");
+    }
+}
+
+/// Steel that stands still is read one time, at the joints (finding 5086867149): a clamp that the half turn
+/// of the table to B -180 passes is not held for a turn to B 180.
+#[test]
+fn a_clamp_that_the_half_turn_passes_stays_clear() {
+    let m = endless_b_table();
+    // A 1 mm box of the grid of the finding, and one 5 mm nearer.
+    let clamp = |x: f64| FixtureBox { min: Point3::new(x - 0.5, 14.5, 24.5), max: Point3::new(x + 0.5, 15.5, 25.5) };
+    let half_turn = |kind| swing(kind, &[[0.0, 0.0], [90.0, 0.0], [20.0, 180.0]]);
+    for kind in KINDS {
+        assert_eq!(struck_by(&m, &half_turn(kind), clamp(-20.0), true, 3.0), Vec::<usize>::new(), "{kind:?}: off the way");
+    }
+    assert_eq!(struck_by(&m, &half_turn(MoveKind::Feed), clamp(-15.0), true, 3.0), vec![2], "on the way");
+}
+
+/// The mirror of A -90 B 180: a travel with A 90 only, and A -90 stated (finding 5086764288).
+#[test]
+fn a_stated_a_minus_90_that_posts_a_90_b_180_is_read_on_that_way() {
+    let open = a_table_with(Some("b_head"));
+    let flips = crate::pole_swing::tests::with_travel(open.clone(), "A", (-30.0, 120.0));
+    let steel = on_the_tool(15.0, 0.0, 90.0);
+    for kind in KINDS {
+        let path = swing(kind, &[[0.0, 0.0], [-90.0, 0.0]]);
+        assert_eq!(struck_by(&flips, &path, steel, false, 3.0), vec![1], "{kind:?}: to A 90 B 180");
+        assert_eq!(struck_by(&open, &path, steel, false, 3.0), Vec::<usize>::new(), "{kind:?}: to A -90 B 0");
+    }
+}

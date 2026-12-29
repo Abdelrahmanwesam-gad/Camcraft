@@ -71,6 +71,9 @@ pub(crate) fn about_x(m: &Machine, path: &Toolpath) -> Option<Pieces> {
     for (i, mv) in path.moves.iter().enumerate() {
         let from = held;
         held = mv.axis.unwrap_or(from);
+        if held == from {
+            continue; // no turn
+        }
         let (Some(a), Some(b)) = (angle_about_x(from), angle_about_x(held)) else { continue };
         if !(mv.from.is_finite() && mv.to.is_finite()) {
             continue;

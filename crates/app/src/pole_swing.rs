@@ -6,6 +6,9 @@
 //! - At A 90 and A -90 each B gives the same axis. A table that turns without
 //!   end keeps the B that it held. A chain with A outside goes to A 90 B 0, or
 //!   to A -90 B 180 where the travel of A permits no other.
+//! - At B 90 and B -90 a chain with A outside keeps the A that it held, and
+//!   the travel of A can turn a lean to its other solution (A 45 B 0 is
+//!   A -135 B 180).
 //! - B 180 and B -180 are one pose. The table takes the near one.
 //! - A lone A table has no B ([`crate::swing_pieces`], #9863).
 //!
@@ -41,8 +44,8 @@ pub(crate) struct Swings {
 /// letters of the path do. None when there is none. A pose that the solver
 /// refuses gives no turn: the post refuses it by name.
 ///
-/// Not given: a turn between two leans of a chain with A outside, with no pole
-/// in it (the limit of #9840).
+/// Not given: a turn between two leans of a chain with A outside where each has
+/// the two letters, with no pole in it (the limit of #9840).
 pub(crate) fn of(m: &Machine, path: &Toolpath) -> Option<Swings> {
     let posted = swing_pieces::about_x(m, path).or_else(|| by_joints(m, path))?;
     let stated = as_stated(path, &posted);
@@ -75,7 +78,8 @@ fn by_joints(m: &Machine, path: &Toolpath) -> Option<Pieces> {
         if first || !(mv.from.is_finite() && mv.to.is_finite()) {
             continue;
         }
-        if !(at_pole(from_axis) || at_pole(to_axis) || on_the_other_side((from_axis, from), (to_axis, to))) {
+        let ends = [(from_axis, from), (to_axis, to)];
+        if !(ends.iter().any(|&(axis, j)| at_pole(axis) || one_letter_off(axis, j)) || on_the_other_side(ends[0], ends[1])) {
             continue;
         }
         let axis = |s: f64| track.axis_at([0, 1].map(|k| from[k] + (to[k] - from[k]) * s));
@@ -104,6 +108,13 @@ fn as_stated(path: &Toolpath, posted: &Pieces) -> Pieces {
 
 fn at_pole(axis: [f64; 3]) -> bool {
     (axis_to_angles(axis)[0].abs() - 90.0).abs() < POLE
+}
+
+/// Whether a pose has one letter at most and the joints do not hold it: the
+/// tool along X with a held A, or a lean at its other solution.
+fn one_letter_off(axis: [f64; 3], j: [f64; 2]) -> bool {
+    let l = axis_to_angles(axis);
+    (l[0].abs() < SAME || l[1].abs() < SAME) && ((j[0] - l[0]).abs() > SAME || (j[1] - l[1]).abs() > SAME)
 }
 
 /// Whether the joints are the letters at the two ends, but B turns a whole turn

@@ -10,6 +10,9 @@ gives only the swings whose way differs from the way that the path states.
 - A chain with A outside (an A table under a B head) goes to A 90 B 0. Where
   the travel of A has no A 90, it goes to A -90 B 180. The two hold the same
   tool, but the tool turns there on a different side of the part.
+- The same chain keeps the A that it held where the tool lies along X (B 90 and
+  B -90). The travel of A can also turn a lean to its other solution: A 45 B 0
+  is A -135 B 180. These two are read where the pose has one letter.
 - B 180 and B -180 are one pose. A table that turns without end takes the near
   one, so a turn across B 180 or a half turn is given too, with a pole in the
   path or without one.
@@ -32,7 +35,9 @@ chamfer, an undersize wall). The gate does not know them all. If the stated
 way enters the part on a move, that is the finding of generation, or an
 allowed cut. The gate adds a move that only the way of the machine enters.
 The shank and the holder are judged apart from the edge, so an allowed cut of
-the edge does not hide them.
+the edge does not hide them. For the raw stock the stated way is not compared:
+an operation ahead can have cut the stated way free, and then a strike on it is
+no finding of generation.
 
 **The kind of the finding.** `stock_sim`, the kind of a tool that enters the
 stock or the part. No new kind.
@@ -61,8 +66,9 @@ stock or the part. No new kind.
   Metal that an operation ahead cut away still counts, so a correct job can
   be held. The message tells the user to move the tool away before the turn.
 - Copies of a pattern after the first one are not read for this.
-- On a chain with A outside, a move between two leans with both letters and
-  no pole still turns in the joints and is read by the letters (#9840).
+- On a chain with A outside, a move between two leans that each have both
+  letters, with no pole, still turns in the joints and is read by the letters
+  (#9840).
 
 **Cost to change later.** Low: `pole_swing` and `operation::part_pole_b` in the
 app crate, and one line in the post gate.

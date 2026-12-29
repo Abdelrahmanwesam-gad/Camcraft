@@ -16,7 +16,9 @@
 //! - The shank and the holder are read apart from the edge, so an allowed cut
 //!   of the edge does not hide them.
 //! - A rapid swing is read against the raw stock too. The metal that an
-//!   operation ahead cut away is not known here, so it counts as there.
+//!   operation ahead cut away is not known here, so it counts as there. A
+//!   strike counts also where the stated way meets the stock: that is not
+//!   always a finding of generation.
 
 use flecs_ecs::prelude::World;
 
@@ -68,7 +70,7 @@ fn of_op(world: &World, name: &str, op: &Operation, swings: &Swings) -> Vec<Stri
 
     let mut out = Vec::new();
     for (part, facets) in super::copy_parts::named_parts(world, op) {
-        match judge.entered(&facets, |_| true) {
+        match judge.entered(&facets, |_| true, true) {
             Ok(None) => {}
             Ok(Some(at)) => out.push(format!(
                 "{name}: this machine turns its rotaries on a different way than the path states, and on it the tool goes into the part '{part}' (move {at}) - move the tool away from the part before this turn"
@@ -79,7 +81,7 @@ fn of_op(world: &World, name: &str, op: &Operation, swings: &Swings) -> Vec<Stri
     if out.is_empty()
         && let Some(stock) = job.stock_facets.as_deref().filter(|f| !f.is_empty())
     {
-        match judge.entered(stock, |kind| kind == MoveKind::Rapid) {
+        match judge.entered(stock, |kind| kind == MoveKind::Rapid, false) {
             Ok(None) => {}
             Ok(Some(at)) => out.push(format!(
                 "{name}: this machine turns its rotaries on a different way than the path states, and on it the rapid at move {at} goes through the raw stock - move the tool away from the stock before this turn"
@@ -116,8 +118,9 @@ struct Judge<'a> {
 
 impl Judge<'_> {
     /// The first move of a kind that `read` takes that enters `facets` as the
-    /// machine turns, and not as the path states.
-    fn entered(&self, facets: &[Triangle], read: impl Fn(MoveKind) -> bool) -> Result<Option<usize>, Unread> {
+    /// machine turns. With `not_stated`, a move that enters them as the path
+    /// states it too does not count.
+    fn entered(&self, facets: &[Triangle], read: impl Fn(MoveKind) -> bool, not_stated: bool) -> Result<Option<usize>, Unread> {
         type Law = fn(&Toolpath, &[Triangle], &Cutter, &SolidLaw) -> Vec<Warning>;
         let laws: [(Law, f64); 2] = [(verify::solid_hits, self.edge), (verify::stack_hits, self.floor)];
         let mut first: Option<usize> = None;
@@ -137,7 +140,7 @@ impl Judge<'_> {
             if posted.is_empty() {
                 continue;
             }
-            let stated = hits(&self.swings.stated)?;
+            let stated = if not_stated { hits(&self.swings.stated)? } else { Vec::new() };
             let new = posted.into_iter().find(|at| !stated.contains(at));
             first = first.into_iter().chain(new).min();
         }
