@@ -51,7 +51,7 @@ impl OpUi {
         // What is given is no more the number that runs for a mark.
         let left = open.without(which);
         self.shown = Some(Shown {
-            stored: (if left.feed { shown.stored.0 } else { typed }, if left.plunge_feed { shown.stored.1 } else { typed }),
+            stored: (given(which.feed, open.feed, shown.stored.0), given(which.plunge_feed, open.plunge_feed, shown.stored.1)),
             ..shown
         });
         self.open = left;

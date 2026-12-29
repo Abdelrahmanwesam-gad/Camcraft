@@ -13,7 +13,7 @@ use super::feeds_typed_again::{Page, feeds_group, type_in};
 use super::*;
 use crate::state::State;
 
-fn mcp(st: &mut State, name: &str, arguments: Value) {
+pub(super) fn mcp(st: &mut State, name: &str, arguments: Value) {
     let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments.clone() } });
     let options = camcraft_app::mcp::LiveOptions { gate: camcraft_app::mcp::LiveGate::allow_once(name, arguments), ..Default::default() };
     let answer = camcraft_app::mcp::answer_live_with(&st.world, &mut st.history, None, &request.to_string(), &options);

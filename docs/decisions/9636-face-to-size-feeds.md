@@ -31,7 +31,11 @@ operation back starts from `model::stored_operation_of`.
   feeds, 1200 and 300. A mark that went along was wrong where the other kind has one feed for
   the two (a drill, a laser cut), and each page and pane of each kind had to know it.
 - An edit of a tool that the machine holds to its maximum speed is judged with the feed that
-  will run with the new numbers.
+  will run with the new numbers. The refusal judges the speed and the feed of the rows as they
+  land, after `follow_running` (#2015), never those of the table before it. So a stored
+  `Unknown` row, and the one that the tool editor hands back, take the new numbers first. This
+  holds for a given feed too: an edit is refused that `main` took in and then posted. An edit
+  that `main` judged is judged: also where the hold moves only the old speed of a row.
 - A copy, a duplicate and a cut recipe have the stored numbers and the marks.
 - On the open page the draft has the stored numbers; the page shows those that run. In a
   merge with a changed document a mark belongs to its number: it stays only while the
