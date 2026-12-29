@@ -27,6 +27,7 @@ pub mod cutting_limits;
 // #891: turning cutting data - CSS ops, working diameter, the suggestion.
 pub mod cutting_hole;
 pub mod cutting_turn;
+pub mod turn_feed; // #9631: the feed per turn that an insert states
 pub mod smoothing;
 pub use camcraft_motion::drilling;
 // #6896: the export writers that the UI and MCP share.
@@ -65,7 +66,7 @@ pub mod fixture_turning;
 pub mod fixture_view;
 // #8305: the machined stock that a fit stands on, and the vise on it.
 pub mod held_stock;
-pub mod vise_grip;
+pub mod vise_grip; pub mod vise_print;
 pub mod seat_check;
 pub mod vise;
 pub mod vise_fit;
