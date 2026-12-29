@@ -20,21 +20,32 @@ the uncut stock".
   opening, the refusal stays: an unjudged floor keeps the raw reading (`display`
   returns the raw dex when `!floor_judged`), and a column with material standing
   (a partial cut, e.g. a 5 mm floor left under the opening) keeps its top, because
-  `empty_at` is false for it.
+  `empty_at` is false for it. The boundary is strict - `empty_at` reads a column
+  air only for `top < floor` - so an opening cut to exactly `Z = 0.0` without
+  breaking through keeps `top == floor` and stays conservatively refused as stock
+  (probe of the second rework head: `bottom = -0.001` reads air, `bottom = 0.0`
+  holds `ShankHit`).
 - Staleness through a scoped salt, `crates/app/src/operation/stamp_9075.rs`:
   the #3704 law gives a bump **or** a scoped salt ("generator output changes bump
   the version or write a scoped salt so affected caches read Stale and cannot
   post before regeneration", stamp.rs). The salt
-  `turned-over-opening-reads-air-9075` is written into the digest of an
-  operation whose setup carries stock from an earlier one
-  (`setup_stock::uses_carried_stock`) - exactly the reach of the fix:
-  `Body::display` differs from the raw tops only when the floor is judged, and
-  a floor is judged only by a turn (`floor_judged || turn.flips()`, carry.rs).
-  An operation of the first setup, of a setup with its own stock, or of a
-  document without setups keeps its stamp bit-for-bit (the implicit-setup law);
-  every operation of a carried setup reads Stale once and cannot post before
-  regeneration. A cache saved with the false `ShankHit` warning reads Ok today
-  because a verify warning does not move the stamp; the salt is what moves it.
+  `turned-over-opening-reads-air-9075` is written into the digest of exactly the
+  operations whose reading this fix moves, derived from the same setup-entry walk
+  that judges the floor (the `stamp_9351` pattern): back from the operation's
+  setup to the last new block or re-read carry, a flipping lattice turn stands in
+  between. `Body::display` differs from the raw tops only when the floor is
+  judged, and a floor is judged only by a turn (`floor_judged || turn.flips()`,
+  carry.rs), so the walk reaches exactly the changed reading and nothing more:
+  a same-hold own-stock clip behind such a turn keeps the judged floor and is
+  salted (its `standing_stock` reading changed too, though the setup declares its
+  own stock); an unturned or Z-rotated carried setup, a side-on carried setup
+  (the re-read clears the judged floor), and a new block after a turn keep their
+  stamps. An operation of the first setup, of a setup with its own stock, or of a
+  document without setups keeps its stamp bit-for-bit (the implicit-setup law;
+  #8206 refuses a setup that is not in the document). Every salted operation
+  reads Stale once and cannot post before regeneration. A cache saved with the
+  false `ShankHit` warning reads Ok today because a verify warning does not move
+  the stamp; the salt is what moves it.
 
 **The rework, on the coordinator's decision.** The first head of this PR
 (coor ORDER, seq 221723, 2026-12-29: "no version bump, a stamp salt with its
@@ -59,6 +70,17 @@ regeneration sequence (the reading recorded during the first head's
 verification: `examples/first-part.nc` line 60 `G00 X-46.49 Y-26.54 Z45.`
 is the regeneration lead-in, and lines 312-330 post `G73 ... F115.` against
 the cache feed of 300).
+
+**The second rework, on the review of the first** (tank-agy, review 6546570483,
+2026-12-29). Three blockers, all closed in this head: the salt's scope moved from
+`uses_carried_stock` to the setup-entry walk (above, and the dropped bullet
+below); the coordinator's safety pins stand in `slot_stack_9000.rs` (the holder in
+the solid wall beside the turned-over opening, the side-on unjudged floor) and in
+`stamp_9075.rs` (the unturned and Z-rotated carries, the side-on carry, the
+same-hold clip behind a turn, the new block after a turn, a setup outside the
+document); and the reader table below was re-read against live code, correcting
+rows 2, 3, 7 and 8 and recording the two carried-body readers that keep the raw
+tops.
 
 **The lesson of the dropped re-stamp path (kept as a record).** The first
 head's re-stamp wrote fresh-load live digests - what `operation::op_stamp`
@@ -94,31 +116,64 @@ crates/app/tests/drill_prior/slot_stack_9000.rs):
   issue's, and the pin does not touch them.
 
 **Every reader of the changed grid** (the nine production callers of `into_tops`),
-with what changes for it:
+with what changes for it. The table was re-read against live code for the second
+rework head: rows 2, 3, 7 and 8 are `Held::Plain`-only calls the fix does not
+move (the review of the first rework head reported them as changed).
 
-1. `rest.rs:311` `PriorPlan::sweep_batch` - the "program ahead" grid the laws read.
-   Cut-through columns read air now instead of a finite old underside. This is the
-   fix: the law (c) re-read and law (c5) wide_reach no longer refuse a holder in the
-   air of a proved opening (the false finding of #9075).
-2. `rest/staged.rs:73` `StagedPrior::simulate` - the same grid into `PriorState.grid`,
-   which becomes `verify_prior` in generate (generate.rs:5058-5064). Same change.
-3. `rest/declared_over.rs:97` `cut_by` - a declared block cut by the ops that cut it.
-   Air columns read air; a cut-through column proves the opening.
+1. `rest.rs:311` `PriorPlan::sweep_batch` - the "program ahead" grid the laws read,
+   and the Carried arm's `into_tops` the fix moves. Cut-through columns read air
+   now instead of a finite old underside. This is the fix: the law (c) re-read and
+   law (c5) wide_reach no longer refuse a holder in the air of a proved opening
+   (the false finding of #9075). The `verify_prior` of generate reads this plan
+   (`drill_prior::stage` -> `rest::prior_plan`), not the staged grid.
+2. `rest/staged.rs:73` `StagedPrior::simulate` - unchanged: the `Source::Batch` arm
+   is same-setup `Held::Plain` stock only (`same_setup_held`), so its `into_tops`
+   never sees the Carried arm. A setup-crossing document exits this function early
+   through `carried_grid` (below), which keeps the raw tops.
+3. `rest/declared_over.rs:97` `cut_by` - unchanged: it constructs
+   `Held::Plain(Stock::Column(dex))` (:93) before its `into_tops`, so a declared
+   block is plain stock cut by the ops that cut it.
 4. `rest/standing.rs:141` `standing_stock` - the stock the program sim enters the
-   setup with. Air columns read air now.
+   setup with (the Carried arm, via `into_tops`). Air columns read air now. It
+   feeds `setup_probe_aim.rs`, `standing_top.rs` and `standing_way.rs`.
 5. `rest/standing.rs:238` `carried_placed_body` - the carried body of active pattern
    placements. Same change.
 6. `rest/setup_sure.rs:65` `box_on_lattice` - reads the lattice only ("the carried
    columns give only the lattice, never a height"). `display` clones the dex and
    changes values, never the lattice: nothing changes for it.
-7. `rest/highest.rs:129` `opened()` - the Carried arm via `into_body`. Air columns
-   read air; `recorded()` (:153-166) already writes columns the record reads lower
-   as air, so the two readings now agree.
-8. `stock_state/mod.rs:244` - the chain-sim finish: `finish(d, cap_box)` receives the
-   air columns as `NEG_INFINITY` tops, the Dexel air convention `display` and
-   `display_standing` (carry_bounds.rs:77) already use.
+7. `rest/highest.rs:128-129` `opened()` - unchanged: the Carried arm goes through
+   `into_body` (:128) and runs its own 3x3 `free()` + `recorded(&dex, &rim)`
+   reading (:131-140), whose `empty_at` already read a proved opening as air;
+   only the `Held::Plain` arm (:129) reaches `into_tops`, unchanged.
+8. `stock_state/mod.rs:244` - the chain-sim finish: unchanged, `column()`
+   (:251-256) enforces `Held::Plain(Stock::Column(dex))` ("only a same-setup
+   column stock can use the stock chain"), so its `into_tops` never sees the
+   Carried arm.
 9. `operation/standing_way.rs:339` - the pattern-copy standing way. Air columns read
    air now.
+
+**Two carried-body readers that keep the raw tops.** They read the carried `Body`
+directly, never through `into_tops`, and the second rework head keeps them raw on
+purpose: the raw top stands at or above the judged one ("more material, never
+less"), so both readings are on the safe side for a cut - the rest mask believes
+more stock than the judged grid, and a probe aims at or above the judged top,
+where air is safe for the probe body and material is not.
+
+- `rest/across.rs:181` `carried_grid` - the crossing chain's body tops, a raw
+  `b.dex` clone (its doc: "a column cut through on its far side still reads its
+  standing top - more material, never less"). It feeds the staged rest mask of a
+  setup-crossing document (`rest/staged.rs:132`). Probe of the second rework
+  head: `Setup2_X180 center(0,0): staged_rest_mask=Some(30.0)` while
+  `verify_prior=Some(-inf)` - the mask disagrees with the judged grid on the safe
+  side. Switching it to `display` tightens the mask of every setup-crossing
+  document and needs its own pin and its own word; it stays raw with this record.
+- `rest/across.rs:276` `carried_body_bounds` - the incoming body's bounds and
+  grid, raw `body.dex` (:284). It feeds the unpatterned `setup_probe_aim.rs:102`.
+  Probe: an unpatterned `Setup1 -> Setup2 (X180)` `SetupProbe` succeeds probing
+  `Z=30.0` in empty air (`gen_ok=true`), while wrapping the opening in a
+  `PatternFolder` reads through `carried_placed_body` (`rest/standing.rs:238` ->
+  `into_tops` -> `b.display()`) and refuses. Same reason: kept raw, not switched
+  in this PR; the patterned path already refuses.
 
 `prior_material_top` (#5622, verify/prior.rs:365) does not read the raw tops: it reads
 the retained carried spans through `carried_top_in_disk` (history, fail-closed) and
@@ -149,10 +204,19 @@ the grid agree with its own doc ("The tops standing") and with `empty_at`.
 - A finer scope than the setup's carry (by operation kind, or by a probe of
   the carried grid at stamp time): a grid probe would simulate the carry on
   every status read, and a kind scope risks missing a kind that reads the
-  grid. `uses_carried_stock` is the cheap setup-level predicate, and it is
-  exactly the condition under which `display` can differ from the raw tops.
-  A carried setup without a flip gets the salt and regenerates to identical
-  output - a harmless over-scope. Dropped in favour of the setup-level scope.
+  grid. Dropped.
+- The salt gated on `setup_stock::uses_carried_stock` (the first rework head's
+  scope, above): the review of that head proved it both under- and over-scopes.
+  Under: a same-hold `StockSource::Own` setup behind a flipped setup is entered
+  through an `Entry::Clip`, carries no `FromPrevious` stock of its own, and got
+  no salt, while its `standing_stock` reading still changed - a cache saved
+  before the fix could post silently (probe: `ProbeWCS2` Ok at Z 30 air under
+  the raw reading, refused under the judged one, with `stamp_moved == false`).
+  Over: an unturned, Z-rotated or side-on carried setup got the salt although
+  its floor is not judged and its reading does not change (#8184170493,
+  #8187482273). The second rework head derives the salt from the carry walk
+  instead (above), which is exactly the condition under which `display` can
+  differ from the raw tops.
 
 **What it would cost to change later.** Going back to the raw tops brings the false
 refusal back (a turned-over opening reads as stock again), and a cache saved under

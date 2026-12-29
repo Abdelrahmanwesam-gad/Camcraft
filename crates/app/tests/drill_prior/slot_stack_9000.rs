@@ -175,6 +175,12 @@ fn in_a_carried_opening(turn: [f64; 3]) -> Vec<Warning> {
 /// [`in_a_carried_opening`] with the opening cut down to `opening_bottom`
 /// instead of through the block.
 fn in_a_carried_opening_to(turn: [f64; 3], opening_bottom: f64) -> Vec<Warning> {
+    in_a_carried_opening_at(turn, opening_bottom, 0.0)
+}
+
+/// [`in_a_carried_opening_to`] with the band's slot centred at `band_y`
+/// instead of in the middle of the opening.
+fn in_a_carried_opening_at(turn: [f64; 3], opening_bottom: f64, band_y: f64) -> Vec<Warning> {
     let world: World = camcraft_app::world::new_world();
     let mut history = History::default();
     let stock = StockShape::Box { dx: 100.0, dy: 40.0, dz: 30.0 };
@@ -196,7 +202,7 @@ fn in_a_carried_opening_to(turn: [f64; 3], opening_bottom: f64) -> Vec<Warning> 
     let mut turned = History::default();
     turned.execute(&world, CreateSetup::new(&world, None, Some("Setup1")).expect("Setup2"));
     turned.execute(&world, AlignPartToSetup::angles(&world, "Setup2", turn).expect("turn"));
-    add("Slot1", "Shaped", slot(0.0, 6.0, 10.0));
+    add("Slot1", "Shaped", slot(band_y, 6.0, 10.0));
     let e = model::find_by_name(&world, "Slot1").expect("op");
     model::toolpath_of(&world, &e).expect("path").warnings.clone()
 }
@@ -226,4 +232,27 @@ fn an_opening_cut_only_in_part_still_reads_as_stock_after_the_turn() {
     let named = |warns: &[Warning]| warns.iter().any(|w| matches!(w, Warning::ShankHit { .. }));
     let over = in_a_carried_opening_to([180.0, 0.0, 0.0], 5.0);
     assert!(named(&over), "the 5 mm floor stands under the band: {over:?}");
+}
+
+/// The solid wall beside the turned-over opening is still stock, and a
+/// holder that really stands in it is still held (#9075; the coordinator's
+/// pin #8184170493). The band shifts 4 mm off the opening's centre: its
+/// flute stays in the air of the opening, but its 20 mm holder reaches past
+/// the opening's wall (y 13) into the solid block (y 13 to 20).
+#[test]
+fn a_holder_in_the_solid_wall_beside_the_turned_over_opening_is_still_held() {
+    let named = |warns: &[Warning]| warns.iter().any(|w| matches!(w, Warning::ShankHit { .. }));
+    let over = in_a_carried_opening_at([180.0, 0.0, 0.0], -1.0, 4.0);
+    assert!(named(&over), "the solid wall beside the opening still holds the holder: {over:?}");
+}
+
+/// An unjudged floor keeps the raw reading (#9075; #8184170493). A side-on
+/// turn does not judge the floor (`carry_side` clears it), so the opening's
+/// old underside still reads as standing stock and the refusal stands: the
+/// conservative side of the fix, pinned so a later loosening cannot pass it.
+#[test]
+fn a_side_on_turn_without_a_judged_floor_still_reads_the_opening_as_stock() {
+    let named = |warns: &[Warning]| warns.iter().any(|w| matches!(w, Warning::ShankHit { .. }));
+    let side = in_a_carried_opening([90.0, 0.0, 0.0]);
+    assert!(named(&side), "the unjudged floor keeps the raw reading: {side:?}");
 }
