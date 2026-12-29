@@ -53,17 +53,21 @@ impl<'a> ZPass<'a> {
         }
         let prof = &self.cut.profile;
         let m = &prof.motion;
-        let z_base = m.from.z.min(m.to.z);
+        let mut z_base = m.from.z.min(m.to.z);
         let mut far = 0.0_f64;
         if let Some(arc) = m.arc.filter(|a| a.plane.is_xy())
             && let Some(sw) = ArcSweep::of(m, arc)
         {
             let mid_local = self.cut.frame.back(Point3::new(0.5 * (xy[0] + xy[1]), 0.5 * (xy[2] + xy[3]), 0.0));
             let np = sw.nearest(mid_local.x, mid_local.y);
+            // A helix is as low as its end only there.
+            z_base = np.z;
             for (px, py) in [(xy[0], xy[2]), (xy[1], xy[2]), (xy[0], xy[3]), (xy[1], xy[3])] {
                 let local = self.cut.frame.back(Point3::new(px, py, 0.0));
                 far = far.max((local.x - np.x).hypot(local.y - np.y));
             }
+        } else if m.arc.is_some() && m.from.z != m.to.z {
+            return (None, None);
         } else {
             for (px, py) in [(xy[0], xy[2]), (xy[1], xy[2]), (xy[0], xy[3]), (xy[1], xy[3])] {
                 let local = self.cut.frame.back(Point3::new(px, py, 0.0));
@@ -182,4 +186,36 @@ fn can_beat<'a>(passes: impl Iterator<Item = &'a ZPass<'a>>, bx: [f64; 4], (lo_z
         }
     }
     (hi_z < b1_z - Z_CLOSE && top_cap > hi_z + Z_CLOSE) || (lo_z > b0_z + Z_CLOSE && bot_floor < lo_z - Z_CLOSE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cl::{ArcMove, ArcPlane, Move};
+    use crate::geo2d::Point2;
+    use crate::stock_sim::cut::SimOp;
+    use crate::stock_sim::{CarriedStock, Dexel};
+
+    /// The limit of a helix is over the metal at each place of it. With the height of its
+    /// lower end, it was up to 3.2 mm under the metal, and a cell with a cusp was left out.
+    #[test]
+    fn the_limit_of_a_helix_is_over_its_metal() {
+        let arc = Some(ArcMove { center: Point2::new(0.0, 0.0), ccw: true, plane: ArcPlane::Xy });
+        let helix = Move { arc, ..Move::new(MoveKind::Feed, Point3::new(5.0, 0.0, 10.0), Point3::new(-5.0, 0.0, 6.0), Some(600.0)) };
+        for ball in [false, true] {
+            let mut stock = CarriedStock::Column(Body::on_floor(Dexel::block(-10.0, -10.0, 10.0, 10.0, 20.0, 0.375).expect("block"), 0.0));
+            stock.simulate(&[SimOp { moves: &[helix], radius: 3.0, ball, cone: None, corner: None }]).expect("cut");
+            let body = stock.into_body().expect("body");
+            let history = body.dex.history.as_ref().expect("record");
+            let pass = history.cuts.iter().find_map(ZPass::from_cut).expect("a pass");
+            let (mut read, mut lowest) = (0, f64::INFINITY);
+            for (x, y) in (0..40).flat_map(|i| (0..40).map(move |j| (-9.7 + 0.5 * f64::from(i), -9.7 + 0.5 * f64::from(j)))) {
+                let (Some(cap), _) = pass.bound_over([x - 0.01, x + 0.01, y - 0.01, y + 0.01]) else { continue };
+                let top = history.spans(x, y).expect("read").last().expect("metal").1;
+                assert!(cap >= top - 1e-6, "ball {ball}, ({x}, {y}): the limit {cap} is under the metal {top}");
+                (read, lowest) = (read + 1, lowest.min(cap));
+            }
+            assert!(read > 200 && lowest < 7.0, "{read} places, the lowest limit is {lowest}");
+        }
+    }
 }
