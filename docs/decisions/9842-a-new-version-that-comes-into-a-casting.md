@@ -27,9 +27,21 @@ old place, and the move read the old shape at the new place. Now the new shape i
 the new place too (`turn_places::placed_at`). The two older reads stay, so such an edit
 can ask one time too many. It is never silent when the jaw comes into the casting.
 
-**Dropped.** To read the notes after the update is in the world: the command makes its
-undo step before that, and the old shape would be lost then.
+**A paste reads the shapes too** (decision of the coordinator, after the review of #9801).
+A paste compares the shape of each body with the one at the copy, and not only its name
+and its place (`Lay::has_shape_of_copy`). A jaw that gets a new version between the copy
+and the paste asks, when it is under the operation at the copy or at the paste. `Lay` is
+in its own file now (`turn_places/lay.rs`): `bodies.rs` was at the limit of 400 lines.
 
-**Cost.** One more test of a solid against each casting, at the import of a new version.
+**Dropped.**
+- To read the notes after the update is in the world: the command makes its undo step
+  before that, and the old shape would be lost then.
+- To read `Shapes::first_body` with the own stock too (a note of the review of #9801). The
+  two readings differ for an operation on a DXF profile only, and there the drawing itself
+  is in the list. So the list of the copy is never empty, and no question can be lost.
+
+**Cost.** One more test of a solid against each casting, at the import of a new version. A
+copy keeps one number more for each body; the number is stored with the body, so it is not
+made again.
 
 **Cost to change later.** Small: `asked_by` gives the new shape to three calls.
