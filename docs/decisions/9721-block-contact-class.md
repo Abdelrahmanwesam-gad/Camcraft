@@ -346,3 +346,51 @@ and the along gate ask more than `TOL`, comment 8193583165). The other
 findings stay in #9896. The tests `block_in_plain_vise.rs` and
 `block_in_soft_jaw.rs` are over 400 lines too, and are deferred with the two
 source files above.
+
+## #9721 - One function gives the steel of a jaw, with its step and its lip
+
+**What was decided (coordinator decision 8199278133, after the audit
+8199224883).** The audit found a block in the jaw under a grip step that has no
+finding, and the cutter goes into the real block. The frame of such a vise is on
+its step. The check read the jaw from there up to `jaw_height`, so it missed the
+steel under the step and read 17 mm of air over the jaw.
+
+- **The rule.** `seat_check_jaw::steel` gives the steel of the two jaws in the
+  frame of the vise: the body from the frame up to `vise_grip::jaw_reach`; under a
+  grip step from `-seat_height()` up to 0, with the face `grip_width` further in.
+  `shims::between` (the plain vise) and `soft::out_of_place` (soft jaws) both read
+  it, and neither has heights of its own.
+- **The dovetail lip is in it too.** The decision does not name it. It is steel of
+  the jaw over its top, and the random jobs found the same silence there: a block
+  that stands only in the lip posted in 14 of 14 jobs, on `main` too.
+- **Soft jaws under the frame.** A soft jaw that is drawn down past the step is
+  steel there, so the height range of the blocks that are read goes down to it.
+- **A leaning block** is read by its steel in the selection, not by its box. This
+  ends the last row of #9896 for a block that stands clear beside a jaw. One that
+  reaches between the jaws of a vise with soft jaws keeps the reading of `main`, by
+  its box: it holds more.
+- **Dropped**: a second reading in each path (the two would differ again), and the
+  steel reading for each leaning block in the soft path (it lets jobs of `main` go).
+
+**Measured.** 3,000 random jobs, one block more in each, round seven vises: three
+with no step, four with one; no, one or two soft jaws; blocks turned, upside down
+and leaning. A separate calculation with separating axes says where the block is.
+`main` is the source of `266c5b5864`; the old head is `334634629b`.
+
+| Block | Jobs | `main` posts | old head posts | this head posts |
+|---|---|---|---|---|
+| only under the step | 126 | 103 | 95 | 0 |
+| only in the lip | 14 | 14 | 14 | 0 |
+| other steel of a jaw or a soft jaw | 1269 | 870 | 0 | 0 |
+| in the bed, or in the bed and a jaw | 131 | 97 | 0 | 0 |
+| clear of all steel | 769 | 702 | 587 | 721 |
+
+The other 691 have the block in the stock or its carrier (682), or within 0.05 mm
+of a contact (9). No clear job that `main` posts is held. 20 jobs that `main` holds
+go out, none with a block in steel. Three did so on the old head: each soft jaw has
+its own range along the vise. The other 17 are packing at or over the real top of a
+jaw with a step, with soft jaws: `main` reads that jaw higher than it is.
+
+**Not repaired here:** a block in the jaw of a spare vise, one with no stock in it,
+has only the note that the vise holds nothing. The bed rule is asked there, and the
+jaw rule is not.

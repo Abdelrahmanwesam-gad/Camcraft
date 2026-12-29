@@ -214,6 +214,25 @@ fn a_leaning_block_is_read_by_its_steel_under_the_step() {
     }
 }
 
+/// A block that leans over the back edge of a jaw, clear of it, posts too: its box is in the
+/// jaw and its steel is not. 0.9 mm nearer it is in the jaw.
+#[test]
+fn a_block_that_leans_over_the_back_of_a_jaw_is_read_by_its_steel() {
+    for soft in [false, true] {
+        for (more, held) in [(0.0, false), (0.9, true)] {
+            let mut j = job(soft);
+            let rot = quat_from_axis_angle(0, 45.0_f64.to_radians());
+            // The jaw is 25 deep.
+            let at = Location { pos: Point3::new(56.0, j.face + 25.0 + 18.328 - more, -12.0), rot };
+            let block = j.block([10.0, 4.0, 36.0], at);
+            let found = seat_check::findings(&j.world);
+            assert_eq!(found.iter().any(|f| f.level == Level::Hold && f.what.contains(&block)), held, "soft jaws {soft}, {more}: {found:?}");
+            let post = j.hole(0.0, 0.0);
+            assert_eq!(post.is_err(), held, "soft jaws {soft}, {more}: {post:?}");
+        }
+    }
+}
+
 /// A soft jaw that is drawn down past the step is steel there too: a block that is wholly
 /// under the step stands in it, and one between the soft jaws does not.
 #[test]

@@ -310,7 +310,7 @@ fn out_of_place(t: &Shim, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft])
     for part in jaw::steel(p) {
         let floor = v.at.pos.z;
         let span = match &t.kind {
-            Kind::Block { foot, .. } => part.span(t.steel, *foot, t.height, plan, floor, around(0.0, p.width)),
+            Kind::Block { foot, .. } => part.wide_span(t.steel, *foot, t.height, plan, floor, around(0.0, p.width)),
             Kind::Bars { .. } => part.meets(z, floor).then_some(across),
         };
         let Some(past) = span.and_then(|on| part.past(on)) else { continue };

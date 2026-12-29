@@ -24,8 +24,7 @@ pub(super) struct JawSteel {
     pub(super) plus: bool,
     pub(super) across: Range,
     pub(super) up: Range,
-    /// The body of the jaw, from the frame up to its top. A leaning block is read there by
-    /// its box, as before; in each other part it is read by its steel.
+    /// The body of the jaw, from the frame up to its top.
     body: bool,
 }
 
@@ -65,16 +64,18 @@ impl JawSteel {
     /// How far across the vise a block reaches, at the heights of this steel and within
     /// `along`; `None` when it does not meet them. It can still stand clear of the steel.
     pub(super) fn span(&self, block: &Steel, foot: Foot, height: f64, plan: &Plan, floor: f64, along: Range) -> Option<Range> {
-        let spans = block_spans(block, foot, height, plan);
-        if !self.meets(spans[2], floor) || spans[0].1.min(along.1) - spans[0].0.max(along.0) <= TOL {
-            return None;
-        }
-        let across = if self.body {
-            block_across_within(block, foot, height, plan, &[along])
-        } else {
-            across_at(block, foot, height, plan, along, (floor + self.up.0, floor + self.up.1))
-        };
+        let across = across_at(block, foot, height, plan, along, (floor + self.up.0, floor + self.up.1));
         (across.0 <= across.1).then_some(across)
+    }
+
+    /// [`Self::span`] for a vise with soft jaws. A leaning block that reaches between the jaws
+    /// is read there by its box in the body of the jaw, which holds more than its steel does.
+    pub(super) fn wide_span(&self, block: &Steel, foot: Foot, height: f64, plan: &Plan, floor: f64, along: Range) -> Option<Range> {
+        if !self.body {
+            return self.span(block, foot, height, plan, floor, along);
+        }
+        let across = block_across_within(block, foot, height, plan, &[along]);
+        (self.meets(block_spans(block, foot, height, plan)[2], floor) && across.0 <= across.1).then_some(across)
     }
 
     /// How deep the span `across` stands in this steel.
@@ -90,18 +91,24 @@ impl JawSteel {
     }
 }
 
-/// The across span of that part of a block which stands within `along` and the heights `z`.
-/// The block is convex, so its ends are on its faces.
+/// The across span of that part of a block which stands within `along` and the heights `z`;
+/// empty where it shares no more than a touch with them. The block is convex, so the ends of
+/// the part are on its faces.
 fn across_at(block: &Steel, foot: Foot, height: f64, plan: &Plan, along: Range, z: Range) -> Range {
     let corners = block_corners(block, foot, height, plan).map(|(a, b, z)| [a, b, z]);
-    let mut out = (f64::INFINITY, f64::NEG_INFINITY);
+    let none = (f64::INFINITY, f64::NEG_INFINITY);
+    let mut out = [none; 3];
     for face in [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]] {
         let mut poly = face.map(|k: usize| corners[k]).to_vec();
         for (axis, r) in [(0, along), (2, z)] {
-            poly = cut(&poly, axis, r.0 + TOL, 1.0);
-            poly = cut(&poly, axis, r.1 - TOL, -1.0);
+            poly = cut(&poly, axis, r.0, 1.0);
+            poly = cut(&poly, axis, r.1, -1.0);
         }
-        out = poly.iter().fold(out, |o, q| (o.0.min(q[1]), o.1.max(q[1])));
+        for q in &poly {
+            for (r, v) in out.iter_mut().zip(q) {
+                *r = (r.0.min(*v), r.1.max(*v));
+            }
+        }
     }
-    out
+    if out[0].1 - out[0].0 > TOL && out[2].1 - out[2].0 > TOL { out[1] } else { none }
 }
