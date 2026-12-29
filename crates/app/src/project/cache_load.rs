@@ -7,7 +7,7 @@
 //! Provenance: our own `.camproj` loader; no vendor material.
 
 use super::{CompSpanDto, CycleDto, GenStamp, OperationDto, PathDto, ProjectError, ToolpathCache};
-use crate::cl::Toolpath;
+use crate::cl::{CompSpan, Toolpath};
 
 /// The loaded toolpath cache and an optional load note when invalid
 /// move-indexed records were dropped.
@@ -40,18 +40,28 @@ pub(super) fn load_for_op(
 
 /// Build a [`ToolpathCache`] from `dto`. If any move-indexed record
 /// (`comps`, `probes`, `threads`, or `plasma`) fails its sanity check
-/// against the loaded moves, drop the invalid record and return a note
-/// so the caller clears the operation stamp.
+/// against the loaded moves, or if a compensation span overlaps an
+/// earlier span, drop the invalid record and return a note so the
+/// caller clears the operation stamp.
 pub(super) fn load(dto: &PathDto, op_name: &str) -> LoadedCache {
     let mut path = Toolpath::new(dto.moves.iter().map(|m| m.to_move()).collect());
     path.cycles = dto.cycles.iter().copied().map(CycleDto::to_cycle).collect();
     path.notes = dto.notes.clone();
-    path.comps = dto
+    let mut sane_comps: Vec<CompSpan> = dto
         .comps
         .iter()
         .map(CompSpanDto::to_span)
         .filter(|c| c.is_sane(&path.moves))
         .collect();
+    sane_comps.sort_by_key(|c| c.first);
+    let mut kept_comps: Vec<CompSpan> = Vec::with_capacity(sane_comps.len());
+    for span in sane_comps {
+        if kept_comps.last().is_some_and(|prev| span.first <= prev.last) {
+            continue;
+        }
+        kept_comps.push(span);
+    }
+    path.comps = kept_comps;
     path.probes = super::touch_dto::load(&dto.probes, &path.moves);
     path.threads = dto
         .threads
@@ -192,5 +202,54 @@ mod tests {
         assert!(loaded.cache.path.plasma.is_none());
         let note = loaded.note.expect("load note");
         assert!(note.contains("Plasma1") && note.contains("plasma cut record"), "{note}");
+    }
+
+    fn feed_move(from: [f64; 3], to: [f64; 3]) -> MoveDto {
+        MoveDto {
+            kind: MoveKindDto::Feed,
+            from,
+            to,
+            feed: Some(500.0),
+            arc: None,
+            axis: None,
+            rotary: None,
+        }
+    }
+
+    #[test]
+    fn overlapping_comp_spans_are_dropped_with_note() {
+        let m0 = feed_move([0.0, 0.0, 0.0], [10.0, 0.0, 0.0]);
+        let m1 = feed_move([10.0, 0.0, 0.0], [20.0, 0.0, 0.0]);
+        let m2 = feed_move([20.0, 0.0, 0.0], [30.0, 0.0, 0.0]);
+        let span_a: CompSpanDto = serde_json::from_value(json!({
+            "side": "left",
+            "radius": 3.0,
+            "wear": false,
+            "first": 0,
+            "last": 1,
+            "programmed": [&m0, &m1]
+        }))
+        .expect("span a");
+        let span_b: CompSpanDto = serde_json::from_value(json!({
+            "side": "left",
+            "radius": 3.0,
+            "wear": false,
+            "first": 1,
+            "last": 2,
+            "programmed": [&m1, &m2]
+        }))
+        .expect("span b");
+
+        // Supply in reverse order to verify sort-by-first before overlap drop.
+        let mut dto = one_feed_path();
+        dto.moves = vec![m0, m1, m2];
+        dto.comps = vec![span_b, span_a];
+
+        let loaded = load(&dto, "Contour1");
+        assert_eq!(loaded.cache.path.comps.len(), 1);
+        assert_eq!(loaded.cache.path.comps[0].first, 0);
+        assert_eq!(loaded.cache.path.comps[0].last, 1);
+        let note = loaded.note.expect("load note");
+        assert!(note.contains("Contour1") && note.contains("compensation spans"), "{note}");
     }
 }

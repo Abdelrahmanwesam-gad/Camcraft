@@ -203,3 +203,45 @@ fn valid_comp_spans_roundtrip_cleanly_and_post_all_four_rings() {
         assert_eq!(after.program.matches("G41 ").count(), 4, "{comp:?}: {}", after.program);
     }
 }
+
+#[test]
+fn duplicate_comp_span_marks_operation_stale_and_refuses_post_after_load() {
+    for comp in [Compensation::Control, Compensation::Wear] {
+        let world = four_ring_contour_world(comp);
+        let op = model::find_by_name(&world, "Contour1").expect("op");
+        let mut cache = model::toolpath_of(&world, &op).expect("cache");
+        let dup = cache.path.comps[0].clone();
+        cache.path.comps.push(dup);
+        assert_eq!(cache.path.comps.len(), 5);
+        assert!(cache.path.comps.iter().all(|c| c.is_sane(&cache.path.moves)));
+        op.entity_view(&world).set(cache);
+
+        let saved = project::save_text(&world).expect("save project");
+        let reloaded = new_world();
+        let notes = project::open_noted(&reloaded, &saved).expect("project still opens");
+        assert!(
+            notes.iter().any(|n| n.contains("Contour1") && n.contains("compensation spans")),
+            "{comp:?}: expected load note naming dropped compensation spans, got {notes:?}"
+        );
+
+        let op = model::find_by_name(&reloaded, "Contour1").expect("op");
+        assert_eq!(
+            operation::status_of(&reloaded, &op),
+            OpStatus::Stale,
+            "{comp:?}: operation with duplicate comp span must read Stale"
+        );
+        let reloaded_cache = model::toolpath_of(&reloaded, &op).expect("reloaded cache");
+        assert_eq!(reloaded_cache.path.comps.len(), 4, "{comp:?}: duplicate span must be dropped");
+
+        let after_err = posting::post_hold(&reloaded, false)
+            .expect_err("reloaded operation with duplicate comp span must not post");
+        assert!(
+            after_err.contains("Contour1"),
+            "{comp:?}: refusal must name the operation: {after_err}"
+        );
+        assert!(
+            posting::stream_records(&reloaded).is_err(),
+            "{comp:?}: stream_records must also refuse the stale operation"
+        );
+    }
+}
