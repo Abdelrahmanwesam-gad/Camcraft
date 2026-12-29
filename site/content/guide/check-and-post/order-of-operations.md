@@ -103,8 +103,14 @@ answer:
   its own stock and keeps its material.
 
 Each answer is one undo step. The row goes when the setups agree. A setup
-without a cut, or a setup with no stated material, does not hold the post.
-While the post is held, the Stock group of the two setups has a mark, and a
+without a stock of its own reads the material of the document, so **Brass for
+both** can state it there. That button is not there when another setup cuts in
+the material of the document: set a stock for the setup first.
+
+If only one of the two states a material, the post is not held. A review row
+says that the other setup runs the general speeds and feeds of its tools, and
+**Mild steel for Setup2** states the material there. A setup without a cut has
+no row. While the post is held, the Stock group of the two setups has a mark, and a
 line under the material names the other setup and its material.
 
 A project that you saved before can be held now, when two of its setups state
