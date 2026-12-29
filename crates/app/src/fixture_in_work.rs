@@ -18,7 +18,9 @@
 //!   first operation of the hold that can cut. After it, a clamp on a cut
 //!   face stands inside the declared block and clear of the real material,
 //!   so steel in the block of a later setup of that hold is named as not
-//!   judged: never refused, never silent. A stock that is taken over is
+//!   judged: never refused, never silent. "Its own stock" that somebody picked
+//!   there says that another part lies in the hold (#9854): its block is whole,
+//!   and steel in it holds the post. A stock that is taken over is
 //!   `fixture_carried`'s and `seat_check`'s.
 //! - **The part always.** The finished part is material in every setup.
 //!   Only a part that shares space with the setup's stock box, or that an
@@ -147,19 +149,32 @@ fn setups_of(world: &World) -> Vec<Held> {
 
 /// Can the stock be cut when the program comes into `to` from `from`, where
 /// it was `cut` or not? A clip in the same hold keeps the cuts (#320) and a
-/// new block has none. A body that is carried need not be the block that a
+/// new block has none. The own stock that somebody picked is another part, also
+/// in the same hold (#9854). A body that is carried need not be the block that a
 /// later setup declares, so it counts as cut.
 fn cut_on_entry(world: &World, from: Option<&str>, to: Option<&str>, mut cut: bool) -> bool {
     let mut frame = from.map(str::to_owned);
     for next in route(world, from, to) {
         cut = match carry::entry(world, frame.as_deref(), next.as_deref()) {
-            Ok(carry::Entry::Clip) => cut,
+            Ok(carry::Entry::Clip) => cut && !next.as_deref().is_some_and(|name| picked_own(world, name)),
             Ok(carry::Entry::NewBlock) => false,
             Ok(carry::Entry::Carry(_)) | Err(_) => true,
         };
         frame = next;
     }
     cut
+}
+
+fn picked_own(world: &World, setup: &str) -> bool {
+    setup_stock::stored(world, setup) == Some(setup_stock::StockSource::Own)
+}
+
+/// How to say that the block of `here` is the part that an earlier setup cut, where a pick in the same hold
+/// says that it is another one.
+fn same_part(world: &World, here: Option<&str>) -> Option<String> {
+    let here = here.filter(|here| picked_own(world, here))?;
+    let before = setup_stock::previous(world, here).filter(|before| setup_stock::same_hold(world, before, here))?;
+    Some(format!("; if it is the part that '{before}' cut, let '{here}' take what '{before}' leaves behind"))
 }
 
 /// The parts that setup `here` holds and its own block, which the program
@@ -211,10 +226,11 @@ pub fn judge(world: &World) -> InWork {
     let mut before: Option<Option<String>> = None;
     for held in setups_of(world) {
         let here = held.setup.clone();
+        let was_cut = cut;
         if let Some(from) = &before {
             cut = cut_on_entry(world, from.as_deref(), here.as_deref(), cut);
         }
-        let cut_before = cut;
+        let (cut_before, whole_again) = (cut, was_cut && !cut);
         cut |= held.cuts;
         before = Some(here.clone());
         let steel = fixture::tagged(world, here.as_deref());
@@ -247,11 +263,12 @@ pub fn judge(world: &World) -> InWork {
             let what: Vec<&str> = hits.iter().map(|h| h.0).collect();
             out.push(format!(
                 "{setup}fixture '{fname}' {FIXTURE_IN_WORK} {} (near {:.2}, {:.2}, {:.2}) - on the machine it stands clear of the \
-                 material, so the checks read it in the wrong place; move the fixture, or correct its size, the model or the stock",
+                 material, so the checks read it in the wrong place; move the fixture, or correct its size, the model or the stock{}",
                 what.join(" and "),
                 at[0],
                 at[1],
-                at[2]
+                at[2],
+                same_part(world, here.as_deref()).filter(|_| whole_again).unwrap_or_default()
             ));
         }
     }

@@ -36,6 +36,8 @@ mod same_hold;
 mod same_hold_jobs;
 #[path = "stock_one_piece/other_blocks.rs"]
 mod other_blocks;
+#[path = "stock_one_piece/strap.rs"]
+mod strap;
 #[path = "stock_one_piece/probe.rs"]
 mod probe;
 #[path = "stock_one_piece/rest.rs"]
