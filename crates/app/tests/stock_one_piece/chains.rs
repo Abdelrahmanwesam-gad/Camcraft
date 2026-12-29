@@ -103,7 +103,7 @@ fn found(d: &Doc) -> (Vec<Piece>, (BTreeSet<usize>, BTreeSet<usize>)) {
 }
 
 /// Bring the document from one chain to the next one: only what differs is written.
-fn write(d: &mut Doc, now: &mut Vec<Option<Link>>, chain: &[Link]) {
+fn write(d: &mut Doc, now: &mut [Option<Link>], chain: &[Link]) {
     let mut turned = false;
     let mut again = false;
     for (i, link) in chain.iter().enumerate() {
@@ -184,8 +184,26 @@ fn document(setups: usize) -> Doc {
     d
 }
 
+/// All chains with the four sources of the same hold and of a turn that nobody picked for. Chains of two
+/// and three setups have all five. Each answer is pressed there, and on each 16th chain of four.
 #[test]
 fn all_chains_of_up_to_four_setups() {
+    let sum = walk(false);
+    assert_eq!(sum[0], 6 * (30 + 30 * 30 + 24 * 24 * 24));
+    assert!(sum[1] > 1000 && sum[2] > 1000 && sum[3] > 1000, "{sum:?}");
+}
+
+/// All chains with all five sources, and each answer pressed on each one.
+#[test]
+#[ignore = "ten minutes of processor time: run it by hand after a change of the rule"]
+fn all_chains_and_all_answers() {
+    let sum = walk(true);
+    assert_eq!(sum[0], 6 * (30 + 30 * 30 + 30 * 30 * 30));
+    assert!(sum[1] > 30_000 && sum[2] > 50_000 && sum[3] > 100_000, "{sum:?}");
+}
+
+/// How many chains, how many of them are held, have a warning, and how many answers were pressed.
+fn walk(whole: bool) -> [usize; 4] {
     let (first, later) = (links(true), links(false));
     // The first setup and its next one, by thread.
     let heads: Vec<(Link, Link)> = first.iter().flat_map(|a| later.iter().map(move |b| (*a, *b))).collect();
@@ -204,12 +222,16 @@ fn all_chains_of_up_to_four_setups() {
                 chains += 1;
                 held += usize::from(!says.0.is_empty());
                 warned += usize::from(!says.1.is_empty());
-                pressed += answers(d, &all, chain);
+                if whole || chain.len() < 4 || chains % 16 == 0 {
+                    pressed += answers(d, &all, chain);
+                }
             };
             one(&[*a, *b]);
             for c in &later {
                 one(&[*a, *b, *c]);
-                later.iter().for_each(|e| one(&[*a, *b, *c, *e]));
+                if whole || ![b, c].iter().any(|l| l.from == From::OwnTurned) {
+                    later.iter().filter(|e| whole || e.from != From::OwnTurned).for_each(|e| one(&[*a, *b, *c, *e]));
+                }
             }
         }
         [chains, held, warned, pressed]
@@ -223,6 +245,5 @@ fn all_chains_of_up_to_four_setups() {
         }
     });
     println!("chains, held, with a warning, answers: {sum:?}");
-    assert_eq!(sum[0], 6 * (30 + 30 * 30 + 30 * 30 * 30));
-    assert!(sum[1] > 1000 && sum[2] > 1000 && sum[3] > 1000, "{sum:?}");
+    sum
 }
