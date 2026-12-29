@@ -58,8 +58,9 @@ pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, out: &mut
             f.what = format!("{}, {what}", f.what);
             // No word of the user covers a block that cannot stand where it is.
             f.hang = None;
-            // The seat stays only where it takes the vise and the block apart.
-            if f.seats() && still_in(&f.steps, (vise, p, at), (block, *sizes, stands)) {
+            // The seat stays only where it takes the vise and the block apart. A refusal that
+            // is there already has the first word.
+            if f.refusal.is_none() && still_in(&f.steps, (vise, p, at), (block, *sizes, stands)) {
                 f.refusal = Some(ADVICE.into());
                 f.steps.clear();
             }
