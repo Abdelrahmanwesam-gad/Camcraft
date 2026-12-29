@@ -24,6 +24,9 @@ mod fixture_fixed_saved;
 // #9847: the way up of Z while the head still has the angle of the operation.
 #[path = "tilted_way_out.rs"]
 mod tilted_way_out;
+// The same on a machine with one rotary only, a table, under a 3+2 operation.
+#[path = "fixture_fixed_lone.rs"]
+mod fixture_fixed_lone;
 
 /// The twisted bar (laid on X) as ASCII STL.
 fn write_bar_stl(path: &std::path::Path) {
