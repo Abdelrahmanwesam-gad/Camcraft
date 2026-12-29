@@ -103,7 +103,7 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
     pointer, opens its menu: edit, generate, simulate from here, duplicate,
     suppress, rename, change kind, move and delete.
   - The document's tools are the **Tool library** window's - **Library > Tools…**
-    in the bar, or this Browser's View menu: it lists every tool and opens,
+    in the bar: it lists every tool and opens,
     edits and deletes one. The **Tools** group of a setup lists the tools that
     its operations use, with their tool numbers.
   - A setup without a machine has a warning mark; its page opens at **Choose
@@ -148,11 +148,13 @@ view. A fold is a view state: it is not a command and adds nothing to Undo.
 
 - **The Display pill** at the bottom centre is the viewport toolbar. It
   holds **Display** and, by default, the view controls: the front, top,
-  right and isometric views, orbit, pan, zoom and fit all. Toolpaths and
-  the wireframe switch are not on the default bar. Show the toolpaths with
-  the command search (**S**, "Paths") or a **Paths** button, and pick the wireframe look
-  in the Display menu, under **Display mode**. You can put both buttons
-  back on the bar. Right-click the toolbar, or open
+  right and isometric views, orbit, pan, zoom and fit all, then the
+  **Show or hide toolpaths** button. The wireframe switch is not on the
+  default bar: pick the wireframe look in the Display menu, under **Display
+  mode**, or put its button on the bar. The Display menu also has the rows
+  **Toolpaths**, **Grid** and **Origin axes**, and the flyout **Machine**
+  with **Show machine**, **Show work envelope** and **Show operator side**:
+  what changes the 3D view stands in this bar. Right-click the toolbar, or open
   **Settings > Viewport toolbar**, to add a button (other views,
   projection, toolpaths, wireframe, Generate, Simulate, Post), remove one,
   move one left or right, or restore the default buttons. The bar holds up
