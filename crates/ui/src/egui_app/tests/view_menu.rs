@@ -302,17 +302,10 @@ fn a_click_on_setup_makes_the_next_setup_and_opens_its_page() {
     assert_eq!(camcraft_app::setup::names(&h.state().state.world), before, "one Undo gives the same setups back");
 }
 
-/// Open the Tool library the way a user does: Library > Tools… (#9761).
+/// Open the Tool library as Library > Tools… does: the same command (`Cmd::Tools`). The real
+/// click on the menu is in `the_library_menu_opens_each_library`; a test that has a window
+/// open over the bar (a modal one takes the pointer) opens the library by the command.
 pub(crate) fn open_tools(h: &mut H) {
-    // A window that is already open takes the pointer (modal): then it is open.
-    if h.state().state.tool_library.is_some() {
-        return;
-    }
-    let row = panes::library_menu::TOOLS;
-    let before = tops(h, row);
-    h.get_by_role_and_label(Role::Button, panes::library_menu::LIBRARY_MENU).click();
-    assert!(super::menu_acts::run_until(h, |h| tops(h, row).iter().any(|t| !before.contains(t))), "the row {row:?} shows");
-    let node = h.query_all_by_label(row).find(|n| n.accesskit_node().bounding_box().is_some_and(|b| !before.contains(&(b.y0.round() as i32)))).expect("the row");
-    node.click();
+    panes::run_cmd(panes::Cmd::Tools, &mut h.state_mut().state);
     h.run_steps(3);
 }
