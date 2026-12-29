@@ -22,19 +22,21 @@
 //! diameter. A hole that the model draws wider (a pilot hole at its real
 //! size) has no band: a drill wider than that wall cuts the part. The
 //! stock simulation sweeps the drill at its true radius, and the verdict
-//! credits the ring past the drawn wall ([`tap_bores`]).
+//! credits the ring past the drawn wall ([`tap_bores`]). Each hole is judged
+//! alone, against the walls of its own threads: the thread of one hole never
+//! excuses the cut in a different hole.
 
 use flecs_ecs::prelude::World;
 
 use camcraft_tools::thread_mill as form;
-use camcraft_tools::thread_table::{STD_METRIC, STD_UN, StdName, td1_6h};
+use camcraft_tools::thread_table::{STD_METRIC, STD_UN, StdName, ThreadHand, ThreadSpec, tap_drill, td1_6h};
 
 use crate::drilling::CycleChoice;
 use crate::geo2d::Point2;
 use crate::model;
 use crate::operation::OpParams;
 use crate::tools::{Tool, ToolKind};
-use camcraft_sim::stock_sim::{TapBore, other_wall};
+use camcraft_sim::stock_sim::{TapBore, ThreadWall, WALL_FIT, other_wall};
 
 /// How far a drilled hole's axis may stand from a thread's axis and
 /// still be the same hole, mm. Recognised holes share one lattice point;
@@ -46,6 +48,9 @@ const SAME_PITCH: f64 = 1e-3;
 /// How far a hole may stand outside a table row's minor band and still be
 /// read as that size, mm on the diameter (a wall rounded to 0.01).
 const SAME_MINOR: f64 = 0.01;
+/// The least a wall may stand off a thread's D1 and still be it, mm on the
+/// radius: half of the 0.01 that a drawing rounds a diameter to.
+const LEAST_FIT: f64 = 0.0025;
 
 /// One internal thread an operation cuts: its axis, nominal (major)
 /// diameter and pitch - and, for a declared wire thread insert, the
@@ -73,24 +78,48 @@ impl Thread {
         self.insert.unwrap_or_else(|| self.minor())
     }
 
-    /// The radius the model must draw the wall at for the band to apply
-    /// (#9909). A thread mill's minor is the wall that its hole has, so a
-    /// hole inside the band of a table size is read as that size: its D1,
-    /// and not the wider pilot hole. A size in no table is its own D1.
-    fn drawn_radius(self) -> f64 {
-        let minor = self.minor();
-        let table = || {
-            let rows = STD_METRIC.iter().map(StdName::Metric).chain(STD_UN.iter().map(StdName::Un));
-            rows.filter(|r| (r.pitch_mm() - self.pitch).abs() <= SAME_PITCH)
-                .filter_map(|r| r.band().ok())
-                .find(|(lo, hi)| minor >= lo - SAME_MINOR && minor <= hi + SAME_MINOR)
-                .map(|(lo, _)| lo)
-        };
-        0.5 * match self.insert {
-            Some(nominal) => nominal,
-            None if self.from_hole => table().unwrap_or(minor),
-            None => minor,
+    /// The table size of a thread mill's hole. A mill's minor is the wall
+    /// that its hole has, so a hole inside the band of a table size is read
+    /// as that size (#9909): its D1, and not the wider pilot hole. `None` for
+    /// a tap (it states its size), an insert, and a size in no table.
+    fn table(self) -> Option<StdName> {
+        if !self.from_hole || self.insert.is_some() {
+            return None;
         }
+        let minor = self.minor();
+        let mut rows = STD_METRIC.iter().map(StdName::Metric).chain(STD_UN.iter().map(StdName::Un));
+        rows.find(|r| {
+            (r.pitch_mm() - self.pitch).abs() <= SAME_PITCH
+                && r.band().is_ok_and(|(lo, hi)| minor >= lo - SAME_MINOR && minor <= hi + SAME_MINOR)
+        })
+    }
+
+    /// D1 of the thread that this hole gets: the table size's, else its own.
+    fn d1(self) -> f64 {
+        self.table().and_then(|r| r.band().ok()).map_or_else(|| self.minor(), |(lo, _)| lo)
+    }
+
+    /// The radii the model may draw the wall at for the band to apply
+    /// (#9909): D1, and for a declared insert its nominal diameter too. A
+    /// wall is D1 only when it stands nearer to it than to the pilot hole of
+    /// the thread: for M1.6 to M3 that step is less than [`WALL_FIT`].
+    fn walls(self) -> Vec<ThreadWall> {
+        let d1 = self.d1();
+        let spec = self.table().map_or_else(
+            || ThreadSpec::custom(self.major, self.pitch, ThreadHand::Right),
+            |r| ThreadSpec::standard(r, ThreadHand::Right),
+        );
+        // Half of the step on the radius; an eighth of the band without a rule.
+        let half_step = |to: f64, from: f64| (0.25 * (to - from)).clamp(LEAST_FIT, WALL_FIT);
+        let fit = match tap_drill(&spec) {
+            Ok(pilot) => half_step(pilot, d1),
+            Err(_) => td1_6h(self.pitch).map_or(LEAST_FIT, |t| (0.125 * t).clamp(LEAST_FIT, WALL_FIT)),
+        };
+        let mut walls = vec![ThreadWall { r: 0.5 * d1, fit, pitch: self.pitch }];
+        if let Some(n) = self.insert {
+            walls.push(ThreadWall { r: 0.5 * n, fit: half_step(d1.max(n), d1.min(n)), pitch: self.pitch });
+        }
+        walls
     }
 }
 
@@ -105,7 +134,8 @@ fn band(t: Thread, d: f64) -> Result<Option<f64>, Option<f64>> {
         return Ok(None);
     }
     let td1 = td1_6h(t.pitch).filter(|v| v.is_finite()).ok_or(None)?;
-    let top = t.minor() + td1;
+    // #9909: a pilot hole in the band of a table size has that size's top.
+    let top = t.d1() + td1;
     // TD1 itself without an insert, so no paired drill's stamp moves.
     let allow = t.insert.map_or(td1, |n| top - n);
     if d <= top + 1e-9 { Ok(Some(allow)) } else { Err(Some(top)) }
@@ -116,9 +146,15 @@ fn band(t: Thread, d: f64) -> Result<Option<f64>, Option<f64>> {
 pub enum TapPair {
     /// Every hole is threaded and the drill lies in each band: the drill
     /// is judged at its diameter less `allow` on the diameter (the least
-    /// TD1 over its threads), where the model draws the hole at one of
-    /// the radii `walls`, one for each thread (#9909).
-    Band { allow: f64, walls: Vec<f64> },
+    /// TD1 over its threads), where the model draws each hole at a wall of
+    /// its own threads (#9909).
+    Band {
+        allow: f64,
+        /// Each hole's axis and the walls of the threads on it.
+        holes: Vec<(Point2, Vec<ThreadWall>)>,
+        /// The shifts of the other copies of the operation's pattern folder.
+        copies: Vec<[f64; 3]>,
+    },
     /// A hole is threaded and the drill is larger than its band: the
     /// full verdict stands, and this sentence names why.
     Over(String),
@@ -192,8 +228,9 @@ pub fn pair_of(world: &World, op_name: &str, tool_name: &str, params: &OpParams,
         })
         .collect();
     let mut allow: Option<f64> = Some(f64::INFINITY);
-    let mut walls: Vec<f64> = Vec::new();
+    let mut drawn: Vec<(Point2, Vec<ThreadWall>)> = Vec::with_capacity(holes.len());
     for h in holes {
+        let mut walls: Vec<ThreadWall> = Vec::new();
         let on_axis: Vec<&Thread> = threads.iter().filter(|t| (t.xy.x - h.xy.x).hypot(t.xy.y - h.xy.y) <= PAIR_AXIS_TOL).collect();
         if on_axis.is_empty() {
             allow = None;
@@ -208,10 +245,7 @@ pub fn pair_of(world: &World, op_name: &str, tool_name: &str, params: &OpParams,
                 Ok(None) => allow = None,
                 Ok(Some(v)) => {
                     allow = allow.map(|a| a.min(v));
-                    let wall = t.drawn_radius();
-                    if !walls.contains(&wall) {
-                        walls.push(wall);
-                    }
+                    walls.extend(t.walls());
                 }
                 Err(top) => {
                     let name = match t.insert {
@@ -228,8 +262,22 @@ pub fn pair_of(world: &World, op_name: &str, tool_name: &str, params: &OpParams,
                 }
             }
         }
+        drawn.push((h.xy, walls));
     }
-    allow.filter(|a| a.is_finite() && *a > 0.0 && *a < d).map(|allow| TapPair::Band { allow, walls })
+    allow.filter(|a| a.is_finite() && *a > 0.0 && *a < d).map(|allow| TapPair::Band { allow, holes: drawn, copies: copies_of(world, op_name) })
+}
+
+/// Where the active pattern folder of `op_name` cuts it again: the shift of
+/// each enabled copy that is not at the operation's own place.
+fn copies_of(world: &World, op_name: &str) -> Vec<[f64; 3]> {
+    crate::stock_sim::active_folder_of(world, op_name)
+        .map(|(_, def)| crate::pattern_folder::enabled_offsets(&def).into_iter().map(|(_, s)| s).filter(|s| *s != [0.0; 3]).collect())
+        .unwrap_or_default()
+}
+
+/// The lowest `moves` reach on the axis `xy`; `+inf` for none.
+fn tip_on(moves: &[crate::cl::Move], xy: Point2) -> f64 {
+    moves.iter().filter(|m| (m.to.x - xy.x).hypot(m.to.y - xy.y) <= PAIR_AXIS_TOL).map(|m| m.to.z).fold(f64::INFINITY, f64::min)
 }
 
 /// #9909: the bores the program verdict credits for a paired tap drill
@@ -238,19 +286,13 @@ pub fn pair_of(world: &World, op_name: &str, tool_name: &str, params: &OpParams,
 /// `moves` reach on that axis. Empty for every other operation.
 #[must_use]
 pub(crate) fn tap_bores(world: &World, op_name: &str, op: &crate::schema::Operation, drill: f64, cot: f64, moves: &[crate::cl::Move]) -> Vec<TapBore> {
-    let (Some(TapPair::Band { allow, walls }), OpParams::Drill { holes, .. }) =
-        (pair_of(world, op_name, &op.tool, &op.params, op.setup.as_deref()), &op.params)
-    else {
+    let Some(TapPair::Band { allow, holes, .. }) = pair_of(world, op_name, &op.tool, &op.params, op.setup.as_deref()) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for h in holes {
-        let tip = moves
-            .iter()
-            .filter(|m| (m.to.x - h.xy.x).hypot(m.to.y - h.xy.y) <= PAIR_AXIS_TOL)
-            .map(|m| m.to.z)
-            .fold(f64::INFINITY, f64::min);
-        out.extend(walls.iter().map(|&wall| TapBore { x: h.xy.x, y: h.xy.y, wall, drill, reach: drill - 0.5 * allow, cot, tip }));
+    for (xy, walls) in holes {
+        let tip = tip_on(moves, xy);
+        out.extend(walls.iter().map(|&wall| TapBore { x: xy.x, y: xy.y, wall, drill, reach: drill - 0.5 * allow, cot, tip }));
     }
     out
 }
@@ -279,11 +321,18 @@ pub(super) fn noted(mut path: crate::cl::Toolpath, pair: Option<&TapPair>) -> cr
 /// allowance, or `O` and the sentence; nothing for a drill with no
 /// thread on its axes, so its stamp does not move. Creating, editing,
 /// suppressing or deleting the paired operation reads the drill Stale.
+///
+/// #9909: the salt. The verdict of a paired drill is stricter now, and a
+/// program that the simulation cannot judge posts on the saved verdict, so
+/// each saved one is asked again. The copies of its pattern folder are an
+/// input too: the drill's verdict reads the hole at each of them.
 pub(super) fn stamp_into(h: &mut impl std::hash::Hasher, world: &World, op_name: &str, tool_name: &str, params: &OpParams, setup: Option<&str>) {
     match pair_of(world, op_name, tool_name, params, setup) {
-        Some(TapPair::Band { allow, .. }) => {
+        Some(TapPair::Band { allow, copies, .. }) => {
             h.write_u8(b'P');
             h.write_u64(allow.to_bits());
+            h.write(b"camcraft-tap-drill-drawn-wall-9909");
+            copies.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
         }
         Some(TapPair::Over(why)) => {
             h.write_u8(b'O');
@@ -296,7 +345,8 @@ pub(super) fn stamp_into(h: &mut impl std::hash::Hasher, world: &World, op_name:
 /// The allowance and `path` [`super::tap_core::acquit`] re-reads a paired
 /// drill (`tool`, `params`) with, or `None` (full verdict). #9909: none
 /// where one of `parts`, in the frame of `path`, draws a hole of the
-/// operation wider than its thread's minor and narrower than the drill.
+/// operation at a wall that the drill cuts and that is not its thread's,
+/// at the operation's own place or at a copy of its pattern folder.
 #[must_use]
 pub(super) fn on_path<'a>(
     pair: Option<&TapPair>,
@@ -304,53 +354,17 @@ pub(super) fn on_path<'a>(
     (tool, params): (&Tool, &OpParams),
     parts: &[&[crate::geometry::Triangle]],
 ) -> Option<(f64, &'a crate::cl::Toolpath)> {
-    let (Some(TapPair::Band { allow, walls }), OpParams::Drill { holes, .. }) = (pair, params) else { return None };
-    let tip = path.moves.iter().map(|m| m.to.z).fold(f64::INFINITY, f64::min);
-    let r = 0.5 * tool.diameter - crate::stock_sim::DEV_TOL;
-    let wider = holes.iter().any(|h| parts.iter().any(|f| other_wall(f, [h.xy.x, h.xy.y], walls, r, tip)));
-    (!wider).then_some((*allow, path))
+    let (Some(TapPair::Band { allow, holes, copies }), OpParams::Drill { .. }) = (pair, params) else { return None };
+    let r = 0.5 * tool.diameter;
+    let ring = [r - 0.5 * allow, r - crate::stock_sim::DEV_TOL];
+    let own = [[0.0; 3]];
+    let other = holes.iter().any(|(xy, walls)| {
+        let tip = tip_on(&path.moves, *xy);
+        own.iter().chain(copies).any(|s| parts.iter().any(|f| other_wall(f, [xy.x + s[0], xy.y + s[1]], walls, ring, tip + s[2])))
+    });
+    (!other).then_some((*allow, path))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A synthetic M3 x 0.5 STI thread: declared minor r 1.5648.
-    fn sti(insert: Option<f64>) -> Thread {
-        Thread { xy: Point2::new(0.0, 0.0), major: 2.0 * (1.5648 + crate::machining2d::THREAD_DEPTH_PER_PITCH * 0.5), pitch: 0.5, insert, from_hole: true }
-    }
-
-    #[test]
-    fn a_tap_drill_for_an_insert_is_judged_from_the_drawn_wall() {
-        // Without the insert: the 6H TD1 (0.14 at 0.5 pitch), so a Ø3.15
-        // drill is judged at Ø3.01 - still past a Ø3.0 drawn wall.
-        let plain = band(sti(None), 3.15).expect("in the band").expect("granted");
-        assert!((plain - 0.14).abs() < 1e-12, "{plain}");
-        // With it: judged at Ø3.15 less (D1 + TD1 - 3.0), inside the wall.
-        let ins = band(sti(Some(3.0)), 3.15).expect("in the band").expect("granted");
-        let top = 2.0 * 1.5648 + 0.14;
-        assert!((ins - (top - 3.0)).abs() < 1e-9 && 3.15 - ins < 3.0, "{ins}");
-        // A drill under the drawn wall gets nothing; one past the top none.
-        assert_eq!(band(sti(Some(3.0)), 2.9), Ok(None));
-        assert!(band(sti(Some(3.0)), top + 0.01).is_err());
-        // Between the nominal and D1 is the insert's band, not the plain one's.
-        assert_eq!(band(sti(None), 3.05), Ok(None));
-        assert!(matches!(band(sti(Some(3.0)), 3.05), Ok(Some(_))));
-    }
-
-    #[test]
-    fn a_thread_mills_hole_in_a_table_band_is_drawn_at_that_sizes_d1() {
-        let mill = |d: f64, pitch: f64| {
-            Thread { xy: Point2::new(0.0, 0.0), major: d + 2.0 * crate::machining2d::THREAD_DEPTH_PER_PITCH * pitch, pitch, insert: None, from_hole: true }
-        };
-        let d1 = 0.5 * (8.0 - 1.0825 * 1.25);
-        // M8 x 1.25: the hole at D1, at a Ø6.8 pilot and at Ø6.65.
-        for d in [6.647, 6.8, 6.65] {
-            assert!((mill(d, 1.25).drawn_radius() - d1).abs() < 1e-3, "{d}: {}", mill(d, 1.25).drawn_radius());
-        }
-        // No table size: the hole is its own minor. A tap states its size.
-        assert!((mill(7.5, 1.25).drawn_radius() - 3.75).abs() < 1e-9);
-        let tap = Thread { from_hole: false, ..mill(6.8, 1.25) };
-        assert!((tap.drawn_radius() - 3.4).abs() < 1e-9);
-    }
-}
+#[path = "tap_pair_tests.rs"]
+mod tests;

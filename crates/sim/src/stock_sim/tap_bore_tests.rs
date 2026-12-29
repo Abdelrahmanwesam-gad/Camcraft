@@ -13,6 +13,7 @@ const DRILL: f64 = 3.4;
 /// Half of TD1 (6H at 1.25 mm pitch: 0.265).
 const HALF_BAND: f64 = 0.1325;
 const TOL: f64 = 0.01;
+const WALL: ThreadWall = ThreadWall { r: D1, fit: 0.02, pitch: 1.25 };
 
 /// A round part of radius 6 with a hole that follows `profile`, (r, z)
 /// pairs from the mouth down; `through` leaves it open at its last pair.
@@ -43,7 +44,7 @@ fn part(profile: &[(f64, f64)], through: bool) -> Vec<Triangle> {
 }
 
 fn bore(drill: f64, tip: f64) -> TapBore {
-    TapBore { x: 0.0, y: 0.0, wall: D1, drill, reach: drill - HALF_BAND, cot: 0.0, tip }
+    TapBore { x: 0.0, y: 0.0, wall: WALL, drill, reach: drill - HALF_BAND, cot: 0.0, tip }
 }
 
 /// The verdict on a flat drill of radius `drill` down to `tip`: the gouge
@@ -100,7 +101,7 @@ fn a_chamfer_at_the_mouth_is_part_of_the_hole() {
 fn a_bore_off_the_axis_or_insane_credits_nothing() {
     let facets = part(&[(D1, TOP), (D1, FOOT)], false);
     let good = bore(DRILL, FOOT);
-    for b in [TapBore { x: 1.0, ..good }, TapBore { drill: good.reach, ..good }, TapBore { tip: f64::NAN, ..good }, TapBore { cot: -1.0, ..good }] {
+    for b in [TapBore { x: 1.0, ..good }, TapBore { drill: good.reach, ..good }, TapBore { tip: f64::NAN, ..good }, TapBore { cot: -1.0, ..good }, TapBore { wall: ThreadWall { fit: f64::NAN, ..WALL }, ..good }] {
         let (before, dev) = judged(&facets, DRILL, FOOT, &[b]);
         assert!(before > 0);
         assert_eq!(dev.gouge_cells, before, "{b:?}");
@@ -113,4 +114,70 @@ fn a_cut_past_the_drill_keeps_its_verdict() {
     let (_, dev) = judged(&facets, 3.6, FOOT, &[bore(DRILL, FOOT)]);
     let at = dev.max_gouge_at.expect("located");
     assert!(dev.gouge_cells > 0 && at.x.hypot(at.y) > DRILL, "{at:?}");
+}
+
+#[test]
+fn a_wall_that_opens_into_a_room_is_charged_from_the_floor_of_the_room() {
+    // The hole ends at 10 in a wide room, or in a relief under the thread;
+    // the part goes on at 5.
+    for wide in [5.0, D1 + 0.4] {
+        let facets = part(&[(D1, TOP), (D1, 10.0), (wide, 10.0), (wide, FOOT)], false);
+        let (before, dev) = judged(&facets, DRILL, 7.0, &[bore(DRILL, 7.0)]);
+        assert!(before > 0, "wide {wide}");
+        assert_eq!(dev.gouge_cells, 0, "wide {wide}: {:?}", dev.max_gouge_at);
+        // A drill that goes on into the floor of the room cuts the part, and
+        // the ring says so by its own depth under that floor.
+        let (_, dev) = judged(&facets, DRILL, FOOT - 1.0, &[bore(DRILL, FOOT - 1.0)]);
+        assert!(dev.gouge_cells > 0 && (dev.max_gouge - 1.0).abs() < 1e-6, "wide {wide}: {}", dev.max_gouge);
+        let at = |r: f64| (5.0 + r) / 0.02;
+        let ring = dev.dev[at(3.36) as usize + at(0.0) as usize * dev.cells_x];
+        assert!((ring + 1.0).abs() < 1e-6, "wide {wide}: the ring reads {ring}");
+    }
+}
+
+#[test]
+fn a_second_wall_that_the_drill_cuts_refuses_the_credit() {
+    // Open at 5, and the last 0.2 mm drawn as a pilot hole: only the test of
+    // the walls sees it, because the foot of the hole is within the mouth.
+    let facets = part(&[(D1, TOP), (D1, FOOT + 0.2), (3.4, FOOT + 0.2), (3.4, FOOT)], true);
+    let (before, dev) = judged(&facets, 3.45, FOOT - 1.0, &[bore(3.45, FOOT - 1.0)]);
+    assert!(before > 0);
+    assert_eq!(dev.gouge_cells, before);
+    // A waist between the reach of the drill and D1 is no wall at D1 either.
+    let waist = 3.29;
+    let facets = part(&[(D1, TOP), (D1, FOOT + 0.2), (waist, FOOT + 0.2), (waist, FOOT)], true);
+    let (before, dev) = judged(&facets, DRILL, FOOT - 1.0, &[bore(DRILL, FOOT - 1.0)]);
+    assert!(before > 0);
+    assert_eq!(dev.gouge_cells, before);
+}
+
+#[test]
+fn a_pilot_hole_inside_the_fit_of_a_large_thread_needs_the_fit_of_its_own() {
+    // M2 x 0.4: D1/2 0.7835, a Ø1.6 pilot hole, a Ø1.65 drill.
+    let facets = part(&[(0.8, TOP), (0.8, FOOT)], false);
+    let at = |fit: f64| TapBore {
+        wall: ThreadWall { r: 0.7835, fit, pitch: 0.4 },
+        ..TapBore { reach: 0.825 - 0.056, ..bore(0.825, FOOT) }
+    };
+    let (before, dev) = judged(&facets, 0.825, FOOT, &[at(0.00825)]);
+    assert!(before > 0);
+    assert_eq!(dev.gouge_cells, before, "the pilot hole is not D1");
+    let (_, dev) = judged(&facets, 0.825, FOOT, &[at(WALL_FIT)]);
+    assert_eq!(dev.gouge_cells, 0, "the limit of a large thread hides it");
+}
+
+#[test]
+fn a_steep_lead_in_and_a_fillet_at_the_mouth_are_part_of_the_hole() {
+    // A lead-in of 20 degrees to the axis, and a fillet of 1 mm.
+    let mut fillet: Vec<(f64, f64)> = (0..=24)
+        .map(|k| (90.0 - 3.75 * f64::from(k)).to_radians())
+        .map(|a| (D1 + 1.0 - a.cos(), TOP - 1.0 + a.sin()))
+        .collect();
+    fillet.push((D1, FOOT));
+    for profile in [vec![(D1 + 0.5, TOP), (D1, TOP - 1.374), (D1, FOOT)], fillet] {
+        let facets = part(&profile, false);
+        let (before, dev) = judged(&facets, DRILL, FOOT, &[bore(DRILL, FOOT)]);
+        assert!(before > 0);
+        assert_eq!(dev.gouge_cells, 0, "{:?}", dev.max_gouge_at);
+    }
 }

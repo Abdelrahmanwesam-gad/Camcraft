@@ -12,16 +12,18 @@
 //! against the bore's own floor, and not against the model's top, when ALL
 //! hold:
 //! - the model draws a steep round wall at the thread's own minor radius
-//!   about the axis ([`WALL_FIT`]), and no other wall that the drill cuts.
+//!   about the axis ([`ThreadWall`]), and no other wall that the drill cuts.
 //!   A hole that is drawn wider (a pilot hole at its real size) gets no
 //!   credit: a drill wider than that wall cuts the part;
 //! - the column's centre lies in the ring from `reach` to the drill;
-//! - the model's top there is the mouth of that wall (or the chamfer round
-//!   it), above the wall's foot.
+//! - the model's top there is the mouth of that wall (or the chamfer or
+//!   fillet round it, up to one pitch high), above the wall's foot.
 //!
 //! The floor is the foot of the wall where the part goes on under it (less
-//! the height of the drill's point there), and the drill's tip where the
-//! wall is open below. Everything else keeps the model's verdict.
+//! the height of the drill's point there). Where the wall is open below, it
+//! is the drill's tip, but never lower than the next surface under the foot
+//! (the floor of a room or of a relief under the thread).
+//! Everything else keeps the model's verdict.
 
 use super::carry::mirror_z;
 use super::deviate::Deviation;
@@ -31,16 +33,41 @@ use super::kernel::part_surface;
 
 use crate::geometry::Triangle;
 
-/// How far a wall vertex may stand off the thread's minor radius and still
-/// be that wall, mm: the hole recogniser's own fit limit.
+/// The most a wall vertex may stand off the thread's minor radius and still
+/// be that wall, mm: the hole recogniser's own fit limit. A small thread
+/// has a smaller limit ([`ThreadWall::fit`]).
 pub const WALL_FIT: f64 = super::true_bore::BORE_FIT_LIMIT;
 
-/// The steepness of a wall facet: the most its unit normal may lean to Z.
+/// The steepness of a facet of the thread's wall: the most its unit normal
+/// may lean to Z.
 const WALL_LEAN: f64 = 0.2;
 
-/// The rise of a chamfer at the wall's mouth (or foot) per mm of radius
-/// that is still read as the mouth: a half angle of 27 degrees or more.
-const MOUTH_SLOPE: f64 = 2.0;
+/// The same for a wall that refuses the credit. It is less, so that the
+/// steep first facets of a fillet at the mouth are not a second hole.
+const OTHER_LEAN: f64 = 0.05;
+
+/// Two crossings of one column nearer than this are one surface, mm.
+const SAME_Z: f64 = 1e-6;
+
+/// A radius the model may draw a thread's hole at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ThreadWall {
+    /// The thread's basic minor radius, or the nominal radius of a declared
+    /// wire insert.
+    pub r: f64,
+    /// How far a vertex may stand off `r`, mm. It must be less than the step
+    /// from D1 to the pilot hole of the thread, or that hole reads as D1.
+    pub fit: f64,
+    /// The thread's pitch: the most the mouth (or the foot) of the hole may
+    /// rise (or fall) from the wall inside the drill's ring.
+    pub pitch: f64,
+}
+
+impl ThreadWall {
+    fn has(&self, r: f64) -> bool {
+        (r - self.r).abs() <= self.fit
+    }
+}
 
 /// One tap-drilled bore, in the verdict's own frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,13 +75,14 @@ pub struct TapBore {
     /// The axis.
     pub x: f64,
     pub y: f64,
-    /// The radius the model must draw the wall at: the thread's basic
-    /// minor radius, or the nominal radius of a declared wire insert.
-    pub wall: f64,
+    /// Where the model must draw the wall.
+    pub wall: ThreadWall,
     /// The drill's true radius.
     pub drill: f64,
     /// The drill's radius less the thread's allowance: the credit starts
-    /// here, so it never reaches further into the hole than the band.
+    /// here. For a drill under the top of the band this is inside the drawn
+    /// wall, so that the slivers between the chords of a coarse hole and its
+    /// true circle are in the ring too.
     pub reach: f64,
     /// The rise of the drill's point per mm of radius (0 for a flat one).
     pub cot: f64,
@@ -62,29 +90,40 @@ pub struct TapBore {
     pub tip: f64,
 }
 
+/// The wall of a bore as the model draws it, and the facets near it.
+struct Drawn<'a> {
+    bore: &'a TapBore,
+    lo: f64,
+    hi: f64,
+    near: Vec<&'a Triangle>,
+}
+
 impl TapBore {
     /// Finite, and a drill wider than what the credit starts at.
     #[must_use]
     pub fn is_sane(&self) -> bool {
-        [self.x, self.y, self.wall, self.drill, self.reach, self.cot, self.tip].iter().all(|v| v.is_finite())
-            && self.wall > 0.0
+        let w = self.wall;
+        [self.x, self.y, w.r, w.fit, w.pitch, self.drill, self.reach, self.cot, self.tip].iter().all(|v| v.is_finite())
+            && w.r > 0.0
+            && w.fit >= 0.0
+            && w.pitch >= 0.0
             && self.reach > 0.0
             && self.drill > self.reach
             && self.cot >= 0.0
     }
 
-    /// The Z span of the model's wall at [`Self::wall`], or `None` when
-    /// the model draws no such wall round at least half of the axis, or
-    /// draws another wall that this drill cuts.
-    fn span(&self, facets: &[Triangle], tol: f64) -> Option<(f64, f64)> {
-        if other_wall(facets, [self.x, self.y], &[self.wall], self.drill - tol, self.tip) {
+    /// The model's wall at [`Self::wall`], or `None` when the model draws no
+    /// such wall round at least half of the axis, or draws another wall that
+    /// this drill cuts.
+    fn drawn<'a>(&'a self, facets: &'a [Triangle], tol: f64) -> Option<Drawn<'a>> {
+        if other_wall(facets, [self.x, self.y], &[self.wall], [self.reach, self.drill - tol], self.tip) {
             return None;
         }
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         let mut angles = Vec::new();
         for t in facets {
-            let Some(r) = steep_radii(t, self.x, self.y) else { continue };
-            if r.iter().any(|r| (r - self.wall).abs() > WALL_FIT) {
+            let Some(r) = steep_radii(t, self.x, self.y, WALL_LEAN) else { continue };
+            if !r.iter().all(|r| self.wall.has(*r)) {
                 continue;
             }
             for p in [t.a, t.b, t.c] {
@@ -95,13 +134,72 @@ impl TapBore {
         angles.sort_by(f64::total_cmp);
         let wrap = angles.first()? + std::f64::consts::TAU - angles.last()?;
         let gap = angles.windows(2).map(|w| w[1] - w[0]).fold(wrap, f64::max);
-        (gap <= std::f64::consts::PI + 1e-6 && hi > lo).then_some((lo, hi))
+        if gap > std::f64::consts::PI + 1e-6 || hi <= lo {
+            return None;
+        }
+        let out = self.drill + 1.0;
+        let clear = |v: [f64; 3], c: f64| v.iter().all(|v| *v > c + out) || v.iter().all(|v| *v < c - out);
+        let near = facets.iter().filter(|t| !clear([t.a.x, t.b.x, t.c.x], self.x) && !clear([t.a.y, t.b.y, t.c.y], self.y)).collect();
+        Some(Drawn { bore: self, lo, hi, near })
     }
 }
 
+impl Drawn<'_> {
+    /// What stands under the foot of the wall at `(x, y)`: `Some(z)` when the
+    /// wall is open below and the next surface is at `z` (`-inf` for none),
+    /// `None` when the part goes on under the foot. `bottom`, the underside
+    /// of the whole part there, decides where the facets are no closed solid.
+    fn open_to(&self, x: f64, y: f64, bottom: f64, tol: f64) -> Option<f64> {
+        let foot = self.lo - self.bore.wall.pitch - tol;
+        let whole = || (bottom >= foot).then_some(f64::NEG_INFINITY);
+        let Some(solid) = solid_spans(&self.near, x, y) else { return whole() };
+        // The lowest part of the solid that stands beside the wall.
+        let Some(at) = solid.iter().rposition(|(top, _)| *top > self.lo + tol) else { return whole() };
+        (solid[at].1 >= foot).then(|| solid.get(at + 1).map_or(f64::NEG_INFINITY, |(top, _)| *top))
+    }
+}
+
+/// The solid of `facets` on the vertical line at `(x, y)`, from the top
+/// down, as (top, bottom) pairs; `None` when the facets close no solid there.
+fn solid_spans(facets: &[&Triangle], x: f64, y: f64) -> Option<Vec<(f64, f64)>> {
+    // (z, whether the surface looks up).
+    let mut hits: Vec<(f64, bool)> = facets.iter().filter_map(|t| crossing(t, x, y)).collect();
+    hits.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
+    // A line through a shared edge meets the two facets of one surface.
+    hits.dedup_by(|a, b| a.1 == b.1 && (a.0 - b.0).abs() <= SAME_Z);
+    let (mut spans, mut depth, mut top) = (Vec::new(), 0usize, 0.0);
+    for (z, up) in hits {
+        if up {
+            if depth == 0 {
+                top = z;
+            }
+            depth += 1;
+        } else {
+            depth = depth.checked_sub(1)?;
+            if depth == 0 {
+                spans.push((top, z));
+            }
+        }
+    }
+    (depth == 0 && !spans.is_empty()).then_some(spans)
+}
+
+/// Where the vertical line at `(x, y)` meets `t`, and whether `t` looks up.
+fn crossing(t: &Triangle, x: f64, y: f64) -> Option<(f64, bool)> {
+    let side = |ax: f64, ay: f64, bx: f64, by: f64| (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+    let area = (t.b.x - t.a.x) * (t.c.y - t.a.y) - (t.b.y - t.a.y) * (t.c.x - t.a.x);
+    if !area.is_finite() || area.abs() < 1e-12 {
+        return None;
+    }
+    let (a, b, c) = (side(t.b.x, t.b.y, t.c.x, t.c.y) / area, side(t.c.x, t.c.y, t.a.x, t.a.y) / area, side(t.a.x, t.a.y, t.b.x, t.b.y) / area);
+    let z = a * t.a.z + b * t.b.z + c * t.c.z;
+    (a >= -1e-9 && b >= -1e-9 && c >= -1e-9 && z.is_finite()).then_some((z, area > 0.0))
+}
+
 /// The distances of a steep facet's three vertices from the axis at
-/// `(x, y)`; `None` for a facet that is no wall, or is degenerate.
-fn steep_radii(t: &Triangle, x: f64, y: f64) -> Option<[f64; 3]> {
+/// `(x, y)`; `None` for a facet that leans more than `lean`, or is
+/// degenerate.
+fn steep_radii(t: &Triangle, x: f64, y: f64, lean: f64) -> Option<[f64; 3]> {
     if !(t.a.is_finite() && t.b.is_finite() && t.c.is_finite()) {
         return None;
     }
@@ -109,21 +207,21 @@ fn steep_radii(t: &Triangle, x: f64, y: f64) -> Option<[f64; 3]> {
     let v = [t.c.x - t.a.x, t.c.y - t.a.y, t.c.z - t.a.z];
     let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-    (len > 1e-12 && n[2].abs() <= WALL_LEAN * len).then(|| [t.a, t.b, t.c].map(|p| (p.x - x).hypot(p.y - y)))
+    (len > 1e-12 && n[2].abs() <= lean * len).then(|| [t.a, t.b, t.c].map(|p| (p.x - x).hypot(p.y - y)))
 }
 
-/// Whether `facets` draw a steep wall about the axis `at` that a drill of
-/// radius `drill`, its tip down to `tip`, cuts, and that stands wider than
-/// each of the thread radii `walls`: a hole that is not drawn at its
-/// thread's minor diameter.
+/// Whether `facets` draw a steep wall about the axis `at` that stands
+/// between the radii `ring` (what the credit starts at, and the drill), above
+/// the drill's `tip`, and that is none of the thread's own `walls`: the
+/// drill cuts a hole that is not drawn at its thread's minor diameter.
 #[must_use]
-pub fn other_wall(facets: &[Triangle], at: [f64; 2], walls: &[f64], drill: f64, tip: f64) -> bool {
-    let Some(least) = walls.iter().copied().reduce(f64::min) else { return false };
-    facets.iter().any(|t| {
-        t.a.z.max(t.b.z).max(t.c.z) > tip
-            && steep_radii(t, at[0], at[1])
-                .is_some_and(|r| r.iter().all(|r| *r > least + WALL_FIT && *r < drill && walls.iter().all(|w| (r - w).abs() > WALL_FIT)))
-    })
+pub fn other_wall(facets: &[Triangle], at: [f64; 2], walls: &[ThreadWall], ring: [f64; 2], tip: f64) -> bool {
+    !walls.is_empty()
+        && facets.iter().any(|t| {
+            t.a.z.max(t.b.z).max(t.c.z) > tip
+                && steep_radii(t, at[0], at[1], OTHER_LEAN)
+                    .is_some_and(|r| r.iter().all(|r| *r > ring[0] && *r < ring[1] && !walls.iter().any(|w| w.has(*r))))
+        })
 }
 
 /// Re-judge `dev`'s gouge columns that stand in a tap-drilled ring (module
@@ -134,8 +232,7 @@ pub fn credit_tap_bores(dev: &mut Deviation, dex: &Dexel, facets: &[Triangle], b
     if dev.gouge_cells == 0 {
         return 0;
     }
-    let drawn: Vec<(&TapBore, f64, f64)> =
-        bores.iter().filter(|b| b.is_sane()).filter_map(|b| b.span(facets, dev.tol).map(|(lo, hi)| (b, lo, hi))).collect();
+    let drawn: Vec<Drawn<'_>> = bores.iter().filter(|b| b.is_sane()).filter_map(|b| b.drawn(facets, dev.tol)).collect();
     if drawn.is_empty() {
         return 0;
     }
@@ -147,13 +244,16 @@ pub fn credit_tap_bores(dev: &mut Deviation, dex: &Dexel, facets: &[Triangle], b
         let bottom = under.get(ix + iy * dex.nx).map_or(f64::NEG_INFINITY, |z| -z);
         drawn
             .iter()
-            .filter_map(|&(b, lo, hi)| {
+            .filter_map(|w| {
+                let b = w.bore;
                 let d = (c.x - b.x).hypot(c.y - b.y);
-                let mouth = MOUTH_SLOPE * (d - b.wall).max(0.0) + tol;
-                if d < b.reach - tol || d > b.drill + tol || p > hi + mouth || p <= lo + tol {
+                if d < b.reach - tol || d > b.drill + tol || p > w.hi + b.wall.pitch + tol || p <= w.lo + tol {
                     return None;
                 }
-                Some(if bottom >= lo - mouth { b.tip.min(lo) } else { lo - (b.drill - d).max(0.0) * b.cot })
+                Some(match w.open_to(c.x, c.y, bottom, tol) {
+                    Some(next) => b.tip.min(w.lo).max(next),
+                    None => w.lo - (b.drill - d).max(0.0) * b.cot,
+                })
             })
             .fold(f64::INFINITY, f64::min)
     })
