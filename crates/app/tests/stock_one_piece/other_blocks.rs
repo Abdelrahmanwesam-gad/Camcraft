@@ -67,16 +67,25 @@ fn each_file_keeps_its_warning_on_a_wider_piece() {
 }
 
 /// Setup2 is the blank of another part and has no cut. Setup3 takes it over and has no stock of its own.
-/// The part begins at Setup2, so that one gets the own stock.
+/// Held in another way, the own stock of Setup2 is a new block, so the answer goes there.
 #[test]
 fn the_own_stock_is_for_the_setup_where_the_other_part_begins() {
-    let mut d = Doc::blocks(&[BRASS, STEEL]);
-    d.document(STEEL);
-    d.setup(None);
-    d.takes(3);
-    d.face(1);
-    d.face(3);
-    assert!(held(&d));
+    let job = |turned: bool| {
+        let mut d = Doc::blocks(&[BRASS, STEEL]);
+        d.document(STEEL);
+        d.part();
+        d.setup(None);
+        if turned {
+            d.turned(2);
+            d.turned(3);
+        }
+        d.takes(3);
+        d.face(1);
+        d.face(3);
+        assert!(held(&d));
+        d
+    };
+    let mut d = job(true);
     let piece = one(&d);
     assert_eq!((piece.facts().as_str(), piece.with_own_stock()), ("Setup3 cuts what Setup1 leaves behind", Some("Setup2")));
     assert!(piece.problem().ends_with(", or let Setup2 start from its own stock if it is another piece"), "{}", piece.problem());
@@ -90,6 +99,82 @@ fn the_own_stock_is_for_the_setup_where_the_other_part_begins() {
     d.material(2, Some(camcraft_app::tools::WorkMaterial::Copper));
     let piece = one(&d);
     assert!(piece.with_own_stock().is_none() && !piece.problem().contains("another piece"), "{}", piece.problem());
+    // In the same hold the body of Setup1 comes past Setup2 also after that pick, so it is no answer.
+    let mut d = job(false);
+    assert!(one(&d).with_own_stock().is_none() && !one(&d).problem().contains("another piece"), "{}", one(&d).problem());
+    d.own(2);
+    assert!(held(&d));
+    // The way that the line names: a stock for Setup3. Then the pick is there.
+    assert!(one(&d).problem().contains("give Setup3 a stock"), "{}", one(&d).problem());
+    d.stock(3);
+    d.material(3, STEEL);
+    let piece = one(&d);
+    assert_eq!(piece.with_own_stock(), Some("Setup3"));
+    keep_own_stock(&d.w, &mut d.h, &piece, "Setup3").expect("the answer");
+    assert!(pieces(&d.w).is_empty());
+}
+
+/// Setup2 has its own stock picked and no cut. The metal in Setup3 is the one that the simulation brings
+/// in: each row has the volume, and the hold follows it.
+#[test]
+fn the_metal_comes_past_an_empty_setup_with_an_own_stock() {
+    let into = |d: &Doc| setup_stock::incoming(&d.generated().w, "Setup3").expect("a body").volume;
+    let job = |second, third, z: f64| {
+        let mut d = Doc::blocks(&[STEEL, second, third]);
+        d.face_to(1, Some(19.0));
+        d.own(2);
+        d.face_to(3, Some(z));
+        d
+    };
+    let holds = |d: &Doc, volume: f64, by: Option<&str>| {
+        assert!((into(d) - volume).abs() < 1.0, "{} and {volume}", into(d));
+        assert_eq!(held(d), by.is_some());
+        if let Some(by) = by {
+            assert_eq!(one(d).facts(), format!("Setup3 cuts what {by} leaves behind"));
+            assert!(d.program().is_err_and(|why| why.contains(&format!("Setup3 cuts what {by} leaves behind"))));
+        }
+    };
+    // Nobody picked in Setup2.
+    let mut d = Doc::blocks(&[STEEL, STEEL, BRASS]);
+    d.face_to(1, Some(19.0));
+    d.face_to(3, Some(18.0));
+    holds(&d, 68_400.0, Some("Setup1"));
+    // The own stock is picked, and Setup2 is empty.
+    holds(&job(STEEL, BRASS, 18.0), 68_400.0, Some("Setup1"));
+    // Its block is 30 high.
+    let mut d = job(STEEL, BRASS, 18.0);
+    d.block(2, 30.0);
+    d.material(2, STEEL);
+    holds(&d, 68_400.0, Some("Setup1"));
+    // It has a cut: the metal is the one of Setup2.
+    let mut d = job(STEEL, BRASS, 18.0);
+    d.face_to(2, Some(18.5));
+    holds(&d, 66_600.0, Some("Setup2"));
+    // The cut is off. One click there does not take the hold away.
+    d.suppress(2, true);
+    holds(&d, 68_400.0, Some("Setup1"));
+    // It has a probe only.
+    let mut d = job(STEEL, BRASS, 18.0);
+    super::metal::probe(&mut d, 2);
+    holds(&d, 68_400.0, Some("Setup1"));
+    // Setup2 and Setup3 are turned over: the block of Setup2 that nothing cut, 15 high.
+    let mut d = Doc::blocks(&[STEEL, STEEL, BRASS]);
+    d.part();
+    d.block(2, 15.0);
+    d.material(2, STEEL);
+    d.turned(2);
+    d.turned(3);
+    d.own(2);
+    d.face_to(1, Some(19.0));
+    d.face_to(3, Some(14.0));
+    assert!(setup_stock::stored(&d.w, "Setup3").is_none());
+    holds(&d, 54_000.0, Some("Setup2"));
+    // All cuts are in steel: the brass of the empty Setup2 is in no body.
+    holds(&job(BRASS, STEEL, 18.0), 68_400.0, None);
+    // Setup3 says by its word that it takes over what Setup2 leaves: the body of Setup1 comes in there too.
+    let mut d = job(BRASS, BRASS, 18.0);
+    d.takes(3);
+    holds(&d, 68_400.0, Some("Setup1"));
 }
 
 /// A contour round the part at stated heights needs no stock.

@@ -46,7 +46,7 @@ fn held(text: &str) -> bool {
     let d = Doc::open(text);
     let gate = posting::verification_report(&d.w);
     let held = gate.kind_names().contains(&Some("one_piece_two_materials"));
-    assert_eq!(held, !oracle::pairs(&d).is_empty(), "{:?}", gate.problems);
+    assert!(held || oracle::of_the_pages(&d).is_empty(), "{:?}", gate.problems);
     held
 }
 

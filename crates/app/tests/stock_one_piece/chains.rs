@@ -1,105 +1,82 @@
-//! All chains of up to four setups: each one with a cut or without, with steel, brass or no word, and
-//! each one after the first with one of five sources. The hold, the warning and each answer are
-//! compared with the rule over that table, and not with the app.
+//! Chains of up to four setups in each shape: each setup with a cut, without, with a cut that is off or
+//! with a probe; with each source, picked or not, in the same hold or turned. The metal in each setup is
+//! measured one time for a shape ([`super::metal`]), and each way to give steel, brass or no word is
+//! compared with [`super::law`]. Each answer is pressed.
 //! Provenance: our own tests.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use camcraft_app::commands::piece_material::{give_material, keep_own_stock};
-use camcraft_app::commands::{EditOperationParams, History, SetStockMaterial};
-use camcraft_app::schema::{Location, SetupDef};
-use camcraft_app::setup_stock::{self, StockSource};
+use camcraft_app::commands::{History, SetStockMaterial};
 use camcraft_app::stock_one_piece::{Piece, pieces};
-use camcraft_app::{model, setup};
-
-use flecs_ecs::core::EntityViewGet;
 
 use super::doc::*;
+use super::law::{Law, Row, law};
+use super::metal::{Does, Shape, bodies, document};
 
 type M = Option<camcraft_app::tools::WorkMaterial>;
 
-/// Where the stock of a setup comes from, against the setup before it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum From {
-    /// "Its own stock", picked, in the same hold.
-    Own,
-    /// The same, and the part is turned over.
-    OwnTurned,
-    /// "What the setup before leaves behind", picked.
-    Taken,
-    /// Nobody picked, in the same hold.
-    Nobody,
-    /// Nobody picked, and the part is turned over.
-    NobodyTurned,
-}
-
-const SOURCES: [From; 5] = [From::Own, From::OwnTurned, From::Taken, From::Nobody, From::NobodyTurned];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Link {
-    cuts: bool,
-    says: M,
-    from: From,
-}
-
-/// Each link; the first setup of a chain has only the first source.
-fn links(first: bool) -> Vec<Link> {
-    let mut out = Vec::new();
-    for from in SOURCES.into_iter().take(if first { 1 } else { SOURCES.len() }) {
-        for says in [STEEL, BRASS, None] {
-            out.extend([false, true].map(|cuts| Link { cuts, says, from }));
+/// `run` for each number under `n`, on the threads of the machine; the sums.
+pub fn on_threads<const N: usize>(n: usize, run: impl Fn(usize) -> [usize; N] + Sync) -> [usize; N] {
+    let (next, mut sum) = (AtomicUsize::new(0), [0; N]);
+    let part = || {
+        let mut sum = [0; N];
+        while let Some(i) = Some(next.fetch_add(1, Ordering::Relaxed)).filter(|i| *i < n) {
+            sum.iter_mut().zip(run(i)).for_each(|(a, b)| *a += b);
         }
-    }
-    out
-}
-
-/// The setups that hold the post, and those of a warning, by the rule in words: in the piece of the
-/// simulation, and in the block that the pages name. A piece that is held has no warning.
-fn law(chain: &[Link]) -> (BTreeSet<usize>, BTreeSet<usize>) {
-    // In the same hold, with no pick, there must be a cut in the piece before. Else the blank before is not there.
-    let pieces = blocks(chain, |from, cut| matches!(from, From::Own | From::OwnTurned) || from == From::Nobody && !cut);
-    let pages = blocks(chain, |from, _| matches!(from, From::Own | From::OwnTurned | From::Nobody));
-    let (mut held, mut warned) = (BTreeSet::new(), BTreeSet::new());
-    for part in pieces.iter().chain(&pages) {
-        let Some(reference) = part.clone().find_map(|i| chain[i].says) else { continue };
-        let any = part.clone().any(|i| chain[i].cuts && chain[i].says.is_some());
-        held.extend(part.clone().filter(|i| chain[*i].cuts && chain[*i].says.is_some_and(|m| m != reference)));
-        warned.extend(part.clone().filter(|i| chain[*i].says.is_none() && (chain[*i].cuts || (*i == part.start && any))));
-    }
-    for part in pieces.iter().filter(|part| held.iter().any(|i| part.contains(i))) {
-        warned.retain(|i| !part.contains(i));
-    }
-    (held, warned)
-}
-
-/// The chain in parts: a new one at each setup where `starts` is true, for its source and whether the
-/// part before it has a cut.
-fn blocks(chain: &[Link], starts: impl Fn(From, bool) -> bool) -> Vec<std::ops::Range<usize>> {
-    let (mut out, mut at) = (Vec::new(), 0);
-    for i in 1..chain.len() {
-        if starts(chain[i].from, chain[at..i].iter().any(|l| l.cuts)) {
-            out.push(at..i);
-            at = i;
-        }
-    }
-    out.push(at..chain.len());
-    out
-}
-
-/// The first setup whose own stock takes the hold away, or the warning: for each one that is wrong, the
-/// setup where the block of its page starts, and then itself.
-fn own_by_the_table(chain: &[Link], on: &[usize]) -> Option<usize> {
-    let piece = &chain[on[0]..=on[on.len() - 1]];
-    let (held, warned) = law(piece);
-    let ends = |at: usize| {
-        let mut after = piece.to_vec();
-        after[at].from = From::Own;
-        let (still, warns) = law(&after);
-        still.is_empty() && (!held.is_empty() || warns.is_empty())
+        sum
     };
-    let wrong = if held.is_empty() { &warned } else { &held };
-    let start = |at: usize| (1..=at).rev().find(|i| piece[*i].from == From::Nobody).unwrap_or(0);
-    wrong.iter().flat_map(|at| [start(*at), *at]).find(|at| *at > 0 && ends(*at)).map(|at| at + on[0])
+    std::thread::scope(|s| {
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(16));
+        let all: Vec<_> = (0..threads).map(|_| s.spawn(part)).collect();
+        for part in all {
+            let part = part.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+            sum.iter_mut().zip(part).for_each(|(a, b)| *a += b);
+        }
+    });
+    sum
+}
+
+/// Each chain of `n` setups. `all`: each thing that a setup can do, and a block of another height for an
+/// empty one; else only a cut and nothing.
+fn chains(n: usize, all: bool) -> Vec<Vec<Shape>> {
+    let does = if all { vec![Does::Nothing, Does::Cuts, Does::Off, Does::Probes] } else { vec![Does::Nothing, Does::Cuts] };
+    let mut out = vec![Vec::new()];
+    for i in 0..n {
+        let mut links = Vec::new();
+        for does in &does {
+            let plain = Shape { does: *does, picked: None, turned: false, high: false, copy: false };
+            if i == 0 {
+                links.push(plain);
+                continue;
+            }
+            for (picked, turned) in [(None, false), (None, true), (Some(true), false), (Some(true), true), (Some(false), false)] {
+                links.push(Shape { picked, turned, ..plain });
+                if all && *does == Does::Nothing && picked == Some(true) {
+                    links.push(Shape { picked, turned, high: true, ..plain });
+                }
+            }
+        }
+        out = out.iter().flat_map(|chain: &Vec<Shape>| links.iter().map(|l| [chain.clone(), vec![*l]].concat())).collect();
+    }
+    out
+}
+
+fn rows(chain: &[Shape], words: &[M]) -> Vec<Row> {
+    let row = |(i, (s, m)): (usize, (&Shape, &M))| Row {
+        says: m.map(|m| m.label().to_owned()),
+        has_stock: true,
+        cuts: s.does == Does::Cuts,
+        own_picked: i > 0 && s.picked == Some(true),
+        on_the_page: i > 0 && s.picked.map_or(s.turned, |own| !own),
+    };
+    chain.iter().zip(words).enumerate().map(row).collect()
+}
+
+/// What the check must say.
+fn must(chain: &[Shape], words: &[M]) -> Law {
+    law(&rows(chain, words), &bodies(chain)).unwrap_or_else(|| panic!("not measured: {chain:#?}: {:?}", bodies(chain)))
 }
 
 fn number(setup: &str) -> usize {
@@ -107,155 +84,125 @@ fn number(setup: &str) -> usize {
 }
 
 /// What the app says, in the same form.
-fn found(d: &Doc) -> (Vec<Piece>, (BTreeSet<usize>, BTreeSet<usize>)) {
+fn found(d: &Doc) -> (Vec<Piece>, Law) {
     let all = pieces(&d.w);
-    let of = |held: bool| all.iter().filter(|p| p.is_held() == held).flat_map(|p| if held { p.differing() } else { p.silent() }).map(|s| number(&s.setup)).collect();
-    let both = (of(true), of(false));
-    (all, both)
-}
-
-/// Bring the document from one chain to the next one: only what differs is written.
-fn write(d: &mut Doc, now: &mut [Option<Link>], chain: &[Link]) {
-    let mut turned = false;
-    let mut again = false;
-    for (i, link) in chain.iter().enumerate() {
-        turned ^= matches!(link.from, From::OwnTurned | From::NobodyTurned);
-        let was = now[i];
-        if !again && was == Some(*link) {
-            continue;
-        }
-        let setup = name(i + 1);
-        if was.is_none_or(|w| w.says != link.says) {
-            // A pick of the word that is there is refused.
-            if let Ok(pick) = SetStockMaterial::of(&d.w, Some(&setup), link.says) {
-                d.h.execute(&d.w, pick);
-            }
-        }
-        if was.is_none_or(|w| w.cuts != link.cuts) {
-            d.h.execute(&d.w, EditOperationParams::with_suppressed(&d.w, &format!("Op{}", i + 1), !link.cuts).expect("on or off"));
-        }
-        let e = model::find_by_name(&d.w, &setup).expect("the setup");
-        let view = e.entity_view(&d.w);
-        let mut def = view.try_get::<&SetupDef>(|s| s.clone()).expect("a setup");
-        let pick = match link.from {
-            From::Own | From::OwnTurned => Some(StockSource::Own),
-            From::Taken => Some(StockSource::FromPrevious),
-            From::Nobody | From::NobodyTurned => None,
-        };
-        def.stock_source = pick.filter(|_| i > 0);
-        def.part_alignment = if turned { Some(Location { rot: [1.0, 0.0, 0.0, 0.0], ..Default::default() }) } else { None };
-        // A change of the hold here moves the hold of each setup after it.
-        again |= was.is_none_or(|w| w.from != link.from);
-        view.set(def);
-        now[i] = Some(*link);
-    }
-    // Nothing of the way to the chain can be undone.
-    d.h = History::default();
+    let held = all.iter().flat_map(|p| p.differing().into_iter().map(|s| (number(&s.setup), number(&p.against(s).expect("a reference").setup)))).collect();
+    let warned = all.iter().filter(|p| !p.is_held()).flat_map(|p| p.silent()).map(|s| number(&s.setup)).collect();
+    (all, (held, warned))
 }
 
 /// Press each answer of each piece: it takes the hold or the warning away, and an undo brings it back.
-fn answers(d: &mut Doc, all: &[Piece], chain: &[Link]) -> usize {
+/// The own stock is offered for the first setup where the pick ends it, by a job of the shape after it.
+fn answers(d: &mut Doc, all: &[Piece], chain: &[Shape], words: &[M]) -> usize {
     let mut pressed = 0;
     for piece in all {
         let on: Vec<usize> = piece.0.iter().map(|s| number(&s.setup)).collect();
-        let clean = |d: &Doc, what: &str| {
-            let (_, (held, warned)) = found(d);
-            assert!(!on.iter().any(|i| held.contains(i)), "{what} on {chain:#?}");
-            assert!(piece.is_held() || !on.iter().any(|i| warned.contains(i)), "a warning after {what} on {chain:#?}");
-        };
+        let held = piece.is_held();
+        let ends = |(pairs, warned): &Law| !on.iter().any(|i| pairs.contains_key(i) || !held && warned.contains(i));
         for m in piece.materials() {
             give_material(&d.w, &mut d.h, piece, m).expect("a material");
-            clean(d, m.label());
+            assert!(ends(&found(d).1), "{} on {words:?}, {chain:#?}", m.label());
             d.undo(1);
             pressed += 1;
         }
-        assert_eq!(piece.with_own_stock().map(number), own_by_the_table(chain, &on), "{chain:#?}");
+        let own = |at: &[usize]| {
+            let mut after = chain.to_vec();
+            at.iter().for_each(|i| after[*i].picked = Some(true));
+            must(&after, words)
+        };
+        let wrong: Vec<usize> = if held { piece.differing() } else { piece.silent() }.iter().map(|s| number(&s.setup)).collect();
+        let page = |at: usize| on.iter().copied().rfind(|i| *i <= at && !(chain[*i].picked.map_or(chain[*i].turned, |own| !own))).unwrap_or(on[0]);
+        let turned = |at: usize| on.iter().copied().rev().filter(move |i| *i < at && chain[*i].turned);
+        let can: Vec<usize> = wrong.iter().flat_map(|at| [page(*at), *at].into_iter().chain(turned(*at))).filter(|i| *i != on[0] && chain[*i].picked != Some(true)).collect();
+        let expect = can.iter().copied().find(|i| ends(&own(&[*i])));
+        assert_eq!(piece.with_own_stock().map(number), expect, "{words:?}, {chain:#?}");
+        let steps = d.h.done_len();
         if let Some(own) = piece.with_own_stock() {
             keep_own_stock(&d.w, &mut d.h, piece, own).unwrap_or_else(|e| panic!("{own}: {e}, {chain:#?}"));
-            assert_eq!(setup_stock::stored(&d.w, own), Some(StockSource::Own));
-            clean(d, "its own stock");
-            d.undo(1);
-            pressed += 1;
         } else if piece.problem().contains("for each setup that is another piece") {
-            let steps = d.h.done_len();
             on.iter().skip(1).for_each(|i| d.own(i + 1));
-            clean(d, "an own stock for each");
-            d.undo(d.h.done_len() - steps);
-            pressed += 1;
+        } else {
+            assert!(can.is_empty(), "no word of the own stock: {}, {chain:#?}", piece.problem());
+            continue;
         }
+        assert!(ends(&found(d).1), "the own stock on {words:?}, {chain:#?}");
+        d.undo(d.h.done_len() - steps);
+        pressed += 1;
         assert!(pieces(&d.w).contains(piece), "the undo");
     }
     pressed
 }
 
-/// Setups with a block and a Face each.
-fn document(setups: usize) -> Doc {
-    let mut d = Doc::blocks(&vec![STEEL; setups]);
-    d.part();
-    (1..=setups).for_each(|i| d.face(i));
-    d
-}
-
-/// All chains of two and three setups with the five sources, and each answer. All chains of four setups
-/// without the own stock that is turned, and the answers on each 16th of them.
-#[test]
-fn all_chains_of_up_to_four_setups() {
-    let sum = walk(false);
-    assert_eq!(sum[0], 6 * (30 + 30 * 30 + 24 * 24 * 24));
-    assert!(sum[1] > 1000 && sum[2] > 1000 && sum[3] > 1000, "{sum:?}");
-}
-
-/// All chains with all five sources, and each answer pressed on each one.
-#[test]
-#[ignore = "ten minutes of processor time: run it by hand after a change of the rule"]
-fn all_chains_and_all_answers() {
-    let sum = walk(true);
-    assert_eq!(sum[0], 6 * (30 + 30 * 30 + 30 * 30 * 30));
-    assert!(sum[1] > 30_000 && sum[2] > 50_000 && sum[3] > 100_000, "{sum:?}");
-}
-
-/// How many chains, how many of them are held, have a warning, and how many answers were pressed.
-fn walk(whole: bool) -> [usize; 4] {
-    let (first, later) = (links(true), links(false));
-    // The first setup and its next one, by thread.
-    let heads: Vec<(Link, Link)> = first.iter().flat_map(|a| later.iter().map(move |b| (*a, *b))).collect();
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(16));
-    let run = || {
-        let (mut chains, mut held, mut warned, mut pressed) = (0_usize, 0, 0, 0);
-        let mut docs: Vec<(Doc, Vec<Option<Link>>)> = (2..=4).map(|n| (document(n), vec![None; n])).collect();
-        while let Some((a, b)) = heads.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-            let mut one = |chain: &[Link]| {
-                let (d, now) = &mut docs[chain.len() - 2];
-                write(d, now, chain);
-                assert_eq!(setup::names(&d.w).len(), chain.len());
-                let (all, says) = found(d);
-                assert_eq!(says, law(chain), "{chain:#?}");
-                chains += 1;
-                held += usize::from(!says.0.is_empty());
-                warned += usize::from(!says.1.is_empty());
-                if whole || chain.len() < 4 || chains.is_multiple_of(16) {
-                    pressed += answers(d, &all, chain);
-                }
-            };
-            one(&[*a, *b]);
-            for c in &later {
-                one(&[*a, *b, *c]);
-                if whole || ![b, c].iter().any(|l| l.from == From::OwnTurned) {
-                    later.iter().filter(|e| whole || e.from != From::OwnTurned).for_each(|e| one(&[*a, *b, *c, *e]));
-                }
+/// Each way to give the words. `every`: the answers on each so many of them.
+fn walk(chains: &[Vec<Shape>], every: usize) -> [usize; 5] {
+    on_threads(chains.len(), |n| {
+        let chain = &chains[n];
+        let mut d = document(chain);
+        for (i, s) in chain.iter().enumerate() {
+            match s.does {
+                Does::Nothing => {}
+                Does::Cuts | Does::Off => d.face(i + 1),
+                Does::Probes => super::metal::probe(&mut d, i + 1),
+            }
+            if s.does == Does::Off {
+                d.suppress(i + 1, true);
             }
         }
-        [chains, held, warned, pressed]
-    };
-    let mut sum = [0; 4];
-    std::thread::scope(|s| {
-        let all: Vec<_> = (0..threads).map(|_| s.spawn(run)).collect();
-        for part in all {
-            let part = part.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
-            sum.iter_mut().zip(part).for_each(|(a, b)| *a += b);
+        let mut sum = [1, 0, 0, 0, 0];
+        for way in 0..3_usize.pow(u32::try_from(chain.len()).expect("a few")) {
+            let words: Vec<M> = (0..chain.len()).map(|i| [STEEL, BRASS, None][way / 3_usize.pow(u32::try_from(i).expect("a few")) % 3]).collect();
+            for (i, m) in words.iter().enumerate() {
+                // A pick of the word that is there is refused.
+                if let Ok(pick) = SetStockMaterial::of(&d.w, Some(&name(i + 1)), *m) {
+                    d.h.execute(&d.w, pick);
+                }
+            }
+            d.h = History::default();
+            let (all, says) = found(&d);
+            assert_eq!(says, must(chain, &words), "{words:?} on {chain:#?}, {:?}", bodies(chain));
+            sum[1] += 1;
+            sum[2] += usize::from(!says.0.is_empty());
+            sum[3] += usize::from(!says.1.is_empty());
+            if (n + way).is_multiple_of(every) {
+                sum[4] += answers(&mut d, &all, chain, &words);
+            }
         }
-    });
-    println!("chains, held, with a warning, answers: {sum:?}");
-    sum
+        sum
+    })
+}
+
+/// All chains of two setups, each 5th one of three with all that a setup can do, and each 40th one of four
+/// with a cut or nothing.
+#[test]
+fn chains_of_up_to_four_setups_by_the_metal_that_is_measured() {
+    let some = |n, all, step| chains(n, all).into_iter().step_by(step).collect::<Vec<_>>();
+    let all = [some(2, true, 1), some(3, true, 5), some(4, false, 41)].concat();
+    let sum = walk(&all, 7);
+    println!("shapes, chains, held, with a warning, answers: {sum:?}");
+    assert!(sum[0] == all.len() && sum[2] > 1000 && sum[3] > 1000 && sum[4] > 1000, "{sum:?}");
+}
+
+/// The same on every chain, and each answer on every one.
+#[test]
+#[ignore = "half an hour of processor time: run it by hand after a change of the rule"]
+fn all_chains_and_all_answers() {
+    let all = [chains(2, true), chains(3, true), chains(4, false)].concat();
+    let sum = walk(&all, 1);
+    println!("shapes, chains, held, with a warning, answers: {sum:?}");
+    assert!(sum[0] == all.len() && sum[2] > 10_000 && sum[3] > 10_000 && sum[4] > 10_000, "{sum:?}");
+}
+
+/// Each body is measured: the numbers of the first shapes, as the reviews gave them.
+#[test]
+fn the_metal_is_read_from_the_body() {
+    let s = |does, picked, turned| Shape { does, picked, turned, high: false, copy: false };
+    let into = |chain: &[Shape], i: usize| bodies(chain)[i].clone().map(|b| (b.block, b.cuts));
+    let first = s(Does::Cuts, None, false);
+    // Past an empty setup with an own stock: the body that Setup1 cut.
+    assert_eq!(into(&[first, s(Does::Nothing, Some(true), false), first], 2), Some((0, BTreeSet::from([0]))));
+    // The same, turned: the block of Setup2 that nothing cut.
+    assert_eq!(into(&[first, s(Does::Nothing, Some(true), true), first], 2), Some((1, BTreeSet::new())));
+    // Two cuts, and the first blank that nothing cut.
+    assert_eq!(into(&[first, first, first], 2), Some((0, BTreeSet::from([0, 1]))));
+    assert_eq!(into(&[s(Does::Nothing, None, false), first, first], 2), Some((1, BTreeSet::from([1]))));
 }

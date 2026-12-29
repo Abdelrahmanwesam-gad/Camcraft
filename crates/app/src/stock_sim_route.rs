@@ -42,21 +42,16 @@ fn kind(world: &World, from: &str, to: &str) -> Kind {
     }
 }
 
-/// Whether `to` works on the block that `from` has (#9854). A carry does. A clip in the same hold does
-/// too while nobody picked a source for `to`: the simulation keeps the body that `from` cut, and the
-/// user did not say that another piece lies there. "Its own stock" that somebody picked is another piece.
-pub(crate) fn is_one_piece(world: &World, from: &str, to: &str) -> bool {
-    match kind(world, from, to) {
-        Kind::Carry => true,
-        Kind::Clip => setup_stock::stored(world, to).is_none(),
-        Kind::NewBlock => false,
-    }
-}
-
-/// Whether nobody picked a source for `to`, it is placed "Same as" `from`, and the stock of `from` comes
-/// into it past the setups between them (#9854). A rest operation in `to` then reads the cuts of `from`.
-pub(crate) fn linked_past(world: &World, from: &str, to: &str) -> bool {
-    setup_stock::stored(world, to).is_none() && crate::setup_relative::relative_to(world, to).as_deref() == Some(from) && carries_past(world, from, to)
+/// The setup whose block comes into `names[to]` in the place of the body that was last cut in `names[from]`
+/// (#9854): the last one on the way that takes a new block. `None` when the way has only clips and carries:
+/// then that body comes in, also past a setup with an own stock that somebody picked.
+pub(crate) fn new_block_on_the_way(world: &World, names: &[String], from: usize, to: usize) -> Option<usize> {
+    let mut frame = from;
+    way(world, names, from, to).unwrap_or(to..=to).fold(None, |new, i| {
+        let is_new = kind(world, &names[frame], &names[i]) == Kind::NewBlock;
+        frame = i;
+        if is_new { Some(i) } else { new }
+    })
 }
 
 /// The setups that the stock enters after `frame`, in order; the last one is
@@ -119,7 +114,15 @@ pub(crate) fn carried_copy_is_old(
 fn between(world: &World, from: &str, name: &str) -> Option<Vec<String>> {
     let names = crate::setup::names(world);
     let at = |name: &str| names.iter().position(|n| n == name);
-    let (a, b) = at(from).zip(at(name)).filter(|(a, b)| a + 1 < *b)?;
+    way(world, &names, at(from)?, at(name)?).map(|way| names[way].to_vec())
+}
+
+/// [`between`] by the places in `names`, the setups in their order.
+fn way(world: &World, names: &[String], a: usize, b: usize) -> Option<std::ops::RangeInclusive<usize>> {
+    if a + 1 >= b {
+        return None;
+    }
+    let (from, name) = (names[a].as_str(), names[b].as_str());
     let other = |i: usize| old_copy::own_other_block(world, &names[i - 1], &names[i]);
     let own_stock_between = (a + 1..b).any(|i| match kind(world, &names[i - 1], &names[i]) {
         Kind::NewBlock => true,
@@ -134,5 +137,5 @@ fn between(world: &World, from: &str, name: &str) -> Option<Vec<String>> {
         (Kind::Carry, Kind::Clip) => old_copy::is_old(world, Some(name)),
         _ => true,
     };
-    (own_stock_between || last_differs()).then(|| names[a + 1..=b].to_vec())
+    (own_stock_between || last_differs()).then_some(a + 1..=b)
 }

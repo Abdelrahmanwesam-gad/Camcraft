@@ -24,6 +24,10 @@ mod doc;
 mod jobs;
 #[path = "stock_one_piece/oracle.rs"]
 mod oracle;
+#[path = "stock_one_piece/law.rs"]
+mod law;
+#[path = "stock_one_piece/metal.rs"]
+mod metal;
 #[path = "stock_one_piece/table.rs"]
 mod table;
 #[path = "stock_one_piece/same_hold.rs"]

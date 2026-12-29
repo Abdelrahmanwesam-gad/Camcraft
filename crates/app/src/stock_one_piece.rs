@@ -10,12 +10,13 @@
 //! This is a comparison at the moment of the reading ([`pieces`]). Nothing is stored, no command
 //! and no number changes, and the answer is a pick of the user (`commands::piece_material`).
 //!
-//! The piece goes from "What Setup1 leaves behind" back to the first setup with "Its own stock". A
-//! setup that nobody picked a source for, held as the one before, is on the piece of that one: the
-//! simulation keeps the body there (`stock_sim::route::is_one_piece`, #9854). "Its own stock" starts a
-//! piece only where somebody picked it. One walk over the setups and one over the operations read it.
-//! In the same hold there must be a cut in the piece before: else the simulation starts on the own
-//! block of the setup, and nothing of the earlier blank lies there ([`roots`]).
+//! The piece goes from "What Setup1 leaves behind" back to the first setup with "Its own stock". And a
+//! setup is on the piece of the metal that the simulation brings into it (#9854): the body that the last cut
+//! before it was made in, or a new block after that cut (`stock_sim::route::new_block_on_the_way`). That
+//! body comes in past each setup between them, also past an empty one whose own stock was picked. Only a
+//! setup whose own stock somebody picked is another piece. Before the first cut of the program no body
+//! comes in, and a setup in the same hold starts on its own block. One walk over the setups and one over
+//! the operations read it.
 //!
 //! On a piece with such a setup two blocks can be the one in the vise: the first one, and the one that
 //! the pages name for a later setup. A cut is compared with both, so each hold of the piece that the
@@ -55,10 +56,13 @@ pub struct Said {
     shared_with: Option<String>,
     /// Its own stock is in force: the block of the pages starts here, also where nobody picked that.
     starts: bool,
-    /// It works on the block of the setup before it (`route::is_one_piece`).
-    joins: bool,
-    /// The setup with the last cut before it, where the stock of that one comes in past empty setups.
-    past: Option<String>,
+    /// The setup that the metal in it is of, where a setup before it has a cut and nobody picked its own
+    /// stock: the one with the last cut, or the one whose new block came in after that cut.
+    metal_of: Option<String>,
+    /// Somebody picked its source. The first setup of the program has none to pick.
+    picked: bool,
+    /// It is held in another way than the setup before it, so an own stock is a new block there.
+    turned: bool,
     /// Its operations that take material away, in the order of the program.
     cuts: Vec<String>,
 }
@@ -95,7 +99,8 @@ pub fn pieces(world: &World) -> Vec<Piece> {
             let (shape, at) = (model::stock_def_of(world, &e), model::transform_of(world, &e));
             (e, format!("{shape:?} {at:?} {} {}", model::rev_of(world, &e), stock_proposal::is_proposed(world, &e)))
         });
-        let past = last_cut.filter(|at| at + 1 < i).map(|at| &names[at]).filter(|from| route::linked_past(world, from, name));
+        let cut = last_cut.filter(|_| setup_stock::stored(world, name) != Some(StockSource::Own));
+        let metal_of = cut.map(|cut| names[route::new_block_on_the_way(world, &names, cut, i).unwrap_or(cut)].clone());
         last_cut = if cuts.is_empty() { last_cut } else { Some(i) };
         all.push(Said {
             setup: name.clone(),
@@ -105,8 +110,9 @@ pub fn pieces(world: &World) -> Vec<Piece> {
             block,
             shared_with: None,
             starts: before.is_none_or(|b| setup_stock::between(world, b, name) == StockSource::Own),
-            joins: before.is_some_and(|b| route::is_one_piece(world, b, name)),
-            past: past.cloned(),
+            metal_of,
+            picked: before.is_none() || setup_stock::stored(world, name).is_some(),
+            turned: before.is_some_and(|b| !setup_stock::same_hold(world, b, name)),
             cuts,
         });
     }
@@ -121,15 +127,14 @@ pub fn pieces(world: &World) -> Vec<Piece> {
 fn roots(said: &[Said]) -> Vec<usize> {
     let mut of: Vec<usize> = Vec::with_capacity(said.len());
     for (i, s) in said.iter().enumerate() {
-        // In the same hold the simulation keeps a body that somebody cut. A blank that nothing cut is not there.
-        let cut = |root: usize| said[..i].iter().zip(&of).any(|(t, r)| *r == root && !t.cuts.is_empty());
-        let before = of.last().copied().filter(|root| s.joins && (!s.starts || cut(*root)));
-        let past = s.past.as_ref().and_then(|name| said[..i].iter().position(|t| t.setup == *name)).map(|at| of[at]);
-        // Two blocks can be the one that comes in: both are then one piece.
-        if let (Some(before), Some(past)) = (before, past) {
-            of.iter_mut().filter(|r| **r == before).for_each(|r| *r = past);
+        // The one that the page names, and the one that the simulation brings in.
+        let before = of.last().copied().filter(|_| !s.starts);
+        let metal = s.metal_of.as_ref().and_then(|name| said[..i].iter().position(|t| t.setup == *name)).map(|at| of[at]);
+        // Each of the two can be the one in the vise: both are then one piece.
+        if let (Some(before), Some(metal)) = (before, metal) {
+            of.iter_mut().filter(|r| **r == before).for_each(|r| *r = metal);
         }
-        of.push(past.or(before).unwrap_or(i));
+        of.push(metal.or(before).unwrap_or(i));
     }
     of
 }
@@ -313,19 +318,28 @@ impl Piece {
     }
 
     /// The setups that can be another piece, by their places: for each one that this is about, the one that
-    /// its page names as the start of its block, and then itself.
+    /// its page names as the start of its block, then itself, and then each one before it that is held in
+    /// another way: an own stock is a new block there, and it comes into the setups after it.
     fn others(&self) -> Vec<usize> {
         let wrong = if self.is_held() { self.differing() } else { self.silent() };
         let places = wrong.into_iter().filter_map(|s| self.0.iter().position(|t| t == s));
         let start = |at: usize| self.0.iter().take(at + 1).rposition(|s| s.starts).unwrap_or(0);
-        places.flat_map(|at| [start(at), at]).filter(|i| *i > 0 && self.0[*i].block.is_some()).collect()
+        let turned = |at: usize| (0..at).rev().filter(|i| self.0[*i].turned);
+        places.flat_map(|at| [start(at), at].into_iter().chain(turned(at))).filter(|i| *i > 0 && self.0[*i].block.is_some()).collect()
     }
 
     /// Do the pieces agree when each setup of `at` starts from its own stock? For a warning also: no warning.
     fn agree_after(&self, at: &[usize]) -> bool {
         let mut said = self.0.clone();
         for i in at {
-            (said[*i].joins, said[*i].past) = (false, None);
+            (said[*i].starts, said[*i].metal_of) = (true, None);
+            // In another hold it is a new block, and that one comes into the setups after it. In the same
+            // hold the body of before still does, past a setup without a cut.
+            let new = said[*i].setup.clone();
+            let past = |s: &Said| s.metal_of.as_ref().is_some_and(|name| self.0[..*i].iter().any(|t| t.setup == *name));
+            if said[*i].turned {
+                said[i + 1..].iter_mut().filter(|s| past(s)).for_each(|s| s.metal_of = Some(new.clone()));
+            }
         }
         split(&said).iter().all(|part| differing(part).is_empty() && (self.is_held() || silent(part, true).is_empty()))
     }

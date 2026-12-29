@@ -8,7 +8,6 @@ use camcraft_app::{setup, stock_material};
 
 use super::doc::*;
 use super::held::{held, one, pair, problems};
-use super::oracle;
 
 /// Setup2 has no stock of its own, so it reads the document, and a pick there is refused. The steel
 /// goes on the block. Brass has no place in Setup2, and no answer writes the document: that would
@@ -157,7 +156,7 @@ fn after_any_answer_the_piece_has_no_pair() {
             if let Some(what) = press(&mut d, at) {
                 pressed += 1;
                 println!("{name}: {what}");
-                assert!(oracle::pairs(&d).is_empty() || !problems(&d.w).is_empty());
+                held(&d);
                 d.undo(1);
                 assert_eq!(d.text(), text, "{name}: one undo step");
             }

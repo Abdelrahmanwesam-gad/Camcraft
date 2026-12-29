@@ -27,7 +27,10 @@ pub fn pair() -> Doc {
 
 pub fn held(d: &Doc) -> bool {
     let held = !problems(&d.w).is_empty();
-    assert_eq!(held, !oracle::pairs(d).is_empty(), "{:?}, {:?}", problems(&d.w), oracle::pairs(d));
+    assert!(held || oracle::of_the_pages(d).is_empty(), "a hold of #9632 is gone");
+    if let Some(pairs) = oracle::pairs(d) {
+        assert_eq!(held, !pairs.is_empty(), "{:?}, {pairs:?}", problems(&d.w));
+    }
     held
 }
 
@@ -157,17 +160,20 @@ fn a_chain_reads_the_block_that_it_really_is() {
         d.material(3, STEEL);
         assert_eq!(one(&d).facts(), "Setup3 cuts what Setup2 leaves behind");
     }
-    // Setup1 cuts, and Setup2 has its own stock and no cut. Setup3 takes what Setup2 leaves behind:
-    // that is the brass of Setup2, as the pages say.
+    // Setup1 cuts, and Setup2 has its own stock and no cut. Setup3 takes what Setup2 leaves behind. The
+    // page names the brass of Setup2, and the simulation brings the steel of Setup1 in: held (#9854).
     let mut d = Doc::blocks(&[STEEL, BRASS, BRASS]);
     d.own(2);
     d.takes(3);
     d.face(1);
     d.face(3);
-    assert!(!held(&d));
+    assert!(held(&d));
+    assert_eq!(one(&d).facts(), "Setup3 cuts what Setup1 leaves behind");
     d.material(3, STEEL);
     assert!(held(&d));
     assert_eq!(one(&d).facts(), "Setup3 cuts what Setup2 leaves behind");
+    d.material(2, STEEL);
+    assert!(!held(&d));
 }
 
 #[test]

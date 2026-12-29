@@ -104,19 +104,20 @@ fn a_linked_setup_is_on_the_piece_that_its_rest_operation_reads() {
     d.own(3);
     assert!(pieces(&d.w).is_empty());
     assert!(rest_length(&d) > with_no_pick + 1.0, "it reads its own block now");
-    // Setup3 takes over what Setup2 leaves behind by its word: that is the block of Setup2.
+    // Setup3 takes over what Setup2 leaves behind by its word: the body of Setup1 still comes in.
     d.takes(3);
-    assert!(pieces(&d.w).is_empty());
+    assert_eq!(one(&d).0.len(), 3);
     // One material: no word.
     let mut d = job(false);
     d.own(2);
     assert!(pieces(&d.w).is_empty());
 }
 
-/// The link brings the cuts of Setup1 only past empty setups on the same block. Behind a cut in Setup2, or
-/// behind another block that the user set there, the rest operation reads its own block. No pair then.
+/// The rest operation reads its own block behind a cut in Setup2, or behind another block that the user set
+/// there. The metal is another question: behind the cut it is the one of Setup2, and behind the empty block
+/// the body of Setup1 still comes in.
 #[test]
-fn a_link_that_does_not_bring_the_cuts_is_no_piece() {
+fn the_metal_of_a_linked_setup_is_not_what_its_rest_operation_reads() {
     let past = rest_length(&job(false));
     let mut cut = job(true);
     cut.own(2);
@@ -127,9 +128,9 @@ fn a_link_that_does_not_bring_the_cuts_is_no_piece() {
     let set = camcraft_app::commands::SetStock::new(&block.w, higher, Default::default()).expect("another block");
     block.h.execute(&block.w, set);
     block.own(2);
-    for (what, d) in [("a cut in Setup2", cut), ("another block in Setup2", block)] {
+    for (what, d, holds) in [("a cut in Setup2", cut, false), ("another block in Setup2", block, true)] {
         assert!(rest_length(&d) > past + 1.0, "{what}: {} and {past}", rest_length(&d));
-        assert!(pieces(&d.w).is_empty(), "{what}: {:?}", problems(&d.w));
+        assert_eq!(!problems(&d.w).is_empty(), holds, "{what}: {:?}", problems(&d.w));
     }
 }
 
