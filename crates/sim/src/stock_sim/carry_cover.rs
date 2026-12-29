@@ -74,7 +74,10 @@ impl CarriedStock {
     pub fn carry_read(self, turn: &CarryTurn, read: TiltRead) -> Result<CarriedStock, String> {
         match (turn, self) {
             (CarryTurn::Tilted(t), CarriedStock::Column(b)) if read == TiltRead::Covering => {
-                let (seen, exact) = b.tilted_and_exact(t)?;
+                let (mut seen, exact) = b.tilted_and_exact(t)?;
+                if exact && let Some(history) = b.dex.history.as_ref() {
+                    super::side_cross::fold_tilted_features(&mut seen, history, Frame::tilted(t));
+                }
                 let over = seen.covering(cells_under(t, exact && b.level_faced()))?;
                 Ok(CarriedStock::Column(over.remember(b.memory_through(Frame::tilted(t), true))))
             }
