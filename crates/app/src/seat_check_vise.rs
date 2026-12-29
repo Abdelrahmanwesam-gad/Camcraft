@@ -269,8 +269,11 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     // (#9447, #9674).
     if up > tol && loose.is_empty() && in_jaw.is_empty() && let Some(now) = now.filter(|n| touches(gaps(jaws, *n), tol)) {
         let mut key = vec![now.0, now.1, reach, p.opening, p.jaw_width, under];
-        key.extend(shims.iter().flat_map(Shim::sizes));
-        let steel: Vec<&Steel> = std::iter::once(v).chain(shims.iter().map(|t| t.steel)).collect();
+        // #9721 review of the rework, SHOULD-FIX: only the blocks that can
+        // carry the part go into the key and its steel, so a stop that lies
+        // beside the part no longer changes the saved word of the hang.
+        key.extend(shims.iter().filter(|t| t.carries).flat_map(Shim::sizes));
+        let steel: Vec<&Steel> = std::iter::once(v).chain(shims.iter().filter(|t| t.carries).map(|t| t.steel)).collect();
         f.hang = Some(s.hang(key, &steel));
     }
     steps(&mut f, v, p, &plan, &shims, on, (to, touches(side, tol)));
@@ -285,8 +288,13 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     // #9721 review, point 5: a block that stands in a jaw steel cannot be
     // seated again: no step moves the steel out of the jaw, so the seat is
     // dead. The refusal wins over a seat error, and the finding seats nothing.
+    // The dead seat offers no step either: the move to the floor height would
+    // drive the block deeper into the jaw steel, and the jaws can not close
+    // after it either. First the block, then the height - the seat check says
+    // it again once the block stands between the jaws.
     if in_jaw.iter().any(|(t, _)| matches!(t.kind, Kind::Block { .. })) {
         f.refusal = Some("stand the block between the jaws".into());
+        f.steps.clear();
     }
     seen(s.unless_said(f, v), false)
 }

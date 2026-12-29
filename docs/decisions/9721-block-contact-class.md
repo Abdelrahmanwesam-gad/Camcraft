@@ -21,11 +21,12 @@ the height of the vise.
   meets the vise, not where the range starts); and it reaches a jaw steel
   band with its Z interval inside the jaw height (`in_steel`), the opening
   (`stands`), or stock over its footprint (`carries`, #9674).
-- `between` gains a `jaw_top` parameter. Its one caller,
-  `soft::shims_between`, folds the top of the soft-jaw steel
-  (`steel_box[2].1 - v.at.pos.z`) with `p.jaw_height`: a soft jaw is taller
-  than the vise's own jaw, and a block that reaches into it above the vise
-  jaw top is still in the vise.
+- `between` gains a `jaw_top` parameter. Both of its callers pass the height
+  of the vise's own jaw, `p.jaw_height`: `seat_check_facts` passes it
+  directly, and `soft::shims_between` folds it with the top of the soft-jaw
+  steel (`steel_box[2].1 - v.at.pos.z`): a soft jaw is taller than the vise's
+  own jaw, and a block that reaches into it above the vise jaw top is still
+  in the vise.
 - The BLOCKER 3 stopgap of #9669 in `seat_check_vise.rs` (the centre rule
   kept until #9674 gave the plain vise its full answer) is removed with its
   test rewritten to the full answer: the four rows give named in-jaw holds at
@@ -151,3 +152,128 @@ and the block), and the not-judged line is gone for it - the card's own rule. Th
 clear block on the vise floor and clear of the jaws keeps its good words and gives no
 refusal. Nothing is loosened: the test still holds no good word on the hold, still
 holds the clash warning of the placement dialog and still holds "moved to the stock".
+
+**The rework of the two counted reviews of this head (6543779678 and
+6543954881), on the decision of the coordinator (comment 8183665686).**
+Both reviews agree that the missed holds of #9674 and #9733 are repaired,
+and both refuse right jobs that `main` posts. Five BLOCKERs between them,
+two of them the same class; the decision gives three rules on the code the
+reviewers tried, a pin list and a measure, and one push.
+
+- **A touch is not steel in steel, on each of the three axes** (BLOCKER
+  5085078344, with the probe of its reproduction: the top exact touch of
+  the 6 in vise held at 3 of 6 stock heights, and in 0.1 mm steps over
+  ±200 mm 1,580 of 4,001 heights of that vise and 240 of 4,001 of the
+  125 mm vise round to just under the top; the end held at 0.01 mm in in
+  all 16 rows and at exact touch in 6 of 8; the same job refused with the
+  vise at Z84 and posted with it at Z-15, so the answer changed with the
+  height). The first reviewer found the same missing tolerance at the top
+  alone (5084935719: 5 of 100 heights held on the 125 mm vise, a block
+  that only touches reads "stands 10.000 mm in a jaw"). `beside` is the
+  along overlap over `TOL`, and `in_steel` asks `TOL` on all three axes:
+  across it at the two faces of the band (`deep_lo`/`deep_hi`), at its top
+  (`jaw_height - zbot`) and at its bottom (`ztop`). The depth in the text
+  stays that of the axis it names, the across depth of the band. The base
+  is the tried code of 5085078344.
+- **Only a block that stands in the opening of the jaws and has the stock
+  on it carries the part** (BLOCKER 5085078356: a T-shaped stock with a
+  30 x 8 x 10 support on the top of each jaw - `main` posts and the seat
+  button says it stands at its stock already, while this head held
+  "44.450 mm over the block" and its offered seat raised the vise into
+  the stock; BLOCKER 5084935699 of the first reviewer is the same class:
+  packing under the overhang of a stepped part, with its four-row table).
+  `stands` is read first and `carries` asks it: a packing on the jaw top,
+  a support under an overhang or a packing on the bed clear behind the jaw
+  never sets the floor, the height steps, the offered seat or the saved
+  word. The base is the tried code of 5085078356. The first reviewer
+  tried the carries line and the top-face tolerance together in its own
+  tree: the right jobs post again, the 27 tests of `f0_block_in` stay
+  green, and no block in a jaw is without a finding in its 1650 random
+  pose readings.
+- **The saved word of the hang keys on the carriers alone** (SHOULD-FIX
+  5084935728: a file saved on `main` with a stop beside a hanging part
+  opens and posts there, and is refused on this head without the fix).
+  The key of `hang` and its steel take `shims.iter().filter(|t| t.carries)`,
+  so a stop that lies beside the part no longer changes the saved word.
+  The decision folds this SHOULD-FIX into the one push instead of a
+  follow-up issue.
+- **The soft path reads each jaw with its own range** (SHOULD-FIX
+  5085078370: the joined span read the steel beside the vise as steel
+  beside a shorter soft jaw - 6.435 and 4.157 mm held where the true
+  depth is none, 14.157 where it is 1.657). Each soft jaw cuts the block
+  to its own along range (`block_across_within`) and the reading keeps the
+  largest true depth. The bars keep their one constant span, so their
+  reading is what it was.
+- **The two red tests of the app lib, as decided in comment 8182385072**
+  (BLOCKER 5085078363 and the second BLOCKER of 6543779678; the file came
+  with #9496). Both tests expect the hold now by its text: the vise, the
+  block, the 35.000 mm and "stand the block between the jaws". While a
+  block stands in a jaw the finding carries no height step - the refusal
+  arm of the point 5 above wins, and the jaws cannot close after the step
+  either; first the block, then the height. `found.is_empty()` stays for
+  the "the bed" row. The gate record of this head has the whole app lib
+  step, not a filter.
+- **The pins of the decision.** `packing_beside_the_opening.rs` carries
+  the T-shaped stock rows: packing on the jaw top, packing on the bed
+  behind the jaw, a support on each jaw, on both vises, each with the
+  offered seat pressed - no finding and the seat refuses ("stands at
+  its stock already"). The rows pin the seat alone, not a post; the
+  reason and the ways out weighed are in the re-run record below. The
+  deep-jaw control
+  (12 x 10 x 15 at Y-58 on the 6 in vise, really in the steel) is
+  refused with its true reason, "10.000 mm in a jaw", and the post. A
+  touch at the end (δ 0) and at the top, at 100 heights on both vises, is
+  held 0 of 100 times, and the post rows at the rounding heights (the
+  vise at Z84 and at Z-15) post M30; 0.1 mm in is still held, "8.000 mm
+  in a jaw", and the post is refused. The UI line keeps its pin:
+  `a_block_in_the_bed_keeps_the_not_judged_line` (SHOULD-FIX 5085078374,
+  NIT 5084935731) - a block beside the stock, 5 mm in the bed and clear
+  of the jaws, shows "The hold is not judged: ... stands in a jaw or in
+  the bed of the vise." A block in the bed that the post does not hold,
+  as on `main`, is its own issue; the coordinator files it at the merge.
+- **The NITs of 5085078381 and of 5084935739.** The comment of
+  `in_the_seat` says now that this PR is the full answer of #9674 and
+  only the page facts call the function; `seat_check_shims.rs` ends with
+  a newline again; the doc of `ViseFact::sunk` says what it reads now -
+  "the steel between the jaws of the vise that shares a space with the
+  vise itself" - instead of the old silence of #9674; and "Its one
+  caller" above is corrected to the two callers.
+
+**Found by the pin re-run, fixed before the push.** The first run of
+`f0_packing_beside_the_opening` passed the touch rows and the deep-jaw
+control and failed the T rows on their post assertion: the T document
+holds the T mesh as its only model and its stock source, unmarked, so
+the model is judged as the finished part and the probe drilling is a
+cut below it - "gouge: program cuts below the model ... reached by
+Drill1". That verdict is the stock sim's own (`posting_sim.rs`,
+`stock_sim.rs`; neither is in this diff), so the same drilling document
+is refused on `main` as here: the assertion asked for a post that was
+never true of a drilling document over the single T model, on either
+head. Three ways out were weighed. The marked-casting pattern of
+`stock_source_verdict.rs` needs a separate finished-part mesh with the
+hole already in it (the passing test bores to `FLOOR` against a `part`
+whose floor the bore stops at, and 5 mm deeper gouges); the T rows
+would need a hand-built T with a drilled flange, and the cell verdict
+sits on that mesh's exact hole. Marking the T and judging the job
+against an unrelated model was dropped: the verdict would judge the
+job against the wrong part. A zero-op document cannot stand in either
+place: the post refuses "no operations to post" (`active_program.rs`).
+So the rows pin the seat alone - no finding and the seat refuses, which
+is what the decision's pin list asks ("with the offered seat pressed").
+The measure is untouched: the right jobs that post on `main` are still
+pinned - the touch job (the Box-stock repro of 5085078344, "main
+posts") posts with M30 at the rounding heights Z84 and Z-15, and the
+deep-jaw control refuses with its true reason, "10.000 mm in a jaw".
+This is a fixture corrected to the truth of both heads, not a loosened
+check: no behaviour assertion of the seat fix moves.
+
+**Deferred, recorded.** The size of `seat_check_vise.rs` (435 lines on
+this head, 427 at the reviewed head) and of `seat_check_soft.rs` (432,
+was 411) against the 400-line law (NIT 5085078381; `main` carries 400 and
+399): the decision's one-push list has no split, and a split is a separate
+mechanical change. The measure of the decision
+("a random list of right jobs of `main` with one block: none is refused
+here that posts there, except where the block is really in the steel")
+runs in the delta reviews and the wide run that the coordinator dispatches
+after this push; the gate record of this push carries the whole app lib
+step and the pin suites named above.

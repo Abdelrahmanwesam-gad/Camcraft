@@ -106,6 +106,31 @@ fn a_block_in_a_jaw_takes_the_good_words_away() {
     }
 }
 
+/// A block sunk in the bed of the vise, on which the seat check holds nothing (it stands clear
+/// of the jaws and carries nothing), keeps the card's not-judged line: it stands in a jaw or in
+/// the bed of the vise (#9721 review of the rework, the NIT's pin). The seat check has no word
+/// of its own on such a block, so the page says where it stands.
+#[test]
+fn a_block_in_the_bed_keeps_the_not_judged_line() {
+    use camcraft_app::accessory::Accessory;
+    use camcraft_app::commands::{AccessoryPlacement, InsertAccessory};
+    let mut st = job(true, (100.0, 60.0));
+    let block = Accessory::Block { length: 10.0, width: 10.0, height: 10.0 };
+    let cmd = InsertAccessory::new(&st.world, &block, Some("Setup1"), AccessoryPlacement::At(at(65.0, 0.0, -5.0))).expect("a block");
+    let name = cmd.name().to_owned();
+    st.history.execute(&st.world, cmd);
+    st.doc_version += 1;
+    let v = place(&mut st, &listed("125 mm"), Some("Setup1"), VisePlacement::FitStock);
+    // The block's steel stands in the steel of the bed (5 mm sunk), so the fact's `sunk` is
+    // not empty and the card's word is "moved to the stock": no clean seat is claimed while
+    // anything stands sunk. The seat check holds nothing of the block itself, though, so the
+    // not-judged line below stands.
+    assert_eq!(super::super::seated_words(&st, &v, Some("Setup1")), "moved to the stock");
+    let h = super::page_of(st, Some("Setup1"));
+    let why = format!("The hold is not judged: {name} stands in a jaw or in the bed of the vise.");
+    assert!(h.query_by_label(&why).is_some(), "{why}");
+}
+
 /// A vise at 37 degrees that "Put the part in the vise" closed on two edges of the block: the
 /// page has no good word and says why, and the line of that step does not say "seated".
 #[test]

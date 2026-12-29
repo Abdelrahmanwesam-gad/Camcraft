@@ -281,15 +281,10 @@ fn out_of_place(t: &Shim, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft])
         Kind::Block { foot, .. } => {
             // #9669: the one footprint rule, shared with the selection; the Z
             // span is the block's real height range through its rotation
-            // (review, BLOCKER 2). #9721 review, SHOULD-FIX: the across span
-            // is cut to the X range of the vise and of each soft jaw before
-            // it is read: a slanted block that lies past the end of a jaw
-            // says nothing of the jaw steel where no corner of its footprint
-            // stands.
+            // (review, BLOCKER 2). The across span here cuts the block to the
+            // range of the vise; each soft jaw reads its own cut below.
             let spans = shims::block_spans(t.steel, *foot, t.height, plan);
-            let mut x = vec![(-0.5 * p.width, 0.5 * p.width)];
-            x.extend(soft.iter().map(|j| j.steel_box(plan)[0]));
-            let across = shims::block_across_within(t.steel, *foot, t.height, plan, &x);
+            let across = shims::block_across_within(t.steel, *foot, t.height, plan, &[(-0.5 * p.width, 0.5 * p.width)]);
             (spans[0], across, spans[2], "stand the block between the jaws", None)
         }
     };
@@ -300,6 +295,22 @@ fn out_of_place(t: &Shim, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft])
     // jaw stands over the vise's jaw too, and names no depth in steel it does
     // not touch.
     let vise_z = (v.at.pos.z, v.at.pos.z + p.jaw_height);
+    // #9721 review of the rework, SHOULD-FIX: a block reads each jaw with that
+    // one jaw's along range, and the reading keeps the largest true depth.
+    // One joined span read the steel beside the vise as steel beside a
+    // shorter soft jaw. A pair reads its one span against every face, as it
+    // did before.
+    let cut = |x: &[(f64, f64)]| match &t.kind {
+        Kind::Block { foot, .. } => shims::block_across_within(t.steel, *foot, t.height, plan, x),
+        _ => across,
+    };
+    let vise_span = cut(&[(-0.5 * p.width, 0.5 * p.width)]);
+    let (mut deep, mut whose): (f64, Option<&Soft>) = if meet(z, vise_z) {
+        let (plus, minus) = (vise_span.1 - own.1, own.0 - vise_span.0);
+        if plus > minus { (plus, None) } else { (minus, None) }
+    } else {
+        (f64::NEG_INFINITY, None)
+    };
     let (mut lo, mut hi) = if meet(z, vise_z) {
         ((own.0, None::<&Soft>), (own.1, None::<&Soft>))
     } else {
@@ -311,19 +322,29 @@ fn out_of_place(t: &Shim, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft])
             continue;
         }
         let open = j.open(along, z, plan);
+        let span = cut(&[jaw_along]);
         if j.fixed_side {
             let face = jaw_across.0.min(own.1 - j.thickness) + open;
+            let d = span.1 - face;
+            if d > deep {
+                deep = d;
+                whose = Some(j);
+            }
             if face < hi.0 {
                 hi = (face, Some(j));
             }
         } else {
             let face = jaw_across.1.max(own.0 + j.thickness) - open;
+            let d = face - span.0;
+            if d > deep {
+                deep = d;
+                whose = Some(j);
+            }
             if face > lo.0 {
                 lo = (face, Some(j));
             }
         }
     }
-    let (deep, whose) = if across.1 - hi.0 > lo.0 - across.0 { (across.1 - hi.0, hi.1) } else { (lo.0 - across.0, lo.1) };
     let whose = whose.map_or("a jaw".to_owned(), |j| format!("the soft jaw '{}'", j.steel.name));
     let gap = (hi.0 - lo.0).max(0.0);
     let narrower = match wide {

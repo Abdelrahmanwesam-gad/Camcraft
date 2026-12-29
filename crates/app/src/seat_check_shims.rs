@@ -21,7 +21,8 @@ pub(super) struct Shim<'a> {
     /// vise, mm; 0.0 when none does (#9447, #9674).
     pub(super) jaw: f64,
     /// Does the part stand over it? Bars always do; a block says yes only
-    /// when stock stands over its footprint (#9674).
+    /// when its footprint reaches the opening between the jaws and stock
+    /// stands over it (#9674, #9721 review of the rework, BLOCKER 1).
     pub(super) carries: bool,
     pub(super) kind: Kind,
 }
@@ -139,13 +140,23 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan, 
                     // far it stands in, not how far its far edge reaches.
                     let into = |a: f64, b: f64| (b.min(hi) - a.max(lo)).max(0.0);
                     let (deep_lo, deep_hi) = (into(jaws.0 - p.jaw_body_depth, jaws.0), into(jaws.1, jaws.1 + p.jaw_body_depth));
+                    // #9721 review of the rework, BLOCKER 1: a block carries
+                    // the part in the vise only where it stands in the opening
+                    // between the jaws and the stock stands over its footprint.
+                    // A packing on the jaw top, a support under an overhang,
+                    // or a packing on the bed clear behind the jaw, with the
+                    // flange of a stepped part over it, stands beside the
+                    // vise: the part does not lie on it, and the seat never
+                    // sets the floor, the height steps, the offered seat or
+                    // the saved word by it.
+                    let stands = lo < jaws.1 && hi > jaws.0;
                     // #9721 review, BLOCKER 1: what the block carries is read
                     // before the height gate. Stock drawn with its top at or
                     // under the vise floor still stands over the block, and
                     // the seat then refuses the job by number instead of
                     // dropping the block (its floor text names how far the
                     // stock stands over the floor).
-                    let carries = own.is_some_and(|q| s.held.heights(&q, foot).is_some());
+                    let carries = stands && own.is_some_and(|q| s.held.heights(&q, foot).is_some());
                     // #9733: the selection asks whether the height range of the
                     // block meets the vise, not where the range starts: a block
                     // that stands on the table and reaches up into the vise is
@@ -157,9 +168,14 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan, 
                         || (carries && zbot > -p.base_height && zbot < p.jaw_height + (s.all.max.z - s.all.min.z));
                     // The steel of the vise's own jaw is where a block cannot
                     // stand, and it is only jaw_height high: a block above it
-                    // stands over the vise, not in it (#9721 pre-check, cause 3).
-                    let in_steel = (deep_lo > TOL || deep_hi > TOL) && zbot < p.jaw_height && ztop > TOL;
-                    let stands = lo < jaws.1 && hi > jaws.0;
+                    // stands over the vise, not in it (#9721 pre-check, cause
+                    // 3). #9721 review of the rework, BLOCKER 1: a touch
+                    // within TOL is not steel in steel, on each of the three
+                    // axes - along the jaw at its end, across it at the two
+                    // faces of the band, and at its top. The depth in the text
+                    // is that of the axis that it names.
+                    let beside = spans[0].1.min(0.5 * p.width) - spans[0].0.max(-0.5 * p.width) > TOL;
+                    let in_steel = beside && (deep_lo > TOL || deep_hi > TOL) && p.jaw_height - zbot > TOL && ztop > TOL;
                     // #9721: the along-jaw gate is the width of the vise alone.
                     // The across position is one of the three readings below,
                     // not a gate of its own: a block that lies wholly past a jaw
@@ -169,8 +185,10 @@ pub(super) fn between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan, 
                     let inside = spans[0].0 < 0.5 * p.width && spans[0].1 > -0.5 * p.width;
                     let jaw = if in_steel { deep_lo.max(deep_hi) } else { 0.0 };
                     // #9721: the block stays in the reading while it meets the
-                    // vise in height and reaches a jaw steel band, the opening,
-                    // or stock over its footprint (#9674).
+                    // vise in height and reaches a jaw steel band or the
+                    // opening; stock over its footprint keeps it only where the
+                    // footprint reaches the opening (#9674, #9721 review of
+                    // the rework, BLOCKER 1).
                     let keep = inside && meets && (in_steel || stands || carries);
                     (height, Kind::Block { plan: own, foot }, jaw, keep, zbot, carries)
                 }
@@ -295,9 +313,12 @@ pub(super) fn block_across_within(steel: &Steel, foot: Foot, height: f64, plan: 
 ///
 /// #9669: this path reads a block for no place, and a shim with no stock
 /// over it carries nothing: it stays out of the seat, as the soft path
-/// keeps it out in its `spare`. #9669 review, BLOCKER 3: until #9674 gives
-/// the plain vise its full answer, it keeps the centre rule of main - a
-/// block whose footprint centre is past a jaw does not carry the part.
+/// keeps it out in its `spare`. #9669 review, BLOCKER 3: the centre rule
+/// of main held the seat until #9674 gave the plain vise its full answer,
+/// which #9721 is: the seat reads the blocks that carry the part, the
+/// footprint that reaches the opening with the stock over it. Only the
+/// page facts call this filter now, and it keeps the centre rule of main
+/// there.
 pub(super) fn in_the_seat<'a>(s: &Scene, all: Vec<Shim<'a>>, plan: &Plan, jaws: Range) -> Vec<Shim<'a>> {
     all.into_iter()
         .filter(|t| match &t.kind {
