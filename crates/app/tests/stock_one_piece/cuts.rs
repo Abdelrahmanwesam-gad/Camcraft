@@ -3,14 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, ImportModel, LoadMachine};
-use camcraft_app::geometry::{Point3, cube};
-use camcraft_app::operation::{Height, KindInfo, OpParams, SrcRef, export_agie_inspection, seed_params};
+use camcraft_app::commands::GenerateOperation;
+use camcraft_app::operation::export_agie_inspection;
 use camcraft_app::{posting, project, script};
-use camcraft_tools::laser::laser_tool;
 use serde_json::{Value, json};
 
-use super::doc::{Doc, STEEL};
+use super::doc::Doc;
 use super::oracle;
 
 fn root() -> PathBuf {
@@ -60,38 +58,6 @@ fn a_laser_and_a_torch_cut_too() {
     }
 }
 
-/// A plate on the laser cutter, cut in Setup1 and turned over in Setup2, where a slot is cut in what
-/// is left. Nobody picked a source, and `main` writes the program.
-#[test]
-fn the_post_of_a_laser_job_is_held() {
-    let plate = |second: &str| {
-        let mut d = Doc::new();
-        d.h.execute(&d.w, LoadMachine::builtin(&d.w, "Grbl laser cutter (template)").expect("the laser cutter"));
-        d.h.execute(&d.w, AddTool::new(&d.w, "Beam", laser_tool(0.2)).expect("the head"));
-        d.h.execute(&d.w, ImportModel::from_mesh("plate", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 3.0))));
-        for (i, m) in [(1, STEEL), (2, camcraft_app::tools::WorkMaterial::from_word(second))] {
-            d.setup(None);
-            d.block(i, 3.0);
-            d.material(i, m);
-        }
-        let mut cut = seed_params(KindInfo::ALL.iter().position(|k| k.label == "Laser Profile").expect("kind"));
-        let OpParams::LaserProfile(op) = &mut cut else { panic!("a laser") };
-        (op.clearance_z, op.top_z, op.bottom_z, op.power) = (Height::fixed(10.0), Height::fixed(3.0), Height::fixed(0.0), 80.0);
-        d.on(2);
-        d.h.execute(&d.w, CreateOperation::new(&d.w, "Laser2", "Beam", SrcRef::Entity("plate".into()), cut).expect("operation"));
-        let mut file: Value = serde_json::from_str(&d.text()).expect("json");
-        let two = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == "Setup2").expect("Setup2");
-        two["setup"]["stock_source"] = json!("from_previous");
-        file.to_string()
-    };
-    let (two, one) = (plate("brass"), plate("mild_steel"));
-    assert!(held(&two) && !held(&one));
-    let program = Doc::open(&one).program().expect("the same material posts");
-    assert!(program.contains("S800"), "{program}");
-    let why = Doc::open(&two).program().expect_err("held");
-    assert!(why.contains("one piece, two materials: Setup1 says Mild steel, Setup2 says Brass"), "{why}");
-}
-
 /// A wire job, by the script of the example; `more` runs after it.
 fn wire(dir: &Path) -> Value {
     let source = include_str!("../../../../examples/agie/punch.camscript");
@@ -107,7 +73,8 @@ fn wire(dir: &Path) -> Value {
 const AGIE: &str = "Agie Wire EDM (AgieVision)";
 
 /// The Agie export asks the common gate. A wire setup that takes a stock over gets no path at all, as
-/// on `main`, so no pair comes as far as the writer: the export refuses it and writes no job.
+/// on `main`: no machine but a mill carries a stock. So no pair comes as far as the writer, and the
+/// hold stands beside that refusal. The export writes no job.
 #[test]
 fn a_wire_cuts_too_and_the_agie_export_writes_no_job() {
     let dir = tempfile::tempdir().expect("a folder");

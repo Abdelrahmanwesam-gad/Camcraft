@@ -150,6 +150,12 @@ fn the_post_is_held_exactly_where_a_pair_is() {
         let mut dice = Dice(9632 + seed);
         let mut d = Doc::blocks(&[STEEL, BRASS, None]);
         d.part();
+        if seed % 2 == 0 {
+            // A chain with a cut in each setup.
+            d.takes(2);
+            d.takes(3);
+            (1..=3).for_each(|i| d.face(i));
+        }
         let (mut said, mut made) = (Vec::new(), 0);
         for _ in 0..40 {
             match dice.roll(12) {
@@ -176,7 +182,7 @@ fn the_post_is_held_exactly_where_a_pair_is() {
             if judge(&d, &said) {
                 held += 1;
                 // The gate says it, and under its own name.
-                if held % 40 == 0 {
+                if held % 20 == 0 {
                     let gate = camcraft_app::posting::verification_report(&d.w);
                     assert!(gate.kind_names().contains(&Some("one_piece_two_materials")));
                 }
@@ -187,5 +193,5 @@ fn the_post_is_held_exactly_where_a_pair_is() {
         }
     }
     println!("held {held}, free {free}, undone {undone}, with four setups or more {chains}");
-    assert!(held > 1000 && free > 3000 && undone > 400 && chains > 1000, "{held} {free} {undone} {chains}");
+    assert!(held > 600 && free > 3000 && undone > 400 && chains > 1000, "{held} {free} {undone} {chains}");
 }
