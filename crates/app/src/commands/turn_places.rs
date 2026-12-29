@@ -107,7 +107,7 @@ impl Places {
             }
             asks |= tag::some_stay(world, op, &part);
         }
-        asks |= block::turns_under(world, op, self.block, block::turn_in(world, op.setup.as_deref(), &Next::default()));
+        asks |= block::turns_under(world, op, self.block, block::turn_in(world, op.setup.as_deref(), &Next::default()), self.lay.had_fixture());
         if asks {
             bodies::ask(notes);
         }

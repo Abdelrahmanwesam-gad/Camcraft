@@ -246,6 +246,11 @@ impl Lay {
             || self.stock_left_a_fixture(world, op)
     }
 
+    /// Whether the copied operation could cut a fixture.
+    pub(super) fn had_fixture(&self) -> bool {
+        !self.tagged.is_empty()
+    }
+
     /// Whether the stock of the copy stands at another place now, and a fixture is in it
     /// or was: the fixture did not go along. An operation on a DXF profile shows it in
     /// no other way (#9767). A stock of another shape is a question of [`Self::differs`].

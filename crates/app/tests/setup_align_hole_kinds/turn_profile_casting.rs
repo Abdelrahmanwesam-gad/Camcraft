@@ -144,12 +144,76 @@ fn a_profile_in_a_setup_that_takes_the_casting_over_asks_beside_a_jaw() {
             None => h.execute(&world, MoveFixture::new(&world, "part", SHIFT).expect("move the jaw")),
         }
         places.place(&world, "Pasted", &mut copy, &mut pasted).expect("the paste is not refused");
-        if own_notes(&world, "Slot") != [LOOSE] || pasted != [LOOSE] {
-            let end = GenerateOperation::new(&world, "Slot").map_err(|e| format!("{e:?}")).and_then(|g| {
-                h.execute(&world, g);
-                posting::post_setup_unwritten(&world).map(|p| p.program).map_err(|e| e.to_string())
-            });
-            bad.push(format!("{by:?}: {:?}, paste {pasted:?}, {end:?}", own_notes(&world, "Slot")));
+        let said = own_notes(&world, "Slot");
+        let end = program(&world, &mut h);
+        if said != [LOOSE] || pasted != [LOOSE] || !end.as_ref().is_err_and(|why| why.contains("Slot") && why.contains(LOOSE)) {
+            bad.push(format!("{by:?}: {:?}, paste {pasted:?}, {end:?}", said));
+        }
+    }
+    assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The setup holds the casting turned, on a jaw. It turns back, and the casting leaves
+/// the jaw: the places were stated beside it.
+#[test]
+fn a_turn_back_that_takes_the_casting_off_a_jaw_asks() {
+    let (world, mut h) = job();
+    let away = Location { pos: Point3::new(0.0, 200.0, 0.0), ..Default::default() };
+    h.execute(&world, MoveModel::new(&world, "blank", away).expect("move the casting"));
+    turn(&world, &mut h, HALF);
+    let b = model::stock_world_aabb_for(&world, Some("Setup1")).expect("the casting");
+    let on = Location { pos: Point3::new((b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0, 0.0), ..Default::default() };
+    tag(&world, &mut h);
+    h.execute(&world, MoveFixture::new(&world, "part", on).expect("the jaw in the casting"));
+    reviewed(&world, &mut h);
+    let mut copy = model::operation_of(&world, &model::find_by_name(&world, "Slot").expect("op")).expect("params");
+    let (places, mut pasted) = (Places::copy(&world, &copy), Vec::new());
+    turn(&world, &mut h, [0.0; 3]);
+    places.place(&world, "Pasted", &mut copy, &mut pasted).expect("the paste is not refused");
+    assert_eq!((own_notes(&world, "Slot"), pasted), (vec![LOOSE.to_owned()], vec![LOOSE.to_owned()]));
+    assert!(program(&world, &mut h).is_err_and(|why| why.contains("Slot") && why.contains(LOOSE)), "the post is held");
+}
+
+/// The same for a casting that Setup2 takes from Setup1, for an operation on the stock
+/// and for one on a profile. No stock moves in the document then, and no body. The box
+/// of Setup2 holds a part of its own: with none, it can be of each fixture.
+#[test]
+fn a_turn_back_that_takes_a_carried_casting_off_a_jaw_asks() {
+    let mut bad = Vec::new();
+    for (profile, boxed, tagged) in [(true, true, true), (false, true, true), (false, false, true), (true, true, false)] {
+        let (world, mut h) = casting();
+        let away = Location { pos: Point3::new(0.0, 200.0, 0.0), ..Default::default() };
+        h.execute(&world, MoveModel::new(&world, "blank", away).expect("move the casting"));
+        h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+        if boxed {
+            let in_box = Location { pos: Point3::new(-280.0, 0.0, 0.0), ..Default::default() };
+            h.execute(&world, MoveModel::new(&world, "next part", in_box).expect("a part in the box"));
+            h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 100.0, dy: 60.0, dz: 20.0 }, Location::default()).expect("a box"));
+        }
+        let e = model::find_by_name(&world, "Slot").expect("the slot");
+        let mut op = model::operation_of(&world, &e).expect("params");
+        op.setup = Some("Setup2".into());
+        e.entity_view(&world).set(op);
+        if profile {
+            on_the_line(&world, &mut h);
+        }
+        h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("the stock of Setup1"));
+        let angle = |h: &mut History, a: f64| h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [0.0, 0.0, a]).expect("turn Setup2"));
+        angle(&mut h, 90.0);
+        let held = setup_align::stored(&world, "Setup2").expect("turned");
+        if tagged {
+            h.execute(&world, camcraft_app::commands::TagFixture::new(&world, "part", Some("Setup1")).expect("the jaw"));
+            let on = Location { pos: transform_point(away.pos, held.pos, held.rot), ..Default::default() };
+            h.execute(&world, MoveFixture::new(&world, "part", on).expect("the jaw in the casting"));
+        }
+        reviewed(&world, &mut h);
+        let mut copy = model::operation_of(&world, &e).expect("params");
+        let (places, mut pasted) = (Places::copy(&world, &copy), Vec::new());
+        angle(&mut h, 0.0);
+        places.place(&world, "Pasted", &mut copy, &mut pasted).expect("the paste is not refused");
+        let said = own_notes(&world, "Slot");
+        if [&said, &pasted].iter().any(|notes| notes.iter().any(|n| n == LOOSE) != tagged) {
+            bad.push(format!("profile={profile}, boxed={boxed}, tagged={tagged}: {said:?}, paste {pasted:?}"));
         }
     }
     assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
