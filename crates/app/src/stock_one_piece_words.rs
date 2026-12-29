@@ -116,7 +116,7 @@ impl Piece {
         let mut ways: Vec<String> = self.materials().iter().map(|m| self.way(*m)).collect();
         if let Some(name) = self.with_own_stock() {
             ways.push(format!("let {name} start from its own stock if it is another piece"));
-        } else if self.wrong().iter().any(|s| s.block.is_some() && **s != self.0[0]) {
+        } else if self.with_each_own_stock() {
             ways.push("pick \"Its own stock\" for each setup that is another piece".to_owned());
         }
         let (title, ways) = (self.title(), ways.join(", or "));

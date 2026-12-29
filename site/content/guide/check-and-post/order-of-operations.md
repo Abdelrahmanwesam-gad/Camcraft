@@ -91,9 +91,9 @@ material picks the speeds and feeds of the tools.
 
 A setup that takes what the setup before it leaves behind cuts the same piece
 of metal. A new setup, or a copy of a setup, that holds the part in the same
-way cuts that piece too, as long as nobody picked its stock source: the
-simulation keeps the material as the earlier setup left it. The size and the
-place of the stock do not matter for this. If the two state different materials, one of them has the speeds of
+way cuts that piece too, when an earlier setup of the piece has a cut and nobody
+picked its stock source: the simulation keeps the material as the earlier setup
+left it. The size and the place of the stock do not matter for this. If the two state different materials, one of them has the speeds of
 the wrong metal, so the post is held. The Issues card then has a row, for
 example "One piece, two materials: Setup1 says Mild steel, Setup2 says Brass."
 A row shows "(document)" where the document states the material. Choose one
@@ -106,7 +106,8 @@ answer:
   its own stock and keeps its material. A click on **Its own stock** in the
   **Stock** group does the same, also where that line is marked already. With
   three parts, do this for each later part. Then generate the operations of the
-  setup again.
+  setup again. A rest operation in a setup that is placed **Same as** an earlier
+  one can cut more after it.
 
 A setup is not compared with the ones before it when somebody picked **Its own
 stock** for it.

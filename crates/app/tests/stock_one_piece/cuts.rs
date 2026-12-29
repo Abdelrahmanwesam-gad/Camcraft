@@ -55,10 +55,16 @@ fn a_laser_and_a_torch_cut_too() {
     for name in ["broken_outline_6876456_laser_whole.camproj", "broken_outline_6876456_plasma_holes.camproj"] {
         assert!(held(&in_a_second_setup(fixture(name), "mild_steel", "brass")), "{name}");
         assert!(!held(&in_a_second_setup(fixture(name), "mild_steel", "mild_steel")), "{name}");
-        // #9854: nobody picked a source for the second sheet, and then somebody did.
+        // #9854: nobody picked a source for the second sheet. It counts when the first one is cut too.
         let mut file: Value = serde_json::from_str(&in_a_second_setup(fixture(name), "mild_steel", "brass")).expect("json");
-        let two = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == "Setup2").expect("Setup2");
+        let all = file["entities"].as_array_mut().expect("entities");
+        let two = all.iter_mut().find(|e| e["name"] == "Setup2").expect("Setup2");
         two["setup"].as_object_mut().expect("a setup").remove("stock_source");
+        let mut first = all.iter().find(|e| e["kind"] == "operation").expect("a cut").clone();
+        first["name"] = json!("First");
+        first["operation"]["setup"] = json!("Setup1");
+        assert!(!held(&file.to_string()), "{name}: nothing cuts the first sheet");
+        file["entities"].as_array_mut().expect("entities").push(first);
         let mut d = Doc::open(&file.to_string());
         assert!(held(&d.text()), "{name}");
         d.own(2);

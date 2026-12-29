@@ -191,7 +191,7 @@ fn a_second_part_that_nobody_picked_a_source_for() {
     st.history.execute(&st.world, SetStockMaterial::new(&st.world, Some(BRASS)).expect("material"));
     st.history.execute(&st.world, CreateOperation::new(&st.world, "Op2", "T", SrcRef::Stock, face).expect("operation"));
     st.doc_version += 1;
-    assert!(row(&st).is_some(), "held in the same way it is the same piece");
+    assert!(row(&st).is_none(), "held in the same way, and nothing cuts in Setup1");
     st.history.execute(&st.world, AlignPartToSetup::angles(&st.world, "Setup2", [180.0, 0.0, 0.0]).expect("turn"));
     st.doc_version += 1;
     st.ui_target = UiTarget::Stock;
@@ -212,9 +212,10 @@ fn a_second_part_that_nobody_picked_a_source_for() {
 fn a_copy_in_the_same_hold_is_one_piece_until_somebody_picks() {
     let copy = || {
         let mut st = piece(&TWO[..1]);
+        let face = (0..camcraft_app::operation::KindInfo::ALL.len()).map(seed_params).find(|p| matches!(p, OpParams::Face { .. })).expect("a Face");
+        st.history.execute(&st.world, CreateOperation::new(&st.world, "Op1", "T", SrcRef::Stock, face.clone()).expect("operation"));
         st.history.execute(&st.world, CreateSetup::new(&st.world, Some("Setup2"), Some("Setup1")).expect("a copy"));
         st.history.execute(&st.world, SetStockMaterial::new(&st.world, Some(BRASS)).expect("material"));
-        let face = (0..camcraft_app::operation::KindInfo::ALL.len()).map(seed_params).find(|p| matches!(p, OpParams::Face { .. })).expect("a Face");
         st.history.execute(&st.world, CreateOperation::new(&st.world, "Op2", "T", SrcRef::Stock, face).expect("operation"));
         st.doc_version += 1;
         st.ui_target = UiTarget::Stock;

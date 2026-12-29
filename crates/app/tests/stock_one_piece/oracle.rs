@@ -59,31 +59,36 @@ pub fn pairs(d: &Doc) -> BTreeSet<(String, String)> {
 /// The rule is read two times: with the piece of the simulation, and with the block that the pages name.
 pub fn law(d: &Doc) -> (BTreeSet<(String, String)>, BTreeSet<String>) {
     let rows = setups(&serde_json::from_str(&d.text()).expect("json"));
-    let (wide, pages) = (rule(&rows, |r| r.takes), rule(&rows, |r| r.on_the_page));
+    // The simulation: a setup that only holds the part as the one before needs a cut there.
+    let mut piece: Vec<usize> = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        let joins = row.takes && (row.on_the_page || (0..i).any(|k| piece[k] == piece[i - 1] && rows[k].cuts));
+        piece.push(if joins { piece[i - 1] } else { i });
+    }
+    let mut page: Vec<usize> = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        page.push(if row.on_the_page { page[i - 1] } else { i });
+    }
+    let (wide, pages) = (rule(&rows, &piece, |s| s.has_stock || s.cuts), rule(&rows, &page, |s| s.has_stock));
     let mut pairs = wide.0;
     // A setup is named one time, against the reference of the piece where that is another material.
     pairs.extend(pages.0.into_iter().filter(|(s, _)| !pairs.contains_key(s)).collect::<Vec<_>>());
-    let piece_of = |name: &str| {
-        let at = rows.iter().position(|r| r.name == name).expect("a setup");
-        (0..=at).rev().find(|i| !rows[*i].takes)
-    };
+    let piece_of = |name: &str| piece[rows.iter().position(|r| r.name == name).expect("a setup")];
     let held: BTreeSet<_> = pairs.keys().map(|s| piece_of(s)).collect();
     let silent = wide.1.into_iter().chain(pages.1).filter(|s| !held.contains(&piece_of(s))).collect();
     (pairs.into_iter().collect(), silent)
 }
 
-/// One reading: each pair, and each setup without a word in a piece that has one.
-fn rule(rows: &[Setup], takes: impl Fn(&Setup) -> bool) -> (BTreeMap<String, String>, BTreeSet<String>) {
+/// One reading: each pair, and each setup without a word in a piece that has one. `on`: the piece of each
+/// setup. `counts`: a piece starts at the first setup where this is true.
+fn rule(rows: &[Setup], on: &[usize], counts: impl Fn(&Setup) -> bool) -> (BTreeMap<String, String>, BTreeSet<String>) {
     let mut pieces: BTreeMap<usize, Vec<&Setup>> = BTreeMap::new();
-    let mut metal = 0;
-    for (i, row) in rows.iter().enumerate() {
-        metal = if takes(row) { metal } else { i };
-        pieces.entry(metal).or_default().push(row);
+    for (row, piece) in rows.iter().zip(on) {
+        pieces.entry(*piece).or_default().push(row);
     }
     let (mut pairs, mut silent) = (BTreeMap::new(), BTreeSet::new());
     for piece in pieces.into_values() {
-        // The metal is the one of the first setup that has a stock.
-        let piece: Vec<&Setup> = piece.into_iter().skip_while(|s| !s.has_stock).collect();
+        let piece: Vec<&Setup> = piece.into_iter().skip_while(|s| !counts(s)).collect();
         let Some(root) = piece.first() else { continue };
         let Some(reference) = piece.iter().find(|s| s.says.is_some()) else { continue };
         let cuts: Vec<&&Setup> = piece.iter().filter(|s| s.cuts && s.says.is_some()).collect();

@@ -53,6 +53,12 @@ pub(crate) fn is_one_piece(world: &World, from: &str, to: &str) -> bool {
     }
 }
 
+/// Whether nobody picked a source for `to`, it is placed "Same as" `from`, and the stock of `from` comes
+/// into it past the setups between them (#9854). A rest operation in `to` then reads the cuts of `from`.
+pub(crate) fn linked_past(world: &World, from: &str, to: &str) -> bool {
+    setup_stock::stored(world, to).is_none() && crate::setup_relative::relative_to(world, to).as_deref() == Some(from) && carries_past(world, from, to)
+}
+
 /// The setups that the stock enters after `frame`, in order; the last one is
 /// `to`. With no `frame` the program starts: the first one is the setup whose
 /// block it starts on.

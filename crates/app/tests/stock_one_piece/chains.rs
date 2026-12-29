@@ -56,8 +56,9 @@ fn links(first: bool) -> Vec<Link> {
 /// The setups that hold the post, and those of a warning, by the rule in words: in the piece of the
 /// simulation, and in the block that the pages name. A piece that is held has no warning.
 fn law(chain: &[Link]) -> (BTreeSet<usize>, BTreeSet<usize>) {
-    let pieces = blocks(chain, |from| matches!(from, From::Own | From::OwnTurned));
-    let pages = blocks(chain, |from| matches!(from, From::Own | From::OwnTurned | From::Nobody));
+    // In the same hold, with no pick, there must be a cut in the piece before. Else the blank before is not there.
+    let pieces = blocks(chain, |from, cut| matches!(from, From::Own | From::OwnTurned) || from == From::Nobody && !cut);
+    let pages = blocks(chain, |from, _| matches!(from, From::Own | From::OwnTurned | From::Nobody));
     let (mut held, mut warned) = (BTreeSet::new(), BTreeSet::new());
     for part in pieces.iter().chain(&pages) {
         let Some(reference) = part.clone().find_map(|i| chain[i].says) else { continue };
@@ -71,23 +72,34 @@ fn law(chain: &[Link]) -> (BTreeSet<usize>, BTreeSet<usize>) {
     (held, warned)
 }
 
-/// The chain in parts: a new one at each setup where `starts` is true.
-fn blocks(chain: &[Link], starts: impl Fn(From) -> bool) -> Vec<std::ops::Range<usize>> {
-    let mut at: Vec<usize> = (0..chain.len()).filter(|i| *i == 0 || starts(chain[*i].from)).collect();
-    at.push(chain.len());
-    at.windows(2).map(|w| w[0]..w[1]).collect()
+/// The chain in parts: a new one at each setup where `starts` is true, for its source and whether the
+/// part before it has a cut.
+fn blocks(chain: &[Link], starts: impl Fn(From, bool) -> bool) -> Vec<std::ops::Range<usize>> {
+    let (mut out, mut at) = (Vec::new(), 0);
+    for i in 1..chain.len() {
+        if starts(chain[i].from, chain[at..i].iter().any(|l| l.cuts)) {
+            out.push(at..i);
+            at = i;
+        }
+    }
+    out.push(at..chain.len());
+    out
 }
 
-/// The first setup that is wrong, where an own stock leaves no pair and, for a warning, no warning.
+/// The first setup whose own stock takes the hold away, or the warning: for each one that is wrong, the
+/// setup where the block of its page starts, and then itself.
 fn own_by_the_table(chain: &[Link], on: &[usize]) -> Option<usize> {
     let piece = &chain[on[0]..=on[on.len() - 1]];
     let (held, warned) = law(piece);
     let ends = |at: usize| {
-        let (front, back) = (law(&piece[..at]), law(&piece[at..]));
-        front.0.is_empty() && back.0.is_empty() && (!held.is_empty() || front.1.is_empty() && back.1.is_empty())
+        let mut after = piece.to_vec();
+        after[at].from = From::Own;
+        let (still, warns) = law(&after);
+        still.is_empty() && (!held.is_empty() || warns.is_empty())
     };
     let wrong = if held.is_empty() { &warned } else { &held };
-    wrong.iter().copied().find(|at| *at > 0 && ends(*at)).map(|at| at + on[0])
+    let start = |at: usize| (1..=at).rev().find(|i| piece[*i].from == From::Nobody).unwrap_or(0);
+    wrong.iter().flat_map(|at| [start(*at), *at]).find(|at| *at > 0 && ends(*at)).map(|at| at + on[0])
 }
 
 fn number(setup: &str) -> usize {

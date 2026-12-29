@@ -30,5 +30,9 @@ mod table;
 mod same_hold;
 #[path = "stock_one_piece/same_hold_jobs.rs"]
 mod same_hold_jobs;
+#[path = "stock_one_piece/other_blocks.rs"]
+mod other_blocks;
+#[path = "stock_one_piece/rest.rs"]
+mod rest;
 #[path = "stock_one_piece/chains.rs"]
 mod chains;
