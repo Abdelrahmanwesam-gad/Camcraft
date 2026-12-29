@@ -53,7 +53,7 @@ fn on_machine(m: &Machine, path: &Toolpath, pivot: impl FnOnce() -> [f64; 3]) ->
 }
 
 /// True when a move of `path` stands off the upright.
-fn leans(path: &Toolpath) -> bool {
+pub(crate) fn leans(path: &Toolpath) -> bool {
     path.moves.iter().any(|mv| mv.axis.is_some_and(|a| !crate::cl::is_vertical(&a)))
 }
 
