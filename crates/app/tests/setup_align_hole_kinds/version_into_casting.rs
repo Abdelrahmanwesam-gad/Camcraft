@@ -87,8 +87,12 @@ fn insert_plate(world: &World, h: &mut History, pos: Point3) -> String {
 }
 
 fn insert_vise(world: &World, h: &mut History, pos: Point3) -> String {
+    insert_vise_in(world, h, "Setup2", pos)
+}
+
+pub(super) fn insert_vise_in(world: &World, h: &mut History, setup: &str, pos: Point3) -> String {
     let at = Location { pos, ..Default::default() };
-    let cmd = InsertVise::new(world, &vise_of("6 in"), Some("Setup2"), VisePlacement::At(at)).expect("the vise of Setup2");
+    let cmd = InsertVise::new(world, &vise_of("6 in"), Some(setup), VisePlacement::At(at)).expect("the vise of the setup");
     let name = cmd.name().to_owned();
     h.execute(world, cmd);
     name

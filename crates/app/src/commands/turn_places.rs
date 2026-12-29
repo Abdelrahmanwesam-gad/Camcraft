@@ -36,6 +36,7 @@ use frame::{Frame, pose};
 mod holes;
 mod landing;
 pub(crate) use landing::landed;
+mod lay;
 mod lays;
 mod lost;
 pub use lost::Lost;
@@ -67,7 +68,7 @@ pub struct Places {
     /// stock shows.
     part: Part,
     /// Where each body lay that the operation can cut.
-    lay: [bodies::Lay; 2],
+    lay: [lay::Lay; 2],
     /// How the block of its setup stood there.
     block: Location,
     holes: holes::Recognised,
@@ -79,7 +80,7 @@ impl Places {
     pub fn copy(world: &World, op: &Operation) -> Self {
         let part = bodies::part_of(world, op, op.setup.as_deref());
         let pose = pose(world, op, &part);
-        Self { pose, part, lay: bodies::Lay::each(world, op), block: block::turn_in(world, op.setup.as_deref(), &Next::default()), holes: holes::Recognised::of(world, op), shapes: shapes::Shapes::of(world, op) }
+        Self { pose, part, lay: lay::Lay::each(world, op), block: block::turn_in(world, op.setup.as_deref(), &Next::default()), holes: holes::Recognised::of(world, op), shapes: shapes::Shapes::of(world, op) }
     }
 
     /// Re-express a copy before validating it in the target setup.
@@ -107,7 +108,7 @@ impl Places {
             }
             asks |= tag::some_stay(world, op, &part);
         }
-        asks |= block::turns_under(world, op, self.block, block::turn_in(world, op.setup.as_deref(), &Next::default()), self.lay.iter().any(bodies::Lay::had_fixture));
+        asks |= block::turns_under(world, op, self.block, block::turn_in(world, op.setup.as_deref(), &Next::default()), self.lay.iter().any(lay::Lay::had_fixture));
         if asks {
             bodies::ask(notes);
         }
