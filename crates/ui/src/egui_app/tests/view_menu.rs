@@ -239,3 +239,33 @@ fn a_long_project_name_overlaps_nothing_in_the_bar() {
         }
     }
 }
+
+/// A long list of saved setups in a short window: the last name and Reset to default can both
+/// be reached (the kit menu scrolls), and a click on the last name loads that setup.
+#[test]
+fn forty_saved_setups_in_a_short_window_scroll_to_the_last_name_and_to_reset() {
+    let mut h = Harness::builder().with_size(Vec2::new(1280.0, 480.0)).build_ui_state(frame, ShellUi::seeded());
+    h.run_steps(3);
+    for i in 1..=40 {
+        h.state_mut().state.panel_setup_ask = Some(crate::state::PanelSetupAsk::Save(format!("S{i:02}")));
+        h.run_steps(1);
+    }
+    assert_eq!(h.state().state.panel_setups.setups.len(), 40);
+    open(&mut h);
+    let inside = |h: &H, label: &str| {
+        h.query_all_by_label(label)
+            .filter_map(|n| n.accesskit_node().bounding_box())
+            .any(|b| b.y0 >= 0.0 && b.y1 <= 480.0)
+    };
+    for label in ["S40", panes::RESET] {
+        let node = h.query_all_by_label(label).find(|n| n.accesskit_node().bounding_box().is_some()).unwrap_or_else(|| panic!("a row {label:?}"));
+        node.scroll_to_me();
+        h.run_steps(4);
+        assert!(inside(&h, label), "{label:?} can be scrolled into the window of 480 points");
+    }
+    let last = h.query_all_by_label("S40").find(|n| n.accesskit_node().bounding_box().is_some_and(|b| b.y1 <= 480.0)).expect("the last name in view");
+    last.click();
+    h.run_steps(3);
+    assert_eq!(h.state().state.panel_setups.last.as_deref(), Some("S40"), "a click on the last name loads it");
+}
+

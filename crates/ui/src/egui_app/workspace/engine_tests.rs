@@ -25,7 +25,7 @@ fn a_card_at_the_bottom_is_at_most_480_points_high() {
         instance,
         destination: Destination::NewSection {
             section: SectionId::new("bottom.test").expect("an id"),
-            index: engine.layout().sections.len(),
+            index: 0,
             location: SectionLocation::Dock { zone: Zone::Bottom },
             size: Size { width: 600.0, height: 240.0 },
         },
