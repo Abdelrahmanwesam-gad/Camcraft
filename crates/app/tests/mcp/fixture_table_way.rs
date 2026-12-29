@@ -1,6 +1,6 @@
 //! The way round that a B table takes to a pose under an A head (#9841), through MCP: the
-//! job of #9778 turns the table from B0 to B180 between its passes. The posted turn lifts
-//! the bar over the line of the table, and the other way takes it under the line.
+//! job of #9778 turns the table from B0 to B180 between its passes. The posted turn takes the
+//! bar over the line of the table, and the other way takes it under the line.
 //! Provenance: our own bar and clamps; the shipped tilt-head file with its B put under the part.
 //!
 //! Gate map: covers app::fixture_table_head, app::fixture_struck.
@@ -9,14 +9,18 @@ use super::super::tmp_dir;
 use super::fixture_fixed::table_head_job_on;
 use serde_json::json;
 
-/// A clamp under the line, where the tool comes only when B goes 0 to -180.
-const LOW: ([f64; 3], [f64; 3]) = ([-10.0, 40.0, -70.0], [10.0, 200.0, -50.0]);
+/// The work zero stands 60 mm in +X from the line of the table.
+const FROM_PIVOT: [f64; 3] = [60.0, 0.0, 0.0];
+/// The table turns in one rapid at X30 Y-16, the tool level along -Y: the tip runs on a 90 mm
+/// circle about the line at X-60. At B-90 it stands under the line, and its holder in this
+/// clamp. Each other pose of the job, posted or in the frame of the part, is clear of it.
+const LOW: ([f64; 3], [f64; 3]) = ([-65.0, -90.0, -95.0], [-55.0, -75.0, -85.0]);
 
 #[test]
 fn a_clamp_on_the_other_way_of_the_table_is_struck_unless_rollover_is_false() {
     for (rollover, held) in [(None, true), (Some(true), true), (Some(false), false)] {
-        let dir = tmp_dir(&format!("fixture_table_way_{rollover:?}").replace(['(', ')'], "_"));
-        let mut c = table_head_job_on(&dir, None, LOW, [0.0; 3], rollover);
+        let dir = tmp_dir(&format!("fixture_table_way_{}", rollover.map_or("none", |r| if r { "true" } else { "false" })));
+        let mut c = table_head_job_on(&dir, None, LOW, FROM_PIVOT, rollover);
         let findings = c.ok("get_fixture_findings", json!({}));
         assert_eq!(findings["judged"], json!(true), "{findings}");
         assert_eq!(findings["findings"] != json!([]), held, "{rollover:?}: {findings}");
