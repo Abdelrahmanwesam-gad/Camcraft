@@ -15,12 +15,12 @@
   the one reader of those cuts (`rapid_stack_lean_cuts::LeaningCuts`): the exact
   space that the tilted cylinder and a full ball sweep. This change adds two things
   to it and has no reader of its own.
-  - The tip that is no full ball: a bull nose, a point, a taper. `LeaningCuts`
+  - The tip that is no full ball: a bull nose, a point. `LeaningCuts`
     started its cylinder over such a tip, so the lowest 1 mm of a slot that a bull
     nose of corner 1 mm cut counted as metal, and a rapid back through that slot
     was refused. Now what the cylinders leave of a column is asked in the convex
     body of the flutes: the two ends of the piece in one straight cut prove all of
-    it. A profile that is not convex, a pilot, and the shortened pieces of a
+    it. A pilot, a drawn outline (choice 4 of #9769) and the shortened pieces of a
     turning cut get no such credit.
   - The model excess on the cut, see below.
 - That air is counted for the shank and the holder too: it is the same metal.
@@ -38,9 +38,11 @@
   read in full.
 - The rapid and the cuts of its own path are read with the same model excess: it
   is the same tool. With the excess on the rapid alone, a rapid back through its
-  own slot was refused from 0.0125 mm of excess.
-- A turn that can go two ways round (#9766) is too wide to read for the flutes too:
-  it is named unless the flutes clear the stock each way.
+  own slot was refused from 0.0125 mm of excess. The tool without the excess must
+  also be in the cuts without it. So the excess hides no thin wall between two cuts
+  that the real tool meets.
+- A turn that can go two ways round (#9729) is read both ways for the flutes too:
+  the two readings take the places of the rapid from one function.
 - Where an operation ahead leans, the column engine refuses the whole program
   ahead. This law then reads the upright operations ahead alone
   (`rest::upright_sure`): a cut that is left out only leaves more stock. Without
@@ -79,8 +81,7 @@ stock, and where the flutes lean into stock beside which the tip stands.
 
 **Not covered.** A scrape of 0.2 mm or less on a lift out of a cut is in the
 stock and gives no finding. What goes past the 0.2 mm is found on the lattice, so
-a strip of it that is thinner than half a cell can pass too. A wall between two
-leaning cuts that is thinner than twice the model excess is not seen. A corner of
+a strip of it that is thinner than half a cell can pass too. A corner of
 a bull nose that only two cuts together cleared, or that only a turning cut
 cleared, can still count as metal: that refuses, on the safe side. A sliver of
 stock thinner than half a cell can

@@ -46,6 +46,10 @@ pub(super) fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<
         stock.outline.map_or_else(|| rest.in_stock(q), |o| o.contains(q)) || sliced.as_ref().is_some_and(|s| s.metal(q, low, left))
     };
     let wall: OnceCell<Option<Wall>> = OnceCell::new();
+    // The same bands without the excess: the real tool goes through real cuts alone.
+    let flutes = placed.first().and_then(|p| p.flutes).map(|f| f.less(excess));
+    let real = |p: &Placed<'_>| Placed { tip: p.tip, a: p.a, band: (p.band.0, (p.band.1 - excess).max(0.0), p.band.2), flutes: flutes.as_ref(), c: p.c, r: p.r };
+    let real: Vec<Placed> = if excess > 0.0 && !lean_cuts.is_empty() { placed.iter().map(real).collect() } else { Vec::new() };
     // Whether `top`, the stock ahead of this path, and its cuts leave stock
     // over the band at a point. A height that is no number is stock. `rim` is
     // the top of the whole band where `q` is under its lowest point.
@@ -69,8 +73,12 @@ pub(super) fn meets(rest: &Rest, lean_cuts: &LeaningCuts, stock: &StandingStock<
         }
         // The line can miss the band at its rim, so that point is asked by itself.
         let spans = placed.iter().filter_map(|p| p.span(q)).chain(rim.map(|_| (stands, high)));
-        if lean_cuts.covers_bands(q, rapid.at, spans, (excess, cx.z_tol), left) {
-            return false;
+        if !lean_cuts.is_empty() {
+            let mut bare = real.iter().filter_map(|p| p.span(q)).peekable();
+            let real_clear = bare.peek().is_none() || lean_cuts.covers_bands(q, rapid.at, bare, (stands, high), 0.0, cx.z_tol, left);
+            if real_clear && lean_cuts.covers_bands(q, rapid.at, spans, (stands, high), excess, cx.z_tol, left) {
+                return false;
+            }
         }
         // Metal that only the excess reaches is asked at the foot of the band.
         let metal = (stands, high.min(left).max(stands));

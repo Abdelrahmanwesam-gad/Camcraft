@@ -40,22 +40,25 @@
 //! so near to is read in full ([`meets`]).
 //!
 //! Limits. A sliver of stock that is thinner than half a cell can pass between
-//! the points of the lattice. What a leaning cut of this path left over its
-//! flutes stands ([`super::rapid_stack_lean_cuts`], #9769). Raw stock under an
-//! overhang of the part is read as air also where nothing cut it: a column can
-//! not tell the two apart. Law (d) has the same limit.
+//! the points of the lattice. An upright cut of this path is a vertical disc of
+//! the cutter's radius about its tip, as law (c) reads it. A cut that leaned
+//! clears the place of its flutes alone ([`super::rapid_stack_lean_cuts`],
+//! #9769), and never more than that. Raw stock under
+//! an overhang of the part is read as air also where nothing cut it: a column
+//! can not tell the two apart. Law (d) has the same limit.
 
 use super::midpose::{self, Pose};
 use super::probe::Cutter;
-use super::rapid_stack::StandingStock;
 use super::rapid_stack_lean_cuts::{upright_only_path, LeaningCuts};
+use super::rapid_stack_lean_turn::{half_turn_about_x, half_turn_in_b, unit};
+use super::rapid_stack::StandingStock;
 use super::rest::Rest;
 use super::stock_top_shell::closed_shell;
 use super::tilt_band;
 use super::types::{Mode, VerifyContext, Warning};
 use super::upright::is_upright;
 
-use crate::cl::{axis_to_angles, normalize_axis, Move, MoveKind, Toolpath};
+use crate::cl::{normalize_axis, Move, MoveKind, Toolpath};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
@@ -70,8 +73,7 @@ mod meets;
 use meets::{meets, Rapid};
 
 /// The most travel at the stack's far end between two poses, mm:
-/// [`midpose`]'s own interval. A wider one is a walk at its count cap, or a turn
-/// that can go two ways round.
+/// [`midpose`]'s own interval. A wider one is a walk at its count cap.
 const STEP: f64 = 0.5;
 /// The ladder that the overhang planes are rounded up to, mm
 /// ([`super::rapids_posed`]'s).
@@ -81,7 +83,6 @@ const PLANE: f64 = 0.5;
 const SCRAPE: f64 = 0.2;
 /// Off-axis travel that a withdrawal along the axis may carry, mm: rounding.
 const LIFT_TOL: f64 = 1e-6;
-
 /// A band `(bottom over the tip, radius, length)`.
 type Band = (f64, f64, f64);
 /// The tip and the unit axis at one place of the rapid.
@@ -178,30 +179,42 @@ fn far_ends(bands: &[Band], run: f64) -> Vec<Band> {
 /// the stack's far end between two of them. `None` where a place or a pose is
 /// no number.
 fn places(m: &Move, pose: (Pose, Pose), reach: f64, chord_tol: f64) -> Option<(Vec<At>, f64)> {
-    let unit = |a: Pose| a.map_or(Some([0.0, 0.0, 1.0]), normalize_axis);
     let (a, b) = (unit(pose.0)?, unit(pose.1)?);
     if !reach.is_finite() {
         return None;
     }
-    // B more than 180 degrees apart: the letters do not say which way round the machine
-    // goes (#8085). Such a turn keeps the steps of the straight angle: too wide to read.
-    let long_way = (axis_to_angles(b)[1] - axis_to_angles(a)[1]).abs() > 180.0;
-    let walk = if long_way { midpose::intervals } else { midpose::even_intervals };
-    let ivs = walk(m, a, b, reach, chord_tol);
-    let mut out: Vec<At> = Vec::with_capacity(ivs.len() + 1);
+    // From a half turn in B on, the letters do not say which way round the machine
+    // goes (#8085, #9729): read the canonical way and the other way.
+    let two_ways = half_turn_in_b(a, b);
+    let mut out = Vec::new();
     let mut widest = 0.0f64;
-    for iv in &ivs {
-        let run = (iv.p1.x - iv.p0.x).hypot(iv.p1.y - iv.p0.y).hypot(iv.p1.z - iv.p0.z);
-        let turn = (iv.a1[0] - iv.a0[0]).hypot(iv.a1[1] - iv.a0[1]).hypot(iv.a1[2] - iv.a0[2]);
-        let step = run + reach * turn;
-        if !step.is_finite() {
-            return None;
+    let mut push_walk = |ivs: Vec<midpose::Interval>| -> Option<()> {
+        let last = *ivs.last()?;
+        out.reserve(ivs.len() + 1);
+        for iv in ivs {
+            let run = (iv.p1.x - iv.p0.x).hypot(iv.p1.y - iv.p0.y).hypot(iv.p1.z - iv.p0.z);
+            let turn = (iv.a1[0] - iv.a0[0]).hypot(iv.a1[1] - iv.a0[1]).hypot(iv.a1[2] - iv.a0[2]);
+            let step = run + reach * turn;
+            if !step.is_finite() {
+                return None;
+            }
+            widest = widest.max(step);
+            out.push((iv.p0, iv.a0));
         }
-        widest = widest.max(step);
-        out.push((iv.p0, iv.a0));
+        out.push((last.p1, last.a1));
+        Some(())
+    };
+    push_walk(midpose::even_intervals(m, a, b, reach, chord_tol))?;
+    if two_ways {
+        push_walk(midpose::even_intervals_other_way(m, a, b, reach, chord_tol))?;
     }
-    let last = ivs.last()?;
-    out.push((last.p1, last.a1));
+    // The same turn between two Y walls is about X, and B does not show it.
+    if let Some((from, to)) = half_turn_about_x(a, b) {
+        let round = if to >= from { to - 360.0 } else { to + 360.0 };
+        for end in [to, round] {
+            push_walk(midpose::even_intervals_about_x(m, (from, end), reach, chord_tol))?;
+        }
+    }
     Some((out, widest))
 }
 
@@ -265,8 +278,8 @@ fn read<'f>(m: &Move, pose: (Pose, Pose), tool: &'f Tool, part: Part, cx: &Verif
         };
     }
     let Some((at, widest)) = places(m, pose, reach, cx.gouge_tol) else { return Reading::Unread };
-    // A walk at its count cap, or the long way round: between two of its poses the
-    // stack can come lower by that much, so only a rapid that is clear by more is clear.
+    // A walk at its count cap: between two of its poses the stack can come
+    // lower by that much, so only a rapid that is clear by more is clear.
     let coarse = widest > STEP + 1e-6;
     let top = if coarse { top + widest } else { top };
     match low_bands(&bands, flutes, &at, excess, top) {

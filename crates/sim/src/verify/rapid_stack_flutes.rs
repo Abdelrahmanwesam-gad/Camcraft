@@ -52,35 +52,32 @@ impl Flutes {
         at.map_or(self.r, |a| (a.rho(s) + self.grow).clamp(0.0, self.r))
     }
 
-    /// Whether the profile bends inward nowhere, read at 257 heights: then the
-    /// solid is convex, and so is what it sweeps on a straight cut.
-    pub(in crate::verify) fn is_convex(&self) -> bool {
-        let rho = |k: i32| self.rho(self.len * f64::from(k) / 256.0);
-        (1..256).all(|k| rho(k - 1) + rho(k + 1) <= 2.0 * rho(k) + 1e-9)
+    /// The same flutes, each radius less by `by`.
+    pub(super) fn less(&self, by: f64) -> Self {
+        Self { atoms: self.atoms.clone(), grow: self.grow - by, r: (self.r - by).max(0.0), len: self.len }
     }
 
-    /// Whether `p` is in the space that the flutes sweep from the tip `p0` to
-    /// `p1` on the unit axis `a`, or no more than `tol` past an end face of
-    /// them. For convex flutes: how far the point stands out of the profile is
-    /// convex along the way.
-    pub(in crate::verify) fn sweep_holds(&self, (p0, p1): (Point3, Point3), a: &[f64; 3], p: Point3, tol: f64) -> bool {
+    /// Whether `p` is in the space that the flutes, each radius grown by `more`,
+    /// sweep from the tip `p0` to `p1` on the unit axis `a`. How far the point
+    /// stands out of a convex solid is convex along the way.
+    pub(in crate::verify) fn sweep_holds(&self, (p0, p1): (Point3, Point3), a: &[f64; 3], p: Point3, more: f64) -> bool {
         let dot = |u: &[f64; 3], v: &[f64; 3]| u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
         let d = [p.x - p0.x, p.y - p0.y, p.z - p0.z];
         let v = [p1.x - p0.x, p1.y - p0.y, p1.z - p0.z];
         // The part of the way on which the point is between the end faces.
         let (s, vs) = (dot(&d, a), dot(&v, a));
         let (lo, hi) = if vs == 0.0 {
-            if s >= -tol && s <= self.len + tol { (0.0, 1.0) } else { return false }
+            if s >= 0.0 && s <= self.len { (0.0, 1.0) } else { return false }
         } else {
-            let (x, y) = ((s + tol) / vs, (s - self.len - tol) / vs);
+            let (x, y) = (s / vs, (s - self.len) / vs);
             (x.min(y).max(0.0), x.max(y).min(1.0))
         };
         let out = |t: f64| {
             let w = [d[0] - t * v[0], d[1] - t * v[1], d[2] - t * v[2]];
             let s = dot(&w, a);
-            (dot(&w, &w) - s * s).max(0.0).sqrt() - self.rho(s.clamp(0.0, self.len))
+            (dot(&w, &w) - s * s).max(0.0).sqrt() - self.rho(s.clamp(0.0, self.len)) - more
         };
-        lo <= hi && out(lowest_of(lo, hi, out)) <= 1e-9
+        lo <= hi && out(lowest_of(lo, hi, out)) <= 0.0
     }
 
     /// Whether the line `(dx, dy)` off the tip can meet the cylinder about the

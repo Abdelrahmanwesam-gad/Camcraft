@@ -48,7 +48,7 @@ fn last(moves: Vec<Move>, flute_len: f64, real: Option<Cutter>) -> Vec<Warning> 
     let ((solid, outline), part, t, at) = (bar(), part(), tool(flute_len), moves.len() - 1);
     let path = Toolpath::new(moves);
     let cx = VerifyContext {
-        stock: Some(&outline), region: &outline, model: Some(&part), tool: &t, cutter: real, mode: Mode::Area,
+        stock: Some(&outline), region: &outline, model: Some(&part), tool: &t, cutter: real.or(Some(Cutter::flat(&t))), mode: Mode::Area,
         stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default()
     };
     let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
@@ -128,7 +128,7 @@ fn a_rapid_out_of_the_slot_of_a_leaning_feed_is_named() {
     let again = go(MoveKind::Feed, (10.0, 0.0, 16.0), (-15.0, 0.0, 16.0), lean(-30.0));
     let ((solid, outline), t) = (bar(), tool(10.0));
     let path = Toolpath::new(vec![rapid, again]);
-    let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
+    let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, cutter: Some(Cutter::flat(&t)), mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
     let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
     let mut w = Vec::new();
     leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
@@ -186,13 +186,13 @@ fn alone(moves: Vec<Move>, flute_len: f64, model_excess: f64) -> Vec<Warning> {
 fn alone_with(moves: Vec<Move>, t: &ToolGeom, real: Option<Cutter>, model_excess: f64) -> Vec<Warning> {
     let ((solid, outline), path) = (bar(), Toolpath::new(moves));
     let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
-    let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: t, cutter: real, mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, model_excess, ..Default::default() };
+    let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: t, cutter: real.or(Some(Cutter::flat(t))), mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, model_excess, ..Default::default() };
     let mut w = Vec::new();
     leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
     w
 }
 
-/// The tips: flat, ball, bull nose and point.
+/// The tips: flat (`None`), ball, bull nose and point.
 fn tips() -> [Option<Cutter>; 4] {
     [None, Some(cutter(3.0, 0.0, 10.0)), Some(cutter(1.0, 0.0, 10.0)), Some(cutter(0.0, 90.0, 10.0))]
 }
@@ -215,6 +215,34 @@ fn the_model_excess_is_on_the_cut_too() {
             assert_eq!(in_slot(&[(end, start), (start, end)], real, model_excess), vec![], "back and forth in the slot, excess {model_excess}, {real:?}");
             assert_eq!(in_slot(&[(end, (10.0, 0.5, 16.0))], real, model_excess), vec![Warning::RapidInStock { at: 1 }], "into its wall, excess {model_excess}, {real:?}");
         }
+    }
+}
+
+/// Two slots 5.9 mm apart for a cutter 6 mm wide leave no wall, and 6.1 mm apart
+/// one of 0.1 mm. The excess on the cuts does not hide that wall from a rapid
+/// across the two.
+#[test]
+fn the_model_excess_hides_no_wall_that_the_tool_meets() {
+    let (s, c) = 30f64.to_radians().sin_cos();
+    let across = |apart: f64, model_excess: f64| {
+        // Square to the axis, so the two floors are one plane.
+        let (y, z) = (-0.5 * apart * c, 16.0 - 0.5 * apart * s);
+        let (y2, z2) = (y + apart * c, z + apart * s);
+        let slot = |y: f64, z: f64| go(MoveKind::Feed, (-15.0, y, z), (40.0, y, z), lean(-30.0));
+        let mut w = Vec::new();
+        // The lattice starts at the rapid, so its start moves the points over the wall.
+        for d in (0..10).map(|k| 0.05 * f64::from(k)) {
+            let start = (5.0, y + d * c, z + d * s);
+            let back = go(MoveKind::Rapid, (40.0, y2, z2), start, lean(-30.0));
+            let over = go(MoveKind::Rapid, start, (5.0, y2, z2), lean(-30.0));
+            w.extend(alone_with(vec![slot(y, z), slot(y2, z2), back, over], &tool(20.0), None, model_excess));
+        }
+        w.retain(|w| matches!(w, Warning::RapidInStock { at: 3 }));
+        !w.is_empty()
+    };
+    for model_excess in [0.0, 0.1, 0.2] {
+        assert!(!across(5.9, model_excess), "no wall, excess {model_excess}");
+        assert!(across(6.1, model_excess), "a wall of 0.1 mm, excess {model_excess}");
     }
 }
 
@@ -260,7 +288,6 @@ fn a_sweep_holds_the_points_of_each_place_and_no_others() {
     let (p0, p1) = (Point3::new(-4.0, 1.0, 2.0), Point3::new(5.0, -1.0, 3.0));
     for (real, deg) in tips().into_iter().flatten().flat_map(|c| [10.0, 45.0, 90.0].map(|d| (c, d))) {
         let f = Flutes::of(&real, 0.0).expect("flutes");
-        assert!(f.is_convex(), "{real:?}");
         let a = lean(deg).expect("axis");
         for (i, j, k) in (-9..=9).flat_map(|i| (-9..=9).flat_map(move |j| (-9..=9).map(move |k| (i, j, k)))) {
             let p = Point3::new(f64::from(i), 1.3 * f64::from(j), 1.3 * f64::from(k));
@@ -315,7 +342,7 @@ fn time_of_many_lifts() {
             moves.push(go(MoveKind::Rapid, (90.0, y, 40.0), (10.0, y + 0.5, 40.0), lean(-30.0)));
         }
         let path = Toolpath::new(moves);
-        let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, cutter: real, mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
+        let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, cutter: real.or(Some(Cutter::flat(&t))), mode: Mode::Area, stock_top_z: 20.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
         let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
         let mut w = Vec::new();
         let start = std::time::Instant::now();
