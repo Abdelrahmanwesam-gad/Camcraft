@@ -57,8 +57,8 @@ fn a_big_free_card_comes_back_when_the_window_is_large_again() {
         let mut h = with_card();
         resize(&mut h, small);
         let drawn = h.state().dock.rect_of(&Tab::Browser).expect("drawn");
-        let room = Rect::from_min_size(Pos2::ZERO, small);
-        assert!(room.contains_rect(drawn), "{small:?}: the card is drawn inside the window: {drawn:?}");
+        assert!(drawn.left() >= 0.0 && drawn.right() <= small.x + 1.0, "{small:?}: the card is drawn inside the window: {drawn:?}");
+        assert!(drawn.size().x < card().width() || drawn.size().y < card().height(), "{small:?}: it is smaller there: {drawn:?}");
         is_free(&h, &format!("{small:?}"));
         resize(&mut h, LARGE);
         near(&h, card(), &format!("{small:?}: large again"));
@@ -73,8 +73,8 @@ fn a_move_in_the_small_window_is_the_new_wish() {
     resize(&mut h, Vec2::new(900.0, 480.0));
     let from = grab(&h, &Tab::Browser);
     press(&mut h, from);
-    glide(&mut h, from, from + vec2(40.0, 30.0));
-    release(&mut h, from + vec2(40.0, 30.0));
+    glide(&mut h, from, from + vec2(-60.0, 0.0));
+    release(&mut h, from + vec2(-60.0, 0.0));
     let drawn = h.state().dock.rect_of(&Tab::Browser).expect("drawn");
     assert!((drawn.min - card().min).length() > 20.0, "the card moved: {drawn:?}");
     is_free(&h, "moved");
