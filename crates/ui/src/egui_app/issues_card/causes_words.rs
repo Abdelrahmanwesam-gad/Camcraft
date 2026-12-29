@@ -284,7 +284,7 @@ pub(super) fn said(w: &Warning, tool: &Named, depth: Option<f64>, u: Unit, more:
                 InTheWay::Fixture => ("way up fixture", "strikes a fixture"),
                 InTheWay::NotJudged => ("way up unjudged", "was not checked"),
             };
-            say(key, format!("the tool goes straight up at the end with the head at {tilt_deg:.0} degrees, and that way {meets}"), "raise the clearance height", CLEARANCE)
+            say(key, format!("with the head at {tilt_deg:.0} degrees, the way straight up {meets}"), "raise the clearance height", CLEARANCE)
         }
         Warning::FixtureHit { fixture_part, .. } => say(
             match fixture_part {
