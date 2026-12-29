@@ -70,7 +70,7 @@ fn a_big_free_card_comes_back_when_the_window_is_large_again() {
 #[test]
 fn a_move_in_the_small_window_is_the_new_wish() {
     let mut h = with_card();
-    resize(&mut h, Vec2::new(900.0, 480.0));
+    resize(&mut h, Vec2::new(640.0, 768.0));
     let from = grab(&h, &Tab::Browser);
     press(&mut h, from);
     glide(&mut h, from, from + vec2(-60.0, 0.0));

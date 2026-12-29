@@ -30,6 +30,14 @@ fn checked(h: &Harness<'static, ShellUi>, label: &str) -> Option<Toggled> {
     h.get_by_label(label).accesskit_node().toggled()
 }
 
+/// #9962: open the Show flyout (the toolpaths, the grid, the axes, the machine), if it is not open.
+fn open_show(h: &mut Harness<'static, ShellUi>) {
+    if h.query_by_label(menu::SHOW_GRID).is_none() {
+        h.get_by_label(menu::GROUP_SHOW).click();
+        h.run_steps(3);
+    }
+}
+
 /// #6941: open the Projection flyout, if it is not open.
 fn open_projections(h: &mut Harness<'static, ShellUi>) {
     let shown = h.query_all_by_label(menu::PERSPECTIVE).any(|n| n.accesskit_node().toggled().is_some());
@@ -65,7 +73,7 @@ fn the_display_button_opens_and_closes_the_menu_and_the_labels_exist() {
     assert!(h.query_by_label(menu::GROUP_MODE).is_some(), "the Display mode row");
     // The five modes are radio rows of one flyout; the default carries the check.
     assert_eq!(checked_modes(&mut h), vec![DisplayMode::default()], "one mode is checked");
-    for label in [menu::LOOK_AT_FACE, menu::MEASURE, menu::SHOW_GRID, menu::SHOW_AXES, menu::GROUP_PROJECTION] {
+    for label in [menu::LOOK_AT_FACE, menu::MEASURE, menu::GROUP_SHOW, menu::GROUP_PROJECTION] {
         assert!(h.query_by_label(label).is_some(), "entry {label:?}");
     }
     // #4493: the line width and the anti-aliasing moved to the Settings window.
@@ -113,30 +121,26 @@ fn move_and_rotate_head_the_menu_and_a_press_closes_it() {
 fn the_graphics_entries_set_their_fields() {
     let mut h = open_menu();
     assert!(h.state().state.show_grid && h.state().state.show_world_axes, "both show at the start");
+    open_show(&mut h);
     assert_eq!(checked(&h, menu::SHOW_GRID), Some(Toggled::True));
     let grid_lines = |h: &Harness<'static, ShellUi>| crate::interact::ground_grid_lines(&h.state().state).len();
     assert!(grid_lines(&h) > 0, "the grid draws at the start");
-    // The Tools group stands first (#5497) and Measure has its own row
-    // (#6941): in this small shell the rows below Look at scroll.
-    h.get_by_label(menu::SHOW_GRID).scroll_to_me();
-    // The scroll animates: let it settle before the click.
-    h.run();
     h.get_by_label(menu::SHOW_GRID).click();
     h.run_steps(2);
+    open_show(&mut h);
     assert!(!h.state().state.show_grid);
+    open_show(&mut h);
     assert_eq!(checked(&h, menu::SHOW_GRID), Some(Toggled::False));
     assert_eq!(grid_lines(&h), 0, "the Grid box removes the grid lines from the draw list");
     assert!(h.state().state.show_world_axes, "the axes stay");
+    open_show(&mut h);
     h.get_by_label(menu::SHOW_GRID).click();
     h.run_steps(2);
     assert!(grid_lines(&h) > 0, "and the grid comes back");
-    // The Tools group stands first (#5497), so the rows below it scroll.
-    for _ in 0..3 {
-        h.get_by_label(menu::SHOW_GRID).scroll_down();
-        h.run_steps(2);
-    }
+    open_show(&mut h);
     h.get_by_label(menu::SHOW_AXES).click();
     h.run_steps(2);
+    open_show(&mut h);
     assert!(!h.state().state.show_world_axes);
     assert_eq!(checked(&h, menu::SHOW_AXES), Some(Toggled::False));
     assert!(h.state().state.show_grid, "the Origin axes box leaves the grid switch alone");
@@ -284,9 +288,7 @@ fn the_display_mode_and_the_grid_are_kept_in_the_view_file() {
     let p = hud(h.state()).nav_rect(viewport_hud::Nav::Display).center();
     click_viewport(&mut h, p);
     pick_mode(&mut h, DisplayMode::ShadedHiddenEdges);
-    h.get_by_label(menu::SHOW_GRID).scroll_to_me();
-    // The scroll animates: let it settle before the click.
-    h.run();
+    open_show(&mut h);
     h.get_by_label(menu::SHOW_GRID).click();
     h.run_steps(2);
     let (prefs, note) = view::load(&file);

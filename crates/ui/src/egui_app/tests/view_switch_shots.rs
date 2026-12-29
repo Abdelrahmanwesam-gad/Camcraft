@@ -26,7 +26,7 @@ fn render_view_switch_evidence_9962() {
             if scene != "window" {
                 let p = hud(h.state()).nav_rect(viewport_hud::Nav::Display).center();
                 click_viewport(&mut h, p);
-                let flyout = h.query_all_by_label("Machine").map(|n| n.rect()).max_by(|a, b| a.min.y.total_cmp(&b.min.y));
+                let flyout = h.query_all_by_label("Show").map(|n| n.rect()).max_by(|a, b| a.min.y.total_cmp(&b.min.y));
                 if let Some(at) = flyout {
                     click_viewport(&mut h, at.center());
                 }

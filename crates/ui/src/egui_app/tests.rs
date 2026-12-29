@@ -725,19 +725,19 @@ fn wheel(h: &mut Harness<'static, ShellUi>, pos: egui::Pos2, dy: f32) {
 
 /// #9962: the view switches (the toolpaths, and the machine, its envelope and operator side)
 /// are rows of the Display menu of the bottom bar. A test that wants one opens the menu and
-/// the Machine flyout first - real clicks, not a state poke. Opens only what is not open.
+/// the Show flyout first - real clicks, not a state poke. Opens only what is not open.
 fn open_view_menu(harness: &mut Harness<'static, ShellUi>) {
     use crate::egui_app::display_menu as dm;
-    if harness.query_by_label(dm::TOOLPATHS).is_none() {
+    if !harness.state().state.display_menu_open {
         let p = hud(harness.state()).nav_rect(viewport_hud::Nav::Display).center();
         click_viewport(harness, p);
     }
     if harness.query_by_label(dm::ENVELOPE).is_none() {
         let at = harness
-            .query_all_by_label(dm::GROUP_MACHINE)
+            .query_all_by_label(dm::GROUP_SHOW)
             .map(|n| n.rect())
             .max_by(|a, b| a.min.y.total_cmp(&b.min.y))
-            .expect("the Machine flyout row");
+            .expect("the Show flyout row");
         click_viewport(harness, at.center());
     }
 }

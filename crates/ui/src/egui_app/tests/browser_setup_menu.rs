@@ -192,7 +192,7 @@ const NEW_ROWS: [&str; 2] = ["New setup", "New setup with this stock and work ze
 /// A shell with one named setup, `start` open, and `edit` run on it; then the row `row` of the
 /// setup menu (or the ribbon button) is pressed and the frames run. Returns the shell, the setup
 /// names before, and the depth of the history before.
-fn press_new_setup(start: Start, door: Door, row: &str, edit: impl FnOnce(&mut State)) -> (Harness<'static, ShellUi>, Vec<String>, usize) {
+fn press_new_setup(start: Start, door: Door, row: &str, edit: impl FnOnce(&mut State)) -> (Harness<'static, ShellUi>, Vec<String>, usize, String) {
     let mut h = shell_harness();
     h.run_steps(3);
     let state = &mut h.state_mut().state;
@@ -218,8 +218,10 @@ fn press_new_setup(start: Start, door: Door, row: &str, edit: impl FnOnce(&mut S
         }
         Door::Ribbon => panes::run_cmd(Cmd::Setups, state),
     }
-    h.run_steps(4);
-    (h, before, depth)
+    h.run_steps(1);
+    let said = h.state().state.status.to_string();
+    h.run_steps(3);
+    (h, before, depth, said)
 }
 
 /// "New setup" and "New setup with this stock and work zero" make the setup and open its page,
@@ -235,7 +237,7 @@ fn new_setup_makes_the_setup_opens_its_page_and_undoes_in_one_step() {
                     continue;
                 }
                 let what = format!("{start:?} {door:?} {row}");
-                let (mut h, before, depth) = press_new_setup(start, door, row, |_| {});
+                let (mut h, before, depth, _) = press_new_setup(start, door, row, |_| {});
                 let state = &mut h.state_mut().state;
                 let after = camcraft_app::setup::names(&state.world);
                 assert_eq!(after.len(), before.len() + 1, "{what}: {after:?}");
@@ -275,7 +277,7 @@ fn new_setup_from_an_operation_page_applies_its_edits_first_from_each_door() {
     for door in [Door::PageMenu, Door::BrowserMenu, Door::Ribbon] {
         let what = format!("{door:?}");
         // A good edit: it lands, then the setup; one undo takes the setup only.
-        let (mut h, before, _) = press_new_setup(Start::OperationPage, door, NEW_ROWS[0], edit(29.5));
+        let (mut h, before, _, _) = press_new_setup(Start::OperationPage, door, NEW_ROWS[0], edit(29.5));
         let state = &mut h.state_mut().state;
         assert_eq!(bottom(state), Height::fixed(29.5), "{what}: the edit is in the document");
         assert_eq!(camcraft_app::setup::names(&state.world).len(), before.len() + 1, "{what}");
@@ -285,11 +287,11 @@ fn new_setup_from_an_operation_page_applies_its_edits_first_from_each_door() {
         assert_eq!(camcraft_app::setup::names(&state.world), before, "{what}: the first undo takes the setup");
         assert_eq!(bottom(state), Height::fixed(29.5), "{what}: and not the edit");
         // An edit that the document refuses: nothing is made, the page stays and says why.
-        let (h, before, depth) = press_new_setup(Start::OperationPage, door, NEW_ROWS[0], edit(f64::NAN));
+        let (h, before, depth, said) = press_new_setup(Start::OperationPage, door, NEW_ROWS[0], edit(f64::NAN));
         let state = &h.state().state;
         assert_eq!(camcraft_app::setup::names(&state.world), before, "{what}: no setup");
         assert_eq!(state.history.done_len(), depth, "{what}: no step");
         assert_eq!(state.pane_target(), UiTarget::Operation("Contour1".into()), "{what}: the page stays");
-        assert!(state.op_page.mark.is_some(), "{what}: the page marks the field that the document refuses");
+        assert!(said.contains("setup not added") && said.contains("not applied"), "{what}: the status says why: {said}");
     }
 }

@@ -53,7 +53,7 @@ fn the_default_bar_draws_the_toolpaths_button_at_both_widths() {
         let mut h = Harness::builder().with_size(Vec2::new(width, 768.0)).build_ui_state(frame, ShellUi::seeded());
         h.run_steps(4);
         let button = h.get_by_role_and_label(Role::Button, "Show or hide toolpaths").rect();
-        let display = h.get_by_role_and_label(Role::Button, "Display").rect();
+        let display = hud(h.state()).nav_rect(viewport_hud::Nav::Display);
         let window = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 768.0));
         assert!(window.contains_rect(button) && window.contains_rect(display), "{width}: {button:?} {display:?}");
         assert!(button.left() > display.left(), "{width}: after the Display button");
@@ -70,7 +70,7 @@ fn the_display_menu_fits_the_window_with_the_new_rows() {
         let p = hud(h.state()).nav_rect(viewport_hud::Nav::Display).center();
         click_viewport(&mut h, p);
         let window = h.ctx.content_rect();
-        for row in [dm::TOOLPATHS, dm::GROUP_MACHINE, dm::GROUP_PROJECTION, dm::GROUP_MODE] {
+        for row in [dm::GROUP_SHOW, dm::GROUP_PROJECTION, dm::GROUP_MODE] {
             let at = h.query_all_by_label(row).map(|n| n.rect()).max_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap_or_else(|| panic!("{width}: the row {row}"));
             assert!(window.contains_rect(at), "{width} (compact {compact}): {row} is on screen: {at:?}");
         }
