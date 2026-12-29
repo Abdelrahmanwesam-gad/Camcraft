@@ -10,16 +10,17 @@
 //! This is a comparison at the moment of the reading ([`pieces`]). Nothing is stored, no command
 //! and no number changes, and the answer is a pick of the user (`commands::piece_material`).
 //!
-//! The piece is the one that the pages name: from "What Setup1 leaves behind" back to the first
-//! setup with "Its own stock". One walk over the setups and one over the operations read it.
+//! The piece goes from "What Setup1 leaves behind" back to the first setup with "Its own stock". A
+//! setup that nobody picked a source for, held as the one before, is on the piece of that one: the
+//! simulation keeps the body there (`stock_sim::route::is_one_piece`, #9854). "Its own stock" starts a
+//! piece only where somebody picked it. One walk over the setups and one over the operations read it.
 //! Provenance: our own rule.
 
 use flecs_ecs::prelude::*;
 
 use crate::operation::OpType;
 use crate::posting::GateWarning;
-use crate::setup_stock::{self, StockSource};
-use crate::stock_sim::{Cut, cut_of};
+use crate::stock_sim::{Cut, cut_of, route};
 use crate::tools::WorkMaterial;
 use crate::{model, setup, stock_material, stock_proposal};
 
@@ -49,9 +50,9 @@ pub struct Said {
 pub struct Piece(pub Vec<Said>);
 
 /// Does the operation take material away? A laser, a torch, a wire and a jet do. A probe and the mark
-/// of a center punch do not.
+/// of a center punch do not, also where the tool of the probe is gone.
 fn takes_away(world: &World, op: &crate::schema::Operation) -> bool {
-    !op.suppressed && op.params.kind() != OpType::CenterPunch && cut_of(world, op) != Cut::Nothing
+    !op.suppressed && !matches!(op.params.kind(), OpType::CenterPunch | OpType::Probe) && cut_of(world, op) != Cut::Nothing
 }
 
 /// The pieces that hold the post ([`Piece::is_held`]), and those with a warning.
@@ -71,7 +72,7 @@ pub fn pieces(world: &World) -> Vec<Piece> {
     // The setup that the block is of. Each step goes to an earlier setup, so there is no ring.
     let mut of: Vec<usize> = Vec::with_capacity(names.len());
     for (i, name) in names.iter().enumerate() {
-        let before = i.checked_sub(1).filter(|b| setup_stock::between(world, &names[*b], name) == StockSource::FromPrevious);
+        let before = i.checked_sub(1).filter(|b| route::is_one_piece(world, &names[*b], name));
         of.push(before.map_or(i, |b| of[b]));
     }
     let said = |i: usize, cuts: Vec<String>| {
@@ -168,6 +169,21 @@ fn differing(said: &[Said]) -> Vec<&Said> {
     said.iter().filter(|s| !s.cuts.is_empty() && s.material.is_some() && s.material != first).collect()
 }
 
+/// The setups that state no material where another one does: each one with a cut, and the one of the
+/// block also without, when a setup cuts it in a stated material.
+fn silent(said: &[Said]) -> Vec<&Said> {
+    if reference(said).is_none() {
+        return Vec::new();
+    }
+    let stated_cut = said.iter().any(|s| s.material.is_some() && !s.cuts.is_empty());
+    said.iter().enumerate().filter(|(i, s)| s.material.is_none() && (!s.cuts.is_empty() || (*i == 0 && stated_cut))).map(|(_, s)| s).collect()
+}
+
+/// A material as it is stated: "Brass", or "Brass (document)" where the document speaks.
+fn stated(material: WorkMaterial, of_document: bool) -> String {
+    format!("{}{}", material.label(), if of_document { " (document)" } else { "" })
+}
+
 impl Piece {
     /// The setups that cut the piece in another material than its reference.
     #[must_use]
@@ -187,15 +203,10 @@ impl Piece {
         !self.differing().is_empty()
     }
 
-    /// The setups that state no material where another one does: each one with a cut, and the one of
-    /// the block also without, when a setup cuts it in a stated material.
+    /// The setups that state no material where another one does ([`silent`]).
     #[must_use]
     pub fn silent(&self) -> Vec<&Said> {
-        if reference(&self.0).is_none() {
-            return Vec::new();
-        }
-        let stated_cut = self.0.iter().any(|s| s.material.is_some() && !s.cuts.is_empty());
-        self.0.iter().enumerate().filter(|(i, s)| s.material.is_none() && (!s.cuts.is_empty() || (*i == 0 && stated_cut))).map(|(_, s)| s).collect()
+        silent(&self.0)
     }
 
     /// The operations that the warning is about: the cuts of the silent setups, or the cuts in what a
@@ -205,11 +216,18 @@ impl Piece {
         if silent.is_empty() { self.0.iter().flat_map(|s| &s.cuts).collect() } else { silent }
     }
 
+    /// The setups whose word an answer agrees with or changes: each one that states a material. Not one
+    /// with no stock and no cut: there is no metal of it and nothing cuts, so the document says nothing there.
+    #[must_use]
+    pub fn stating(&self) -> Vec<&Said> {
+        self.0.iter().filter(|s| s.material.is_some() && (s.block.is_some() || !s.cuts.is_empty())).collect()
+    }
+
     /// The materials that an answer can give, the one of the reference first. For a warning that one alone.
     #[must_use]
     pub fn materials(&self) -> Vec<WorkMaterial> {
         let mut out = Vec::new();
-        for m in self.0.iter().filter_map(|s| s.material) {
+        for m in self.stating().into_iter().filter_map(|s| s.material) {
             if !out.contains(&m) {
                 out.push(m);
             }
@@ -223,14 +241,14 @@ impl Piece {
     /// "Setup1 says Mild steel, Setup2 and Setup3 say Brass (document)"
     fn says(&self) -> String {
         let mut groups: Vec<(WorkMaterial, bool, Vec<&Said>)> = Vec::new();
-        for said in &self.0 {
+        for said in self.stating() {
             let Some(m) = said.material else { continue };
             match groups.iter_mut().find(|(n, of_document, _)| (*n, *of_document) == (m, said.of_document)) {
                 Some((.., all)) => all.push(said),
                 None => groups.push((m, said.of_document, vec![said])),
             }
         }
-        let words = groups.iter().map(|(m, of_document, all)| format!("{} {} {}{}", list(all), verb(all, "says", "say"), m.label(), if *of_document { " (document)" } else { "" }));
+        let words = groups.iter().map(|(m, of_document, all)| format!("{} {} {}", list(all), verb(all, "says", "say"), stated(*m, *of_document)));
         words.collect::<Vec<_>>().join(", ")
     }
 
@@ -276,7 +294,7 @@ impl Piece {
         }
         // Two setups are compared where both cut, or where one of them is the reference.
         let others: Vec<&Said> = self.0.iter().filter(|s| s.material.is_some() && s.material != its.material && counts(s)).collect();
-        let says: Vec<String> = others.iter().filter_map(|s| Some(format!("{} says {}", s.setup, s.material?.label()))).collect();
+        let says: Vec<String> = others.iter().filter_map(|s| Some(format!("{} says {}", s.setup, stated(s.material?, s.of_document)))).collect();
         let agree = verb(&others, "the two", "they");
         (!says.is_empty()).then(|| format!("{} for the same piece. The post waits until {agree} agree.", says.join(", ")))
     }
@@ -285,8 +303,8 @@ impl Piece {
     /// so that no old word stays behind; and for a warning those that say none.
     #[must_use]
     pub fn to_change(&self, material: WorkMaterial) -> Vec<&Said> {
-        let silent = if self.is_held() { Vec::new() } else { self.silent() };
-        self.0.iter().filter(|s| s.material.is_some_and(|m| m != material) || silent.contains(s)).collect()
+        let (stating, silent) = (self.stating(), if self.is_held() { Vec::new() } else { self.silent() });
+        self.0.iter().filter(|s| s.material != Some(material) && (stating.contains(s) || silent.contains(s))).collect()
     }
 
     /// Why no answer can give `material` to the piece: a setup with no stock has no place for it, and
@@ -309,26 +327,36 @@ impl Piece {
         change.into_iter().find(|s| s.block.is_none()).map(|s| s.setup.as_str())
     }
 
+    /// The setups that this is about: they cut in another material, or they state none.
+    fn wrong(&self) -> Vec<&Said> {
+        if self.is_held() { self.differing() } else { self.silent() }
+    }
+
     /// The first setup that this is about and that can start from its own stock, as another piece.
-    /// Not where one of the two pieces would still have two materials.
+    /// Not where one of the two pieces would still have two materials, or for a warning the warning.
+    /// Then each setup that is another piece needs the pick, one after the other.
     #[must_use]
     pub fn with_own_stock(&self) -> Option<&str> {
-        let about = if self.is_held() { self.differing() } else { self.silent() };
+        let agrees = |part: &[Said]| differing(part).is_empty() && (self.is_held() || silent(part).is_empty());
         let can = |s: &&Said| {
             let at = self.0.iter().position(|t| t == *s).filter(|at| *at > 0);
-            s.block.is_some() && at.is_some_and(|at| differing(&self.0[..at]).is_empty() && differing(&self.0[at..]).is_empty())
+            s.block.is_some() && at.is_some_and(|at| agrees(&self.0[..at]) && agrees(&self.0[at..]))
         };
-        about.into_iter().find(can).map(|s| s.setup.as_str())
+        self.wrong().into_iter().find(can).map(|s| s.setup.as_str())
     }
 
     /// How to give `material` to the piece, in words.
     #[must_use]
     pub fn way(&self, material: WorkMaterial) -> String {
-        let (m, change) = (material.label(), self.to_change(material));
-        match (self.why_not(material), change.iter().find(|s| s.block.is_none())) {
-            (None, _) => format!("state {m} on the stock of {}", list(&change)),
-            (Some(_), Some(bare)) => format!("give {} a stock and state {m} there", bare.setup),
-            (Some(why), None) => format!("give {m} by hand ({why})"),
+        let m = material.label();
+        let (bare, on): (Vec<&Said>, Vec<&Said>) = self.to_change(material).into_iter().partition(|s| s.block.is_none());
+        let state = format!("state {m} on the stock of {}", list(&on));
+        let give = format!("give {} a stock and state {m} there", list(&bare));
+        match self.why_not(material) {
+            None => state,
+            Some(_) if !bare.is_empty() && on.is_empty() => give,
+            Some(_) if !bare.is_empty() => format!("{state} and {give}"),
+            Some(why) => format!("give {m} by hand ({why})"),
         }
     }
 
@@ -338,6 +366,8 @@ impl Piece {
         let mut ways: Vec<String> = self.materials().iter().map(|m| self.way(*m)).collect();
         if let Some(name) = self.with_own_stock() {
             ways.push(format!("let {name} start from its own stock if it is another piece"));
+        } else if self.wrong().iter().any(|s| s.block.is_some() && **s != self.0[0]) {
+            ways.push("pick \"Its own stock\" for each setup that is another piece".to_owned());
         }
         let (title, ways) = (self.title(), ways.join(", or "));
         if self.is_held() {

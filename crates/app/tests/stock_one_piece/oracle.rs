@@ -13,7 +13,7 @@ struct Setup {
     /// Its own word, else the one of the document.
     says: Option<String>,
     has_stock: bool,
-    /// It takes over what the setup before it leaves behind.
+    /// It works on the block of the setup before it.
     takes: bool,
     cuts: bool,
 }
@@ -26,18 +26,15 @@ fn setups(file: &Value) -> Vec<Setup> {
     let mut rows = Vec::new();
     for (i, e) in order.iter().enumerate() {
         let (setup, stock) = (&e["setup"], named(&e["setup"]["stock"]));
-        // Nobody picked a source: a setup that is linked to the one before, or that holds the part in
-        // another way, takes over.
-        let takes = i > 0 && match setup["stock_source"].as_str() {
-            Some(word) => word == "from_previous",
-            None => setup["relative_to"] == order[i - 1]["name"] || setup["part_alignment"] != order[i - 1]["setup"]["part_alignment"],
-        };
+        // Another piece is there only where the file has the word of somebody (#9854): a setup that is
+        // held in another way takes over, and in the same hold the simulation keeps the body.
+        let takes = i > 0 && setup["stock_source"] != "own";
         let word = stock.map(|s| &s["stock_material"]).filter(|m| m.is_string()).unwrap_or(&file["material"]);
         rows.push(Setup { name: e["name"].as_str().expect("a name").to_owned(), says: word.as_str().map(str::to_owned), has_stock: stock.is_some(), takes, cuts: false });
     }
     for e in entities.iter().filter(|e| e["operation"].is_object() && e["operation"]["suppressed"] != Value::Bool(true)) {
         // The Face, the laser and the others of these tests all cut; a probe and a center punch do not.
-        let probe = named(&e["operation"]["tool"]).is_some_and(|t| t["tool"]["kind"] == "probe");
+        let probe = !e["operation"]["params"]["probe"].is_null();
         let of = e["operation"]["setup"].as_str().map_or(Some(0), |s| rows.iter().position(|r| r.name == s));
         if let Some(row) = of.and_then(|i| rows.get_mut(i)).filter(|_| !probe && e["operation"]["params"]["center_punch"].is_null()) {
             row.cuts = true;
@@ -57,7 +54,7 @@ pub fn law(d: &Doc) -> (BTreeSet<(String, String)>, BTreeSet<String>) {
     let mut pieces: BTreeMap<usize, Vec<&Setup>> = BTreeMap::new();
     let mut metal = 0;
     for (i, row) in rows.iter().enumerate() {
-        // A setup with its own stock brings another piece.
+        // A setup whose own stock was picked brings another piece.
         metal = if row.takes { metal } else { i };
         pieces.entry(metal).or_default().push(row);
     }

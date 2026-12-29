@@ -25,7 +25,8 @@ pub(super) fn picker(ui: &mut Ui, state: &mut State, name: &str) {
     };
     let refusal = setup_stock::carry_refusal(&state.world, name);
     let mut pick = None;
-    if ui.radio(now == StockSource::Own, "Its own stock").clicked() && now != StockSource::Own {
+    // #9854: a click also picks it where it is only in force: another piece lies there.
+    if ui.radio(now == StockSource::Own, "Its own stock").clicked() && (now != StockSource::Own || setup_stock::stored(&state.world, name).is_none()) {
         pick = Some(StockSource::Own);
     }
     let carried = ui

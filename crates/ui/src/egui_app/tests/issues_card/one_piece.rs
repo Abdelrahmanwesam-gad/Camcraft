@@ -191,7 +191,7 @@ fn a_second_part_that_nobody_picked_a_source_for() {
     st.history.execute(&st.world, SetStockMaterial::new(&st.world, Some(BRASS)).expect("material"));
     st.history.execute(&st.world, CreateOperation::new(&st.world, "Op2", "T", SrcRef::Stock, face).expect("operation"));
     st.doc_version += 1;
-    assert!(row(&st).is_none(), "held in the same way it has its own stock");
+    assert!(row(&st).is_some(), "held in the same way it is the same piece");
     st.history.execute(&st.world, AlignPartToSetup::angles(&st.world, "Setup2", [180.0, 0.0, 0.0]).expect("turn"));
     st.doc_version += 1;
     st.ui_target = UiTarget::Stock;
@@ -203,6 +203,63 @@ fn a_second_part_that_nobody_picked_a_source_for() {
     h.get_by_role_and_label(Role::Button, "Setup2 has its own stock").click();
     h.run_steps(3);
     assert!(row(&h.state().state).is_none() && !marked(&h, "What Setup1 leaves behind"));
+}
+
+/// Setup2 is a copy of Setup1 in the same hold, and nobody picked a source (#9854). The row is the one
+/// of a setup that takes over. The page has "Its own stock" marked, because it is in force. The answer
+/// of the row makes it a pick, and so does a click on that line of the page: one undo step each.
+#[test]
+fn a_copy_in_the_same_hold_is_one_piece_until_somebody_picks() {
+    let copy = || {
+        let mut st = piece(&TWO[..1]);
+        st.history.execute(&st.world, CreateSetup::new(&st.world, Some("Setup2"), Some("Setup1")).expect("a copy"));
+        st.history.execute(&st.world, SetStockMaterial::new(&st.world, Some(BRASS)).expect("material"));
+        let face = (0..camcraft_app::operation::KindInfo::ALL.len()).map(seed_params).find(|p| matches!(p, OpParams::Face { .. })).expect("a Face");
+        st.history.execute(&st.world, CreateOperation::new(&st.world, "Op2", "T", SrcRef::Stock, face).expect("operation"));
+        st.doc_version += 1;
+        st.ui_target = UiTarget::Stock;
+        st
+    };
+    let marked = |h: &H, words: &str| h.get_by_role_and_label(Role::RadioButton, words).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True);
+    for (role, words) in [(Role::Button, "Setup2 has its own stock"), (Role::RadioButton, "Its own stock")] {
+        let mut h = window(copy());
+        let st = &h.state().state;
+        let found = row(st).expect("the row");
+        assert_eq!(found.title(), "One piece, two materials: Setup1 says Mild steel, Setup2 says Brass.");
+        assert!(found.subtitle().ends_with("Setup2 cuts what Setup1 leaves behind"), "{}", found.subtitle());
+        assert_eq!(setup_stock::stored(&st.world, "Setup2"), None, "nobody picked");
+        assert!(marked(&h, "Its own stock"));
+        let (text, steps) = (camcraft_app::project::save_text(&st.world).expect("save"), st.history.done_len());
+        h.get_by_role_and_label(role, words).click();
+        h.run_steps(3);
+        assert!(marked(&h, "Its own stock"));
+        let st = &h.state().state;
+        assert_eq!((setup_stock::stored(&st.world, "Setup2"), row(st), st.history.done_len()), (Some(StockSource::Own), None, steps + 1), "{words}: {}", st.status.as_str());
+        // A second click on the page has nothing to say.
+        h.get_by_role_and_label(Role::RadioButton, "Its own stock").click();
+        h.run_steps(3);
+        let st = &mut h.state_mut().state;
+        assert_eq!(st.history.done_len(), steps + 1);
+        assert!(st.history.undo(&st.world));
+        st.doc_version += 1;
+        assert_eq!(camcraft_app::project::save_text(&st.world).expect("save"), text);
+        assert!(row(st).is_some());
+    }
+}
+
+/// An empty Setup3 with no stock reads the brass of the document. It is not counted: "for both".
+#[test]
+fn the_button_does_not_count_an_empty_setup_without_a_stock() {
+    let mut st = piece(&TWO);
+    st.history.execute(&st.world, camcraft_app::commands::SetWorkMaterial::new(&st.world, Some(BRASS)).expect("document"));
+    st.history.execute(&st.world, CreateSetup::new(&st.world, Some("Setup3"), None).expect("setup"));
+    st.doc_version += 1;
+    let mut h = window(st);
+    assert!(h.query_by_role_and_label(Role::Button, "Check stock").is_none());
+    h.get_by_role_and_label(Role::Button, "Mild steel for both").click();
+    h.run_steps(3);
+    let st = &h.state().state;
+    assert_eq!((says(st), row(st)), (vec![Some(STEEL), Some(STEEL), None], None));
 }
 
 /// The stock page of each of the two says what the other one has, under the material.
@@ -325,6 +382,7 @@ fn a_shared_stock_has_no_button() {
     let mut file: serde_json::Value = serde_json::from_str(&camcraft_app::project::save_text(&st.world).expect("save")).expect("json");
     let three = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == "Setup3").expect("Setup3");
     three["setup"]["stock"] = serde_json::json!("Stock");
+    three["setup"]["stock_source"] = serde_json::json!("own");
     let st = State::new();
     camcraft_app::project::open(&st.world, &file.to_string()).expect("open");
     let found = row(&st).expect("the row");

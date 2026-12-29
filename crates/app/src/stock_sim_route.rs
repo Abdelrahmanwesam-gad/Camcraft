@@ -42,6 +42,17 @@ fn kind(world: &World, from: &str, to: &str) -> Kind {
     }
 }
 
+/// Whether `to` works on the block that `from` has (#9854). A carry does. A clip in the same hold does
+/// too while nobody picked a source for `to`: the simulation keeps the body that `from` cut, and the
+/// user did not say that another piece lies there. "Its own stock" that somebody picked is another piece.
+pub(crate) fn is_one_piece(world: &World, from: &str, to: &str) -> bool {
+    match kind(world, from, to) {
+        Kind::Carry => true,
+        Kind::Clip => setup_stock::stored(world, to).is_none(),
+        Kind::NewBlock => false,
+    }
+}
+
 /// The setups that the stock enters after `frame`, in order; the last one is
 /// `to`. With no `frame` the program starts: the first one is the setup whose
 /// block it starts on.

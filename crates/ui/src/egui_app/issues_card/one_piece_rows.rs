@@ -83,8 +83,7 @@ impl Ask {
     fn words(&self, answer: Answer) -> String {
         match answer {
             Answer::Material(m) if self.piece.is_held() => {
-                let all = self.piece.0.iter().filter(|s| s.material.is_some()).count();
-                format!("{} for {}", m.label(), if all == 2 { "both" } else { "all" })
+                format!("{} for {}", m.label(), if self.piece.stating().len() == 2 { "both" } else { "all" })
             }
             Answer::Material(m) => format!("{} for {}", m.label(), stock_one_piece::list(&self.piece.to_change(m))),
             Answer::OwnStock => format!("{} has its own stock", self.piece.with_own_stock().unwrap_or_default()),

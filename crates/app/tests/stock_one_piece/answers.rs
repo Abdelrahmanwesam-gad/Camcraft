@@ -41,6 +41,41 @@ fn a_setup_without_a_stock_gets_the_answer_that_works() {
     assert!(!held(&d) && d.posts().is_ok());
 }
 
+/// Setup3 has no stock and no cut, and the document says brass. Nothing cuts there, so the row does not
+/// ask for a stock in it, and one answer ends the hold.
+#[test]
+fn an_empty_setup_without_a_stock_asks_for_nothing() {
+    let mut d = Doc::blocks(&[STEEL, BRASS]);
+    d.document(BRASS);
+    d.takes(2);
+    d.face(1);
+    d.face(2);
+    d.setup(None);
+    d.takes(3);
+    assert!(held(&d));
+    let piece = one(&d);
+    assert_eq!((piece.0.len(), piece.stating().len(), piece.without_stock()), (3, 2, None));
+    assert_eq!(piece.title(), "One piece, two materials: Setup1 says Mild steel, Setup2 says Brass");
+    assert!(piece.problem().contains(" - state Mild steel on the stock of Setup2, or state Brass on the stock of Setup1, or let Setup2 start"), "{}", piece.problem());
+    give_material(&d.w, &mut d.h, &piece, STEEL.expect("steel")).expect("one answer");
+    assert!(!held(&d));
+    assert_eq!((says(&d, 1), says(&d, 2), camcraft_app::cutting::material_of(&d.w)), (STEEL, STEEL, BRASS));
+    assert_eq!(d.posts().expect("the post"), "S1500 F120.");
+    d.undo(1);
+    // Its first cut: now it counts, and the line names each setup that must change.
+    d.face(3);
+    let piece = one(&d);
+    assert_eq!((piece.stating().len(), piece.without_stock()), (3, Some("Setup3")));
+    let way = "state Mild steel on the stock of Setup2 and give Setup3 a stock and state Mild steel there";
+    assert_eq!(piece.way(STEEL.expect("steel")), way);
+    assert!(piece.problem().contains(way));
+    d.material(2, STEEL);
+    assert!(held(&d), "Setup3 is not done");
+    d.stock(3);
+    d.material(3, STEEL);
+    assert!(!held(&d) && d.posts().is_ok());
+}
+
 /// A file in which a setup beside the piece has the same stock: no answer changes that one.
 #[test]
 fn a_shared_stock_gets_no_answer() {
@@ -51,6 +86,7 @@ fn a_shared_stock_gets_no_answer() {
     let mut file: serde_json::Value = serde_json::from_str(&d.text()).expect("json");
     let three = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == "Setup3").expect("Setup3");
     three["setup"]["stock"] = serde_json::json!("Stock");
+    three["setup"]["stock_source"] = serde_json::json!("own");
     let mut d = Doc::open(&file.to_string());
     d.face(3);
     let (piece, before) = (one(&d), d.text());

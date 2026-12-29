@@ -90,7 +90,10 @@ setup is made of. **As the document** reads the material of the document. The
 material picks the speeds and feeds of the tools.
 
 A setup that takes what the setup before it leaves behind cuts the same piece
-of metal. If the two state different materials, one of them has the speeds of
+of metal. A new setup, or a copy of a setup, that holds the part in the same
+way cuts that piece too, as long as nobody picked its stock source: the
+simulation keeps the material as the earlier setup left it. The size and the
+place of the stock do not matter for this. If the two state different materials, one of them has the speeds of
 the wrong metal, so the post is held. The Issues card then has a row, for
 example "One piece, two materials: Setup1 says Mild steel, Setup2 says Brass."
 A row shows "(document)" where the document states the material. Choose one
@@ -100,12 +103,18 @@ answer:
   stock of the piece that has another one. With three setups or more, the
   buttons say **for all**.
 - **Setup2 has its own stock** is for a second part. The setup then starts from
-  its own stock and keeps its material.
+  its own stock and keeps its material. A click on **Its own stock** in the
+  **Stock** group does the same, also where that line is marked already. With
+  three parts, do this for each later part. Then generate the operations of the
+  setup again.
+
+A setup is not compared with the ones before it when somebody picked **Its own
+stock** for it.
 
 Each answer is one undo step and changes only the setups of the piece. The row
 goes when the setups agree. A setup without a cut does not hold the post, but
-the material of the first setup counts always. A setup without a stock of its
-own reads the material of the document: **Check stock** opens its stock, so that
+the material of the first setup counts always. A probe is no cut. A setup
+without a stock of its own reads the material of the document: **Check stock** opens its stock, so that
 you can set one and state the material there.
 
 If a setup states no material and another setup of the piece does, the post is
