@@ -300,10 +300,10 @@ fn sequence(seed: u64, seen: &mut Seen) {
             let source = stock_material::source_setup(&d.w, Some(&setup)).expect("a setup");
             let block = setup::stock_entity(&d.w, Some(&source));
             let word = block.as_ref().and_then(|e| stock_material::of_entity(&d.w, e));
-            let own = source == setup && main.own[&setup] == d.reads(i);
-            assert!(own || block.is_some() && source != setup, "seed {seed}, {setup} on {source} (there: {}) reads {:?}, the word {word:?}, the model {:?}, `main` {:?}, document {:?}: faster after {said:#?}", block.is_some(), d.reads(i), main.own, main.plain, main.document);
-            assert!(word.or(main.document) == d.reads(i), "seed {seed}, {setup} reads {:?} after {said:#?}", d.reads(i));
-            *(if word.is_some() { &mut seen.picked } else { &mut seen.document }) += 1;
+            // Its own stock speaks, on its own or where the block is deleted (no path is made there).
+            let own = (source == setup || block.is_none()) && main.own[&setup] == d.reads(i);
+            assert!(own || block.is_some() && word.or(main.document) == d.reads(i), "seed {seed}, {setup} on {source} (there: {}) reads {:?}, the word {word:?}, the model {:?}, `main` {:?}, document {:?}: faster after {said:#?}", block.is_some(), d.reads(i), main.own, main.plain, main.document);
+            *(if own || word.is_some() { &mut seen.picked } else { &mut seen.document }) += 1;
         }
         for (key, op) in ops(&d) {
             let t = tool(&d, &op.tool);

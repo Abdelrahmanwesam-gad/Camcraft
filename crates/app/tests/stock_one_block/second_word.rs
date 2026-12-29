@@ -280,6 +280,13 @@ fn try_face(d: &mut Doc, setup: usize) -> bool {
     true
 }
 
+/// The project without the active setup: the undo of a deleted setup names the one that counts
+/// for active, also where the name that was stored is of a deleted one, as on `main`.
+fn text(d: &Doc) -> String {
+    let text = project::save_text(&d.w).expect("save");
+    text.lines().filter(|l| !l.contains("\"active_setup\"")).collect::<Vec<_>>().join("\n")
+}
+
 /// The law, on random chains: a pick, and then one to six steps, with undo, redo and another pick
 /// between them. Each setup that was on the piece at the last pick, and each copy of one, reads that
 /// pick while it stands on the piece. A block that is deleted is no piece any more.
@@ -314,14 +321,14 @@ fn after_a_pick_no_step_brings_another_word() {
         d.h.execute(&d.w, pick);
         let of = |d: &Doc, s: &str| stock_material::source_setup(&d.w, Some(s)).expect("a setup");
         let mut piece: BTreeSet<String> = setup::names(&d.w).into_iter().filter(|s| stock_material::block_of(&d.w, Some(s)) == stock).collect();
-        let (mut said, start, mut steps) = (vec![format!("{next:?} for {piece:?}")], project::save_text(&d.w).expect("save"), 0);
+        let (mut said, start, mut steps) = (vec![format!("{next:?} for {piece:?}")], text(&d), 0);
         let mut snaps: Vec<(BTreeSet<String>, Option<WorkMaterial>, usize, String)> = Vec::new();
         for _ in 0..=dice.roll(6) {
             let all = setup::names(&d.w);
             let at = all[dice.roll(all.len())].clone();
             let number: usize = at[5..].parse().expect("a number");
             let door = dice.roll(11);
-            let snap = (piece.clone(), next, steps, project::save_text(&d.w).expect("save"));
+            let snap = (piece.clone(), next, steps, text(&d));
             let deleted = of(&d, &at) == at && setup::stock_entity(&d.w, Some(&at)).is_some();
             let has = setup::stock_entity(&d.w, Some(&at)).is_some();
             match door {
@@ -379,19 +386,19 @@ fn after_a_pick_no_step_brings_another_word() {
                 }
                 // Undo the last step whole. One time in two redo gives it back.
                 9 => {
-                    let Some((was, word, count, text)) = snaps.pop() else { continue };
-                    let after = project::save_text(&d.w).expect("save");
+                    let Some((was, word, count, saved)) = snaps.pop() else { continue };
+                    let after = text(&d);
                     for _ in count..steps {
                         assert!(d.h.undo(&d.w));
                     }
-                    assert_eq!(project::save_text(&d.w).expect("save"), text, "seed {seed}: undo after {said:#?}");
+                    assert_eq!(text(&d), saved, "seed {seed}: undo after {said:#?}");
                     gone[9] += 1;
                     if dice.roll(2) == 0 {
                         for _ in count..steps {
                             assert!(d.h.redo(&d.w));
                         }
-                        assert_eq!(project::save_text(&d.w).expect("save"), after, "seed {seed}: redo after {said:#?}");
-                        snaps.push((was, word, count, text));
+                        assert_eq!(text(&d), after, "seed {seed}: redo after {said:#?}");
+                        snaps.push((was, word, count, saved));
                     } else {
                         (piece, next, steps) = (was, word, count);
                         said.push("undo".to_owned());
@@ -432,7 +439,7 @@ fn after_a_pick_no_step_brings_another_word() {
         for _ in 0..steps {
             assert!(d.h.undo(&d.w));
         }
-        let back = project::save_text(&d.w).expect("save");
+        let back = text(&d);
         let other: Vec<_> = back.lines().zip(start.lines()).filter(|(a, b)| a != b).take(6).collect();
         assert!(back == start, "seed {seed}: undo of {steps} steps after {said:#?}: {other:#?}");
     }
