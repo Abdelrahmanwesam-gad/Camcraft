@@ -112,6 +112,8 @@ struct Seen {
     picked: usize,
     document: usize,
     undone: usize,
+    /// A lowered start value that a pick for a slower material kept, above the feed of `main`.
+    kept: usize,
 }
 
 #[test]
@@ -316,6 +318,15 @@ fn sequence(seed: u64, seen: &mut Seen) {
             if named.contains(&key) && op.setup == before.get(&key).and_then(|op| op.setup.clone()) {
                 let turn = &mut typed.get_mut(&key).expect("an operation").turn;
                 *turn = [0, 1].map(|at| turn[at].max(pair(m)[at] / on_main));
+                // A number that another command lowered before is no start value any more, so a pick
+                // keeps it like a typed one. `main` has the start value there, and the row.
+                let was = pair(&before[&key].params);
+                for at in 0..2 {
+                    if now[at] == was[at] && now[at] / rpm > turn[at] + TINY {
+                        turn[at] = now[at] / rpm;
+                        seen.kept += usize::from(now[at] > pair(m)[at]);
+                    }
+                }
             }
             for (at, now) in now.into_iter().enumerate() {
                 let tell = || format!("seed {seed}, {key} {}: F{now} at {rpm} edges a minute after {said:#?}", ["feed", "plunge"][at]);

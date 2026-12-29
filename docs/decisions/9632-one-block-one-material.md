@@ -18,13 +18,15 @@ setup read its own stock, a second word for one block, and nothing kept the two 
   somebody picked for its own stock. A setup without a stock of its own has the material too.
 - **A copy of the datum** gets the word of the piece that the setup cuts, not that of its own
   stock.
-- **A stock that is made again** gets the word of the deleted one back, while another setup takes
-  it over, and a new own stock of a setup that takes one over gets the word of the block
-  (`commands/block_word.rs`, around each command). Another material for the document after the
-  delete is a later pick, and counts. The word of a deleted stock is of the session: a project
-  that is saved without the stock does not have it.
+- **A new own stock** of a setup that takes a block over gets the word of that block, as it is at
+  that moment (`SetStock`).
+- **Nothing remembers a deleted block.** One that is made again has no word, as before this
+  change. The first try kept the word of the deleted one for the session. It came back after a
+  later pick, after an undo, and in a new setup with the old name, so it is out in full.
 - **Where the block has no word**, the document speaks, and where that has none too, or the stock
   of the block is deleted, the own stock of the setup.
+  A pick for the document does not end the word of an own stock: the brass that was picked for the
+  stock of a setup counts again when the setup goes back to it, as before.
 - **A pick** on the stock page, or by `set_stock_material`, is for the block. The page of a setup
   that takes over a stock says whose stock it is.
 - **The feeds only go down with the speed** (`commands/block_material.rs`, `lower`). The speed is
@@ -72,6 +74,7 @@ material is refused on another one, as before.
 **Why:** #9632: a block of steel was cut with the speed of brass in the second and third setup.
 
 **Dropped:**
+- To give a block that is made again the word of the deleted one. See above.
 - To write the word of the block at each takeover, without a pick. It destroys a word that
   somebody picked for another block.
 - To give a setup that stood on the block, and leaves it when another setup is deleted or turned,
