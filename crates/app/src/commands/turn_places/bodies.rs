@@ -243,6 +243,16 @@ impl Lay {
         self.bodies.iter().chain(&self.others).any(|(name, at)| lies(world, name) != *at || turned && self.tagged.contains(name) != tagged_now(world, name))
             || turned && self.beside.iter().any(untagged)
             || self.brought_in(world, op)
+            || self.stock_left_a_fixture(world, op)
+    }
+
+    /// Whether the stock of the copy stands at another place now, and a fixture is in it
+    /// or was: the fixture did not go along. An operation on a DXF profile shows it in
+    /// no other way (#9767). A stock of another shape is a question of [`Self::differs`].
+    fn stock_left_a_fixture(&self, world: &World, op: &Operation) -> bool {
+        let now = Self::of(world, op);
+        let moved = |(name, shape, at): &StockNow| now.stocks.iter().any(|(n, s, to)| n == name && s == shape && !crate::setup_relative::same(Some(*at), Some(*to)));
+        self.stocks.iter().any(moved) && self.others.iter().chain(&now.others).any(|(n, _)| tagged_now(world, n))
     }
 
     /// Whether a body came into the stock of the copy since then (#9754). A block of the
@@ -314,7 +324,8 @@ pub(super) fn picked(op: &Operation) -> Vec<String> {
 }
 
 /// Each entity that the operation cuts by its source. A DXF profile lies on
-/// the stock of the setup, so its stock is one too.
+/// the stock of the setup, so its stock is one too. The setup can cut what the setup
+/// before it leaves: then that stock is cut below the profile (#9767).
 pub(super) fn sources(world: &World, op: &Operation) -> Vec<String> {
     let mut names = picked(op);
     if op.src == SrcRef::Stock {
@@ -323,6 +334,7 @@ pub(super) fn sources(world: &World, op: &Operation) -> Vec<String> {
     }
     if !source_profiles(world, &op.src).is_empty() {
         names.push(crate::setup::stock_entity_name(world, op.setup.as_deref()));
+        names.extend(carried_stock(world, op.setup.as_deref()));
     }
     names.sort_unstable();
     names.dedup();

@@ -132,10 +132,10 @@ pub(super) fn turns_under(world: &World, op: &Operation, before: Location, after
     !setup_relative::same(Some(before), Some(after)) && on_block_of_fixture(world, op)
 }
 
-/// Whether the operation is on a block in the frame of its setup, and a fixture
-/// that it can cut stands still.
+/// Whether the operation is on a block, and a fixture that it can cut stands still. A
+/// DXF profile lies on the stock of its setup, over the block (#9767).
 fn on_block_of_fixture(world: &World, op: &Operation) -> bool {
-    Frame::of(world, op) == Frame::Setup
+    Frame::of(world, op) != Frame::Document
         && turn_with_setup(world, op).1
         && naming_sources(world, op).iter().any(|n| stock_at(world, n).is_some())
 }

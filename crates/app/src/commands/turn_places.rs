@@ -152,7 +152,7 @@ impl Changes {
                 // A turn can put the stock at another place.
                 Frame::Stock => ridden(op, profile),
             }
-        }, |op| here(op) && Frame::of(world, op) == Frame::Setup && (tag::turn_with_setup(world, op) == (true, true) || castings::turns_onto(world, op, new.unwrap_or_default())) || block::asks(world, op, name, next), false)
+        }, |op| here(op) && tag::leaves_a_fixture(world, op, new.unwrap_or_default(), profile) || block::asks(world, op, name, next), false)
     }
 
     pub(super) fn model(world: &World, name: &str, old: Location, new: Location, ride: impl Fn(&str) -> Option<Ride>) -> Result<Self, CommandError> {

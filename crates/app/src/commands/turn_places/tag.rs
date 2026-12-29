@@ -11,7 +11,7 @@ use flecs_ecs::prelude::{Entity, World};
 use super::bodies::{self, Part, can_cut, naming_sources, part_in, source_of, stock_at, tagged_now};
 use super::castings;
 use super::in_block::{self, Moved, is_at_one_of, meets};
-use super::{Changes, CommandError, Folders, Frame, pattern};
+use super::{Changes, CommandError, Folders, Frame, Ride, pattern};
 use crate::schema::{Location, Operation};
 use crate::setup_align::{alignment, compose, inverse};
 use crate::stock::StockShape;
@@ -95,6 +95,23 @@ pub(super) fn turn_with_setup(world: &World, op: &Operation) -> (bool, bool) {
     names.extend(castings::in_castings(world, op, |_| Moved::Nothing));
     let fixtures = names.iter().filter(|n| tagged_now(world, n)).count();
     (fixtures == 0 || fixtures < names.len(), fixtures > 0)
+}
+
+/// Whether a turn that holds the part by `turn` in the setup of the operation moves what
+/// the operation cuts against a fixture, which stands still. A DXF profile does not turn
+/// with the part: it goes where its stock goes. A casting turns with its setup, also
+/// where the XY of the profile stays (#9767).
+pub(super) fn leaves_a_fixture(world: &World, op: &Operation, turn: Location, profile: Option<Ride>) -> bool {
+    let both = || turn_with_setup(world, op) == (true, true);
+    match Frame::of(world, op) {
+        Frame::Document => false,
+        Frame::Setup => both() || castings::turns_onto(world, op, turn),
+        Frame::Stock => {
+            let rides = matches!(profile, Some(Ok(delta)) if !crate::setup_relative::same(Some(delta), None));
+            let now = alignment(world, op.setup.as_deref()).unwrap_or_default();
+            rides && both() || castings::turns_onto(world, op, now) || castings::turns_onto(world, op, turn)
+        }
+    }
 }
 
 fn blocks(world: &World, with: impl Fn(&str) -> bool) -> Vec<String> {
