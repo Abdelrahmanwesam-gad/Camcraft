@@ -378,6 +378,13 @@ function spindleStopped(what) {
 }
 
 // ------------------------------------------------------------ parameters & preamble
+function resetModalPosition() {
+  xyUnknown = true;
+  curX = null;
+  curY = null;
+  curZ = null;
+}
+
 function onParameter(name, value) {
   commentParam(name, value);
   if (name === "OperationName") coolantOp = clean(value);
@@ -387,15 +394,27 @@ function onParameter(name, value) {
     var idx = Math.round(Number(value));
     var wName = workOffsetName(idx);
     if (wName) {
-      wcsIndex = idx;
-      wcsWord = wName;
+      if (idx !== wcsIndex) {
+        wcsIndex = idx;
+        wcsWord = wName;
+        resetModalPosition();
+      }
     } else {
       msg("Sinumerik 810M supports settable zero offsets G54-G57 only (work offset " + idx + "; G58/G59 are programmable shifts) - refused");
     }
   }
-  else if (name === "OriginX" && has(value)) orgX = Number(value);
-  else if (name === "OriginY" && has(value)) orgY = Number(value);
-  else if (name === "OriginZ" && has(value)) orgZ = Number(value);
+  else if (name === "OriginX" && has(value)) {
+    var ox = Number(value);
+    if (ox !== orgX) { orgX = ox; resetModalPosition(); }
+  }
+  else if (name === "OriginY" && has(value)) {
+    var oy = Number(value);
+    if (oy !== orgY) { orgY = oy; resetModalPosition(); }
+  }
+  else if (name === "OriginZ" && has(value)) {
+    var oz = Number(value);
+    if (oz !== orgZ) { orgZ = oz; resetModalPosition(); }
+  }
   else if (name === "ClearancePlane" && has(value)) clearZ = Number(value);
   else if (name === "RetractPlane" && has(value)) hopZ = Number(value);
   else if (name === "Coolant") coolantAsk = String(value || "none");

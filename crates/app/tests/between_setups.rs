@@ -29,6 +29,9 @@ mod split_note;
 // #7417: two outputs that reach one file are refused by name.
 #[path = "between_setups/shared_file.rs"]
 mod shared_file;
+// #9793: Centroid CNC12 Mill same tool across G54 -> G55 setups.
+#[path = "between_setups/centroid_work_offset.rs"]
+mod centroid_work_offset;
 
 use flecs_ecs::prelude::World;
 

@@ -313,16 +313,33 @@ function onOpen() {
 }
 
 // ----------------------------------------------------------- parameters
+function resetModalPosition() {
+  xyKnown = false;
+  zKnown = false;
+  cycleInitZ = 0;
+}
+
 function onParameter(name, value) {
   if (name === "WorkOffset") {
     var idx = Number(value);
     if (isFinite(idx) && idx >= 1) {
-      wcsIndex = Math.round(idx);
-      wcsWord = workOffsetName(wcsIndex);
+      var nextIdx = Math.round(idx);
+      if (nextIdx !== wcsIndex) {
+        wcsIndex = nextIdx;
+        wcsWord = workOffsetName(wcsIndex);
+        resetModalPosition();
+      }
     }
-  } else if (name === "OriginX") { orgX = Number(value) || 0; }
-  else if (name === "OriginY") { orgY = Number(value) || 0; }
-  else if (name === "OriginZ") { orgZ = Number(value) || 0; }
+  } else if (name === "OriginX") {
+    var ox = Number(value) || 0;
+    if (ox !== orgX) { orgX = ox; resetModalPosition(); }
+  } else if (name === "OriginY") {
+    var oy = Number(value) || 0;
+    if (oy !== orgY) { orgY = oy; resetModalPosition(); }
+  } else if (name === "OriginZ") {
+    var oz = Number(value) || 0;
+    if (oz !== orgZ) { orgZ = oz; resetModalPosition(); }
+  }
   else if (name === "OperationName") { coolantOp = String(value || ""); }
   else if (name === "Coolant") { coolantAsk = String(value || "flood"); }
   else if (name === "AfterOperation") { afterAsk = String(value || ""); }

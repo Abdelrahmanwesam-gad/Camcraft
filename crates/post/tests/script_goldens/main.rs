@@ -20,6 +20,8 @@ mod script_centroid_refusals;
 mod script_centroid_smoothing;
 #[path = "script_centroid/trailing_zeroes.rs"]
 mod script_centroid_trailing_zeroes;
+#[path = "script_centroid/work_offset_reset.rs"]
+mod script_centroid_work_offset_reset;
 mod script_doosan_dnm;
 mod script_doosan_puma_lathe;
 mod script_fanuc;
