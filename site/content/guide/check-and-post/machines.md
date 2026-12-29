@@ -193,7 +193,7 @@ axis is refused at post, and the message names the move and the axis. The
 library also has the
 **Haas VF-2SS YT** (`haas-vf2ssyt.mch`), with -508 to 508 mm of Y travel.
 
-In the bottom bar, open the **Display** menu and its **Machine** flyout, and select **Show work envelope** to draw the
+In the bottom bar, open the **Display** menu and its **Show** flyout, and select **Show work envelope** to draw the
 active setup's machine travel as an outline. Mount a machine first. The
 outline uses its stated travel and the work origin. A mill's outline
 stands on the table plane (Z = 0) and keeps its full Z travel height,

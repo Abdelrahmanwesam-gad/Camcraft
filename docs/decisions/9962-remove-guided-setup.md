@@ -44,10 +44,13 @@ in the Browser; a lasting preference stays in Settings. The rule is in `docs/ui/
 
 **What was decided.**
 
-- The Display menu, group "View options", has the row "Toolpaths" (beside Grid and Origin axes)
-  and a flyout "Machine" with "Show machine", "Show work envelope" and "Show operator side". The
-  flyout keeps the menu at its height (the Projection flyout is the other one). The rows keep
-  the menu open (as the other check rows do) and keep their off reasons on hover.
+- The Display menu, group "View options", has one flyout "Show" (and the Projection flyout):
+  Toolpaths, Grid, Origin axes, Show machine, Show work envelope, Show operator side. The
+  UI owner's order was a row "Toolpaths" and a flyout "Machine" beside Grid and Origin axes;
+  measured, that makes the menu scroll at 1366 x 768 (the test `layout_window_display_menu`
+  went red), so Grid and Origin axes went into the flyout with them: the menu has the height
+  that it had. The rows keep the menu open (as the other check rows do) and keep their off
+  reasons on hover.
 - The default bottom bar gets the button "Show or hide toolpaths" after Frame
   (`viewport_toolbar::DEFAULT`, nine buttons, with Display ten). The row and the button run the
   one command `Cmd::Paths` and show the same state. A list equal to the default is stored as "no
@@ -63,12 +66,12 @@ in the Browser; a lasting preference stays in Settings. The rule is in `docs/ui/
 | Tool library… | Library menu, "Tools…" (the same window) |
 | Machines… | Library menu, "Machines…" (the same window, for the active setup) |
 | Post process… | Library menu, "Post processors…" (the same window, for the active setup) |
-| Show world origin axes | Display menu, "Origin axes" (was there already) |
+| Show world origin axes | Display menu, flyout Show, "Origin axes" (a flat row before) |
 | Origin names (link) | Settings, Graphics, "Show origin names" (the link is gone) |
-| Show all toolpaths | Display menu, "Toolpaths", and the bar button |
-| Show work envelope | Display menu, flyout Machine |
-| Show operator side | Display menu, flyout Machine |
-| Show machine | Display menu, flyout Machine |
+| Show all toolpaths | Display menu, flyout Show, "Toolpaths", and the bar button |
+| Show work envelope | Display menu, flyout Show |
+| Show operator side | Display menu, flyout Show |
+| Show machine | Display menu, flyout Show |
 | Projection (Perspective, Ortho) | Display menu, flyout Projection (was there already) |
 
 **The guard of the visible places** (`tests/menu_ways.rs`) did not catch the loss of Paths: it
