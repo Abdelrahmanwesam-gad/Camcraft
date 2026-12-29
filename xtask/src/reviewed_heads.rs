@@ -41,6 +41,8 @@ pub struct ReadyPr {
     pub closing_issues: Vec<u32>,
     pub commit_messages: Vec<String>,
     pub records: Vec<ReviewRecord>,
+    /// What the lists of GitHub left out, in words; empty when all of the PR was read.
+    pub unread: Vec<String>,
 }
 
 /// Result of counting valid reviews on `pr`.

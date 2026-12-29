@@ -128,7 +128,7 @@ pub fn brief(root: &Path, a: &Args, gh: Gh) -> Result<String, String> {
     let texts: Vec<&str> = std::iter::once(pull.pr.body.as_str()).chain(issues.iter().flatten().map(|i| i.body.as_str())).collect();
     let text = |p: &str| diff.at_head(p);
     let picture = picture::section(
-        &picture::promises(&issues, &rest),
+        &picture::promises(&issues, &rest, &pull.pr.unread),
         &picture::purposes(&diff.files, &text),
         &picture::decisions(&diff.files, &texts, &text),
         &diff.files,

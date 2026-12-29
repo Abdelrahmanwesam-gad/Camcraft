@@ -71,17 +71,22 @@ pub fn promise(body: &str) -> Vec<String> {
     out
 }
 
-/// The lines for the promise of the issues; `rest` are the linked issues that the brief did not read.
-pub fn promises(issues: &Result<Vec<Issue>, String>, rest: &[u32]) -> Vec<String> {
+/// The lines for the promise of the issues; `rest` are the linked issues that the brief did not read, `unread` is
+/// what GitHub did not give of the PR.
+pub fn promises(issues: &Result<Vec<Issue>, String>, rest: &[u32], unread: &[String]) -> Vec<String> {
     let mut out = Vec::new();
-    // This line stands first: a cut of the lines below cannot take it.
+    // These lines stand first: a cut of the lines below cannot take them.
+    if !unread.is_empty() {
+        out.push(format!("Not read of this PR, so an issue can be missing here: {}", unread.join(", ")));
+    }
     if !rest.is_empty() {
         let names: Vec<String> = rest.iter().map(|n| format!("#{n}")).collect();
         out.push(format!("Not read: {} more linked issues, read them yourself: {}", rest.len(), list(&names, NAMED)));
     }
     let issues = match issues {
         Ok(i) if i.is_empty() => {
-            out.push("Promise: not known. The PR names no issue.".into());
+            let what = if unread.is_empty() { "The PR names no issue." } else { "The part of the PR that was read names no issue." };
+            out.push(format!("Promise: not known. {what}"));
             return out;
         }
         Ok(i) => i,

@@ -10,6 +10,7 @@ use regex::Regex;
 
 use crate::json::{self, Json};
 use crate::reviewed_heads::{self, ReadyPr};
+use crate::reviewed_heads_graphql::{left_out, read_list};
 use crate::review_brief::picture::Issue;
 
 pub type Gh<'a> = &'a dyn Fn(&[&str]) -> Result<String, String>;
@@ -83,6 +84,9 @@ pub fn level(gh: Gh, repo: &str, pr: &ReadyPr) -> String {
     if unread > 0 {
         s += &format!(". `P1` not known for {unread} linked issues");
     }
+    if !pr.unread.is_empty() {
+        s += &format!(". NOT READ, so the level can be higher: {}", pr.unread.join(", "));
+    }
     s
 }
 
@@ -131,7 +135,7 @@ pub fn finding_lines(body: &str) -> Vec<String> {
     body.lines().filter(|l| re.as_ref().is_some_and(|r| r.is_match(l))).map(|l| l.trim().to_string()).collect()
 }
 
-const THREADS: &str = "query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner, name:$name) { pullRequest(number:$number) { reviewThreads(first:100) { pageInfo { hasNextPage } nodes { isResolved path line originalLine comments(first:100) { totalCount nodes { body url author { login } originalCommit { oid } } } } } } } }";
+pub(super) const THREADS: &str = "query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner, name:$name) { pullRequest(number:$number) { reviewThreads(first:100) { totalCount nodes { isResolved path line originalLine comments(first:100) { totalCount nodes { body url author { login } originalCommit { oid } } } } } } } }";
 
 /// What the reviews found: the findings, the number of resolved threads, and what was not read.
 #[derive(Debug, Default)]
@@ -174,15 +178,13 @@ fn threads(gh: Gh, repo: &str, number: u32, out: &mut Findings) -> Result<(), St
     let raw = gh(&["api", "graphql", "-f", &format!("query={THREADS}"), "-F", &format!("owner={owner}"), "-F", &format!("name={name}"), "-F", &format!("number={number}")])?;
     let doc = json::parse(raw.trim()).ok_or("bad JSON")?;
     let conn = ["data", "repository", "pullRequest", "reviewThreads"].iter().try_fold(&doc, |j, k| j.get(k)).ok_or("no reviewThreads")?;
-    if conn.get("pageInfo").and_then(|p| p.get("hasNextPage")).is_some_and(Json::is_true) {
-        out.not_read.push("the inline comments after the first 100 threads".into());
-    }
+    let (list, missing) = read_list(Some(conn));
+    out.not_read.extend(left_out("threads of inline comments", missing(0)));
     let number = |j: Option<&Json>| if let Some(Json::Num(n)) = j { Some(*n as usize) } else { None };
-    let mut replies = 0;
-    for t in conn.get("nodes").map(Json::items).unwrap_or_default() {
-        let comments = t.get("comments");
-        let nodes = comments.and_then(|c| c.get("nodes")).map(Json::items).unwrap_or_default();
-        replies += number(comments.and_then(|c| c.get("totalCount"))).unwrap_or(0).saturating_sub(nodes.len());
+    let mut replies = Some(0);
+    for t in list {
+        let (nodes, missing) = read_list(t.get("comments"));
+        replies = replies.zip(missing(0)).map(|(a, b)| a + b);
         let resolved = t.get("isResolved").is_some_and(Json::is_true);
         let line = number(t.get("line")).or_else(|| number(t.get("originalLine")));
         let path = t.text("path").unwrap_or_default();
@@ -201,8 +203,6 @@ fn threads(gh: Gh, repo: &str, number: u32, out: &mut Findings) -> Result<(), St
             });
         }
     }
-    if replies > 0 {
-        out.not_read.push(format!("{replies} replies in long threads of inline comments"));
-    }
+    out.not_read.extend(left_out("replies in long threads of inline comments", replies));
     Ok(())
 }

@@ -13,6 +13,7 @@ use super::page::{PAGE, Section, quote, render};
 use super::picture::{Issue, promises};
 use super::{Args, brief, parse};
 use crate::reviewed_heads::{ReadyPr, parse_pr};
+use crate::reviewed_heads_graphql::{left_out, read_list};
 
 struct Repo(PathBuf);
 
@@ -152,7 +153,7 @@ fn answers(base: &str, head: &str, args: &[&str]) -> Result<String, String> {
     let all = args.join(" ");
     if all.contains("closingIssuesReferences") {
         return Ok(format!(
-            r#"{{"data":{{"repository":{{"pullRequest":{{"number":7,"isDraft":false,"state":"OPEN","createdAt":"2026-12-01T00:00:00Z","headRefOid":"{head}","body":"Fixes #5","author":{{"login":"x"}},"files":{{"nodes":[{{"path":"{LIB}"}}]}}}}}}}}}}"#
+            r#"{{"data":{{"repository":{{"pullRequest":{{"number":7,"isDraft":false,"state":"OPEN","createdAt":"2026-12-01T00:00:00Z","headRefOid":"{head}","body":"Fixes #5","author":{{"login":"x"}},"closingIssuesReferences":{{"totalCount":0,"nodes":[]}},"commits":{{"totalCount":0,"nodes":[]}},"reviews":{{"totalCount":0,"nodes":[]}},"comments":{{"totalCount":0,"nodes":[]}},"files":{{"totalCount":1,"nodes":[{{"path":"{LIB}"}}]}}}}}}}}}}"#
         ));
     }
     match args {
@@ -219,7 +220,7 @@ fn each_linked_issue_is_read_or_named_as_not_read() {
     let (read, rest) = issue_numbers(&ready(&[11, 12, 13, 14, 15, 16], "Fixes #17"));
     assert_eq!((read.len(), rest.len()), (5, 2), "{read:?} {rest:?}");
     let found = issues(&|_| Ok(r#"{"title":"T","body":"Expected: a\nb\nc\nd"}"#.into()), "o/r", &read).unwrap();
-    let lines = promises(&Ok(found), &rest);
+    let lines = promises(&Ok(found), &rest, &[]);
     assert!(lines.len() <= 10, "{lines:?}");
     let text = lines.join("\n");
     for n in 11..=17 {
@@ -232,7 +233,7 @@ fn each_linked_issue_is_read_or_named_as_not_read() {
 #[test]
 fn an_issue_without_a_done_means_says_how_much_of_it_is_left_out() {
     let body: String = (0..30).map(|i| format!("line {i}\n")).collect();
-    let lines = promises(&Ok(vec![Issue { number: 1, title: "T".into(), body }]), &[]);
+    let lines = promises(&Ok(vec![Issue { number: 1, title: "T".into(), body }]), &[], &[]);
     assert!(lines.last().unwrap().contains("22 more lines of this part are left out"), "{lines:?}");
 }
 
@@ -243,7 +244,7 @@ fn threads(all: &[(bool, usize, &[&str])]) -> String {
         format!(r#"{{"isResolved":{resolved},"path":"a.rs","line":3,"originalLine":3,"comments":{{"totalCount":{total},"nodes":[{}]}}}}"#, nodes.join(","))
     };
     let nodes: Vec<String> = all.iter().map(thread).collect();
-    format!(r#"{{"data":{{"repository":{{"pullRequest":{{"reviewThreads":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{}]}}}}}}}}}}"#, nodes.join(","))
+    format!(r#"{{"data":{{"repository":{{"pullRequest":{{"reviewThreads":{{"totalCount":{},"nodes":[{}]}}}}}}}}}}"#, nodes.len() + 3, nodes.join(","))
 }
 
 #[test]
@@ -259,5 +260,61 @@ fn each_finding_of_each_comment_is_there_and_what_the_read_left_out_has_a_number
     let open: Vec<&str> = f.open.iter().map(|x| x.text.as_str()).collect();
     assert_eq!(open, ["BLOCKER: first", "SHOULD-FIX: second", "BLOCKER: in a reply", "BLOCKER: r1", "BLOCKER: r2"]);
     assert_eq!(f.resolved, 1);
-    assert_eq!(f.not_read, ["103 replies in long threads of inline comments", "1 of the reviews (bad JSON)"]);
+    assert_eq!(f.not_read, ["3 threads of inline comments", "103 replies in long threads of inline comments", "1 of the reviews (bad JSON)"]);
+}
+
+/// The answer for a PR whose lists GitHub cut off: (the count, the numbers) of the closing issues, and the same of the commits.
+fn cut_off(closing: (usize, usize), commits: (usize, usize)) -> ReadyPr {
+    let issues: Vec<String> = (1..=closing.1).map(|n| format!(r#"{{"number":{n}}}"#)).collect();
+    let log: Vec<String> = (0..commits.1).map(|_| r#"{"commit":{"message":"work","oid":"o"}}"#.to_string()).collect();
+    let none = r#"{"totalCount":0,"nodes":[]}"#;
+    let raw = format!(
+        r#"{{"data":{{"repository":{{"pullRequest":{{"isDraft":false,"state":"OPEN","headRefOid":"h","body":"","closingIssuesReferences":{{"totalCount":{},"nodes":[{}]}},"commits":{{"totalCount":{},"nodes":[{}]}},"files":{none},"reviews":{none},"comments":{none}}}}}}}}}"#,
+        closing.0, issues.join(","), commits.0, log.join(",")
+    );
+    parse_pr(&raw, "o", "r", 7, true, &|_: &[&str]| Err("offline".into())).unwrap().unwrap()
+}
+
+#[test]
+fn a_list_that_github_cuts_off_is_on_the_page_and_no_absence_is_claimed() {
+    let page = |pr: &ReadyPr| {
+        let (read, rest) = issue_numbers(pr);
+        let found = issues(&|_| Ok(r#"{"title":"T","body":"Expected: a"}"#.into()), "o/r", &read);
+        promises(&found, &rest, &pr.unread).join("\n")
+    };
+    let text = page(&cut_off((51, 50), (1, 1)));
+    assert!(text.contains("1 issues that the PR closes") && text.contains("Not read: 45 more linked issues"), "{text}");
+    let pr = cut_off((0, 0), (101, 100));
+    let text = page(&pr);
+    assert!(text.contains("1 commits (their messages can name more issues)"), "{text}");
+    assert!(!text.contains("The PR names no issue"), "{text}");
+    let level = super::github::level(&|_| Err("offline".into()), "o/r", &pr);
+    assert!(level.contains("NOT READ, so the level can be higher: 1 commits"), "{level}");
+    let text = page(&cut_off((0, 0), (1, 1)));
+    assert!(text.ends_with("The PR names no issue.") && !text.contains("Not read"), "{text}");
+}
+
+#[test]
+fn a_list_with_no_count_is_not_known_and_not_complete() {
+    let doc = crate::json::parse(r#"{"nodes":[1,2]}"#).unwrap();
+    let (items, missing) = read_list(Some(&doc));
+    assert_eq!((items.len(), missing(0)), (2, None));
+    assert_eq!(left_out("commits", missing(0)).as_deref(), Some("an unknown number of commits"));
+}
+
+/// Each list of each query names its count, so a new one cannot forget it. The pages after the first (`after:`) use the
+/// count of the first.
+#[test]
+fn every_list_of_every_query_asks_for_its_count() {
+    let re = regex::Regex::new(r"(\w+)\((?:first|last): ?\d+([^)]*)\) \{+ ?(\w+)").unwrap();
+    let mut lists = Vec::new();
+    for source in [include_str!("github.rs"), include_str!("../reviewed_heads_graphql.rs")] {
+        for c in re.captures_iter(source).filter(|c| !c[2].contains("after")) {
+            assert_eq!(&c[3], "totalCount", "the list `{}` has no count", &c[1]);
+            lists.push(c[1].to_string());
+        }
+    }
+    assert_eq!(lists, ["reviewThreads", "comments", "closingIssuesReferences", "commits", "files", "reviews", "comments"]);
+    let sum: usize = [super::github::THREADS, crate::reviewed_heads_graphql::PR_QUERY].iter().map(|q| q.matches("first:").count() + q.matches("last:").count()).sum();
+    assert_eq!(sum, lists.len(), "a list is written in a form that this test does not see");
 }
