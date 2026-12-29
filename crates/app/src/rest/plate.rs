@@ -46,6 +46,11 @@ pub(super) fn stretch_of<'a>(kinds: impl Iterator<Item = &'a PatternKind>) -> f6
     1.0 + PITCH_STEP * kinds.map(pitches_in_a_mm).fold(0.0, f64::max)
 }
 
+/// [`stretch_of`] the copies of one folder alone: no other folder decides how far apart they are (#9871).
+pub(crate) fn stretch_of_one(kind: &PatternKind) -> f64 {
+    stretch_of(std::iter::once(kind))
+}
+
 /// How much longer each shift of a folder can be meant than it is ([`stretch_of`]).
 pub(crate) fn pitch_stretch(world: &World) -> f64 {
     Placing::of_each(world, "").stretch
@@ -153,6 +158,16 @@ mod tests {
             assert_eq!(a_step_short(at, BLOCK, stretch), asked, "{n} x {pitch}");
         }
         assert!(a_step_short([0.0, 0.0, 5.0], BLOCK, 1.0), "along Z");
+    }
+
+    /// The numbers of a limit: a short pitch of a different folder makes a pitch near the width two blocks. That is on the safe side.
+    #[test]
+    fn a_short_pitch_of_a_different_folder_holds_more() {
+        for (pitch, other, one) in [(39.9, None, true), (39.9, Some(5.0), false), (39.8, Some(5.0), true), (39.5, Some(1.0), false), (39.4, Some(1.0), true)] {
+            let folders: Vec<PatternKind> = std::iter::once(pitch).chain(other).map(along_y).collect();
+            assert_eq!(in_one_block([0.0, -pitch, 0.0], BLOCK, stretch_of(folders.iter())), one, "{pitch} beside {other:?}");
+            assert!(in_one_block([0.0, -pitch, 0.0], BLOCK, stretch_of_one(&along_y(pitch))), "{pitch} by itself");
+        }
     }
 
     /// Two pitches of 1.968 in along X are 100 mm, and one of 1.5748 in along Y is 40 mm: each axis has its own steps.

@@ -19,14 +19,15 @@
 //! - **The model at a different copy** is there only when the folder repeats
 //!   whole parts. A folder can also repeat a feature of one plate (a row of
 //!   pockets); the moved plate is then solid where the other pocket is. So the
-//!   model is read at a different copy only if the two places are apart.
+//!   model is read at a different copy only if the two places are apart, or
+//!   share only the rounding of the pitch (#9871): 1.5748 in for 40 mm.
 //! - **What is a gouge.** In a part that stands apart: any cut. In the plate
 //!   that the copy itself works on: a cut in metal that is not there at copy 1
 //!   as well (`verify::SameMetal`). That covers a chamfer, a mark, a thread
 //!   and the flats of a drawn hole with no list of kinds, and it holds a copy
 //!   that stands beside its edge.
 
-use flecs_ecs::prelude::World;
+use flecs_ecs::prelude::{Entity, World};
 
 use super::job::collect_one;
 use super::material::GOUGE_TOL;
@@ -35,7 +36,8 @@ use crate::cl::transform::copies;
 use crate::cl::Toolpath;
 use crate::geometry::{Point3, Triangle};
 use crate::machining2d::ARC_FIT_TOL;
-use crate::pattern_folder::enabled_offsets;
+use crate::pattern_folder::{enabled_offsets, folders};
+use crate::rest::stretch_of_one;
 use crate::schema::{Operation, PatternDef, PatternKind};
 use crate::verify::{self, Cutter, Warning};
 
@@ -94,6 +96,26 @@ impl Bounds {
     }
 }
 
+/// Does the part `part`, moved by `by`, stand on one plate with one of `own`, the parts that the operation works on? Two that would be
+/// clear of each other with a shift that is `stretch` times as long are two parts beside each other (#9871, the tolerance of #9402).
+fn on_one_plate(own: &[Bounds], part: Bounds, by: [f64; 3], stretch: f64) -> bool {
+    own.iter().any(|p| [1.0, stretch].iter().all(|f| part.moved(by.map(|v| v * f)).shares(*p, 2, APART)))
+}
+
+/// For the stamp: does the rounding of the pitch decide about two finished parts of the member `name` (#9871)? With copy 1 off no part
+/// is made there, and the drawn one is read with the shift as it is.
+pub(super) fn a_step_decides(world: &World, name: &str, setup: Option<&str>, src: &SrcRef) -> bool {
+    let Some((_, def)) = folders(world).into_iter().find(|(_, def)| !def.suppressed && def.members.iter().any(|m| m == name)) else {
+        return false;
+    };
+    let read = each_part(world, src, |e| crate::setup_align::entity_aabb_in(world, e, setup).and_then(|b| Bounds::of([b.min, b.max].into_iter())));
+    let own: Vec<Bounds> = read.into_iter().filter(|(_, own, _)| *own).map(|(_, _, b)| b).collect();
+    let longer = stretch_of_one(&def.kind);
+    let decides = |by: [f64; 3]| own.iter().any(|part| on_one_plate(&own, *part, by, 1.0) && !on_one_plate(&own, *part, by, longer));
+    let drawn = !def.disabled_instances.contains(&1) && enabled_offsets(&def).into_iter().any(|(_, by)| decides(by.map(|v| -v)));
+    drawn || !pairs(&def, decides).is_empty()
+}
+
 /// A distance between two copies that are both cut: the part at copy `hit`, as
 /// copy `cuts` meets it.
 struct Pair {
@@ -134,29 +156,36 @@ fn pairs(def: &PatternDef, read: impl Fn([f64; 3]) -> bool) -> Vec<Pair> {
     out
 }
 
-/// The finished parts of the setup.
-fn parts(world: &World, op: &Operation) -> Vec<Part> {
-    let named: Vec<&str> = match &op.src {
+/// What `read` gives of each finished part, with its name. The flag: an operation on `src` works on it.
+fn each_part<T>(world: &World, src: &SrcRef, read: impl Fn(&Entity) -> Option<T>) -> Vec<(String, bool, T)> {
+    let named: Vec<&str> = match src {
         SrcRef::Stock => Vec::new(),
         SrcRef::Entity(n) => vec![n.as_str()],
         SrcRef::Selection(items) => items.iter().map(|g| g.entity.as_str()).collect(),
     };
     let skip = crate::stock_source::stock_only_model(world);
-    let mut out: Vec<Part> = crate::model::model_entities(world)
+    let mut out: Vec<(String, bool, T)> = crate::model::model_entities(world)
         .into_iter()
         .filter(|(_, e)| crate::stock_source::judged(world, e, skip))
         .filter_map(|(name, e)| {
-            let facets = crate::setup_align::facets_in(world, &e, op.setup.as_deref())?;
-            let bounds = Bounds::of(facets.iter().flat_map(|t| [t.a, t.b, t.c]))?;
             let own = named.contains(&name.as_str());
-            Some(Part { name, facets, bounds, own })
+            read(&e).map(|part| (name, own, part))
         })
         .collect();
     // The stock or a sketch as the source: the copy repeats each part.
-    if !out.iter().any(|p| p.own) {
-        out.iter_mut().for_each(|p| p.own = true);
+    if !out.iter().any(|(_, own, _)| *own) {
+        out.iter_mut().for_each(|(_, own, _)| *own = true);
     }
     out
+}
+
+/// The finished parts of the setup.
+fn parts(world: &World, op: &Operation) -> Vec<Part> {
+    let read = each_part(world, &op.src, |e| {
+        let facets = crate::setup_align::facets_in(world, e, op.setup.as_deref())?;
+        Bounds::of(facets.iter().flat_map(|t| [t.a, t.b, t.c])).map(|bounds| (facets, bounds))
+    });
+    read.into_iter().map(|(name, own, (facets, bounds))| Part { name, facets, bounds, own }).collect()
 }
 
 /// No verdict: the tool or the mesh gives no solid, or the path cannot move.
@@ -300,10 +329,14 @@ pub(crate) fn copy_part_problems(
     // The parts where they are drawn.
     let copy_one_on = !def.disabled_instances.contains(&1);
     let plate_read = matches!(op.params, OpParams::Finish3D { .. }); // its envelope reads the drawn plate (#7262)
+    let own: Vec<Bounds> = parts.iter().filter(|p| p.own).map(|p| p.bounds).collect();
+    let longer = stretch_of_one(&def.kind);
+    // With copy 1 off a part that stands apart is not read there, so the longer shift would hold less (#9871).
+    let drawn_step = if copy_one_on { longer } else { 1.0 };
     let mut home: Vec<Triangle> = Vec::new();
     for part in &parts {
         let what = if part.own { format!("the part '{}' at copy 1", part.name) } else { format!("the part '{}'", part.name) };
-        let on_plate = |by: [f64; 3]| parts.iter().any(|p| p.own && p.bounds.moved(by).shares(part.bounds, 2, APART));
+        let on_plate = |by: [f64; 3]| on_one_plate(&own, part.bounds, by.map(|v| -v), drawn_step);
         let shifts: Vec<Shift> = enabled_offsets(def)
             .into_iter()
             .filter(|(_, by)| *by != [0.0; 3] && reach.moved(*by).shares(part.bounds, 3, 0.0))
@@ -346,7 +379,7 @@ pub(crate) fn copy_part_problems(
 
     // The parts of the other copies, where the folder repeats whole parts.
     for part in parts.iter().filter(|p| p.own) {
-        let apart = |by: [f64; 3]| !parts.iter().any(|p| p.own && p.bounds.shares(part.bounds.moved(by), 2, APART));
+        let apart = |by: [f64; 3]| !on_one_plate(&own, part.bounds, by, longer);
         for pair in pairs(def, |by| apart(by) && reach.shares(part.bounds.moved(by), 3, 0.0)) {
             if out.len() >= MOST {
                 return out;
@@ -360,3 +393,7 @@ pub(crate) fn copy_part_problems(
     }
     out
 }
+
+#[cfg(test)]
+#[path = "copy_parts_tests.rs"]
+mod tests;
