@@ -1,0 +1,50 @@
+the issue | S1500 F300. F120. S4000 F300. F1200. S4000 F300. F1200.
+steel picked in Setup1, no next step | S4000 F300. F1200.
+steel picked in Setup1, A: Setup1 is deleted | S4000 F300. F1200.
+steel picked in Setup1, B: Setup2 to its own stock | S4000 F300. F1200.
+steel picked in Setup1, C, D: a new Setup3 with the datum of Setup2 | S4000 F300. F1200. S4000 F300. F1200.
+steel picked in Setup1, that Setup3 takes the stock over | S4000 F300. F1200. S4000 F300. F1200.
+steel picked in Setup1, undone | S4000 F300. F1200.
+steel picked in Setup1, no material for each stock | S4000 F300. F1200.
+steel picked in Setup1, brass picked last | S4000 F300. F1200.
+steel picked in Setup2, no next step | S1500 F300. F120.
+steel picked in Setup2, A: Setup1 is deleted | S1500 F300. F120.
+steel picked in Setup2, B: Setup2 to its own stock | S1500 F300. F120.
+steel picked in Setup2, C, D: a new Setup3 with the datum of Setup2 | S1500 F300. F120. S1500 F300. F120.
+steel picked in Setup2, that Setup3 takes the stock over | S1500 F300. F120. S1500 F300. F120.
+steel picked in Setup2, undone | S4000 F300. F1200.
+steel picked in Setup2, no material for each stock | S4000 F300. F120.
+steel picked in Setup2, brass picked last | S4000 F300. F1200.
+F: a project of before with steel and brass | S1500 F300. F120. S4000 F300. F1200.
+F: steel is picked in Setup2, then its own stock | S1500 F300. F120. S1500 F300. F120.
+a block made again, document Some(MildSteel), pick Some(Brass) | S1500 F300. F120. S4000 F300. F1200.
+a block made again, document Some(Brass), pick Some(MildSteel) | S4000 F300. F1200. S1500 F300. F120.
+a block made again, document None, pick Some(MildSteel) | S4000 F300. F1200. S1500 F300. F120.
+a block made again, document Some(MildSteel), pick Some(MildSteel) | S1500 F300. F120. S1500 F300. F120.
+review 3, 1: steel picked in Setup2 between | S1500 F300. F120. S1500 F300. F120.
+review 3, 2: two new setups with the old names | S1500 F300. F120. S1500 F300. F120.
+review 3, 3: the brass was undone | S1500 F300. F120. S1500 F300. F120.
+review 4, 1: Setup2 takes over from a setup without a stock | S1500 F300. F120. S1500 F300. F120.
+review 4, 2: Setup2 comes back to a new stock | S1500 F300. F120. S1500 F300. F120.
+review 4, 3: stainless for the document, undone | S4000 F300. F1200. S1500 F300. F120.
+review 4, 4: saved and opened | S4000 F300. F1200. S1500 F300. F120.
+review 4, 5: both setups are deleted | S1500 F300. F120.
+review 5, before its last step, Face first: false | S1500 F300. F120.
+review 5, 1 and 2, Face first: false | S1500 F300. F120.
+review 5, before its last step, Face first: true | S1500 F300. F120.
+review 5, 1 and 2, Face first: true | S1500 F300. F120.
+review 5, 3: saved and opened | S1500 F300. F120.
+review 5, 4: Setup1 is deleted | S1500 F300. F120.
+review 5, 5: Setup2 gets its first stock on the brass | S1500 F300. F120.
+review 6, 1: a proposed stock follows a part | S1500 F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120.
+review 6, 2: no row for steel | S4000 F300. F1200.
+hostile read, 1: three setups | S1500 F300. F120.
+hostile read, 2: saved with two words | S1500 F300. F120.
+hostile read, 3: a copy of Setup3 | S1500 F300. F120.
+hostile read, 4: the first stock outlives its setup | S1500 F300. F120.
+hostile read, 6: before the stock is deleted | S1500 F300. F120.
+hostile read, 6: the stock of Setup2 is made again | S4000 F300. F120.
+hostile read, 8: the setup before is deleted | S4000 F300. F1200. S4000 F300. F1200.
+two parts, held in the same way | S1500 F300. F120. S4000 F300. F1200.
+two parts, the second one turned | S1500 F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. S4000 F300. F1200.
+two parts, the second one turned, its own stock | S1500 F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. S4000 F300. F1200.

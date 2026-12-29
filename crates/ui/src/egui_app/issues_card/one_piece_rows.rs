@@ -20,8 +20,11 @@ use crate::egui_app::layout::kit_button;
 use crate::state::{ErrorScope, State};
 
 /// The document, its revision, and its pieces with two materials.
+type Found = (u64, u64, Arc<Vec<Piece>>);
+
+/// The one reading, replaced when the document changes.
 #[derive(Default)]
-pub(crate) struct Pieces(Mutex<Option<(u64, u64, Arc<Vec<Piece>>)>>);
+pub(crate) struct Pieces(Mutex<Option<Found>>);
 
 /// The pieces of the document with two materials.
 pub(crate) fn pieces(state: &State) -> Arc<Vec<Piece>> {
