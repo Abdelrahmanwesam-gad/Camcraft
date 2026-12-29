@@ -6,19 +6,25 @@
 //! a stock that equals the part is clean. A genuinely missing stock
 //! still refuses by name.
 //!
-//! Gate map (#592): covers app::stock_sim, sim::stock_sim (stock_grid's lattice sizing,
-//! simulate_document), app::posting (verification_report's sim clause).
+//! Gate map (#592, #9085): covers app::stock_sim, sim::stock_sim (stock_grid's lattice sizing,
+//! simulate_document, part_facets), app::stock_view, app::stock_play, app::posting (verification_report's sim clause).
 //! Provenance: our own fixtures.
 
 use flecs_ecs::prelude::World;
 
-use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, SetStock};
+use camcraft_app::commands::{
+    ActivateSetup, AddTool, AlignPartToSetup, CreateOperation, CreateSetup, EditOperationParams,
+    GenerateOperation, History, ImportModel, SetStock,
+};
 use camcraft_app::geometry::{cube, Point3, IDENTITY_Q};
 use camcraft_app::operation::{Height, HeightReference, OpParams, SrcRef};
 use camcraft_app::posting;
 use camcraft_app::probing::{ProbeDir, ProbeMode};
 use camcraft_app::schema::Location;
+use camcraft_app::setup_align::AlignPreset;
 use camcraft_app::stock::StockShape;
+use camcraft_app::stock_play::PlaySeed;
+use camcraft_app::stock_view::field_view_with;
 use camcraft_app::tools::catalog;
 use camcraft_app::world::new_world;
 
@@ -74,4 +80,175 @@ fn a_probe_only_program_without_a_stock_still_says_why() {
     let line = report.not_judged.expect("a program with no stock is not judged - and says so");
     assert!(!line.contains("invalid stock simulation setup"), "never the wrong cause: {line}");
     assert!(line.contains("no stock"), "the refusal names its own reason: {line}");
+}
+
+/// Setup1 holds the part as modelled (`Z 0..20`) with a 24 mm box stock (`Z -2..22`)
+/// and one Face operation down to `cut_z`. Setup2 flips the part over X (`Z 0..20`)
+/// and holds only a top-face touch probe.
+fn cut_then_turned_probe(cut_z: f64, suppress_probe: bool) -> World {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 20.0))));
+    let at = Location { pos: Point3::new(0.0, 0.0, -2.0), rot: IDENTITY_Q };
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 24.0 }, at).expect("stock"));
+    let mill = catalog().into_iter().find(|(n, _)| *n == "EM-0400-2FL").map(|(_, t)| t).expect("mill tool");
+    h.execute(&world, AddTool::new(&world, "EM-0400-2FL", mill).expect("add mill"));
+    let probe = catalog().into_iter().find(|(n, _)| *n == "PRB-0400").map(|(_, t)| t).expect("probe tool");
+    h.execute(&world, AddTool::new(&world, "PRB-0400", probe).expect("add probe"));
+
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
+    let face = OpParams::Face {
+        floor_stock: 0.0,
+        holes: Default::default(),
+        tilt: None,
+        stepover: 3.0,
+        clearance_z: Height::fixed(30.0),
+        cut_z: Height::fixed(cut_z),
+        top_z: None,
+        stepdown: None,
+        feed: 1200.0,
+        plunge_feed: 300.0,
+        climb: true,
+        blend_turns: false,
+        blend_radius: None,
+        picks: Default::default(),
+    };
+    h.execute(&world, CreateOperation::new(&world, "Face1", "EM-0400-2FL", SrcRef::Stock, face).expect("face op"));
+    h.execute(&world, GenerateOperation::new(&world, "Face1").expect("generate face"));
+
+    h.execute(&world, CreateSetup::new(&world, None, Some("Setup1")).expect("Setup2"));
+    h.execute(&world, AlignPartToSetup::preset(&world, "Setup2", AlignPreset::FlipX).expect("flip Setup2"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
+    let p = OpParams::Probe {
+        clearance_z: Height::of(HeightReference::TopOfModel, 25.0),
+        mode: ProbeMode::Face,
+        dir: ProbeDir::ZNeg,
+        dir_y: ProbeDir::YPos,
+        target: [0.0, 0.0, 20.0],
+        radius: 10.0,
+        size: [0.0, 0.0],
+        approach: 5.0,
+        overtravel: 1.0,
+        backoff: 1.0,
+        fast_feed: 300.0,
+        slow_feed: 30.0,
+        depth: 3.0,
+        inset: 5.0,
+        set_wcs: Some(0),
+        tolerance: 0.5,
+    };
+    h.execute(&world, CreateOperation::new(&world, "Probe1", "PRB-0400", SrcRef::Entity("part".into()), p).expect("probe op"));
+    h.execute(&world, GenerateOperation::new(&world, "Probe1").expect("generate probe"));
+    if suppress_probe {
+        h.execute(&world, EditOperationParams::with_suppressed(&world, "Probe1", true).expect("suppress probe"));
+    }
+    world
+}
+
+const COARSE_TEXELS: f64 = 60.0 * 60.0 * 24.0 / 3.6;
+
+#[test]
+fn setup1_cuts_and_turned_setup2_only_probes_is_judged() {
+    let world = cut_then_turned_probe(20.0, false);
+    let clause = posting::sim_clause(&world);
+    assert_eq!(clause.problem, None, "clean cut in Setup1 has no gouge problem");
+    assert_eq!(clause.not_judged, None, "turned probe-only Setup2 must not disable stock sim");
+    let report = posting::verification_report(&world);
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_eq!(report.not_judged, None, "verification_report must carry no did-not-judge line");
+    let view = field_view_with(&world, COARSE_TEXELS).expect("field_view judges Setup1");
+    assert!(view.target.is_some(), "field_view target judged: {:?}", view.target_note);
+    assert_eq!(view.target_note, None);
+    PlaySeed::gather(&world, true, COARSE_TEXELS).expect("judged PlaySeed succeeds");
+}
+
+#[test]
+fn setup1_gouge_with_turned_probe_only_setup2_blocks_post() {
+    let world = cut_then_turned_probe(18.0, false);
+    let clause = posting::sim_clause(&world);
+    let problem = clause.problem.expect("Setup1 cut below model must block via stock sim gouge clause");
+    assert!(problem.contains("gouge:"), "{problem}");
+    assert_eq!(clause.not_judged, None, "gouged cut must be judged, not marked not-judged");
+    let report = posting::verification_report(&world);
+    assert!(!report.problems.is_empty(), "verification_report must block the post");
+    assert_eq!(report.not_judged, None);
+}
+
+#[test]
+fn setup1_cuts_with_suppressed_probe_in_turned_setup2_is_judged() {
+    let world = cut_then_turned_probe(20.0, true);
+    let clause = posting::sim_clause(&world);
+    assert_eq!(clause.problem, None);
+    assert_eq!(clause.not_judged, None);
+    let report = posting::verification_report(&world);
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_eq!(report.not_judged, None);
+}
+
+#[test]
+fn turned_setup1_cuts_in_its_own_frame_when_turned_setup2_only_probes() {
+    // Non-square part (40 x 20 x 20): Setup1 turns it 90 deg about Z (to 20 x 40 x 20)
+    // and faces a clean Z 20 floor over a 30 x 50 stock; Setup2 flips over X and probes only.
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -10.0, 0.0), Point3::new(20.0, 10.0, 20.0))));
+    let at = Location { pos: Point3::new(0.0, 0.0, -2.0), rot: IDENTITY_Q };
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 30.0, dy: 50.0, dz: 24.0 }, at).expect("stock"));
+    let mill = catalog().into_iter().find(|(n, _)| *n == "EM-0400-2FL").map(|(_, t)| t).expect("mill tool");
+    h.execute(&world, AddTool::new(&world, "EM-0400-2FL", mill).expect("add mill"));
+    let probe = catalog().into_iter().find(|(n, _)| *n == "PRB-0400").map(|(_, t)| t).expect("probe tool");
+    h.execute(&world, AddTool::new(&world, "PRB-0400", probe).expect("add probe"));
+
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
+    h.execute(&world, AlignPartToSetup::preset(&world, "Setup1", AlignPreset::TurnZ90).expect("turn Setup1"));
+    let face = OpParams::Face {
+        floor_stock: 0.0,
+        holes: Default::default(),
+        tilt: None,
+        stepover: 3.0,
+        clearance_z: Height::fixed(30.0),
+        cut_z: Height::fixed(20.0),
+        top_z: None,
+        stepdown: None,
+        feed: 1200.0,
+        plunge_feed: 300.0,
+        climb: true,
+        blend_turns: false,
+        blend_radius: None,
+        picks: Default::default(),
+    };
+    h.execute(&world, CreateOperation::new(&world, "Face1", "EM-0400-2FL", SrcRef::Stock, face).expect("face op"));
+    h.execute(&world, GenerateOperation::new(&world, "Face1").expect("generate face"));
+
+    h.execute(&world, CreateSetup::new(&world, None, Some("Setup1")).expect("Setup2"));
+    h.execute(&world, AlignPartToSetup::preset(&world, "Setup2", AlignPreset::FlipX).expect("flip Setup2"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
+    let p = OpParams::Probe {
+        clearance_z: Height::of(HeightReference::TopOfModel, 25.0),
+        mode: ProbeMode::Face,
+        dir: ProbeDir::ZNeg,
+        dir_y: ProbeDir::YPos,
+        target: [0.0, 0.0, 20.0],
+        radius: 10.0,
+        size: [0.0, 0.0],
+        approach: 5.0,
+        overtravel: 1.0,
+        backoff: 1.0,
+        fast_feed: 300.0,
+        slow_feed: 30.0,
+        depth: 3.0,
+        inset: 5.0,
+        set_wcs: Some(0),
+        tolerance: 0.5,
+    };
+    h.execute(&world, CreateOperation::new(&world, "Probe1", "PRB-0400", SrcRef::Entity("part".into()), p).expect("probe op"));
+    h.execute(&world, GenerateOperation::new(&world, "Probe1").expect("generate probe"));
+
+    let clause = posting::sim_clause(&world);
+    assert_eq!(clause.problem, None);
+    assert_eq!(clause.not_judged, None);
+    let view = field_view_with(&world, COARSE_TEXELS).expect("field_view judges Setup1");
+    assert!(view.target.is_some(), "Setup1's turned frame produces a target: {:?}", view.target_note);
+    assert_eq!(view.target_note, None);
+    PlaySeed::gather(&world, true, COARSE_TEXELS).expect("judged PlaySeed succeeds");
 }

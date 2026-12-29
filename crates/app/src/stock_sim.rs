@@ -254,21 +254,32 @@ pub const ELECTRODE_FIELD_REFUSAL: &str = "the stock view has no sinker electrod
 /// field view draws one setup's frame. The program verdict
 /// (`simulate_document`) carries the body across such setups (#317) and
 /// reads the part in the frame the program ends in instead.
+///
+/// #9085: match `carry::step_setups` when selecting which setups count -
+/// when the program contains cutting operations (`Cut::Counted`), ignore
+/// setups that hold only non-cutting operations (such as a touch probe);
+/// when the program cuts nothing at all, count every active operation's
+/// setup as before.
 pub(crate) fn part_facets(world: &flecs_ecs::prelude::World) -> Result<Vec<Triangle>, String> {
     if !crate::setup_align::any_aligned(world) {
         return Ok(part_facets_as_modelled(world));
     }
-    let mut setups: Vec<Option<String>> = Vec::new();
+    let mut cutting_setups: Vec<Option<String>> = Vec::new();
+    let mut all_setups: Vec<Option<String>> = Vec::new();
     for (_, e) in crate::setup::operation_order(world) {
         let Some(op) = crate::model::operation_of(world, &e) else { continue };
         if op.suppressed {
             continue;
         }
         let eff = crate::setup::effective(world, op.setup.as_deref());
-        if !setups.contains(&eff) {
-            setups.push(eff);
+        if !all_setups.contains(&eff) {
+            all_setups.push(eff.clone());
+        }
+        if cut_of(world, &op) == Cut::Counted && !cutting_setups.contains(&eff) {
+            cutting_setups.push(eff);
         }
     }
+    let setups = if cutting_setups.is_empty() { all_setups } else { cutting_setups };
     match setups.as_slice() {
         [] => Ok(crate::setup_align::parts_facets_in(world, crate::setup::active(world).as_deref())),
         [one] => Ok(crate::setup_align::parts_facets_in(world, one.as_deref())),
