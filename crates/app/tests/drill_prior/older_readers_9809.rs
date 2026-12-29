@@ -327,6 +327,11 @@ fn holes_before_a_narrower_own_stock_free_no_place() {
 fn a_whole_bottom_is_no_proof_for_a_part_on_another_level() {
     for (narrow, x) in [(true, 15.0), (true, -15.0), (false, 15.0), (false, -15.0)] {
         let mut d = block(narrow, StockSource::Own);
+        // The slot in the end of the block must not cut the part.
+        let w = &d.world;
+        d.history.execute(w, DeleteEntity::new(w, "part").expect("the model"));
+        let part = camcraft_app::geometry::cube(Point3::new(-40.0, -5.0, 0.0), Point3::new(40.0, 5.0, 6.0));
+        d.history.execute(w, ImportModel::from_mesh("part", part));
         for name in trimmed_by(narrow) {
             let w = &d.world;
             let mut params = model::operation_of(w, &model::find_by_name(w, name).expect("op")).expect("op").params;
@@ -366,7 +371,7 @@ fn a_reamed_hole_leaves_one_block() {
         let mut d = block(false, from);
         d.activate("Setup1");
         let w = &d.world;
-        d.history.execute(w, AddTool::new(w, "Ream", Tool { kind: ToolKind::Reamer, diameter: 6.0, flute_len: 60.0, ..catalog_tool("DR-0600") }).expect("tool"));
+        d.history.execute(w, AddTool::new(w, "Ream", Tool { kind: ToolKind::Reamer, tip_angle: 90.0, tip_diameter: 5.5, diameter: 6.0, flute_len: 60.0, ..catalog_tool("DR-0600") }).expect("tool"));
         let mut hole = drill(14.0, 35.0, 3.0);
         if let OpParams::Drill { holes, top_z, .. } = &mut hole {
             *top_z = Height::fixed(35.0);
