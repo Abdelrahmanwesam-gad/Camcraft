@@ -81,7 +81,7 @@ pub(super) use cmd::{GENERATE_NAME, label_of, ribbon_plan, text_of, tip_of};
 #[cfg(test)]
 pub(super) use app_bar::{FEEDBACK, FILE_MENU, HELP, HELP_URL, HIDE_DONATE, NAME};
 #[cfg(test)]
-pub(super) use app_bar_view::VIEW_MENU;
+pub(super) use app_bar_view::{VIEW_MENU, menu_keys};
 #[cfg(test)]
 pub(super) use app_bar_doc::{CLOSE_TAB, MORE_TABS, NEW_TAB, QUICK, document_name, tab_fill};
 #[cfg(test)]

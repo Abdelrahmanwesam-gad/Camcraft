@@ -149,7 +149,7 @@ fn start_zone(h: &H) -> (Vec<egui::Rect>, egui::Rect) {
     (start, tab)
 }
 
-/// The left side follows Home, File, Save, Undo, Redo, tabs and plus.
+/// The left side follows Home, File, View, Save, Undo, Redo, tabs and plus.
 #[test]
 fn the_app_bar_left_side_follows_the_approved_order() {
     let mut h = shell_harness();
@@ -163,7 +163,7 @@ fn the_app_bar_left_side_follows_the_approved_order() {
     let name = texts.iter().find(|t| t.text == panes::NAME).expect("the painted app name");
     assert!(name.pos.x + name.width <= start[0].left() + 1.0, "the name {name:?} sits left of Home {:?}", start[0]);
     let first_quick = rect(&h, Role::Button, panes::QUICK[0].name);
-    assert!(start[3].right() < first_quick.left(), "the quick actions come after File");
+    assert!(start[3].right() < first_quick.left(), "the quick actions come after File, View and Library");
 }
 
 /// revD, right side: Help, then Settings at the edge. The CamCraft extras

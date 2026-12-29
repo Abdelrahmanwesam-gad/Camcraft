@@ -36,6 +36,12 @@ const MENUS: [BarMenu; 2] = [
     BarMenu { key: "library", label: "Library", name: super::library_menu::LIBRARY_MENU, rows: super::library_menu::items },
 ];
 
+/// The keys of the menus in the bar (the guard of the visible places reads them).
+#[cfg(test)]
+pub(in crate::egui_app) fn menu_keys() -> Vec<&'static str> {
+    MENUS.iter().map(|m| m.key).collect()
+}
+
 /// Draw the menus right of `file` (the kit's File button), each with its
 /// popup. Gives the x where the app's part of the bar may go on.
 pub(super) fn menu_buttons(ui: &mut Ui, state: &mut State, file: Rect) -> f32 {

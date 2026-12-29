@@ -228,3 +228,74 @@ fn after_the_drop_the_window_comes_to_rest() {
     release(&mut h, Pos2::new(640.0, 400.0));
     h.run();
 }
+
+fn arr_of(h: &H, tab: &str) -> Option<workspace::PaneSnapshot> {
+    h.state().dock.arrangement().into_iter().find(|p| p.tab == tab)
+}
+
+/// A window that gets smaller and large again: a free float stays a free card (it is not
+/// swallowed into the zone below the view), is stored where it is drawn, and comes back.
+/// Red when `keep_drawn` runs after `settle`, or is off (the stored rect then differs).
+#[test]
+fn a_free_float_stays_a_free_card_when_the_window_shrinks_and_grows() {
+    for (small, label) in [(Vec2::new(1280.0, 480.0), "short"), (Vec2::new(640.0, 480.0), "small")] {
+        let mut h = Harness::builder().with_size(Vec2::new(1280.0, 768.0)).build_ui_state(frame, ShellUi::seeded());
+        h.run_steps(3);
+        h.state_mut().dock.set_width(&Tab::Properties, 420.0);
+        h.run_steps(3);
+        let at = pick_up(&mut h, &Tab::Browser);
+        release(&mut h, at);
+        assert_eq!(arr_of(&h, "Browser").map(|p| p.zone), Some("floating"), "{label}: a float");
+        let width = arr_of(&h, "Properties").expect("properties").width;
+        h.set_size(small);
+        h.run_steps(5);
+        let (stored, drawn) = (h.state().dock.floats()[0], h.state().dock.rect_of(&Tab::Browser).expect("drawn"));
+        assert!((stored.min - drawn.min).length() < 1.5 && (stored.max - drawn.max).length() < 1.5, "{label}: stored {stored:?} is drawn {drawn:?}");
+        assert!(!h.state().dock.is_below_view(&Tab::Browser), "{label}: the free card is not swallowed into the zone below the view");
+        h.set_size(Vec2::new(1280.0, 768.0));
+        h.run_steps(5);
+        assert_eq!(arr_of(&h, "Browser").map(|p| p.zone), Some("floating"), "{label}: still a float after the window grows");
+        assert!(!h.state().dock.is_below_view(&Tab::Browser), "{label}: and no card below the view");
+        let now = arr_of(&h, "Properties").expect("properties").width;
+        assert!((now - width).abs() < 1.0, "{label}: Properties gets its width back: {width} -> {now}");
+    }
+}
+
+/// A saved arrangement with a float, loaded in a smaller window, keeps its float free and stored
+/// where it is drawn; the window then grows.
+#[test]
+fn a_setup_with_a_float_loaded_in_a_smaller_window_stays_whole() {
+    let mut h = Harness::builder().with_size(Vec2::new(1280.0, 768.0)).build_ui_state(frame, ShellUi::seeded());
+    h.run_steps(3);
+    let at = pick_up(&mut h, &Tab::Browser);
+    release(&mut h, at);
+    let saved = h.state().dock.save().expect("saved");
+    h.set_size(Vec2::new(900.0, 420.0));
+    h.run_steps(4);
+    h.state_mut().dock = Workspace::load(&saved).expect("loads");
+    h.run_steps(5);
+    let (stored, drawn) = (h.state().dock.floats()[0], h.state().dock.rect_of(&Tab::Browser).expect("drawn"));
+    assert!((stored.min - drawn.min).length() < 1.5, "stored {stored:?} is drawn {drawn:?}");
+    assert!(!h.state().dock.is_below_view(&Tab::Browser));
+    h.set_size(Vec2::new(1280.0, 768.0));
+    h.run_steps(5);
+    assert_eq!(arr_of(&h, "Browser").map(|p| p.zone), Some("floating"), "a float after the window grows");
+}
+
+/// The window changes size while a card is dragged: the drop ends well and the window rests.
+#[test]
+fn a_window_that_changes_size_during_a_drag_ends_the_drag_well() {
+    let mut h = shell();
+    let from = grab(&h, &Tab::Browser);
+    press(&mut h, from);
+    glide(&mut h, from, Pos2::new(600.0, 300.0));
+    h.set_size(Vec2::new(900.0, 520.0));
+    h.run_steps(3);
+    release(&mut h, Pos2::new(500.0, 250.0));
+    h.run();
+    let zones: Vec<_> = h.state().dock.arrangement().iter().map(|p| p.tab).collect();
+    assert_eq!(zones.iter().filter(|t| **t == "Browser").count(), 1, "one Browser: {zones:?}");
+    h.set_size(Vec2::new(1280.0, 720.0));
+    h.run_steps(5);
+    assert!(h.state().dock.rect_of(&Tab::Browser).is_some(), "the card is still there");
+}

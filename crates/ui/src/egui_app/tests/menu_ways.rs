@@ -123,21 +123,33 @@ const OTHER_PLACES: &[(Cmd, &str)] = &[
 /// reason (#9758). Empty today: a command goes here only on purpose.
 const SEARCH_ONLY: &[(Cmd, &str)] = &[];
 
-/// #9758: each command of the table has a visible place (the ribbon, the File
-/// menu, the View button, a quick action, a button of the viewport bar, or a
-/// control in `OTHER_PLACES`), or stands in `SEARCH_ONLY` with a reason. A
-/// command that loses its last visible place turns this test red. The rule
-/// of the UI owner (29 Dec): a ribbon button is an action; what opens a place
-/// or changes the window stands in the Browser, the View menu or Settings
+/// #9758: each command of the table has a visible place, read from the live surfaces: the
+/// buttons and the menus of the ribbon groups (`left_groups`, `run_group`), the File menu, the
+/// quick actions, the menus of the bar (`app_bar_view::MENUS`: View is Cmd::View), the viewport
+/// bar's catalogue, and the controls of `OTHER_PLACES`; or it stands in `SEARCH_ONLY` with a
+/// reason. A command that loses its last place turns this test red, also View out of the bar and
+/// one ribbon command dropped. The rule of the UI owner (29 Dec): a ribbon button is an action;
+/// what opens a place or changes the window stands in the Browser, the View menu or Settings
 /// (`docs/ui/design.md`, the ribbon).
 #[test]
 fn each_command_has_a_visible_place_or_stands_in_the_search_only_list() {
+    use camcraft_app::machine::Kind;
     use crate::egui_app::viewport_toolbar::{CATALOGUE, cmd_of};
-    let machine = camcraft_app::machine::Kind::Mill;
-    let mut visible: Vec<Cmd> = panes::ribbon_cmds(machine, &[]);
+    let mut visible: Vec<Cmd> = Vec::new();
+    for kind in [Kind::Mill, Kind::Lathe, Kind::WireEdm] {
+        for setups in [0, 1, 3] {
+            let facts = panes::RowFacts { families: crate::ribbon_tabs::families(kind, false, &[]), setup: None, setups };
+            for g in panes::left_groups(&facts, &[]).into_iter().chain([panes::run_group()]) {
+                visible.extend(g.cells);
+                visible.extend(g.menu);
+            }
+        }
+    }
     visible.extend(panes::TABLE.iter().filter(|r| r.menu == Some(panes::Menu::File)).map(|r| r.cmd));
     visible.extend(panes::QUICK.iter().map(|q| q.cmd));
-    visible.push(Cmd::View);
+    if panes::menu_keys().contains(&"view") {
+        visible.push(Cmd::View);
+    }
     visible.extend(CATALOGUE.iter().filter_map(|n| cmd_of(*n)));
     visible.extend(OTHER_PLACES.iter().map(|(c, _)| *c));
     for r in panes::TABLE {
