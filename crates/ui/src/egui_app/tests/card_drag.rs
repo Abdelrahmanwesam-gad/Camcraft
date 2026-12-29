@@ -71,6 +71,10 @@ fn a_drag_shows_where_the_card_lands_and_escape_puts_it_back() {
     let tp = h.state().dock.rect_of(&Tab::Properties).expect("properties");
     glide(&mut h, from, Pos2::new(tp.center().x, tp.top() + 12.0));
     assert!(h.state().dock.drag_preview().is_some(), "the drag shows the landing (view {view:?})");
+    // The live card follows the pointer with its body (not only its name): the Browser's
+    // own button text stands near the pointer, no more in the left column.
+    let near = super::structural::painted(&h).iter().any(|(t, p)| t == "Expand all" && (p.x - tp.center().x).abs() < 300.0);
+    assert!(near, "the dragged card shows its body at the pointer");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     release(&mut h, tp.center());
