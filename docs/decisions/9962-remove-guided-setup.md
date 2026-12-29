@@ -8,6 +8,16 @@ zero, Tools and Workholding, with a mark for what is open, and "New setup" makes
 the setup and opens that page in one undo step. "New setup" and "New setup with
 this stock and work zero" are as they were.
 
+**"New setup" opens the page from any page.** The UI owner decided on 29 December that
+"New setup" makes the setup and opens its page. `State::add_setup` now opens the page of
+the new setup whenever one was made, from a setup page, an operation page or none; before, it
+did so only when a setup page was open already, and the ribbon button had its own lines for
+the rest (taken out of `Cmd::Setups`). The edits of an open operation page are applied first
+(`needs_the_page`: the same door as Save and Post), so nothing typed is lost, the undo of the
+new setup is one step, and a refused edit makes no setup and says why. Dropped: leaving the
+edits to the frame after the click (the setup would be the first undo step, the edit the
+second).
+
 **Why.** Two ways for one job meant two sets of controls to maintain. The UI
 owner of the team decided on 29 December to keep the page.
 

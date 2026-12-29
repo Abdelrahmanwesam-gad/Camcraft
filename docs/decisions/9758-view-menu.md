@@ -92,8 +92,11 @@ to the room. A longer word in another language gets its own width by the same ru
 its page, in one undo step (`State::add_setup(false)`); a document with no setup gets its
 first one in the same step. The menu of the Setup group is gone: Stock, Work zero and a
 setup's row are rows of the Browser, and the commands stay in the command search.
-The click runs `State::run(AddSetup)`, the path of the Browser's New setup; when that makes
-no setup, no page opens. A group with one action and no menu shows its name with no arrow, and
+The click runs `State::run(AddSetup)`, the path of the menu's New setup. `State::add_setup`
+itself opens the page of the new setup, from any open page (a setup page, an operation page
+or none), by `State::show`; when no setup is made, no page opens. The command applies the edits
+of an open operation page first (`needs_the_page`), so they are one undo step of their own and
+the undo of the new setup is one step; a refused edit makes no setup and the page says why. A group with one action and no menu shows its name with no arrow, and
 the folded ribbon shows that name as a button that does the action.
 **Why.** The ribbon has actions only (UI owner, 29 December 2026).
 

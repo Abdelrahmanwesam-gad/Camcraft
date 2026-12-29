@@ -79,12 +79,13 @@ impl State {
         self.create_setup(None, from.as_deref());
         self.history.commit_group();
         self.doc_version += 1;
-        // The page of the setup before is of a setup that is not active any more.
+        // The page of the new setup opens from any page, the way a click on the setup does
+        // (`show`: a typed number ends first, and the edits of the page that is left are
+        // applied). A refused setup opens no page.
         if setup::names(&self.world).len() > had
-            && matches!(self.ui_target, UiTarget::SetupNode(..))
             && let Some(new) = setup::active(&self.world)
         {
-            self.land_on(UiTarget::SetupNode(new, SetupPage::Settings));
+            self.show(UiTarget::SetupNode(new, SetupPage::Settings));
         }
     }
 

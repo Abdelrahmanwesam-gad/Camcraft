@@ -173,36 +173,124 @@ fn the_menu_of_a_setup_has_these_rows_in_this_order_from_both_places() {
     assert_eq!(browser, expected, "the Browser row");
 }
 
-/// "New setup", picked in the menu of either place, makes the setup, opens its page, and
-/// is one undo step.
-#[test]
-fn new_setup_in_the_menu_makes_the_setup_opens_its_page_and_undoes_in_one_step() {
-    for from_browser in [false, true] {
-        let mut h = shell_harness();
-        h.run_steps(3);
-        let state = &mut h.state_mut().state;
-        state.run(CommandKind::AddSetup { carry: false });
-        let before = camcraft_app::setup::names(&state.world);
-        let one = camcraft_app::setup::active(&state.world).expect("an active setup");
-        // The page of the setup is open, as it is when its "..." button is pressed.
-        crate::actions::target(state, UiTarget::SetupNode(one.clone(), crate::state::SetupPage::Settings));
-        let depth = state.history.done_len();
-        let ctx = egui::Context::default();
-        let id = crate::egui_app::setup_home::menu::items(state, Some(&one)).into_iter().find(|i| i.label == "New setup").expect("the row").id;
-        if from_browser {
+#[derive(Clone, Copy, Debug)]
+enum Start {
+    SetupPage,
+    OperationPage,
+    Nothing,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Door {
+    PageMenu,
+    BrowserMenu,
+    Ribbon,
+}
+
+const NEW_ROWS: [&str; 2] = ["New setup", "New setup with this stock and work zero"];
+
+/// A shell with one named setup, `start` open, and `edit` run on it; then the row `row` of the
+/// setup menu (or the ribbon button) is pressed and the frames run. Returns the shell, the setup
+/// names before, and the depth of the history before.
+fn press_new_setup(start: Start, door: Door, row: &str, edit: impl FnOnce(&mut State)) -> (Harness<'static, ShellUi>, Vec<String>, usize) {
+    let mut h = shell_harness();
+    h.run_steps(3);
+    let state = &mut h.state_mut().state;
+    state.run(CommandKind::AddSetup { carry: false });
+    let one = camcraft_app::setup::active(&state.world).expect("an active setup");
+    match start {
+        Start::SetupPage => crate::actions::target(state, UiTarget::SetupNode(one.clone(), crate::state::SetupPage::Settings)),
+        Start::OperationPage => crate::actions::target(state, UiTarget::Operation("Contour1".into())),
+        Start::Nothing => crate::actions::target(state, UiTarget::None),
+    }
+    h.run_steps(3);
+    let state = &mut h.state_mut().state;
+    edit(state);
+    let before = camcraft_app::setup::names(&state.world);
+    let depth = state.history.done_len();
+    let ctx = egui::Context::default();
+    let id = crate::egui_app::setup_home::menu::items(state, Some(&one)).into_iter().find(|i| i.label == row).expect("the row").id;
+    match door {
+        Door::PageMenu => crate::egui_app::setup_home::menu::pick(&ctx, state, Some(&one), &id),
+        Door::BrowserMenu => {
             let (leaves, ix) = row_of(state, |l| matches!(l, Leaf::Setup(s) if *s == one));
             browser_menu::pick(&ctx, state, &leaves, ix, &id);
-        } else {
-            crate::egui_app::setup_home::menu::pick(&ctx, state, Some(&one), &id);
         }
-        state.drain_actions();
-        let after = camcraft_app::setup::names(&state.world);
-        assert_eq!(after.len(), before.len() + 1, "from_browser={from_browser}: {after:?}");
-        let new = camcraft_app::setup::active(&state.world).expect("the new setup is active");
-        assert_ne!(new, one, "from_browser={from_browser}: the new setup is the active one");
-        assert_eq!(state.pane_target(), UiTarget::SetupNode(new, crate::state::SetupPage::Settings), "from_browser={from_browser}: its page is open");
-        assert_eq!(state.history.done_len(), depth + 1, "from_browser={from_browser}: one step");
-        assert!(state.history.undo(&state.world));
-        assert_eq!(camcraft_app::setup::names(&state.world), before, "from_browser={from_browser}: one undo takes it back");
+        Door::Ribbon => panes::run_cmd(Cmd::Setups, state),
+    }
+    h.run_steps(4);
+    (h, before, depth)
+}
+
+/// "New setup" and "New setup with this stock and work zero" make the setup and open its page,
+/// from the page of a setup, from the page of an operation and with nothing open; from the
+/// page menu, from the Browser and (the first row) from the ribbon. It is one undo step, and the
+/// window is not left on the page of a setup that is gone.
+#[test]
+fn new_setup_makes_the_setup_opens_its_page_and_undoes_in_one_step() {
+    for start in [Start::SetupPage, Start::OperationPage, Start::Nothing] {
+        for door in [Door::PageMenu, Door::BrowserMenu, Door::Ribbon] {
+            for row in NEW_ROWS {
+                if matches!(door, Door::Ribbon) && row != NEW_ROWS[0] {
+                    continue;
+                }
+                let what = format!("{start:?} {door:?} {row}");
+                let (mut h, before, depth) = press_new_setup(start, door, row, |_| {});
+                let state = &mut h.state_mut().state;
+                let after = camcraft_app::setup::names(&state.world);
+                assert_eq!(after.len(), before.len() + 1, "{what}: {after:?}");
+                let new = camcraft_app::setup::active(&state.world).expect("the new setup is active");
+                assert!(!before.contains(&new), "{what}: the new setup is the active one");
+                assert_eq!(state.pane_target(), UiTarget::SetupNode(new, crate::state::SetupPage::Settings), "{what}: its page is open");
+                assert_eq!(state.history.done_len(), depth + 1, "{what}: one step");
+                crate::actions::undo(state);
+                h.run_steps(4);
+                let state = &h.state().state;
+                assert_eq!(camcraft_app::setup::names(&state.world), before, "{what}: one undo takes it back");
+                match state.pane_target() {
+                    UiTarget::SetupNode(n, _) => assert!(before.contains(&n), "{what}: the page is of a setup that is gone: {n}"),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+/// An edit of an operation page that is not applied yet is applied before the setup is made
+/// (so the undo of the setup is one step and takes the setup only), or the setup is not made and
+/// the page says why. The page menu, the Browser and the ribbon do the same.
+#[test]
+fn new_setup_from_an_operation_page_applies_its_edits_first_from_each_door() {
+    use camcraft_app::operation::{Height, OpParams};
+    let bottom = |state: &State| {
+        let e = model::find_by_name(&state.world, "Contour1").expect("there");
+        match model::operation_of(&state.world, &e).expect("operation").params {
+            OpParams::Contour { bottom_z, .. } => bottom_z,
+            _ => panic!("a contour"),
+        }
+    };
+    let edit = |v: f64| move |st: &mut State| {
+        let OpParams::Contour { bottom_z, .. } = &mut st.op_ui.params else { panic!("a contour") };
+        *bottom_z = Height::fixed(v);
+    };
+    for door in [Door::PageMenu, Door::BrowserMenu, Door::Ribbon] {
+        let what = format!("{door:?}");
+        // A good edit: it lands, then the setup; one undo takes the setup only.
+        let (mut h, before, _) = press_new_setup(Start::OperationPage, door, NEW_ROWS[0], edit(29.5));
+        let state = &mut h.state_mut().state;
+        assert_eq!(bottom(state), Height::fixed(29.5), "{what}: the edit is in the document");
+        assert_eq!(camcraft_app::setup::names(&state.world).len(), before.len() + 1, "{what}");
+        crate::actions::undo(state);
+        h.run_steps(4);
+        let state = &h.state().state;
+        assert_eq!(camcraft_app::setup::names(&state.world), before, "{what}: the first undo takes the setup");
+        assert_eq!(bottom(state), Height::fixed(29.5), "{what}: and not the edit");
+        // An edit that the document refuses: nothing is made, the page stays and says why.
+        let (h, before, depth) = press_new_setup(Start::OperationPage, door, NEW_ROWS[0], edit(f64::NAN));
+        let state = &h.state().state;
+        assert_eq!(camcraft_app::setup::names(&state.world), before, "{what}: no setup");
+        assert_eq!(state.history.done_len(), depth, "{what}: no step");
+        assert_eq!(state.pane_target(), UiTarget::Operation("Contour1".into()), "{what}: the page stays");
+        assert!(state.status.contains("not applied") || state.status.contains("setup not added"), "{what}: {}", state.status);
     }
 }
