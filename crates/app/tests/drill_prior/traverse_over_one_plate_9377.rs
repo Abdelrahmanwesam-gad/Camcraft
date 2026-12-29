@@ -6,6 +6,7 @@
 
 use camcraft_app::commands::{CreateSetup, SetSetupStockSource};
 use camcraft_app::operation::SlotUndercutOp;
+use flecs_ecs::core::EntityViewGet;
 use camcraft_app::setup_stock::{StockSource, effective};
 
 use super::*;
@@ -37,8 +38,8 @@ enum First {
     Tilted,
     /// A T-slot along X at Y200, 10 mm deep. What is over its head stands.
     Undercut,
-    /// The same in the middle and down to the table: what it can reach goes through the plate.
-    Through,
+    /// The same down to the table at Y280, with a wide holder: what it can reach is the whole end of the plate.
+    End,
 }
 
 /// The pocket at `x` in the front of the plate, with the tool along Y-.
@@ -61,6 +62,7 @@ fn undercut(d: &mut Doc, y: f64, bottom: f64) {
     d.add("Neck", "Mill", SrcRef::Stock, neck);
     let w = &d.world;
     let cutter = camcraft_app::undercut::cutter(camcraft_app::tools::ToolKind::TSlot, 10.0, 6.0, 4.0, 40.0, 0.0);
+    let cutter = Tool { holder_d: 50.0, holder_len: 40.0, ..cutter };
     d.history.execute(w, AddTool::new(w, "TS", cutter).expect("tool"));
     let under = OpParams::SlotUndercut(SlotUndercutOp {
         a: Point2::new(-100.0, y),
@@ -91,7 +93,11 @@ fn plate(first: First, apart: f64, clearance: f64) -> Doc {
     let machine = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/machines/tilthead.mch");
     d.history.execute(w, LoadMachine::from_file(w, std::path::Path::new(machine)).expect("machine"));
     d.activate("Setup1");
-    if first == First::Hole {
+    if first == First::Tilted {
+        d.add("Front", "Short", SrcRef::Stock, front_pocket(-60.0, 330.0));
+    }
+    // After the tilted tool too: the post of this machine makes no setup change directly after one.
+    if matches!(first, First::Hole | First::Tilted) {
         let w = &d.world;
         d.history.execute(w, AddTool::new(w, "Drill", catalog_tool("DR-0600")).expect("tool"));
         let mut params = drill(0.0, 32.0, 3.0);
@@ -103,10 +109,9 @@ fn plate(first: First, apart: f64, clearance: f64) -> Doc {
         d.add("Hole", "Drill", SrcRef::Stock, params);
     }
     match first {
-        First::Tilted => d.add("Front", "Short", SrcRef::Stock, front_pocket(-60.0, 330.0)),
         First::Undercut => undercut(&mut d, 200.0, 20.0),
-        First::Through => undercut(&mut d, 0.0, 0.0),
-        First::Nothing | First::Hole => {}
+        First::End => undercut(&mut d, 280.0, 0.0),
+        First::Nothing | First::Hole | First::Tilted => {}
     }
     stock_from(&mut d, "Setup2", StockSource::Own);
     d.activate("Setup2");
@@ -121,8 +126,8 @@ fn plate(first: First, apart: f64, clearance: f64) -> Doc {
     let cut: &[&str] = match first {
         First::Nothing => &[],
         First::Hole => &["Hole"],
-        First::Tilted => &["Front"],
-        First::Undercut | First::Through => &["Neck", "Under"],
+        First::Tilted => &["Front", "Hole"],
+        First::Undercut | First::End => &["Neck", "Under"],
     };
     cut.iter().chain(&["Slot", "Disc"]).for_each(|op| d.generate(op));
     d
@@ -147,18 +152,31 @@ fn a_cut_that_no_column_follows_makes_no_second_plate() {
     }
 }
 
-/// Where such a cut can go through the plate, nothing proves one part. The refusal names the cut and a way out, and no height that the
+/// The last copy is 560 away, and what such a cut leaves of the plate does not go that far. So nothing proves one part. The refusal names the cut and a way out, and no height that the
 /// machine cannot reach.
 #[test]
 fn the_refusal_names_the_cut_that_cannot_be_followed() {
-    let d = plate(First::Through, 130.0, 330.0);
-    held("through", &d, "Disc", 820.0);
+    let d = plate(First::End, 140.0, 330.0);
+    held("the end", &d, "Disc", 860.0);
     let why = verdict(&d, "Disc").1.expect_err("held");
     assert!(why.contains("the cut of 'Under' in an earlier setup cannot be followed") && why.contains("no pattern folder (now in one: 'Slot')"), "{why}");
     assert!(!why.contains("raise the clearance height"), "{why}");
+    // Without that cut the plate goes there.
+    posts("the whole plate", &plate(First::Hole, 140.0, 330.0), "Disc");
     // A second plate has the usual text.
     let why = verdict(&plate(First::Undercut, 151.0, 330.0), "Disc").1.expect_err("held");
     assert!(why.contains("raise the clearance height") && !why.contains("cannot be followed"), "{why}");
+}
+
+/// A torch cuts under its tip too, and the simulation leaves its cut out. So after one nothing proves one part. The tool of the hole gets
+/// that kind here, because no torch runs on this machine: the live read of the disc must see it.
+#[test]
+fn a_cut_that_the_simulation_leaves_out_is_no_proof() {
+    let d = plate(First::Hole, 130.0, 330.0);
+    assert_eq!(live(&d, "Disc"), None, "a drill");
+    let drill = model::find_by_name(&d.world, "Drill").expect("tool");
+    drill.entity_view(&d.world).get::<&mut Tool>(|t| t.kind = camcraft_app::tools::ToolKind::Torch);
+    assert_eq!(live(&d, "Disc").map(f64::round), Some(820.0), "a torch");
 }
 
 /// What Setup1 cuts.
