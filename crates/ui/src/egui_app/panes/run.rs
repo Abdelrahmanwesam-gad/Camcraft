@@ -81,7 +81,7 @@ pub(in crate::egui_app) fn run_cmd(c: Cmd, state: &mut State) {
         Cmd::More(s) => state.ribbon_more = (state.ribbon_more != Some(s)).then_some(s),
         // View > Panels and View > Theme are submenus; from the command
         // search they open the windows that have the same choices.
-        Cmd::View => state.panel_setups_open = true,
+        Cmd::View => state.bar_menu_ask = Some("view"), // #9758: the View menu opens
         Cmd::Theme => crate::egui_app::settings_window::open_at(state, crate::egui_app::settings_window::Section::Appearance),
         Cmd::Copy => {
             if let Some(name) = state.selected_operation() {

@@ -337,7 +337,7 @@ pub(in crate::egui_app) fn tip_of(c: Cmd, state: &State) -> String {
         Cmd::Deviate => {
             "Judge the program's stock against the model (deviation map)".into()
         }
-        Cmd::View => "Show or hide the panels, or reset the layout".into(),
+        Cmd::View => "Open the View menu: the panels, the panel setups, reset the layout".into(),
         Cmd::Theme => "Pick the theme and the colour-vision mode".into(),
         Cmd::Copy => with_key("Copy the selected operation", c),
         Cmd::Paste => with_key("Paste the copied operation", c),

@@ -1469,7 +1469,9 @@ pub struct State {
     pub panel_setups_open: bool,
     /// The window's name field, as typed.
     pub setup_name_draft: String,
-    /// The window's pending dock ask (see [`PanelSetupAsk`]).
+    /// #9758: a way in (the command search) asks a bar menu to open: its key (`view`).
+    pub bar_menu_ask: Option<&'static str>,
+    /// The dialog's pending dock ask (see [`PanelSetupAsk`]).
     pub panel_setup_ask: Option<PanelSetupAsk>,
     /// The browser row whose menu was opened last (M9.1, #5952): the kit's
     /// Browser draws and closes the menu itself, so this is the target

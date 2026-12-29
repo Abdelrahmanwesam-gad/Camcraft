@@ -46,6 +46,11 @@ pub(super) fn menu_buttons(ui: &mut Ui, state: &mut State, file: Rect) -> f32 {
         let size = control_size(&ctx, control);
         let rect = Rect::from_min_size(pos2(right + GAP, file.center().y - size.y / 2.0), vec2(size.x, size.y));
         let id = super::app_bar::menu_popup_id(ui, menu.key);
+        // A way in that is no click (the command search) asks the menu to open.
+        if state.bar_menu_ask == Some(menu.key) {
+            state.bar_menu_ask = None;
+            ctx.data_mut(|d| d.insert_temp(id.with("open"), true));
+        }
         let open = super::app_bar::bar_menu_open(&ctx, id);
         let resp = ui.interact(rect, ui.scope_id().with(("ab", menu.key)), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, menu.name));

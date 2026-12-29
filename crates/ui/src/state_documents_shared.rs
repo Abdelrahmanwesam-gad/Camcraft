@@ -61,6 +61,7 @@ impl State {
             panel_setups_store,
             panel_setups_open,
             setup_name_draft,
+            bar_menu_ask,
             panel_setup_ask,
             picker_in_click,
             mcp,

@@ -193,7 +193,7 @@ fn panel_setups_open_from_view_and_a_saved_setup_loads() {
     pick(&mut h, panes::SAVE_SETUP);
     h.state_mut().state.setup_name_draft = "Mine".to_owned();
     h.run_steps(2);
-    h.get_by_label("Save current setup").click();
+    h.get_by_role_and_label(Role::Button, "Save").click();
     h.run_steps(4);
     assert!(h.state().state.panel_setups.setups.iter().any(|s| s.name == "Mine"), "the setup is saved");
     let saved = h.state().dock.arrangement();

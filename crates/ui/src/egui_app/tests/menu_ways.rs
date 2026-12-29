@@ -59,10 +59,10 @@ fn the_search_finds_each_command_of_the_old_menus() {
     assert!(lost.is_empty(), "no way in without the menus: {lost:?}");
 }
 
-/// View > Panels: "Panels" in the search opens the Panel setups window, which has a
-/// check row for each panel and for the ribbon, the saved setups and the reset.
+/// "Panels" in the command search opens the View menu: a check row for each card and for
+/// the ribbon; a click switches the card, and the Ribbon row folds and opens the ribbon.
 #[test]
-fn the_panel_setups_window_has_the_switches() {
+fn the_search_opens_the_view_menu_with_the_switches() {
     let mut h = file_only();
     let hit = panes::search_hits(&h.state().state, "Panels").into_iter().find(|x| x.cmd == Cmd::View).expect("a result");
     assert!(panes::search_run(&mut h.state_mut().state, &hit));
@@ -75,11 +75,9 @@ fn the_panel_setups_window_has_the_switches() {
     h.run_steps(4);
     assert_ne!(h.state().state.panels_open.get(Panel::AiChat), open, "the row switches the panel");
     for folded in [true, false] {
-        h.get_by_role_and_label(Role::CheckBox, panes::RIBBON).click();
-        h.run_steps(4);
+        super::view_menu::pick(&mut h, panes::RIBBON);
         assert_eq!(h.state().state.ribbon_view.folded, folded, "the row folds the ribbon and opens it");
     }
-    assert!(button(&h, "Reset to default") && h.state().state.panel_setups_open, "the window stays open");
 }
 
 /// View > Theme is in Settings, and Help is the Help button.
