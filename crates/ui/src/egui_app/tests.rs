@@ -2919,7 +2919,7 @@ fn tips_match_the_imgui_table() {
         (Cmd::Save, save.as_str()),
         (Cmd::SaveAs, save_as.as_str()),
         (Cmd::Post, post.as_str()),
-        (Cmd::Setups, "The page of the active setup: machine, stock, work zero, tools and workholding"),
+        (Cmd::Setups, "Add the next setup and open its page: machine, stock, work zero, tools and workholding"),
         (Cmd::Stock, "Stock definition"),
         (Cmd::Origin, "Work offset (WCS)"),
         (Cmd::Tools, "Tool library"),
@@ -2931,7 +2931,7 @@ fn tips_match_the_imgui_table() {
         (Cmd::Paths, "Show every cached toolpath"),
         (Cmd::Simulate, &sim_tip),
         (Cmd::Deviate, "Judge the program's stock against the model (deviation map)"),
-        (Cmd::View, "Show or hide the panels, or reset the layout"),
+        (Cmd::View, "Open the View menu: the panels, the panel setups, reset the layout"),
         (Cmd::Theme, "Pick the theme and the colour-vision mode"),
     ];
     for (c, want) in rows {

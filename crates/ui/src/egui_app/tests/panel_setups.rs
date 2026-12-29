@@ -128,9 +128,7 @@ fn save_then_load_restores_the_panel_setup() {
         "the reset really moved the dock"
     );
     // Load the saved one back from the window's row.
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Load")
-        .click();
-    h.run_steps(2);
+    super::view_menu::pick(&mut h, "Bench");
     assert_same(&h.state().dock, &saved);
     assert_eq!(h.state().state.status, "panel setup 'Bench' loaded");
     // View state only: nothing queued, nothing on the history.

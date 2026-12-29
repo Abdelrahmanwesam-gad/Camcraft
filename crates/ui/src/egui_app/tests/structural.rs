@@ -504,12 +504,12 @@ fn ribbon_labels_whole_and_captions_painted() {
             assert!(!elided && !t.contains('\u{2026}'), "{size:?}: ribbon text {t:?} is cut");
         }
         let times = |w: &str| ribbon.iter().filter(|(t, _, _)| t.replace('\n', " ") == w).count();
-        for w in ["Setup", "Face", "Contour", "Pocket", "Adaptive", "Slot", "Chamfer", "Bore", "Thread", "3D Pocket", "3D Finish", "Generate", "Simulate", "Post"] {
+        for w in ["Face", "Contour", "Pocket", "Adaptive", "Slot", "Chamfer", "Bore", "Thread", "3D Pocket", "3D Finish", "Generate", "Simulate", "Post"] {
             assert_eq!(times(w), 1, "{size:?}: ribbon button {w:?} must be painted exactly once");
         }
         assert_eq!(times("More"), more, "{size:?}: the More buttons");
         // The group names stand under the buttons, left to right.
-        let first_y = ribbon.iter().find(|(t, _, _)| t == "Setup").map(|(_, p, _)| p.y).unwrap_or(0.0);
+        let first_y = ribbon.iter().find(|(t, _, _)| t == "Face").map(|(_, p, _)| p.y).unwrap_or(0.0);
         let mut last = f32::NEG_INFINITY;
         for c in ["Setup", "2D", "Drill", "3D", "Probe", "Run"] {
             let x = ribbon.iter().filter(|(t, p, _)| t == c && p.y > first_y + 4.0).map(|(_, p, _)| p.x).next();

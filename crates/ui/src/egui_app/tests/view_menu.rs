@@ -278,7 +278,7 @@ fn the_library_menu_opens_each_library() {
     click_row(&mut h, panes::library_menu::FIXTURES);
     assert!(h.state().state.fixture_lib.is_some(), "the fixture library opens");
     click_row(&mut h, panes::library_menu::TOOLS);
-    assert!(matches!(h.state().state.ui_target, crate::state::UiTarget::Tool(_)), "the Tool library opens");
+    assert!(h.state().state.tool_library.is_some(), "the Tool library opens");
 }
 
 /// #7698: a click on Setup adds the next setup and opens its page, in one undo step; the
@@ -304,6 +304,10 @@ fn a_click_on_setup_makes_the_next_setup_and_opens_its_page() {
 
 /// Open the Tool library the way a user does: Library > Tools… (#9761).
 pub(crate) fn open_tools(h: &mut H) {
+    // A window that is already open takes the pointer (modal): then it is open.
+    if h.state().state.tool_library.is_some() {
+        return;
+    }
     let row = panes::library_menu::TOOLS;
     let before = tops(h, row);
     h.get_by_role_and_label(Role::Button, panes::library_menu::LIBRARY_MENU).click();
