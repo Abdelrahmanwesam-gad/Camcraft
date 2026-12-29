@@ -1,23 +1,28 @@
 //! The setups that the rest chain goes through (#318), and the ones that it
 //! does not stop at (#9143).
 //!
-//! The program sim goes from cut to cut. A probe or a suppressed operation is no
-//! step of it, so the stock does not stop in a setup that has only such
-//! operations. The chain follows the same steps. If it stopped there, it could
-//! end at the own block of a later setup, where the sim and the check of the old
-//! copies (`setup_stock_copy`) carry the real block past.
+//! The program sim goes from cut to cut. An operation that it leaves out (a
+//! probe, a torch, a wire, a suppressed operation) is no step of it, so the
+//! stock does not stop in a setup that has only such operations. The chain
+//! follows the same steps. If it stopped there, it could end at the own block
+//! of a later setup, where the sim and the check of the old copies
+//! (`setup_stock_copy`) carry the real block past.
 //!
 //! - **An operation that is no step and cut nothing is not in the chain.**
 //! - **One that is no step and has a cut on record** stays while the chain
 //!   reaches its cut. When the chain ends after it, the chain does not read the
 //!   cut, and goes past its setup. This is a suppressed operation, and the post
 //!   is held for its cut by name (`active_program::suppressed_dependencies`).
-//! - **A live cut is a step, with a path or without one** (#9181): one that has no
-//!   credit here (an undercut head), and one that the sim leaves out (a torch, a
-//!   wire, a waterjet, a laser).
-//! - **A refusal of a setup that cuts is not passed.** A setup on a different
-//!   machine refuses the carry when it has a step or a cut on record. With
-//!   neither, the stock passes it (`setup_stock::way`), and it refuses nothing.
+//!   It is a waterjet or laser operation too: the stock verdict of a program
+//!   with one is refused.
+//! - **An operation of the sim that has no credit here** (an undercut head) is
+//!   a step in both.
+//! - **A refusal is not passed.** The chain first asks each boundary with every
+//!   operation as a stop. A carry that is refused there, for example into a
+//!   left-out setup on a different machine, refuses the chain. Only a setup that
+//!   the stock passes (#9181, `setup_stock::passes`: a different machine, and it
+//!   cuts nothing) is not asked. The stock walk has the same test. It reads the
+//!   path and not the credit, so a torch or an undercut head with a path refuses.
 //!
 //! Provenance: our own design; the steps are the ones of the program sim.
 
@@ -36,6 +41,14 @@ pub(super) fn all_segments(world: &World, name: &str, setup: Option<&str>, with_
 /// [`all_segments`], keeping active pattern-folder members whose copy 1 is off (#9266).
 pub(super) fn all_segments_placed(world: &World, name: &str, setup: Option<&str>, with_moves: bool) -> Vec<Segment> {
     passed(world, crate::rest::ahead::all_ahead_placed(world, name, with_moves), crate::setup::effective(world, setup))
+}
+
+/// The operations of `segments`, without the ones of a setup that the stock passes
+/// on its way to the consumer, the last segment (#9181).
+pub(super) fn stops_of(world: &World, segments: Vec<Segment>) -> Vec<Ahead> {
+    let consumer = segments.last().and_then(|s| s.setup.clone());
+    let passes = |s: &Segment| s.setup.as_deref().zip(consumer.as_deref()).is_some_and(|(from, to)| crate::setup_stock::passes(world, from, to));
+    segments.into_iter().filter(|s| !passes(s)).flat_map(|s| s.ops).collect()
 }
 
 /// The operations of `segments` that are a step of the sim or have a cut on record.

@@ -38,7 +38,7 @@ mod steps;
 pub use steps::{carried_turns, suppressed_cuts_ahead, suppressed_cuts_carried_in};
 #[path = "round_rim.rs"]
 pub(super) mod round_rim;
-use steps::{all_segments, all_segments_placed, passed, skip_before, steps_of};
+use steps::{all_segments, all_segments_placed, passed, skip_before, steps_of, stops_of};
 
 use super::ahead::Ahead;
 use super::copies::Credited;
@@ -127,13 +127,15 @@ pub(super) fn chain_of_placed(world: &World, name: &str, setup: Option<&str>) ->
 }
 
 fn chain_of_with(world: &World, name: &str, setup: Option<&str>, with_moves: bool, include_off: bool) -> Result<Chain, String> {
-    let all = if include_off {
+    let mut segments = if include_off {
         all_segments_placed(world, name, setup, with_moves)
     } else {
         all_segments(world, name, setup, with_moves)
     };
-    // #9181: a setup that cuts nothing is left out before any boundary is asked.
-    let mut segments = passed(world, steps_of(all), crate::setup::effective(world, setup));
+    // #9143: a boundary of a left-out setup that refuses the carry still does. #9181: not of one that the stock passes.
+    segments = passed(world, stops_of(world, segments), crate::setup::effective(world, setup));
+    reached(world, &mut segments)?;
+    segments = passed(world, steps_of(segments), crate::setup::effective(world, setup));
     loop {
         let start = reached(world, &mut segments)?;
         // #9143: the sim does not stop in a setup whose operations it leaves out.

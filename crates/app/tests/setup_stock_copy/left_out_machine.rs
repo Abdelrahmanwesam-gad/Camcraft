@@ -197,3 +197,59 @@ fn a_suppressed_cutter_stops_the_stock_only_with_a_path() {
         }
     }
 }
+
+/// The same behind an empty setup in the hold of the cutter. That setup is on its
+/// own block, so the stock walk ends there and only the rest chain can refuse. A
+/// torch gets no credit for its cut (`rest::credit`), and its path still counts.
+#[test]
+fn a_suppressed_cutter_with_a_path_stops_the_chain_behind_an_empty_setup() {
+    for tool in CUTTERS {
+        for (old_copy, with_path) in [(true, true), (true, false), (false, true), (false, false)] {
+            let case = format!("{tool}, old copy {old_copy}, path {with_path}");
+            let (world, mut h) = job(&[0.0, 0.0, 90.0, 180.0], old_copy);
+            kerf(&world, &mut h, tool);
+            if with_path {
+                generate(&world, &mut h, "Kerf").expect(&case);
+            }
+            turn(&world, &mut h, "Setup2", 90.0);
+            suppress(&world, &mut h, "Kerf");
+            assert_eq!(setup_stock::carry_refusal(&world, "Setup4"), None, "{case}: the walk ends at Setup3");
+            if with_path {
+                refused(&world, &mut h, &case);
+                continue;
+            }
+            generate(&world, &mut h, "Last").expect(&case);
+            let (origin, top) = block_of_last(&world, "Setup4");
+            assert!(origin == "Setup1" && (top - 39.5).abs() < 1e-6, "{case}: {origin}, {top}");
+        }
+    }
+}
+
+/// On one machine a cutter with no credit for a cut is no step of the chain, live
+/// or suppressed: a torch, and a waterjet or laser with no path. Setup2 has an old
+/// copy of 20 in the hold of Setup1. A chain that starts there judges `Last` on the
+/// 20, where 39.5 stand. A jet or laser path has a credit (#9143): not a row here.
+#[test]
+fn a_cutter_on_the_same_machine_does_not_start_the_chain_on_an_old_copy() {
+    for tool in CUTTERS {
+        for (live, with_path) in [(true, true), (true, false), (false, true), (false, false)] {
+            if with_path && tool != "PT-KERF-150" {
+                continue;
+            }
+            let case = format!("{tool}, live {live}, path {with_path}");
+            let (world, mut h) = job(&[0.0, 0.0, 90.0], true);
+            kerf(&world, &mut h, tool);
+            if with_path {
+                generate(&world, &mut h, "Kerf").expect(&case);
+            }
+            for setup in ["Setup1", "Setup2", "Setup3"] {
+                h.execute(&world, SetSetupMachine::builtin(&world, setup, "Tormach 770M").expect("machine"));
+            }
+            if !live {
+                suppress(&world, &mut h, "Kerf");
+            }
+            let (origin, block) = rest::carried_stock_block(&world, "Last", Some("Setup3")).expect(&case).expect("a carry");
+            assert!(origin == "Setup1" && (block.1.z - 40.0).abs() < 1e-6, "{case}: {origin}, {}", block.1.z);
+        }
+    }
+}

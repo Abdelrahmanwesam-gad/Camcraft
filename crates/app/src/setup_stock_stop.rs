@@ -67,16 +67,18 @@ pub(crate) fn way(world: &World, from: &str, to: &str) -> Option<Vec<String>> {
 
 /// A setup the stock passes: it takes what the one before it leaves,
 /// nothing in it cuts, and it mounts a different machine from `consumer`.
-fn passes(world: &World, name: &str, consumer: &str) -> bool {
+/// The machines are compared first: a job on one machine never reads its paths.
+pub(crate) fn passes(world: &World, name: &str, consumer: &str) -> bool {
     use crate::setup_mount::machine_of;
     effective(world, name) == Some(StockSource::FromPrevious)
-        && !counts(world, name)
         && machine_of(world, Some(name)) != machine_of(world, Some(consumer))
+        && !counts(world, name)
 }
 
 /// A cut, including one the simulation leaves out (`Cut::NotCounted`: a
 /// torch, a wire, a jet, a laser). A probe (`Cut::Nothing`) does not
-/// count. A suppressed operation counts only with a path.
+/// count. A suppressed operation counts only with a path, whatever credit its
+/// tool gets (`rest::credit`).
 fn counts(world: &World, name: &str) -> bool {
     setup::operation_order(world).into_iter().any(|(_, e)| {
         let Some(op) = model::operation_of(world, &e) else { return false };

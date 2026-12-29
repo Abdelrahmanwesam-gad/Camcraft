@@ -62,8 +62,7 @@ pub(super) struct Ahead {
     /// finished (0 for none, or a number that is not one).
     pub(super) leave: f64,
     pub(super) cut: bool,
-    /// #9143, #9181: a live cut, so the stock stops in its setup, also when `cut` is
-    /// false. A torch, a wire, a jet and a laser are here too: the sim leaves them out.
+    /// #9143: the program sim stops in its setup, also when `cut` is false.
     pub(super) step: bool,
     /// Out of the program (#110); its cut on record is still in `cut`.
     pub(super) suppressed: bool,
@@ -208,7 +207,7 @@ fn collect(world: &World, name: &str, with_moves: bool, include_off: bool, keep:
                 .unwrap_or(0.0),
             cut,
             suppressed: op.suppressed,
-            step: !op.suppressed && stock_sim::cut_of(world, &op) != stock_sim::Cut::Nothing,
+            step: !op.suppressed && stock_sim::cut_of(world, &op) == stock_sim::Cut::Counted,
             moves,
             setup,
         });

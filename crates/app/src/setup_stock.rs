@@ -34,7 +34,7 @@ use crate::setup_relative;
 
 #[path = "setup_stock_stop.rs"]
 mod stop;
-pub(crate) use stop::{entering, stop_before, way};
+pub(crate) use stop::{entering, passes, stop_before, way};
 
 /// The stock a setup starts from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,10 +123,9 @@ pub fn effective(world: &World, name: &str) -> Option<StockSource> {
     Some(between(world, &prev, name))
 }
 
-/// Why `name` cannot take the stock the setup before it leaves, if it
-/// cannot: the first setup, or a carry the sim refuses (a turn the
-/// lattice cannot carry exactly, or a machine that is not a mill, named by
-/// its kind) - named with both setups.
+/// Why `name` cannot take the stock the setup before it leaves, if it cannot: the
+/// first setup, or a carry the sim refuses (a turn the lattice cannot carry exactly,
+/// or a machine that is not a mill, by its kind) - named with both setups.
 #[must_use]
 pub fn carry_refusal(world: &World, name: &str) -> Option<String> {
     let limit = setup::names(world).len().max(1);
