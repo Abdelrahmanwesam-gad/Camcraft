@@ -17,7 +17,7 @@ use crate::egui_app::shell::Tab;
 /// its bottom cards). With `set_bottom_heights` off the bound is the whole 4000.
 #[test]
 fn a_card_at_the_bottom_is_at_most_480_points_high() {
-    use solidcraft_panel_layout::{Destination, Mutation, SectionId, SectionLocation, Size, bottom_height_bounds};
+    use solidcraft_panel_layout::{Destination, Mutation, SectionId, SectionLocation, Size, bottom_height_ranges};
     let layout = crate::egui_app::workspace::places::default_layout().expect("the default layout");
     let mut engine = super::Engine::new(layout).expect("an engine");
     let instance = super::instance_of(&Tab::Browser).expect("browser");
@@ -32,8 +32,9 @@ fn a_card_at_the_bottom_is_at_most_480_points_high() {
     };
     let moved = engine.apply(vec![step]);
     assert!(moved.is_ok(), "a card can be moved to the bottom: {moved:?}");
-    let (_, high) = bottom_height_bounds(engine.layout(), &registry().expect("the registry")).expect("the bounds");
-    assert!(high <= 480.0, "a card at the bottom may be {high} points high");
+    let ranges = bottom_height_ranges(engine.layout(), &registry().expect("the registry"), |_| true).expect("the ranges");
+    let high = ranges.iter().map(|r| r.1).fold(0.0_f32, f32::max);
+    assert!(!ranges.is_empty() && high <= 480.0, "a card at the bottom may be {high} points high: {ranges:?}");
 }
 
 #[test]
