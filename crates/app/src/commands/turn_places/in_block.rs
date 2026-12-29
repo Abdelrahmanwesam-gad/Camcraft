@@ -4,6 +4,7 @@
 use flecs_ecs::prelude::{Entity, World};
 
 use super::bodies::carried_stock;
+use super::tag::carried_turns;
 use crate::commands::move_model::aligned_owner;
 use crate::fixture_clash::{PENETRATION_MM, clash, place};
 use crate::geometry::Triangle;
@@ -36,7 +37,12 @@ pub(super) fn has_share(world: &World, body: &Entity, name: &str, stock: &Entity
 /// Whether the solid of the body is in the block. The jaws of a vise stand round
 /// the block and touch it: their boxes meet, and their solids do not.
 pub(super) fn sinks_in(world: &World, body: &Entity, name: &str, stock: &Entity, moved: Moved) -> bool {
-    is_at(world, body, name, stock, moved, |body, block| within(body, block) || (meets(body, block) && clash(body, block).is_some()))
+    is_at(world, body, name, stock, moved, sinks)
+}
+
+/// The test of [`sinks_in`].
+pub(super) fn sinks(body: &[Triangle], block: &[Triangle]) -> bool {
+    within(body, block) || (meets(body, block) && clash(body, block).is_some())
 }
 
 /// Whether the move of `body` to `to` takes it out of the carried box that the
@@ -70,12 +76,17 @@ fn is_at(world: &World, body: &Entity, name: &str, stock: &Entity, moved: Moved,
 /// The test for the body after the move, as each setup that names the block holds
 /// it: a file can give one block to several setups. A turned setup turns each body
 /// without a tag (`setup_align::pose_in`), so its place in the document says nothing
-/// of the block there. A tagged body can be the part too, so it has that place also.
+/// of the block there. A tagged body can be the part too, so it has that place also. It
+/// stands still in a setup that takes the block from another one and holds it turned
+/// (`carried_turns`).
 fn is_placed(world: &World, body: &Entity, name: &str, stock: &Entity, moved: Moved, test: fn(&[Triangle], &[Triangle]) -> bool) -> Vec<bool> {
     let holds = setup::names(world).into_iter().filter(|s| setup::stock_entity_name(world, Some(s)) == name);
     let mut turns: Vec<_> = holds.map(|s| setup_align::stored(world, &s)).collect();
     if turns.is_empty() || (model::is_fixture(world, body) && !turns.contains(&None)) {
         turns.push(None);
+    }
+    if model::is_fixture(world, body) {
+        turns.extend(carried_turns(world, name).into_iter().map(Some));
     }
     let at = if let Moved::Body(to) = moved { to } else { now(world, body) };
     // The block stays in the test: the step back of the body gives the same result.

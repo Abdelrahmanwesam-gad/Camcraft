@@ -138,9 +138,7 @@ impl Changes {
     /// `name` is one of the setups that the command turns.
     pub(super) fn setup(world: &World, name: &str, next: &Next, profile: Option<Ride>) -> Result<Self, CommandError> {
         let new = next.turned.iter().find(|(n, _)| n == name).and_then(|(_, a)| *a);
-        let old = crate::setup_align::stored(world, name).unwrap_or_default();
-        let delta = compose(new.unwrap_or_default(), inverse(old));
-        let step = compose(inverse(old), new.unwrap_or_default());
+        let delta = compose(new.unwrap_or_default(), inverse(crate::setup_align::stored(world, name).unwrap_or_default()));
         let folders = pattern::folders(world, Some(name), delta);
         let here = |op: &Operation| setup::belongs(world, op.setup.as_deref(), name);
         Self::collect(world, folders, |op| {
@@ -154,7 +152,7 @@ impl Changes {
                 // A turn can put the stock at another place.
                 Frame::Stock => ridden(op, profile),
             }
-        }, |op| here(op) && Frame::of(world, op) == Frame::Setup && (tag::turn_with_setup(world, op) == (true, true) || castings::turns_onto(world, op, step)) || block::asks(world, op, name, next), false)
+        }, |op| here(op) && Frame::of(world, op) == Frame::Setup && (tag::turn_with_setup(world, op) == (true, true) || castings::turns_onto(world, op, new.unwrap_or_default())) || block::asks(world, op, name, next), false)
     }
 
     pub(super) fn model(world: &World, name: &str, old: Location, new: Location, ride: impl Fn(&str) -> Option<Ride>) -> Result<Self, CommandError> {

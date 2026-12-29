@@ -245,11 +245,14 @@ impl Lay {
             || self.brought_in(world, op)
     }
 
-    /// Whether a body came into the stock of the copy since then (#9754). Another
-    /// stock is a question of [`Self::differs`].
+    /// Whether a body came into the stock of the copy since then (#9754). An equal
+    /// block at the same place is the same one, also in another setup, as in
+    /// [`Self::differs`]: that one asks for each other block.
     fn brought_in(&self, world: &World, op: &Operation) -> bool {
         let now = Self::of(world, op);
-        now.stocks.iter().map(|s| &s.0).eq(self.stocks.iter().map(|s| &s.0)) && now.others.iter().any(|body| !self.all.contains(body))
+        let same = now.stocks.iter().map(|s| &s.0).eq(self.stocks.iter().map(|s| &s.0))
+            || now.stocks.iter().map(|s| (&s.1, &s.2)).eq(self.stocks.iter().map(|s| (&s.1, &s.2)));
+        same && now.others.iter().any(|body| !self.all.contains(body))
     }
 
     /// Whether the operation can cut a different body where it goes, and no

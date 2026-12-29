@@ -5,9 +5,11 @@
 use super::turn_casting::{HALF, floor, reviewed, tag};
 use super::turn_fixture_casting::{casting, program, vise};
 use super::version_places::own_notes;
+use super::version_places_stock::stock_from;
 use super::*;
 use camcraft_app::commands::turn_places::{LOOSE, Places};
-use camcraft_app::commands::{ImportFixture, MoveFixture, MoveModel, TagFixture};
+use camcraft_app::commands::{ActivateSetup, CreateSetup, ImportFixture, MoveFixture, MoveModel, SetSetupStockSource, TagFixture};
+use camcraft_app::setup_stock::StockSource;
 
 fn at(x: f64, y: f64) -> Location {
     Location { pos: Point3::new(x, y, 0.0), rot: [0.0, 0.0, 0.0, 1.0] }
@@ -127,5 +129,63 @@ fn a_paste_after_a_move_into_the_casting_asks() {
         let mut notes = Vec::new();
         places.place(&world, "Pasted", &mut op, &mut notes).expect("the paste is not refused");
         assert_eq!(notes.iter().any(|n| n == LOOSE), y == 0.0, "tagged={tagged}, Y{y}: {notes:?}");
+    }
+}
+
+/// The same, and the paste goes into another setup with an equal casting at the same
+/// place. The review of the copied operation does not answer for the pasted one.
+#[test]
+fn a_paste_into_a_setup_with_an_equal_casting_asks() {
+    for (tagged, y) in [(true, 0.0), (false, 0.0), (true, 150.0), (false, 150.0)] {
+        let (world, mut h) = casting();
+        h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup3"));
+        h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+        stock_from(&world, &mut h, "blank");
+        h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("activate"));
+        if tagged {
+            h.execute(&world, TagFixture::new(&world, "part", Some("Setup3")).expect("the jaw of Setup3"));
+        }
+        let go = |h: &mut History, x, y| if tagged { jaw_to(&world, h, x, y) } else { to(&world, h, "part", x, y) };
+        go(&mut h, 0.0, 200.0);
+        let mut op = model::operation_of(&world, &model::find_by_name(&world, "Slot").expect("op")).expect("params");
+        let places = Places::copy(&world, &op);
+        go(&mut h, 5.0, y);
+        op.setup = Some("Setup2".into());
+        let mut notes = Vec::new();
+        places.place(&world, "Pasted", &mut op, &mut notes).expect("the paste is not refused");
+        assert_eq!(notes.iter().filter(|n| *n == LOOSE).count(), usize::from(y == 0.0), "tagged={tagged}, Y{y}: {notes:?}");
+    }
+}
+
+/// Setup2 takes the casting from Setup1 and holds it turned, and the jaw stands still. It
+/// is clear of the casting as Setup1 holds it. The jaw comes into the casting of Setup2,
+/// or the turn of Setup2 puts the casting onto the jaw.
+#[test]
+fn a_jaw_in_a_casting_that_a_turned_setup_carries_asks() {
+    for turn_last in [false, true] {
+        let (world, mut h) = casting();
+        h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("the stock of Setup1"));
+        let e = model::find_by_name(&world, "Slot").expect("the slot");
+        let mut op = model::operation_of(&world, &e).expect("params");
+        op.setup = Some("Setup2".into());
+        e.entity_view(&world).set(op);
+        tag(&world, &mut h);
+        jaw_to(&world, &mut h, 0.0, 200.0);
+        let quarter = |h: &mut History| h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [0.0, 0.0, 90.0]).expect("turn Setup2"));
+        quarter(&mut h);
+        let held = setup_align::stored(&world, "Setup2").expect("turned");
+        let middle = transform_point(Point3::new(0.0, 0.0, 0.0), held.pos, held.rot);
+        assert!(middle.x.hypot(middle.y) > 100.0, "clear of the casting of Setup1: {middle:?}");
+        if turn_last {
+            assert!(h.undo(&world), "turn back");
+            jaw_to(&world, &mut h, middle.x, middle.y);
+        }
+        reviewed(&world, &mut h);
+        if turn_last {
+            quarter(&mut h);
+        } else {
+            jaw_to(&world, &mut h, middle.x, middle.y);
+        }
+        assert_eq!(own_notes(&world, "Slot"), [LOOSE], "turn_last={turn_last}");
     }
 }

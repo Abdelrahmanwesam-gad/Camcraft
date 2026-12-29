@@ -7,9 +7,11 @@
 use flecs_ecs::prelude::World;
 
 use super::bodies::{Part, is_workholding, part_in, parts_with_share, sources, tagged_now};
-use super::in_block::{Moved, has_share, sinks_in};
+use super::in_block::{Moved, has_share, is_at_one_of, sinks, sinks_in};
+use crate::commands::move_model::aligned_owner;
 use crate::model;
 use crate::schema::{Location, Operation};
+use crate::setup_align::{compose, inverse};
 use crate::stock::StockShape;
 
 /// The model that a stock is made from.
@@ -61,14 +63,20 @@ pub(super) fn leaves_one_behind(world: &World, op: &Operation, body: &str, step:
         && (!in_castings(world, op, |_| Moved::Nothing).is_empty() || !in_castings(world, op, after).is_empty())
 }
 
-/// Whether the turn of a setup by `step` in the document puts a casting under the
-/// operation onto a fixture, which stands still. A body without a tag turns with the
-/// casting. A stock that is made from a fixture does not turn.
-pub(super) fn turns_onto(world: &World, op: &Operation, step: Location) -> bool {
+/// Whether a casting under the operation is on a fixture when its setup holds the part
+/// by `turn`: the fixture stands still. A body without a tag turns with the casting. A
+/// stock that is made from a fixture does not turn. The setup can have the casting
+/// itself, or take it from another setup.
+pub(super) fn turns_onto(world: &World, op: &Operation, turn: Location) -> bool {
     let turns = |stock: &String| made_from(world, stock).is_some_and(|source| !tagged_now(world, &source));
     let castings: Vec<_> = sources(world, op).into_iter().filter(turns).collect();
-    let mut bodies = model::model_entities(world).into_iter().filter(|(_, e)| !castings.is_empty() && model::is_fixture(world, e));
-    bodies.any(|(name, _)| castings.iter().any(|stock| sunk(world, &name, stock, Moved::Block(step))))
+    let mut bodies = model::model_entities(world).into_iter().filter(|(n, e)| !castings.is_empty() && model::is_fixture(world, e) && !is_workholding(world, n));
+    bodies.any(|(_, body)| {
+        castings.iter().any(|name| {
+            let held = aligned_owner(world, name).unwrap_or_default();
+            model::find_by_name(world, name).is_some_and(|stock| is_at_one_of(world, &body, vec![compose(held, inverse(turn))], &stock, sinks))
+        })
+    })
 }
 
 /// The stocks that the fixture `body` can be the part of, where it is now and at the
