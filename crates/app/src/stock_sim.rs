@@ -144,7 +144,7 @@ fn simulate_program(
     let model_facets = if walked.spanned {
         crate::setup_align::parts_facets_in(world, walked.frame.as_deref())
     } else {
-        part_facets(world)?
+        part_facets(world, !planned.is_empty())?
     };
     let scope = carry_credits::CreditScope {
         world,
@@ -255,38 +255,29 @@ pub const ELECTRODE_FIELD_REFUSAL: &str = "the stock view has no sinker electrod
 /// (`simulate_document`) carries the body across such setups (#317) and
 /// reads the part in the frame the program ends in instead.
 ///
-/// #9085: ignore setups that hold only non-cutting operations (`Cut::Nothing`,
-/// such as a touch probe) when the program contains simulated cutting operations
-/// (`Cut::Counted`), so a probe-only setup never suppresses judging of cutting
-/// setups while unsimulated cuts (`Cut::NotCounted`, such as a plasma torch) in
-/// a turned setup keep their "not judged" notice on the setup sheet, Checks
-/// card and field view; when no `Cut::Counted` operation exists (`plan_ops` is
-/// empty), count every active operation's setup as `main` and `step_setups` do.
-pub(crate) fn part_facets(world: &flecs_ecs::prelude::World) -> Result<Vec<Triangle>, String> {
+/// #9085: `plan_has_cuts` says if the plan of the CALLER holds a cut. Only
+/// then does a setup that holds nothing but `Cut::Nothing` operations (a
+/// touch probe) stay out of the count, so it never stops the verdict on the
+/// setups that cut. A cut the sim does not count (`Cut::NotCounted`, a
+/// plasma torch) keeps its setup in the count, and with it the "not judged"
+/// line. With no cut in its plan a caller draws the block of a setup that
+/// does not cut (the playback stops before an operation with no toolpath),
+/// so every setup counts, and a part turned against that block is refused.
+pub(crate) fn part_facets(world: &flecs_ecs::prelude::World, plan_has_cuts: bool) -> Result<Vec<Triangle>, String> {
     if !crate::setup_align::any_aligned(world) {
         return Ok(part_facets_as_modelled(world));
     }
-    let mut has_counted = false;
-    let mut cutting_setups: Vec<Option<String>> = Vec::new();
-    let mut all_setups: Vec<Option<String>> = Vec::new();
+    let mut setups: Vec<Option<String>> = Vec::new();
     for (_, e) in crate::setup::operation_order(world) {
         let Some(op) = crate::model::operation_of(world, &e) else { continue };
-        if op.suppressed {
+        if op.suppressed || (plan_has_cuts && cut_of(world, &op) == Cut::Nothing) {
             continue;
         }
         let eff = crate::setup::effective(world, op.setup.as_deref());
-        if !all_setups.contains(&eff) {
-            all_setups.push(eff.clone());
-        }
-        let cut = cut_of(world, &op);
-        if cut == Cut::Counted {
-            has_counted = true;
-        }
-        if cut != Cut::Nothing && !cutting_setups.contains(&eff) {
-            cutting_setups.push(eff);
+        if !setups.contains(&eff) {
+            setups.push(eff);
         }
     }
-    let setups = if has_counted { cutting_setups } else { all_setups };
     match setups.as_slice() {
         [] => Ok(crate::setup_align::parts_facets_in(world, crate::setup::active(world).as_deref())),
         [one] => Ok(crate::setup_align::parts_facets_in(world, one.as_deref())),

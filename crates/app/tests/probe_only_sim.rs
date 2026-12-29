@@ -132,19 +132,29 @@ fn a_probe_only_program_without_a_stock_still_says_why() {
     assert!(line.contains("no stock"), "the refusal names its own reason: {line}");
 }
 
+/// Where each box stock of 24 mm stands: `Z -2..22` round a part at `Z 0..20`.
+const STOCK_AT: Location = Location { pos: Point3 { x: 0.0, y: 0.0, z: -2.0 }, rot: IDENTITY_Q };
+
+/// A part of `part` mm in X and Y (`Z 0..20`), a box stock of `stock` mm
+/// round it, an end mill and a touch probe; no setup yet.
+fn part_stock_mill_and_probe(part: [f64; 2], stock: [f64; 2]) -> (World, History) {
+    let world = new_world();
+    let mut h = History::default();
+    let (x, y) = (0.5 * part[0], 0.5 * part[1]);
+    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-x, -y, 0.0), Point3::new(x, y, 20.0))));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: stock[0], dy: stock[1], dz: 24.0 }, STOCK_AT).expect("stock"));
+    for name in ["EM-0400-2FL", "PRB-0400"] {
+        let tool = catalog().into_iter().find(|(n, _)| *n == name).map(|(_, t)| t).expect("catalog tool");
+        h.execute(&world, AddTool::new(&world, name, tool).expect("add tool"));
+    }
+    (world, h)
+}
+
 /// Setup1 holds the part as modelled (`Z 0..20`) with a 24 mm box stock (`Z -2..22`)
 /// and one Face operation down to `cut_z`. Setup2 flips the part over X (`Z 0..20`)
 /// and holds only a top-face touch probe.
 fn cut_then_turned_probe(cut_z: f64, suppress_probe: bool) -> World {
-    let world = new_world();
-    let mut h = History::default();
-    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 20.0))));
-    let at = Location { pos: Point3::new(0.0, 0.0, -2.0), rot: IDENTITY_Q };
-    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 24.0 }, at).expect("stock"));
-    let mill = catalog().into_iter().find(|(n, _)| *n == "EM-0400-2FL").map(|(_, t)| t).expect("mill tool");
-    h.execute(&world, AddTool::new(&world, "EM-0400-2FL", mill).expect("add mill"));
-    let probe = catalog().into_iter().find(|(n, _)| *n == "PRB-0400").map(|(_, t)| t).expect("probe tool");
-    h.execute(&world, AddTool::new(&world, "PRB-0400", probe).expect("add probe"));
+    let (world, mut h) = part_stock_mill_and_probe([40.0, 40.0], [60.0, 60.0]);
 
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
     h.execute(&world, CreateOperation::new(&world, "Face1", "EM-0400-2FL", SrcRef::Stock, face_params(cut_z)).expect("face op"));
@@ -161,7 +171,55 @@ fn cut_then_turned_probe(cut_z: f64, suppress_probe: bool) -> World {
     world
 }
 
+/// The reverse order, on a 40 x 20 mm part: Setup1 holds it as modelled in a
+/// 60 x 40 stock and only probes; Setup2 turns it by `align`, has its own
+/// 40 x 60 stock and one generated Face down to `cut_z`.
+fn probe_then_turned_cut(align: AlignPreset, cut_z: f64, probe_has_path: bool) -> World {
+    let (world, mut h) = part_stock_mill_and_probe([40.0, 20.0], [60.0, 40.0]);
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
+    h.execute(&world, CreateOperation::new(&world, "Probe1", "PRB-0400", SrcRef::Entity("part".into()), probe_params(20.0)).expect("probe op"));
+    if probe_has_path {
+        h.execute(&world, GenerateOperation::new(&world, "Probe1").expect("generate probe"));
+    }
+
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup2"));
+    h.execute(&world, AlignPartToSetup::preset(&world, "Setup2", align).expect("turn Setup2"));
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::Own).expect("setup2 own stock"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 40.0, dy: 60.0, dz: 24.0 }, STOCK_AT).expect("setup2 stock"));
+    h.execute(&world, CreateOperation::new(&world, "Face1", "EM-0400-2FL", SrcRef::Stock, face_params(cut_z)).expect("face op"));
+    h.execute(&world, GenerateOperation::new(&world, "Face1").expect("generate face"));
+    world
+}
+
 const COARSE_TEXELS: f64 = 60.0 * 60.0 * 24.0 / 3.6;
+
+#[test]
+fn a_playback_that_stops_before_its_first_cut_keeps_the_span_refusal() {
+    // The plan of the playback ends before the probe with no toolpath, so it
+    // draws the block of Setup1; the part of the turned Setup2 is no match for it.
+    for align in [AlignPreset::TurnZ90, AlignPreset::FlipX] {
+        let world = probe_then_turned_cut(align, 20.0, false);
+        let why = PlaySeed::gather(&world, true, COARSE_TEXELS).expect_err("the part of Setup2 against the block of Setup1");
+        assert!(why.contains("spans setups"), "{why}");
+        PlaySeed::gather(&world, false, COARSE_TEXELS).expect("the picture that judges nothing still plays");
+    }
+}
+
+#[test]
+fn a_probe_first_and_a_cut_in_a_turned_setup2_is_judged() {
+    for align in [AlignPreset::TurnZ90, AlignPreset::FlipX] {
+        let clean = probe_then_turned_cut(align, 20.0, true);
+        let clause = posting::sim_clause(&clean);
+        assert_eq!((clause.problem, clause.not_judged), (None, None), "a cut on the top of the part");
+        PlaySeed::gather(&clean, true, COARSE_TEXELS).expect("the playback judges the cut of Setup2");
+
+        let clause = posting::sim_clause(&probe_then_turned_cut(align, 18.0, true));
+        let problem = clause.problem.expect("a cut 2 mm into the part must hold the post");
+        assert!(problem.contains("gouge:") && problem.contains("Face1"), "{problem}");
+        assert_eq!(clause.not_judged, None);
+    }
+}
 
 #[test]
 fn setup1_cuts_and_turned_setup2_only_probes_is_judged() {
@@ -205,15 +263,7 @@ fn setup1_cuts_with_suppressed_probe_in_turned_setup2_is_judged() {
 fn turned_setup1_cuts_in_its_own_frame_when_turned_setup2_only_probes() {
     // Non-square part (40 x 20 x 20): Setup1 turns it 90 deg about Z (to 20 x 40 x 20)
     // and faces a clean Z 20 floor over a 30 x 50 stock; Setup2 flips over X and probes only.
-    let world = new_world();
-    let mut h = History::default();
-    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -10.0, 0.0), Point3::new(20.0, 10.0, 20.0))));
-    let at = Location { pos: Point3::new(0.0, 0.0, -2.0), rot: IDENTITY_Q };
-    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 30.0, dy: 50.0, dz: 24.0 }, at).expect("stock"));
-    let mill = catalog().into_iter().find(|(n, _)| *n == "EM-0400-2FL").map(|(_, t)| t).expect("mill tool");
-    h.execute(&world, AddTool::new(&world, "EM-0400-2FL", mill).expect("add mill"));
-    let probe = catalog().into_iter().find(|(n, _)| *n == "PRB-0400").map(|(_, t)| t).expect("probe tool");
-    h.execute(&world, AddTool::new(&world, "PRB-0400", probe).expect("add probe"));
+    let (world, mut h) = part_stock_mill_and_probe([40.0, 20.0], [30.0, 50.0]);
 
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
     h.execute(&world, AlignPartToSetup::preset(&world, "Setup1", AlignPreset::TurnZ90).expect("turn Setup1"));
@@ -312,10 +362,10 @@ fn two_turned_probe_only_setups_keep_not_judged_refusal() {
 
 #[test]
 fn probe_setup1_and_turned_setup2_plasma_torch_keep_not_judged_refusal() {
-    // No Cut::Counted op exists (`plan_ops` is empty): Setup1 probes, Setup2
-    // flips on a plasma table with `Cut::NotCounted`. `part_facets` must fall
-    // back to all active setups so field view and judged PlaySeed keep their
-    // "spans setups" refusal as on main.
+    // The plan of each caller is empty: Setup1 probes, Setup2 flips on a
+    // plasma table with `Cut::NotCounted`. `part_facets` must count each
+    // setup, so the field view and the judged PlaySeed keep the "spans
+    // setups" refusal.
     let world = new_world();
     let mut h = History::default();
     h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 20.0))));

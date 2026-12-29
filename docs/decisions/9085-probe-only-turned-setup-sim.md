@@ -1,41 +1,47 @@
-## #9085 - Align `part_facets` setup selection with `carry::step_setups`
+## #9085 - A setup that only probes does not stop the verdict on the cuts
 
 ### What was decided
-`crates/app/src/stock_sim.rs::part_facets` now collects two setup lists across
-unsuppressed operations: the setups of cutting operations (`cut_of != Cut::Nothing`,
-covering both `Cut::Counted` and `Cut::NotCounted`) and the setups of all
-unsuppressed operations, plus whether any unsuppressed operation is `Cut::Counted`.
-When at least one `Cut::Counted` operation exists (matching `plan_ops` being
-non-empty), `part_facets` inspects only `cutting_setups`; when no `Cut::Counted`
-operation exists (for example, probe-only or probe plus turned plasma torch), it
-falls back to all unsuppressed operation setups.
+`crates/app/src/stock_sim.rs::part_facets(world, plan_has_cuts)` counts the setups
+of the program, and refuses a program whose setups hold the part differently. The
+caller says if **its own plan** holds a cut:
+
+- With a cut in the plan, a setup that holds only `Cut::Nothing` operations (a touch
+  probe) stays out of the count. Cuts that the sim does not count (`Cut::NotCounted`,
+  such as a plasma torch) keep their setup in it.
+- With no cut in the plan, every setup with an active operation counts, as before #9085.
+
+The three callers give `!planned.is_empty()`: `simulate_program`, `PlaySeed::gather`
+and `field_view_with` (through `judged_target` and `display_target`).
 
 ### Why
-When `Setup1` cuts and a differently aligned `Setup2` contains only a touch probe
-(`Cut::Nothing`), `carry::walk` enters only `Setup1` (`walked.spanned == false`)
-and `simulate_program` delegates to `part_facets`. Previously, `part_facets` counted
-`Setup2`'s probe, saw two differently aligned setups, and refused to judge `Setup1`'s
-cuts against the part—turning a potential `Setup1` gouge into a non-blocking
-`"did not judge"` post note. The same refusal also affected `stock_play::PlaySeed::gather`
-(`judged = true`) and `stock_view::display_target` (making the field view unjudged).
-Keeping `Cut::NotCounted` (such as a plasma torch, wire, or waterjet) in
-`cutting_setups` ensures no `"not judged"` line is lost against `main` on the setup
-sheet, Checks card, or field view when a turned setup holds an unsimulated cut,
-and gating `cutting_setups` on `Cut::Counted` preserves the same `"spans setups"`
-refusal in `field_view` and judged `PlaySeed` when an empty-plan program combines
-a probe with a turned unsimulated cut.
+When `Setup1` cuts and a differently aligned `Setup2` holds only a touch probe,
+`carry::walk` enters only `Setup1`, and `simulate_program` calls `part_facets`. It
+counted the setup of the probe, saw two setups that hold the part differently, and
+refused. A gouge in `Setup1` was then only a "did not judge" note that holds no post.
+The judged playback and the field view had the same refusal.
+
+`Cut::NotCounted` stays in the count, so no "not judged" line is lost on the setup
+sheet, the Checks card or the field view while a turned setup holds a cut that is not
+simulated.
+
+The block that a caller draws comes from its plan. The plan of the playback stops
+before the first operation with no toolpath, so it can be empty while the document
+has a cut. The playback then draws the block of the setup that it stops in, and the
+part in the frame of a different setup is no match for it. Thus the plan of the
+caller decides, and not the operations of the document.
 
 ### What was considered and dropped
-- Changing `simulate_program` alone (calling `parts_facets_in(world, walked.frame.as_deref())`
-  when `!walked.spanned`): dropped because `stock_play::PlaySeed::gather` and
-  `stock_view::display_target` both call `part_facets` directly and would remain
-  broken for this document.
-- Unconditionally ignoring `Cut::Nothing` in `part_facets`: dropped because a
-  probe-only program across two differently aligned setups (`planned.is_empty()`)
-  is walked across both setups by `step_setups`, while `stock_view` and `stock_play`
-  draw only one setup's block and still need `part_facets` to detect the frame mismatch.
+- A change of `simulate_program` alone (`parts_facets_in(world, walked.frame.as_deref())`
+  when `!walked.spanned`): the playback and the field view call `part_facets` too, and
+  they would keep the fault.
+- Always leaving out `Cut::Nothing`: two turned setups that only probe have an empty
+  plan. The field view and the playback draw the block of one of them and still need
+  the refusal.
+- A flag that `part_facets` reads from the document ("some operation is
+  `Cut::Counted`"): it is not true for the plan of the playback. A probe with no
+  toolpath in `Setup1` before a cut in a turned `Setup2` gave the block of `Setup1`
+  with the part of `Setup2`, and no note.
 
 ### Cost to change later
-Localized to `part_facets` in `crates/app/src/stock_sim.rs`; reversing or extending
-it affects only `part_facets` and its three callers (`stock_sim.rs`, `stock_play.rs`,
+Local to `part_facets` and its three callers (`stock_sim.rs`, `stock_play.rs`,
 `stock_view.rs`).
