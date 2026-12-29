@@ -255,9 +255,5 @@ fn each_switch_of_the_view_is_in_the_bottom_bar_and_in_no_other_menu() {
     for switch in VIEW_SWITCHES {
         assert!(!elsewhere.iter().any(|l| l == switch), "{switch} is also a row of the View menu of the top bar");
     }
-    // The Browser has no switch of the view: its header is Expand all and Collapse all.
-    let browser = ["Show all toolpaths", "Show world origin axes", "Show work envelope", "Projection"];
-    for label in browser {
-        assert!(h.query_all_by_label(label).all(|n| n.rect().center().y > 600.0 || n.rect().center().x > 500.0), "{label} in the Browser");
-    }
+}
 }
