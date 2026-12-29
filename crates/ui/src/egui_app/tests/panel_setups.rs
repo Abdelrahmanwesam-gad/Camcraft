@@ -119,7 +119,7 @@ fn save_then_load_restores_the_panel_setup() {
         "the saved setup is remembered"
     );
     assert!(stored.find("Bench").is_some(), "the setup is in the file");
-    // Change the arrangement the way the View door does.
+    // Change the arrangement the way the View menu does.
     h.state_mut().dock.apply(crate::state::LayoutRequest::Reset);
     h.run_steps(2);
     assert_ne!(

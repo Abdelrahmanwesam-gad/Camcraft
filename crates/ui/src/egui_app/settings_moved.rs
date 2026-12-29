@@ -1,6 +1,6 @@
 //! UI plan F2 (#4494, design on #3025): the per-user settings that moved
 //! into the Settings window from other places - "Show origin names" (the
-//! browser's View door), "Import tool holders" (the tool library's Import…
+//! the bottom bar's Display menu), "Import tool holders" (the tool library's Import…
 //! menu) and "Offline only" (the AI Chat). Each one keeps its old setter
 //! and its old per-user file, so an older file shows the same value; none
 //! is a command (#877). The old places keep a link to the new row.
@@ -22,7 +22,7 @@ pub(crate) mod units;
 #[path = "settings_cadmpeg.rs"]
 mod cadmpeg;
 
-/// The Graphics row (it was in the browser's View door, #645).
+/// The Graphics row (it was in the Browser's old View drop-down, #645).
 pub(crate) const SHOW_ORIGIN_NAMES: &str = "Show origin names";
 /// The Tools and import row (it was in the Import… menu, #889).
 pub(crate) const IMPORT_HOLDERS: &str = "Import tool holders";

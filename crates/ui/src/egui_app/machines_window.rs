@@ -5,7 +5,7 @@
 //! rotary and trunnion sections); "Library" holds the machine catalogue
 //! (`library`). Every change is the command that the Properties page queued
 //! before; the window itself is view state, never saved, never undoable.
-//! The Browser's Machine node, the Browser's View menu, the Issues card and
+//! The Browser's Machine node, the Library menu, the Issues card and
 //! the gate route open it through `actions::target` / `open_machines_window`.
 //! Flow v2 slice 31: the frame, the grouped list and the detail card are the
 //! shared library scaffold (`library_view`).

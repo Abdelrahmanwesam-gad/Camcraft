@@ -2,7 +2,7 @@
 //! tool ate the Browser's height with 15 or more tools - settled by taking
 //! the rows out and leaving the tool library window as the tools' one door.
 //! Since the owner's D2 fallback (22 Dec) the setup's Tools row lists the tools its operations use, not every tool; each setup keeps its
-//! page, in its Tools group; the Browser's View door still opens
+//! page, in its Tools group; the Library menu still opens
 //! the window, and the window still opens, edits and deletes the same tool.
 //! Gate map: covers ui::egui_app::browser_tree, ui::egui_app::browser_kit,
 //! ui::egui_app::browser_pane, ui::egui_app::tool_library_dialog, ui::state.

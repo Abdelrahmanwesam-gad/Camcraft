@@ -1,6 +1,6 @@
 //! #2632: the work envelope shows an arrow on the operator side and the
 //! text "Operator side". The side is the machine's: the default of its
-//! kind, or the side that its file names. The View door's "Show operator
+//! kind, or the side that its file names. The Display menu's "Show operator
 //! side" box hides and shows them (view state: no command, no history).
 //! The arrow is built when its input changes, not on each frame.
 //! Provenance: our own tests over our own shell; no HSMWorks material.
