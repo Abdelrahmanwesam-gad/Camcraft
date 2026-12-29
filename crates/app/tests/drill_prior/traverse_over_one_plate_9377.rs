@@ -50,8 +50,10 @@ fn front_pocket(x: f64, clearance: f64) -> OpParams {
     let lean = Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [0.0; 3] };
     let mut disc = disc_at(x, lean.frame().expect("frame").to_local(Point3::new(0.0, 0.0, 15.0)).y);
     if let OpParams::Circular { tilt, clearance_z, retract_z, top_z, bottom_z, .. } = &mut disc {
-        (*tilt, *clearance_z, *retract_z) = (Some(lean), Height::fixed(clearance), Some(Height::fixed(305.0)));
-        (*top_z, *bottom_z) = (Height::fixed(300.0), Height::fixed(297.0));
+        // The front is at 300. A start under it needs a pocket that is deeper in the plate.
+        let top = 300.0_f64.min(clearance - 30.0);
+        (*tilt, *clearance_z, *retract_z) = (Some(lean), Height::fixed(clearance), Some(Height::fixed(top + 5.0)));
+        (*top_z, *bottom_z) = (Height::fixed(top), Height::fixed(top - 3.0));
     }
     disc
 }
@@ -60,7 +62,7 @@ fn front_pocket(x: f64, clearance: f64) -> OpParams {
 fn undercut(d: &mut Doc, y: f64, (top, bottom): (f64, f64), wide: f64, holder: f64) {
     let mut neck = slot_across(y, 110.0);
     if let OpParams::Slot { width, top_z, bottom_z, .. } = &mut neck {
-        (*width, *top_z, *bottom_z) = (10.0, Height::fixed(top), Height::fixed(bottom));
+        (*width, *top_z, *bottom_z) = (wide - 4.0, Height::fixed(top), Height::fixed(bottom));
     }
     d.add("Neck", "Mill", SrcRef::Stock, neck);
     let w = &d.world;
@@ -73,7 +75,7 @@ fn undercut(d: &mut Doc, y: f64, (top, bottom): (f64, f64), wide: f64, holder: f
         bulge: 0.0,
         width: wide,
         run_in: 15.0,
-        neck_slot: 10.0,
+        neck_slot: wide - 4.0,
         clearance_z: Height::fixed(55.0),
         retract_z: Some(Height::fixed(50.0)),
         top_z: Height::fixed(top),

@@ -68,6 +68,13 @@ fn bar(cut: Bar, apart: f64, clearance: f64) -> Doc {
     d.history.execute(w, CreatePatternFolder::new(w, &kind, Default::default(), &["Slot".to_owned()]).expect("folder"));
     d.generate("Slot");
     tilted_disc(&mut d, clearance);
+    // The first cuts are beside a block more than before.
+    let first: &[&str] = match cut {
+        Bar::Whole => &[],
+        Bar::Turned => &["Turn"],
+        Bar::Milled => &["Flat", "Flat2"],
+    };
+    first.iter().chain(&["Slot", "Disc"]).for_each(|op| d.generate(op));
     d
 }
 
