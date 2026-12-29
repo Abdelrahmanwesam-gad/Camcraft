@@ -100,6 +100,8 @@ pub fn op_hits_at(
     // above its neck start).
     let holder = crate::tool_body::stack(&tool.geom(), body.as_ref()).with_neck(neck);
     let geom = crate::undercut::fixture_geom(&tool);
+    // #9833: a table alone that cannot give the frame of the steel that stands still.
+    crate::fixture_lone_table::judged(world, op, path, (&geom, &holder), &wh, spindle, (meshes, swell))?;
     // At the table angle (#9778) and at the B (#9840) that the post writes.
     let mut hits = crate::fixture_pole_b::swept_hits(world, op, path, (&geom, &holder), &wh, (spindle, meshes, swell))?;
     for w in operation::picked_tool_steel_hits(world, op, path, &tool, (turning, fixed))? {

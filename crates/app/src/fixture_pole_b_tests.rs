@@ -103,6 +103,45 @@ fn the_post_gate_reads_the_swing_at_the_held_b() {
     assert_eq!(hits(&stated), Vec::<usize>::new(), "a table with a travel turns to B 90 on the way");
 }
 
+/// The two laws of the post gate on one path, upright to A 90 with B 90 stated. A table that holds its B
+/// is struck at the posted B (#9840), with a clamp that stands still in the job too. A lone A table cannot
+/// stand the tool of that turn upright, so the clamp that stands still is refused by name (#9833).
+#[test]
+fn the_posted_b_and_the_lone_table_are_both_judged() {
+    let (world, _h, _) = seam_world();
+    let e = crate::model::find_by_name(&world, "OP").expect("op");
+    let mut op = crate::model::operation_of(&world, &e).expect("operation");
+    // A 3+2 kind: a rotary kind turns about a line of its own, and the lone table law leaves it alone.
+    op.params = operation::OpParams::Face {
+        floor_stock: 0.0,
+        holes: Default::default(),
+        blend_turns: false,
+        blend_radius: None,
+        tilt: None,
+        stepover: 4.0,
+        clearance_z: operation::Height::fixed(60.0),
+        cut_z: operation::Height::fixed(0.0),
+        top_z: None,
+        stepdown: None,
+        feed: 1200.0,
+        plunge_feed: 300.0,
+        climb: true,
+        picks: Default::default(),
+    };
+    let path = swing(MoveKind::Feed, &[[0.0, 0.0], [90.0, 90.0]]);
+    let rides = [on_the_tool(15.0, 45.0, 0.0)];
+    let mut clamp = rides;
+    (clamp[0].min.x, clamp[0].max.x) = (900.0, 901.0);
+    let said = |m: &Machine, fixed: &[FixtureBox]| {
+        machine::set(&world, "m.mch", Some(m));
+        crate::fixture_struck::op_hits(&world, &op, &path, &rides, fixed, &[]).map(|w| crate::fixture_struck::warned_moves(&w))
+    };
+    assert_eq!(said(&endless_b_table(), &clamp), Ok(vec![1]), "the table holds B 0");
+    let why = said(&a_table_with(None), &clamp).expect_err("a lone table");
+    assert!(why.contains("a fixture that stands still is not judged") && why.contains("no turn about its line"), "{why}");
+    assert!(said(&a_table_with(None), &[]).is_ok(), "nothing stands still");
+}
+
 /// An A table under a B head goes to B 0 at the pole, whatever B the path states.
 #[test]
 fn a_chain_with_a_outside_is_read_at_b_zero() {
