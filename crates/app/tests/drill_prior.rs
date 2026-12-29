@@ -17,6 +17,9 @@
 //! (stored_solid, #6853).
 
 mod common;
+// #9716: a neck in stock over the flutes, in a path of short moves.
+#[path = "drill_prior/neck_short_moves_9716.rs"]
+mod neck_short_moves_9716;
 // #2443: Auto reads the depth in material over the stock the program
 // ahead leaves.
 #[path = "drill_prior/auto_material.rs"]
@@ -36,6 +39,12 @@ mod low_hop_bar_9059;
 // #8959: the holder and the shank on a hole-to-hole rapid below the stock top.
 #[path = "drill_prior/low_hop_stack_8959.rs"]
 mod low_hop_stack_8959;
+// #9056: a leaning link whose tip rides over the stock and whose holder does not.
+#[path = "drill_prior/leaning_link_9056.rs"]
+mod leaning_link_9056;
+
+#[path = "drill_prior/half_turn_9729.rs"]
+mod half_turn_9729;
 
 #[path = "drill_prior/slot_stack_9000.rs"]
 mod slot_stack_9000;
@@ -120,8 +129,14 @@ mod lying_round_cutter_9335;
 // #9400: the first traverse over a round.
 #[path = "drill_prior/first_traverse_round_9400.rs"]
 mod first_traverse_round_9400;
+// #9412: an operation on the uncut round that the setup before leaves.
+#[path = "drill_prior/carried_round_source_9412.rs"]
+mod carried_round_source_9412;
 #[path = "drill_prior/standing_round_9404.rs"]
 mod standing_round_9404;
+// #9418: a leaned contour leaves round the stock that the operations ahead left.
+#[path = "drill_prior/leaning_leave_9418.rs"]
+mod leaning_leave_9418;
 mod thread_support;
 
 use flecs_ecs::prelude::World;
