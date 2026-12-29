@@ -116,7 +116,7 @@ struct Seen {
 #[test]
 fn no_command_makes_a_feed_or_a_chip_greater() {
     let mut seen = Seen::default();
-    for seed in 0..60 {
+    for seed in 0..120 {
         sequence(seed, &mut seen);
     }
     println!("{seen:?}");
