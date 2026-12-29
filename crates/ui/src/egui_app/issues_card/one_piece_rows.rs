@@ -50,7 +50,7 @@ pub(crate) fn can_pick(state: &State, setup: &str) -> bool {
 
 /// The lines of the stock page of `setup`: the other material, and how to say that it is another piece.
 pub(crate) fn page_note(state: &State, setup: &str) -> Option<String> {
-    let ask = can_pick(state, setup).then(|| "If it is another piece, click \"Its own stock\".".to_owned());
+    let ask = pieces(state).iter().find_map(|piece| piece.pick_line(setup));
     let lines: Vec<String> = note(state, Some(setup)).into_iter().chain(ask).collect();
     (!lines.is_empty()).then(|| lines.join(" "))
 }

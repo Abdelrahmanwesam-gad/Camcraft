@@ -132,7 +132,7 @@ fn a_setup_with_no_material_can_say_that_it_is_another_piece() {
     active(&mut st, "Setup2");
     assert!(!marked(&st, "Setup2"));
     let mut h = window(st);
-    assert!(h.query_by_label("If it is another piece, click \"Its own stock\".").is_some());
+    assert!(h.query_by_label("Setup1 says Mild steel for the same piece. If it is another piece, click \"Its own stock\".").is_some());
     h.get_by_role_and_label(Role::RadioButton, "Its own stock").click();
     h.run_steps(3);
     assert_eq!(setup_stock::stored(&h.state().state.world, "Setup2"), Some(StockSource::Own));

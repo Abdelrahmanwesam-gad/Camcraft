@@ -95,12 +95,20 @@ impl Piece {
         (!says.is_empty()).then(|| format!("{} for the same piece. The post waits until {agree} agree.", says.join(", ")))
     }
 
-    /// What the page of `setup` says after that line, or alone for a warning: the own stock is in force
-    /// there and nobody picked it, so a click on it says that it is another piece.
+    /// The own stock can be picked in `setup`, nobody did, and this is about it: a click on it says that it
+    /// is another piece.
     #[must_use]
     pub fn can_pick(&self, setup: &str) -> bool {
         let about = |s: &Said| if self.is_held() { self.note(setup).is_some() } else { self.silent().contains(&s) };
         self.0.iter().skip(1).any(|s| s.setup == setup && !s.picked && s.block.is_some() && about(s))
+    }
+
+    /// What the page of `setup` says after [`Self::note`]: how to say that it is another piece. A warning
+    /// has no such line, so it names the other material first.
+    #[must_use]
+    pub fn pick_line(&self, setup: &str) -> Option<String> {
+        let other = if self.is_held() { String::new() } else { format!("{} for the same piece. ", self.says()) };
+        self.can_pick(setup).then(|| format!("{other}If it is another piece, click \"Its own stock\"."))
     }
 
     /// The instruction where one pick is not enough.
