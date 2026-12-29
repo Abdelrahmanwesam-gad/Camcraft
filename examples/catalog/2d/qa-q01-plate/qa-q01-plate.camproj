@@ -166,7 +166,7 @@
             "tolerance": 0.01
           }
         },
-        "stamp": 9160272443256945242,
+        "stamp": 10512397540389953517,
         "cache": {
           "moves": [
             {
@@ -1385,7 +1385,7 @@
             "climb": true
           }
         },
-        "stamp": 11939583207182617675,
+        "stamp": 17154184728723947560,
         "cache": {
           "moves": [
             {
@@ -1910,7 +1910,7 @@
             "helix_radius": 1.0
           }
         },
-        "stamp": 5351288381897689739,
+        "stamp": 7144711252295489278,
         "cache": {
           "moves": [
             {
@@ -8390,7 +8390,7 @@
             "break_through_from": "full_diameter"
           }
         },
-        "stamp": 5785700142883216709,
+        "stamp": 15304907295863410282,
         "cache": {
           "moves": [
             {
@@ -9035,7 +9035,7 @@
             "optimal_load": 0.1464466094067262
           }
         },
-        "stamp": 17244736798828673827,
+        "stamp": 14460382808865085551,
         "cache": {
           "moves": [
             {
@@ -23194,7 +23194,7 @@
             "break_through_from": "full_diameter"
           }
         },
-        "stamp": 15706086569798181242,
+        "stamp": 5671113822589830633,
         "cache": {
           "moves": [
             {
@@ -23699,7 +23699,7 @@
             "break_through_from": "full_diameter"
           }
         },
-        "stamp": 366852758119954755,
+        "stamp": 13791305740286290515,
         "cache": {
           "moves": [
             {
@@ -23829,7 +23829,7 @@
             "break_through_from": "full_diameter"
           }
         },
-        "stamp": 7146121656786375658,
+        "stamp": 10840983557669182734,
         "cache": {
           "moves": [
             {

@@ -292,7 +292,9 @@ fn floor_stock_at_the_top_or_non_finite_is_named_at_create_and_edit() {
 
 #[test]
 fn floor_stock_zero_keeps_the_legacy_path_and_stamp() {
-    const { assert!(operation::GENERATOR_OUTPUT_VERSION == 8) };
+    // Revisited at the #9075 bump (8 -> 9): the stamps below are computed at
+    // the current version, so the legacy equivalence holds unchanged.
+    const { assert!(operation::GENERATOR_OUTPUT_VERSION == 9) };
     let (world, mut history, src) = contour_job();
     let legacy = project::params_to_json(&contour_params(0.0));
     assert!(legacy["contour"].get("floor_stock").is_none());

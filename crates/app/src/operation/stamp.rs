@@ -31,7 +31,10 @@ use super::*;
 /// at the plunge height over the floor above; a cache with the old low entry rapid reads Stale.
 /// 8 (#6555): the 2D Offset, Adaptive, Circular and Contour levels read the stock the program ahead
 /// left (or a note says why not); a cache with the old level at Top reads Stale.
-pub const GENERATOR_OUTPUT_VERSION: u64 = 8;
+/// 9 (#9075): a column the program cut through reads air in the rest grid, so a holder in the air of
+/// a turned-over opening is no longer refused as uncut stock; a cache with the old false refusal
+/// reads Stale.
+pub const GENERATOR_OUTPUT_VERSION: u64 = 9;
 
 #[must_use]
 /// `setup` is the operation's declared setup (M3.2 A): the stock entity,
