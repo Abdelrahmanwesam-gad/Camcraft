@@ -31,6 +31,15 @@ const ENVELOPE: &str = "envelope";
 pub(super) fn encode_setup(ws: &Workspace) -> Result<Value, String> {
     let layout = ws.layout().ok_or("no panel engine")?;
     let layout = fold::saved_copy(layout, &ws.folds)?;
+    // A card that the window made smaller is saved at the size and place that the user gave it.
+    let layout = match ws.wish.saved(&layout) {
+        steps if steps.is_empty() => layout,
+        steps => {
+            let mut engine = Engine::new(layout)?;
+            engine.apply(steps)?;
+            engine.layout().clone()
+        }
+    };
     let registry = engine::registry().map_err(|e| engine::err(&e))?;
     let bytes = encode(&LayoutEnvelope::new(layout), &registry).map_err(|e| format!("the panel arrangement is not writable ({})", engine::err(&e)))?;
     let envelope: Value = serde_json::from_slice(&bytes).map_err(|e| format!("the panel arrangement is not writable ({e})"))?;

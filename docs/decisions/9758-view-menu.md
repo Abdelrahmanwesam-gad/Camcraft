@@ -63,6 +63,20 @@ up. It runs before `settle`: after it, a clamp on a window resize looked like a 
 the user and the float was swallowed into the zone below the view. Pins: a float
 survives a window that shrinks and grows, with the width of the side column.
 
+**The size that the user gave is kept (audit of #9783).** The drawn rect is stored while the
+window is small, but a change of the window must not shrink a card for good: a free card of
+400 x 520 was 400 x 312 for good after the window was 480 high for a moment. `float_room::Wish`
+keeps, for each free card, the rect the user gave: it is the drawn rect after a drop, a move or
+a resize by the user (and after a command that placed the card), and the stored rect of a loaded
+setup. The panel host cannot say who changed a card, so the module tells it by a rect that it
+stored itself: a stored rect that is not the one it stored last was written by someone else. When
+the window changes size, the wish is stored again, the cards are laid out, and what the host draws
+of it is stored (so the card grows back with the window, and the zone logic of `settle` sees what
+it saw before). A saved setup holds the wish, not the drawn rect: the file of a small window is the
+file of the large one. A move or a resize in the small window is what the user sees, and that is
+the new wish. Pins: `tests/card_float_wish.rs`; the two older pins still hold (stored is drawn
+while the window is small).
+
 ## #9760 - The machine type button is always in the ribbon
 
 **What was decided.** The button (Milling, Turning, Wire EDM, ...) stands at the
