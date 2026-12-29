@@ -42,6 +42,9 @@ mod low_hop_stack_8959;
 // #9056: a leaning link whose tip rides over the stock and whose holder does not.
 #[path = "drill_prior/leaning_link_9056.rs"]
 mod leaning_link_9056;
+// #9103: a drill beside the stock in a setup turned 30 degrees about Z.
+#[path = "drill_prior/r_plane_turn_9103.rs"]
+mod r_plane_turn_9103;
 
 #[path = "drill_prior/half_turn_9729.rs"]
 mod half_turn_9729;
@@ -92,6 +95,9 @@ mod carried_rib_9373;
 // #9406, #9415: a strip that a cut leaves of a post, and a post with a sloped top.
 #[path = "drill_prior/carried_strip_9406.rs"]
 mod carried_strip_9406;
+// #9539: a lateral rapid at copy 3 through a wall of a carried model stock.
+#[path = "drill_prior/lateral_wall_copies_9539.rs"]
+mod lateral_wall_copies_9539;
 // #7436: a drill on a stock-only setup reads the stock through an earlier Face.
 #[path = "drill_prior/r_plane_stock_source.rs"]
 mod r_plane_stock_source;
