@@ -359,10 +359,13 @@ fn a_second_part_gets_its_own_stock() {
     assert_eq!(d.text(), before);
 }
 
+/// What another hand does between the drawing and the click.
+type Change = (&'static str, fn(&mut Doc));
+
 /// The user answers what he saw. When that changed, nothing is written.
 #[test]
 fn an_answer_to_an_older_reading_writes_nothing() {
-    let changes: [(&str, fn(&mut Doc)); 7] = [
+    let changes: [Change; 7] = [
         ("another material", |d| d.material(2, Some(camcraft_app::tools::WorkMaterial::Copper))),
         ("the document speaks", |d| {
             d.document(BRASS);

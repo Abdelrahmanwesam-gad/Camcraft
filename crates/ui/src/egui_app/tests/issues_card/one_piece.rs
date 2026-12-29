@@ -216,7 +216,7 @@ fn the_stock_page_says_the_other_material() {
         h.state_mut().state = st;
         h.run_steps(4);
         assert!(h.get_by_label(line).rect().top() > h.get_by_role_and_label(Role::ComboBox, "Workpiece material").rect().top(), "{page}");
-        st = std::mem::replace(&mut h.state_mut().state, State::new());
+        st = std::mem::take(&mut h.state_mut().state);
     }
     let own = SetSetupStockSource::new(&st.world, "Setup2", StockSource::Own).expect("own");
     st.history.execute(&st.world, own);
