@@ -98,10 +98,15 @@ fn the_order_of_the_program_counts() {
     d.takes(3);
     d.face(3);
     assert!(!held(&d), "Setup3 takes the brass of Setup2");
-    d.h.execute(&d.w, ReorderSetup::new(&d.w, "Setup2", 0).expect("order"));
-    assert!(held(&d), "it takes the steel of Setup1");
-    d.undo(1);
-    assert!(!held(&d));
+    // `main` keeps a setup beside the one whose stock it takes.
+    assert!(ReorderSetup::new(&d.w, "Setup2", 0).is_err());
+    let mut d = Doc::blocks(&[STEEL, BRASS, BRASS]);
+    d.takes(3);
+    d.face(3);
+    d.takes(2);
+    assert_eq!(one(&d).cut(), "Setup3 cuts what Setup1 leaves behind");
+    d.delete_setup(1);
+    assert!(!held(&d), "Setup2 is the first one now, and has brass");
 }
 
 /// A probe takes no material away.
@@ -172,8 +177,8 @@ fn the_words_name_the_setups_the_materials_and_each_way_out() {
     d.material(3, Some(camcraft_app::tools::WorkMaterial::Copper));
     d.face(3);
     let piece = one(&d);
-    assert_eq!(piece.title(), "One piece, three materials: Setup1 says Mild steel, Setup2 says Brass, Setup3 says Copper");
-    assert_eq!(piece.note("Setup1").as_deref(), Some("Setup2 says Brass, Setup3 says Copper for the same piece. The post waits until they agree."));
+    assert_eq!(piece.title(), "One piece, three materials: Setup1 says Mild steel, Setup2 says Brass, Setup3 says Copper (C11000)");
+    assert_eq!(piece.note("Setup1").as_deref(), Some("Setup2 says Brass, Setup3 says Copper (C11000) for the same piece. The post waits until they agree."));
 }
 
 /// A setup without a stock of its own has no place for a word: only the other answer is there.

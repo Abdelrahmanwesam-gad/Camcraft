@@ -62,7 +62,7 @@ pub fn pairs_in(file: &Value) -> BTreeSet<(String, String)> {
     let mut out = BTreeSet::new();
     // The setup that the metal in the machine is of; the last one that cut it; whether a new
     // block came after that cut.
-    let (mut metal, mut cut, mut new): (usize, Option<usize>, bool) = (0, None, false);
+    let (mut metal, mut cut, mut new): (usize, Option<usize>, bool) = (0, rows.first().and_then(|r| r.cuts.then_some(0)), false);
     for (i, row) in rows.iter().enumerate().skip(1) {
         let same_hold = |other: usize| rows[other].hold == row.hold;
         let takes = match row.source.as_deref() {

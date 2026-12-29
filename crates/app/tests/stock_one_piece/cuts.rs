@@ -3,11 +3,14 @@
 
 use std::path::{Path, PathBuf};
 
-use camcraft_app::operation::export_agie_inspection;
+use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, ImportModel, LoadMachine};
+use camcraft_app::geometry::{Point3, cube};
+use camcraft_app::operation::{Height, KindInfo, OpParams, SrcRef, export_agie_inspection, seed_params};
 use camcraft_app::{posting, project, script};
+use camcraft_tools::laser::laser_tool;
 use serde_json::{Value, json};
 
-use super::doc::Doc;
+use super::doc::{Doc, STEEL};
 use super::oracle;
 
 fn root() -> PathBuf {
@@ -49,22 +52,44 @@ fn held(text: &str) -> bool {
     held
 }
 
-/// The post of the document's own machine, generated again.
-fn post(text: &str) -> Result<String, String> {
-    Doc::open(text).program()
-}
-
 #[test]
 fn a_laser_and_a_torch_cut_too() {
     for name in ["broken_outline_6876456_laser_whole.camproj", "broken_outline_6876456_plasma_holes.camproj"] {
-        let (two, one) = (in_a_second_setup(fixture(name), "mild_steel", "brass"), in_a_second_setup(fixture(name), "mild_steel", "mild_steel"));
-        assert!(held(&two) && !held(&one), "{name}");
-        let why = post(&two).expect_err("held");
-        assert!(why.contains("one piece, two materials: Setup1 says Mild steel, Setup2 says Brass"), "{name}: {why}");
-        if let Err(why) = post(&one) {
-            assert!(!why.contains("one piece"), "{name}: {why}");
-        }
+        assert!(held(&in_a_second_setup(fixture(name), "mild_steel", "brass")), "{name}");
+        assert!(!held(&in_a_second_setup(fixture(name), "mild_steel", "mild_steel")), "{name}");
     }
+}
+
+/// A plate on the laser cutter, cut in Setup1 and turned over in Setup2, where a slot is cut in what
+/// is left. Nobody picked a source, and `main` writes the program.
+#[test]
+fn the_post_of_a_laser_job_is_held() {
+    let plate = |second: &str| {
+        let mut d = Doc::new();
+        d.h.execute(&d.w, LoadMachine::builtin(&d.w, "Grbl laser cutter (template)").expect("the laser cutter"));
+        d.h.execute(&d.w, AddTool::new(&d.w, "Beam", laser_tool(0.2)).expect("the head"));
+        d.h.execute(&d.w, ImportModel::from_mesh("plate", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 3.0))));
+        for (i, m) in [(1, STEEL), (2, camcraft_app::tools::WorkMaterial::from_word(second))] {
+            d.setup(None);
+            d.block(i, 3.0);
+            d.material(i, m);
+        }
+        let mut cut = seed_params(KindInfo::ALL.iter().position(|k| k.label == "Laser Profile").expect("kind"));
+        let OpParams::LaserProfile(op) = &mut cut else { panic!("a laser") };
+        (op.top_z, op.bottom_z, op.power) = (Height::fixed(3.0), Height::fixed(0.0), 80.0);
+        d.on(2);
+        d.h.execute(&d.w, CreateOperation::new(&d.w, "Laser2", "Beam", SrcRef::Entity("plate".into()), cut).expect("operation"));
+        let mut file: Value = serde_json::from_str(&d.text()).expect("json");
+        let two = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == "Setup2").expect("Setup2");
+        two["setup"]["stock_source"] = json!("from_previous");
+        file.to_string()
+    };
+    let (two, one) = (plate("brass"), plate("mild_steel"));
+    assert!(held(&two) && !held(&one));
+    let program = Doc::open(&one).program().expect("the same material posts");
+    assert!(program.contains("S800"), "{program}");
+    let why = Doc::open(&two).program().expect_err("held");
+    assert!(why.contains("one piece, two materials: Setup1 says Mild steel, Setup2 says Brass"), "{why}");
 }
 
 /// A wire job, by the script of the example; `more` runs after it.
@@ -81,25 +106,22 @@ fn wire(dir: &Path) -> Value {
 
 const AGIE: &str = "Agie Wire EDM (AgieVision)";
 
-/// The Agie export asks through the common gate, and writes no job.
+/// The Agie export asks the common gate. A wire setup that takes a stock over gets no path at all, as
+/// on `main`, so no pair comes as far as the writer: the export refuses it and writes no job.
 #[test]
-fn a_wire_cuts_too_and_the_agie_export_asks() {
+fn a_wire_cuts_too_and_the_agie_export_writes_no_job() {
     let dir = tempfile::tempdir().expect("a folder");
     let file = wire(dir.path());
     let two = in_a_second_setup(file.clone(), "mild_steel", "brass");
     let one = in_a_second_setup(file, "mild_steel", "mild_steel");
     assert!(held(&two) && !held(&one));
-    let run = |text: &str, to: &str| {
-        let d = Doc::open(text).generated();
+    for text in [&two, &one] {
+        let d = Doc::open(text);
+        let why = GenerateOperation::new(&d.w, "Punch1").err().expect("no path").to_string();
+        assert!(why.contains("not supported yet on a wire EDM machine"), "{why}");
         let options = [("separationLengthMm".to_owned(), camcraft_app::post::options::OptionValue::Float(1.0))].into_iter().collect();
-        posting::post_script_with_script_options(&d.w, &dir.path().join(to), AGIE, Some(&options)).map(drop)
-    };
-    let why = run(&two, "TWO").expect_err("held");
-    assert!(why.contains("one piece, two materials"), "{why}");
-    assert!(!dir.path().join("TWO").exists());
-    if let Err(why) = run(&one, "ONE") {
-        assert!(!why.contains("one piece"), "{why}");
-        println!("the same material: {why}");
+        assert!(posting::post_script_with_script_options(&d.w, &dir.path().join("PUNCH"), AGIE, Some(&options)).is_err());
+        assert!(!dir.path().join("PUNCH").exists());
     }
 }
 
@@ -121,8 +143,10 @@ fn a_jet_cuts_too() {
     let mut file = fixture("broken_outline_6876456_laser_whole.camproj");
     for e in file["entities"].as_array_mut().expect("entities") {
         if e["kind"] == "operation" {
-            let clearance = e["operation"]["params"]["laser_profile"]["clearance_z"].clone();
-            e["operation"]["params"] = json!({ "waterjet_profile": { "clearance_z": clearance, "top_z": 3.0, "bottom_z": 0.0, "feed": 250.0 } });
+            let mut jet = e["operation"]["params"]["laser_profile"].clone();
+            jet.as_object_mut().expect("the numbers").remove("power");
+            jet["abrasive_delay"] = json!(0.0);
+            e["operation"]["params"] = json!({ "waterjet_profile": jet });
         }
     }
     assert!(held(&in_a_second_setup(file.clone(), "mild_steel", "brass")));

@@ -7,7 +7,7 @@ use std::process::Command;
 
 use camcraft_app::commands::{History, SetSetupMachine};
 use camcraft_app::document_copy::Staged;
-use camcraft_app::mcp::{Server, answer_live};
+use camcraft_app::mcp::{ApprovedCall, LiveGate, LiveOptions, Server, answer_live_with};
 use camcraft_app::posting::{self, job};
 use camcraft_app::{program_time, project, script, setup_sheet};
 use serde_json::{Value, json};
@@ -35,17 +35,22 @@ fn called(s: &mut Server, tool: &str, args: &Value) -> String {
     s.handle(&ask).expect("a response")["result"].to_string()
 }
 
+/// The script of the Fanuc post.
+fn cps() -> String {
+    posting::script_of(&camcraft_app::schema::PostRef::Builtin).expect("the script").1
+}
+
 /// Each door: what it says for the document, with a folder to write in.
 type Door = (&'static str, fn(&Doc, &Path) -> Result<(), String>);
 
 const DOORS: [Door; 17] = [
     ("one file", |d, dir| posting::post_setup(&d.w, &dir.join("a.nc")).map(drop)),
     ("one file, not written", |d, _| posting::post_setup_unwritten(&d.w).map(drop)),
-    ("one file by a named post", |d, dir| posting::post_script(&d.w, &dir.join("a.nc"), "Fanuc").map(drop)),
+    ("one file by a named post", |d, dir| posting::post_script(&d.w, &dir.join("a.nc"), &cps()).map(drop)),
     ("all setups", |d, dir| posting::post_mounts(&d.w, &dir.join("a.nc")).map(drop)),
-    ("all setups by a named post", |d, dir| posting::post_mounts_script(&d.w, &dir.join("a.nc"), "Fanuc").map(drop)),
+    ("all setups by a named post", |d, dir| posting::post_mounts_script(&d.w, &dir.join("a.nc"), &cps()).map(drop)),
     ("a file for each operation", |d, dir| posting::post_per_op(&d.w, dir, "a").map(drop)),
-    ("a file for each operation by a named post", |d, dir| posting::post_per_op_script(&d.w, dir, "a", "Fanuc").map(drop)),
+    ("a file for each operation by a named post", |d, dir| posting::post_per_op_script(&d.w, dir, "a", &cps()).map(drop)),
     ("the hold of the window", |d, _| posting::post_hold(&d.w, false).map(drop)),
     ("the hold of the window, a file for each operation", |d, _| posting::post_hold(&d.w, true).map(drop)),
     ("the background job of the window", |d, dir| {
@@ -55,7 +60,7 @@ const DOORS: [Door; 17] = [
             other => Err(format!("{other:?}")),
         }
     }),
-    ("the context of the post editor", |d, _| posting::program_context(&d.w, "Fanuc", None).map(drop)),
+    ("the context of the post editor", |d, _| posting::program_context(&d.w, &cps(), None).map(drop)),
     ("a script", |d, dir| {
         let file = save(d, dir);
         let out = script::run(&format!("cam.load({}); cam.post({{ to: {} }})", json!(file), json!(dir.join("a.nc"))));
@@ -67,12 +72,15 @@ const DOORS: [Door; 17] = [
         if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).into_owned()) }
     }),
     ("MCP post", |d, dir| mcp(d, dir, "post", &json!({ "output": dir.join("a.nc") }))),
-    ("MCP preview of a post", |d, dir| mcp(d, dir, "preview_post", &json!({ "post": "Fanuc" }))),
+    ("MCP preview of a post", |d, dir| mcp(d, dir, "preview_post", &json!({ "source": cps() }))),
     ("MCP verify", |d, dir| mcp(d, dir, "verify", &json!({}))),
     ("a live session", |d, dir| {
-        let ask = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "post", "arguments": { "output": dir.join("a.nc") } } });
+        let args = json!({ "output": dir.join("a.nc") });
+        let ask = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "post", "arguments": args } });
+        // The user approves the write in the window.
+        let options = LiveOptions { gate: LiveGate { approved: Some(ApprovedCall::new("post", args)), ..LiveGate::default() }, ..LiveOptions::default() };
         let mut h = History::default();
-        let reply = answer_live(&d.w, &mut h, None, &ask.to_string()).reply.expect("a reply");
+        let reply = answer_live_with(&d.w, &mut h, None, &ask.to_string(), &options).reply.expect("a reply");
         answer(&reply)
     }),
 ];
@@ -140,7 +148,7 @@ fn an_agent_reads_the_kind_of_the_hold() {
     let text = called(&mut s, "verify", &json!({}));
     assert!(text.contains("\"gate_kind\":\"one_piece_two_materials\"") && text.contains(HELD), "{text}");
     // The way out that the text names, by the tools.
-    for (tool, args) in [("activate_setup", json!({ "name": "Setup2" })), ("set_stock_material", json!({ "material": "mild_steel" })), ("generate", json!({}))] {
+    for (tool, args) in [("activate_setup", json!({ "name": "Setup1" })), ("activate_setup", json!({ "name": "Setup2" })), ("set_stock_material", json!({ "material": "mild_steel" })), ("generate", json!({}))] {
         assert!(answer(&called(&mut s, tool, &args)).is_ok(), "{tool}");
     }
     let text = called(&mut s, "verify", &json!({}));
