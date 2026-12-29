@@ -1010,6 +1010,8 @@ function trunFor(p, what) {
   }
   if (mode === "index") {
     if (turned) {
+      var unstated = turnUnstated("A") || turnUnstated("B");  // #9864
+      if (unstated) return aRefuse("the part turn" + inOp() + " - " + unstated);
       var sol = trunWords(R);
       if (typeof sol === "string") return aRefuse("part turn" + inOp() + " - " + sol);
       words = sol;

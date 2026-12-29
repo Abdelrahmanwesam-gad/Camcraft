@@ -4,9 +4,13 @@
 
 - One rule and one text, `headTilt` in `crates/post/src/post/head_tilt.rs`, in the prelude of each script. It refuses a tilted move when the machine says that the rotary of the tilt is in the head (`machine.rotaries[i].turnsPart === false`). The text names the angles, the operation, the machine, the axis and the post, and the posts for a tilting head (Fanuc, Doosan DNM).
 - Seven posts call it. Haas, Tormach PathPilot and LinuxCNC wrote the program of a table (LinuxCNC only on a machine whose one rotary is an A in the head). Grbl 1.1, FluidNC, grblHAL and Mach4 refused already, for a different reason; they now refuse by this rule also. The coordinator asked for this in the issue.
-- A B in the head refuses only a tilt that no A about X reaches. So a machine with a table A and a head B still posts its A tilts, which are correct.
+- The text tells the user to select the Fanuc or the Doosan DNM post "on a control with tool tip control (RTCP)", because the two posts need it (decision 3 of the coordinator, #9901 issuecomment-8194796259).
+- A rotary refuses only a tilt that needs it. A B in the head refuses only a tilt that no A about X reaches, so a machine with a table A and a head B still posts its A tilts, which are correct. An A in the head is not named for a tilt that only a table B makes: there the part does turn. The posts refuse that tilt for their own reason.
 - On their own 4-axis model, Grbl 1.1 and FluidNC keep their text "it does not turn the part": it is the same rule, and tests pin it.
-- An unstated `turnsPart` (a job from before #804) keeps the behaviour that it had.
+- A machine that does not state what its rotary turns (a job from before #804) is refused for a tilt, by name: "<machine> does not state whether its rotary A turns the part or tilts the head: load the machine again, or state it on the machine page" (decision 1 of the coordinator, the same comment). An upright operation (A0 B0) posts as before.
+  - The rows of `pivot_off_line` (#9892) that post such a job with a stated figure now expect this refusal. After the machine is loaded again, the job posts the program of the job before the save, word for word.
+  - The same question covers two cases that `headTilt` does not see: the C of the Mach4 trunnion, and the part turn of a setup on the Haas A B trunnion (`trunnionSetups` = `index`).
+- Mach4 judges each tilt, also after an upright section has resolved the trunnion.
 - The tests of the app are in `crates/app/tests/posting_rotaries_first.rs`, with a tilted Slot, and not in `first_traverse_posed.rs` with a 2D Pocket as the issue says.
 
 **Why.**
@@ -18,9 +22,9 @@
 **Dropped.**
 
 - To write the positions of a part that stands still. These posts have no output for a tilting head (tool length along the tilted axis, pivot distance), so it is a new function and not a repair.
-- A refusal for `turnsPart !== true`. It also refuses each old job that does not state the value, on a table machine that posts correctly.
+- To post an old job that does not state the value, as the first version of this change did. On a table machine the program is right, on a tilting head it cuts in the wrong place, and nobody can know which one it is. The way out is one step: load the machine again. #9844 decided the same for the fixtures.
 - A refusal of each tilt on a machine that has any rotary in the head. It refuses the correct A tilts of a table A beside a head B.
-- A clause in the program gate of the app, where #9849 asks if the work zero is on the rotary line. The gate does not know which positions a script writes, and a user script can support a tilting head. The two changes have no file in common.
+- A clause in the program gate of the app, where #9849 asks if the work zero is on the rotary line. The gate does not know which positions a script writes, and a user script can support a tilting head.
 
 **Cost to change.**
 

@@ -80,8 +80,14 @@ The posts that write for a rotary table (`haas.cps`, `tormach.cps`,
 `linuxcnc.cps`, `grbl.cps`, `fluidnc.cps`, `grblhal.cps`, `mach4.cps`) refuse
 a tilt that the head makes: the part stands still there, and these posts
 write the positions of a part that turned. The refusal names the axis and
-the posts for a tilting head, `fanuc.cps` and `doosan-dnm.cps`. An operation
-with no tilt posts as before.
+the posts for a tilting head, `fanuc.cps` and `doosan-dnm.cps`. These two
+need a control with tool tip control (RTCP). An operation with no tilt posts
+as before.
+
+A project from an older version can hold a machine that does not state if a
+rotary turns the part or tilts the head. The same posts refuse a tilt on that
+machine, because the two cases need different positions. Load the machine
+again, or state it on the machine page.
 
 ### When your control has no TCP
 

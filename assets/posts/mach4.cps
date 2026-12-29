@@ -746,7 +746,8 @@ function preparePose(p, isCutting) {
   var u = hasABC ? axisFromStreamABC(num(p.A, 0), num(p.B, 0), num(p.C, 0)) : [0, 0, 1];
   var tilted = hasABC && (!isVerticalAxis(u) || Math.abs(num(p.C, 0)) > 1e-6);
 
-  var head = trunnionCfg ? "" : headTilt(p, "Mach4", "");  // #9864
+  // #9864: judged also after an upright section has resolved the trunnion.
+  var head = headTilt(p, "Mach4", "") || (tilted ? turnUnstated("C") : "");
   if (head) {
     if (!trunnionFailed) msg(who() + head);
     trunnionFailed = true;

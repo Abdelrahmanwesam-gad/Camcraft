@@ -1,8 +1,9 @@
 //! #9864: the posts that write for a rotary table turn the positions with
 //! the part. A rotary that the machine states in the head leaves the part
 //! standing, so each of these posts refuses such a tilt by one rule and one
-//! text (`headTilt`), and writes no A word but A0. The same streams post on a
-//! table, and an upright section posts on the head as before.
+//! text (`headTilt`), and writes no A word but A0. A rotary that does not
+//! state what it turns is refused the same way, by a text that asks for it.
+//! The same streams post on a table, and an upright section posts on each.
 //! Provenance: original streams over our own machines and posts.
 //!
 //! Gate map (#9864): covers camcraft_post::post::head_tilt,
@@ -83,7 +84,7 @@ fn a_words(program: &str) -> Vec<f64> {
 fn refused(name: &str, axis: &str, out: &engine::PostOutput) {
     let said = out.warnings.join("\n");
     let rule = format!(
-        "has its {axis} axis in the head, so the part does not turn; the {name} post writes the positions of a part that a table turns; select a post for a tilting head (Fanuc or Doosan DNM)"
+        "has its {axis} axis in the head, so the part does not turn; the {name} post writes the positions of a part that a table turns; select a post for a tilting head (Fanuc or Doosan DNM) on a control with tool tip control (RTCP)"
     );
     for part in [rule.as_str(), "operation Face"] {
         assert!(said.contains(part), "{name}: no '{part}' in {said:?}\n{}", out.program);
@@ -118,7 +119,24 @@ fn each_post_for_a_table_refuses_the_tilt_head_5_axis_by_one_rule() {
         let out = post(script, TILT_HEAD, &[], &about_x([90.0; 3]));
         assert!(out.warnings.join("").contains("TILT-HEAD 5-AXIS"), "{name}: {:?}", out.warnings);
         refused(name, "A", &out);
-        refused(name, "A", &post(script, TILT_HEAD, &[], &stream([Some([0.0, 30.0]); 3])));
+        // A tilt that no A about X reaches is a tilt of the B.
+        refused(name, "B", &post(script, TILT_HEAD, &[], &stream([Some([0.0, 30.0]); 3])));
+    }
+}
+
+/// An A in the head beside a B on the table, and a tilt that only the B
+/// makes: the part does turn, so the refusal does not say that it stands.
+#[test]
+fn a_tilt_of_the_table_b_is_not_refused_for_the_a_in_the_head() {
+    let sides = [("A", Some(false)), ("B", Some(true))];
+    for (name, script) in POSTS {
+        let out = post(script, TILT_HEAD, &sides, &stream([Some([0.0, 30.0]); 3]));
+        let said = out.warnings.join("\n");
+        assert!(!out.warnings.is_empty(), "{name}: no table post writes this B\n{}", out.program);
+        assert!(!said.contains("in the head"), "{name}: {said}");
+        assert!(a_words(&out.program).iter().all(|a| a.abs() < 1e-9), "{name}:\n{}", out.program);
+        // With the A in the tilt too, the A in the head is the reason.
+        refused(name, "A", &post(script, TILT_HEAD, &sides, &stream([Some([20.0, 30.0]); 3])));
     }
 }
 
@@ -135,19 +153,102 @@ fn a_b_in_the_head_refuses_the_tilt_that_needs_it() {
     }
 }
 
-/// The controls: a table posts each of them, and so does a machine that does
-/// not say (a job saved before #804, whose load names it).
+/// The control: a table posts each of them.
 #[test]
 fn the_same_moves_post_where_the_table_turns_the_part() {
     for (name, script) in &POSTS[..3] {
-        for turns_part in [Some(true), None] {
-            for angles in TILTED {
-                let out = post(script, MICROARC, &[("A", turns_part)], &about_x(angles));
-                assert!(out.warnings.is_empty(), "{name}, {turns_part:?}, {angles:?}: {:?}", out.warnings);
-                let want = angles[2];
-                assert!(a_words(&out.program).contains(&want), "{name}, {turns_part:?}: no A{want}\n{}", out.program);
-            }
+        for angles in TILTED {
+            let out = post(script, MICROARC, &[("A", Some(true))], &about_x(angles));
+            assert!(out.warnings.is_empty(), "{name}, {angles:?}: {:?}", out.warnings);
+            let want = angles[2];
+            assert!(a_words(&out.program).contains(&want), "{name}: no A{want}\n{}", out.program);
         }
+    }
+}
+
+/// One refusal that asks what the rotary turns, and no A word but A0.
+fn asked(name: &str, letter: &str, out: &engine::PostOutput) {
+    let said = out.warnings.join("\n");
+    let rule = format!(
+        "does not state whether its rotary {letter} turns the part or tilts the head: load the machine again, or state it on the machine page"
+    );
+    assert!(said.contains(&rule), "{name}: no '{rule}' in {said:?}\n{}", out.program);
+    assert_eq!(out.warnings.len(), 1, "{name}: one refusal for a program: {said}");
+    let posted = a_words(&out.program);
+    assert!(posted.iter().all(|a| a.abs() < 1e-9), "{name}: posted {posted:?}\n{}", out.program);
+}
+
+/// A machine that does not say what its rotary turns (a job saved before
+/// #804): nobody can know which program is right, so each post asks. The
+/// upright section is the table's program, word for word.
+#[test]
+fn a_rotary_that_does_not_state_what_it_turns_refuses_a_tilt() {
+    for (name, script) in &POSTS[..3] {
+        for angles in TILTED {
+            asked(name, "A", &post(script, MICROARC, &[("A", None)], &about_x(angles)));
+        }
+        let on = |side| post(script, MICROARC, &[("A", side)], &about_x([0.0; 3]));
+        assert!(on(None).warnings.is_empty(), "{name}: {:?}", on(None).warnings);
+        assert_eq!(on(None).program, on(Some(true)).program, "{name}: upright");
+    }
+    // The posts that index an A only on the machine of their own model.
+    let own = [
+        (3, include_str!("../../../../assets/machines/grbl-4axis.mch")),
+        (4, include_str!("../../../../assets/machines/fluidnc-4axis.mch")),
+        (5, include_str!("../../../../assets/machines/grblhal-4axis.mch")),
+    ];
+    for (i, mch) in own {
+        asked(POSTS[i].0, "A", &post(POSTS[i].1, mch, &[("A", None)], &about_x([90.0; 3])));
+    }
+    let neither = [("A", None), ("B", None)];
+    for (name, script) in POSTS {
+        asked(name, "A", &post(script, TILT_HEAD, &neither, &about_x([90.0; 3])));
+        asked(name, "B", &post(script, TILT_HEAD, &neither, &stream([Some([0.0, 30.0]); 3])));
+    }
+}
+
+/// Mach4 resolves its trunnion at the first section, an upright one too: a
+/// tilt after it is judged all the same. The upright section alone posts.
+#[test]
+fn the_mach4_post_asks_after_an_upright_section_too() {
+    let (name, script) = POSTS[6];
+    let mch = include_str!("../../../../assets/machines/ac-trunnion-mach4.mch");
+    let upright = about_x([0.0; 3]);
+    let both = format!("{upright}{}", about_x([-30.0; 3]));
+    let table = post(script, mch, &[], &both);
+    assert!(table.warnings.is_empty(), "the control posts: {:?}", table.warnings);
+    assert!(a_words(&table.program).iter().any(|a| a.abs() > 1.0), "{}", table.program);
+    for letter in ["A", "C"] {
+        asked(name, letter, &post(script, mch, &[(letter, None)], &both));
+        let alone = post(script, mch, &[(letter, None)], &upright);
+        assert_eq!(alone.program, post(script, mch, &[], &upright).program, "{letter}: upright posts as before");
+        assert!(alone.warnings.is_empty(), "{letter}: {:?}", alone.warnings);
+    }
+}
+
+/// The Haas A B trunnion turns the part by the part turn of the setup, not by
+/// a tilt of the operation: the same question, before the table turns.
+#[test]
+fn the_haas_post_asks_before_the_trunnion_turns_a_setup() {
+    let section = |turn: &str| {
+        format!(
+            "; HSMW-CNC v1\nPARAM OperationName Face\n{turn}TOOL 1 BALL6\nPARAM SpindleSpeed 8000\nSECTION\n\
+             Rapid X 0 Y 0 Z 30000\nFeed X 0 Y 0 Z 2000 F 500000\nRapid X 0 Y 0 Z 30000\nENDSECTION\n"
+        )
+    };
+    // The part turned 30 degrees about X.
+    let turned = section("PARAM PartTurn 1 0 0 0 0.866025404 -0.5 0 0.5 0.866025404\nPARAM PartShift 0 0 0\n");
+    let table = crate::ab_trunnion_pass::trunnion("B", "tool_rh");
+    let on = |mch: &serde_json::Value, stream: &str| {
+        engine::run_with(POSTS[0].1, mch, stream, &json!({ "Units": "mm", "trunnionSetups": "index" })).expect("post runs")
+    };
+    assert!(on(&table, &turned).warnings.is_empty(), "the control posts: {:?}", on(&table, &turned).warnings);
+    for (i, letter) in ["A", "B"].into_iter().enumerate() {
+        let mut old = table.clone();
+        let rotary = old["kinematics"]["static"]["rotaries"][i].as_object_mut().expect("a rotary");
+        assert!(rotary.remove("turnsPart").is_some(), "the machine states its {letter}");
+        asked("Haas", letter, &on(&old, &turned));
+        assert_eq!(on(&old, &section("")).program, on(&table, &section("")).program, "{letter}: upright");
     }
 }
 
