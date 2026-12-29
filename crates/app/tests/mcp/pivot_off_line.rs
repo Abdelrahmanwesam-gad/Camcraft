@@ -128,6 +128,49 @@ fn each_shipped_post_that_turns_a_about_y0_z0_is_refused() {
 }
 
 #[test]
+fn a_rotary_that_does_not_state_what_it_turns_is_read_as_a_table() {
+    // A project saved before #804 embeds a machine with no `turns_part`:
+    // the scripts index its A all the same.
+    let dir = tmp_dir("pivot_off_line_unstated");
+    let nc = dir.join("out.nc");
+    let mut wrong = Vec::new();
+    for (stem, post) in A_POSTS.into_iter().filter(|(_, p)| ["LinuxCNC", "Haas", "Tormach PathPilot"].contains(p)) {
+        let mut c = job(machine(&dir, stem, |_| {}), 90.0);
+        let file = dir.join(format!("{stem}.cc"));
+        c.ok("save_project", json!({ "path": file.display().to_string() }));
+        let mut saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).expect("saved")).expect("json");
+        assert!(forget_turns_part(&mut saved) > 0, "{stem}: a fresh save states it");
+        let old = dir.join(format!("{stem}-old.cc"));
+        std::fs::write(&old, saved.to_string()).expect("write old");
+        c.ok("open_project", json!({ "path": old.display().to_string() }));
+        c.ok("generate", json!({}));
+
+        // No figure, or one along the line: posts as before.
+        let (err, body) = c.call("post", json!({ "output": nc.display().to_string(), "post": post }));
+        assert!(!err, "{post}, no figure: {body}");
+        let none = std::fs::read_to_string(&nc).expect("the posted program");
+        if posted(&mut c, &nc, post, [5.0, 0.0, 0.0]).as_ref() != Ok(&none) {
+            wrong.push(format!("{post}: a figure along the line changes the answer"));
+        }
+        match posted(&mut c, &nc, post, [5.0, 0.0, 10.0]) {
+            Err(why) if why.contains(OFF_LINE) && why.contains("load the machine again") => {}
+            got => wrong.push(format!("{post}, off the line: {got:?}")),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Remove each `turns_part` from a saved project, and count them.
+fn forget_turns_part(v: &mut Value) -> usize {
+    match v {
+        Value::Object(o) => usize::from(o.remove("turns_part").is_some()) + o.values_mut().map(forget_turns_part).sum::<usize>(),
+        Value::Array(a) => a.iter_mut().map(forget_turns_part).sum(),
+        _ => 0,
+    }
+}
+
+#[test]
 fn an_upright_operation_posts_with_its_origin_off_the_line() {
     // #5455: a first side with its work zero on the stock top. A stays at
     // 0, so where the line is moves no word of the program.

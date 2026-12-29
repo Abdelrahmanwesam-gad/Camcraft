@@ -16,6 +16,9 @@ offset's Y0 Z0, also when the setup said that the line is 10 mm lower.
   tilted sections. Fanuc and Doosan DNM declare it. The declaration counts
   only on a machine whose control has RTCP (the rule of `machine.rtcp`).
 - A script that declares nothing is read the strict way.
+- A rotary that does not state `turns_part` (a project saved before #804)
+  counts as a table here, because the scripts index it all the same. The
+  refusal says to load the machine again.
 - The distance that still reads as on the line is 0.0005 mm, half of the
   last digit in mm.
 
