@@ -101,7 +101,7 @@ fn each_button_is_one_answer_in_one_step() {
         active(&mut st, "Setup1");
         let mut h = window(st);
         let places = ["Mild steel for both", "Brass for both", "Setup2 has its own stock", "Report"].map(|w| button(&h, w));
-        assert!(places.windows(2).all(|p| p[0].right() <= p[1].left() && (p[0].top() - p[1].top()).abs() < 1.0), "{places:?}");
+        assert!(places.windows(2).all(|p| p[0].right() <= p[1].left() && (p[0].center().y - p[1].center().y).abs() < 1.0), "{places:?}");
         let (text, steps) = (camcraft_app::project::save_text(&h.state().state.world).expect("save"), h.state().state.history.done_len());
         let at = button(&h, words).center();
         h.hover_at(at);
