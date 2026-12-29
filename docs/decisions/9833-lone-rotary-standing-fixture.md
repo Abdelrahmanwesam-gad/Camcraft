@@ -20,6 +20,11 @@ the frame of the part, and a rotary operation keeps the line of #9702.
   both posts, and struck in both reports the strike. The message says to load
   the machine again, which states it.
 
+**From the reviews of #9810** (a table under a tilting head): the line of the
+head must stand on +X or +Y, as the line of the table does. Before, a head
+line a little off its axis was read as the exact one. The job is refused by
+name when the table turns and a fixture stands still.
+
 **Why.** The gate read the clamp as if the table did not turn. On `main`, and
 on the shipped "LinuxCNC 4-axis" file, a program that runs the tool into the
 clamp posted, and the clearance report said "pass".

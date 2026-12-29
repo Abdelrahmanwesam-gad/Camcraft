@@ -142,6 +142,16 @@ fn a_tool_under_the_horizontal_is_read_at_a135_not_at_a45() {
     }
 }
 
+/// The other sense of the turn: at A-35 the clamp of A35 is clear.
+#[test]
+fn a_negative_angle_turns_the_table_the_other_way() {
+    for name in TABLES {
+        let job = job(&shipped(name), FROM_PIVOT);
+        assert_eq!(said(&job, lean(-35.0), &[], &[block_at(-35.0, FROM_PIVOT)]), Ok(1), "{name}: A-35");
+        assert_eq!(said(&job, lean(-35.0), &[], &[block_at(35.0, FROM_PIVOT)]), Ok(0), "{name}: A35");
+    }
+}
+
 #[test]
 fn the_stated_pivot_is_the_centre_of_the_turn() {
     let on_line = job(&shipped(TABLES[1]), [0.0; 3]);
