@@ -74,6 +74,12 @@ impl Toolpath {
     }
 }
 
+impl Default for Toolpath {
+    fn default() -> Self {
+        Self::new(ClPath::default(), Vec::new())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,11 +96,5 @@ mod tests {
         let posed = Move { axis: Some([0.0, 0.6, 0.8]), ..down(5.0) };
         assert_eq!(of(vec![down(5.0), posed]).lowest_upright(), f64::NEG_INFINITY);
         assert_eq!(of(vec![down(5.0), down(f64::NAN)]).lowest_upright(), f64::NEG_INFINITY);
-    }
-}
-
-impl Default for Toolpath {
-    fn default() -> Self {
-        Self::new(ClPath::default(), Vec::new())
     }
 }
