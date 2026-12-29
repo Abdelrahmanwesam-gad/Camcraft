@@ -109,6 +109,8 @@ fn the_stock_page_says_that_nobody_picked() {
 #[test]
 fn a_click_on_the_own_stock_says_nothing_where_the_two_agree() {
     let mut st = in_one_hold(&[STEEL, STEEL]);
+    let cube = camcraft_app::geometry::cube(camcraft_app::geometry::Point3::new(-20.0, -20.0, 0.0), camcraft_app::geometry::Point3::new(20.0, 20.0, 35.0));
+    st.history.execute(&st.world, camcraft_app::commands::ImportModel::from_mesh("part", cube));
     let made = camcraft_app::commands::GenerateOperation::new(&st.world, "Op2").expect("a path");
     st.history.execute(&st.world, made);
     active(&mut st, "Setup2");
