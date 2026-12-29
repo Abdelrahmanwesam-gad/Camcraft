@@ -4,12 +4,14 @@
 use flecs_ecs::prelude::World;
 
 use super::SKIP_STOCK_MARK_SALT;
-use crate::commands::{AddTool, CreateOperation, CreatePatternFolder, CreateSetup, DxfOptions, GenerateOperation, History, ImportDxf, ImportModel, SetStock};
-use crate::geometry::{Point3, cube};
+use crate::commands::{ActivateSetup, AddTool, CreateOperation, CreatePatternFolder, CreateSetup, DxfOptions, GenerateOperation, History, ImportDxf, ImportModel, SetSetupStockSource, SetStock};
+use crate::geometry::{Point3, cube, quat_from_axis_angle, quat_mul};
 use crate::operation::{EdgeFollow, EdgeFollowSide, FeatureSel, GeoSel, Height, OpParams, OpStatus, OpType, SrcRef, current_stamp, seed_params, status_of};
-use crate::schema::PatternKind;
+use crate::schema::{Location, PatternKind};
+use crate::setup_stock::StockSource;
 use crate::stock::StockShape;
 use crate::tools::{Tool, catalog};
+use crate::verify::Warning;
 
 const LINE: &[u8] = b"0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n14\n11\n60\n21\n14\n0\nENDSEC\n0\nEOF\n";
 
@@ -137,9 +139,70 @@ fn top_of_the_part() -> SrcRef {
     SrcRef::Selection(vec![GeoSel { entity: "part".into(), feature: FeatureSel::Face(face) }])
 }
 
-/// The file holds what the build before wrote: its stamp, and a path with no finding.
+/// Setup2 takes the uncut `shape` of Setup1. It lies along Y with its true top at Z `dia`, turned by `turn` degrees about its own axis.
+fn carried(shape: StockShape, dia: f64, turn: f64) -> (World, History) {
+    let (world, mut h) = (crate::world::new_world(), History::default());
+    let mill = catalog().into_iter().find(|(n, _)| *n == "EM-0600-4FL").map(|(_, t)| t).expect("catalog");
+    h.execute(&world, AddTool::new(&world, "Necked", Tool { flute_len: 8.0, shank_d: 4.0, shank_len: 30.0, ..mill }).expect("tool"));
+    let rot = quat_mul(quat_from_axis_angle(0, -std::f64::consts::FRAC_PI_2), quat_from_axis_angle(2, turn.to_radians()));
+    h.execute(&world, CreateSetup::new(&world, Some("Setup1"), None).expect("Setup1"));
+    h.execute(&world, SetStock::new(&world, shape, Location { pos: Point3::new(0.0, -60.0, dia / 2.0), rot }).expect("stock"));
+    h.execute(&world, CreateSetup::new(&world, Some("Setup2"), Some("Setup1")).expect("Setup2"));
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("carry"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+    (world, h)
+}
+
+/// A mark whose neck starts `under` the true top of a stock with its top at Z `dia`.
+fn neck_under(kind: OpType, dia: f64, under: f64) -> OpParams {
+    let mut p = cut(kind, dia - 8.0 - under);
+    if let OpParams::Trace { clearance_z, retract_z, top_z, .. } | OpParams::Engrave { clearance_z, retract_z, top_z, .. } = &mut p {
+        (*clearance_z, *retract_z, *top_z) = (Height::fixed(dia + 30.0), Some(Height::fixed(dia + 15.0)), Height::fixed(dia));
+    }
+    p
+}
+
+/// The mesh of a round stands inside its circle: with a side of the mesh on top (a turn of 5.625 degrees), its top is 0.24 mm under the true
+/// top of a 100 mm bar and 0.72 mm under that of a 300 mm bar (#9412). The laws read the true top, so a neck between the two is held.
+#[test]
+fn a_mark_on_a_carried_round_saved_before_does_not_post() {
+    let bar = |dia: f64, turn: f64| carried(StockShape::Cylinder { diameter: dia, height: 120.0 }, dia, turn);
+    let mut rows = Vec::new();
+    for (dia, under) in [(300.0, 0.5), (100.0, 0.15)] {
+        for turn in [5.625, 0.0] {
+            rows.extend([OpType::Trace, OpType::Engrave].map(|kind| (dia, under, turn, kind)));
+        }
+    }
+    let same = |&&(dia, under, turn, kind): &&(f64, f64, f64, OpType)| {
+        let (now, before) = stamps(&bar(dia, turn).0, "Necked", &SrcRef::Stock, &neck_under(kind, dia, under), Some("Setup2"));
+        now == before
+    };
+    let kept: Vec<_> = rows.iter().filter(same).collect();
+    assert!(kept.is_empty(), "a path saved before reads Ok (diameter, neck under the top, turn, kind): {kept:?}");
+    for (dia, under, turn, kind) in rows {
+        let warnings = saved_from(bar(dia, turn), SrcRef::Stock, neck_under(kind, dia, under));
+        assert!(warnings.iter().any(|w| matches!(w, Warning::ShankHit { .. })), "{kind:?}, {dia} mm turned {turn}: made again, the neck is held");
+    }
+}
+
+/// On a carried round no height is asked. A carried box is exact: its height test stays.
+#[test]
+fn each_mark_on_a_carried_round_reads_stale() {
+    let salted = |shape: StockShape, dia: f64| {
+        let (world, _h) = carried(shape, dia, 5.625);
+        let (now, before) = stamps(&world, "Necked", &SrcRef::Stock, &neck_under(OpType::Trace, dia, -20.0), Some("Setup2"));
+        now != before
+    };
+    assert!(salted(StockShape::Cylinder { diameter: 100.0, height: 120.0 }, 100.0), "a round: stale");
+    assert!(!salted(StockShape::Box { dx: 100.0, dy: 100.0, dz: 120.0 }, 100.0), "a box, and the flutes reach over it: kept");
+}
+
 fn saved_before(src: SrcRef, params: OpParams) {
-    let (world, mut h) = job();
+    saved_from(job(), src, params);
+}
+
+/// The file holds what the build before wrote: its stamp, and a path with no finding. Returns the findings of this build.
+fn saved_from((world, mut h): (World, History), src: SrcRef, params: OpParams) -> Vec<Warning> {
     h.execute(&world, CreateOperation::new(&world, "Op", "Necked", src, params).expect("create"));
     h.execute(&world, GenerateOperation::new(&world, "Op").expect("generate"));
     let e = crate::model::find_by_name(&world, "Op").expect("op");
@@ -162,4 +225,5 @@ fn saved_before(src: SrcRef, params: OpParams) {
     let posted = crate::posting::post_setup_unwritten(&old).map(|_| ()).expect_err("a path saved before does not post");
     assert!(posted.contains("Op: inputs moved since generation"), "{posted}");
     assert_eq!(status_of(&old, &crate::model::find_by_name(&old, "Op").expect("op")), OpStatus::Stale);
+    cache.warnings
 }

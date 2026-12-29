@@ -10,10 +10,13 @@
 
 **What is out of date:** A Trace or an Engrave of the stock, or of a pick on the stock, whose shank or holder can go under the top of that stock (`stamp_9814.rs`, the heights of #9000). An operation that is read at the copies of a pattern folder, or beside a block of another folder, is always made again: that block can stand higher along the tool (#9342). It is made again one time. No other stamp moves. An operation with a clear path is made again too, because the stamp does not know the path.
 
+- Where the setup takes a round from the setup before, no height is asked: each such operation with a shank, a neck or a holder is made again one time. The height test reads the top of the mesh, and that is up to 0.72 mm under the true top of a 300 mm bar that lies on its side (#9412). The laws read the true top, so an old path with the neck between the two read `Ok` and posted. The order is https://github.com/NeoTech/Camcraft/pull/9831#issuecomment-8194509502.
+
 **Considered and dropped:**
 
 - A flag in `VerifyContext` beside the mode. The mode is already the place that says which laws a path answers to, and a flag that a caller forgets is silent.
 - To judge a Trace or an Engrave of a sketch too. It mixes this change with #9148, where a clear mark is refused.
+- To compare with the true top of a carried round in the stamp. It keeps the stamp of a few clear paths, and it is a second reader of the round that must stay equal to the one of `generate`.
 - To run the mark law against the outline of the stock. Its budget is never more than the cutter radius, so it would refuse each deeper cut round the block that posts today and is clear.
 
 **Limits:** The laws read a stock mesh again only if each of its shells is closed and turned outward. In another mesh a finding stays, on the safe side.
