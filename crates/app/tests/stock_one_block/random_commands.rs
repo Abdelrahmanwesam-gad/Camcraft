@@ -302,7 +302,7 @@ fn sequence(seed: u64, seen: &mut Seen) {
             // The word of the block, or that of the own stock: the pick that reached it last. A pick
             // of "no material" for the piece names the one of the document.
             let own = main.own[&setup].or(main.document) == d.reads(i);
-            assert!(d.reads(i).is_some() && (word == d.reads(i) || own), "seed {seed}, {setup} on {source} (there: {}) reads {:?}, the word {word:?}, the model {:?}, `main` {:?}, document {:?}: faster after {said:#?}", block.is_some(), d.reads(i), main.own, main.plain, main.document);
+            assert!(word.is_some() && word == d.reads(i) || own,"seed {seed}, {setup} on {source} (there: {}) reads {:?}, the word {word:?}, the model {:?}, `main` {:?}, document {:?}: faster after {said:#?}", block.is_some(), d.reads(i), main.own, main.plain, main.document);
             seen.picked += 1;
         }
         for (key, op) in ops(&d) {

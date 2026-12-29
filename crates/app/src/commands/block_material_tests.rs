@@ -141,7 +141,8 @@ impl Dice {
 /// `turn_feed`, and no other command moves a number. Ours makes the same picks, and between them it
 /// stands on materials that the one of `main` reads or does not read. After each pick both read the
 /// same material, and no number is above that of `main`, but where it is the one that the tool states
-/// for the material that was picked: `main` can have lost that start value, and ours has it still.
+/// for the last pick: `main` can have lost that start value, and ours has it still. A pick that the
+/// tool has no number for leaves it, there and here.
 /// Some numbers are typed.
 #[test]
 fn no_number_of_any_kind_ends_above_main() {
@@ -164,6 +165,7 @@ fn no_number_of_any_kind_ends_above_main() {
             let mut on = m[dice.roll(5)];
             let mut op = Operation { tool: "T".into(), src: crate::operation::SrcRef::Stock, params, stamp: None, setup: None, area: Default::default(), coolant: Default::default(), after: Default::default(), suppressed: false, spindle_rpm: None };
             let mut main = (op.clone(), on);
+            let mut stated = HashMap::new();
             let mut said = vec![format!("{} on {on:?} {:?}", kind.label, numbers(&mut op.params))];
             for _ in 0..8 {
                 let to = m[dice.roll(5)];
@@ -194,8 +196,11 @@ fn no_number_of_any_kind_ends_above_main() {
                 (on, main.1) = (to, to);
                 said.push(format!("{to:?} is picked: {:?}, main {:?}", numbers(&mut op.params), numbers(&mut main.0.params)));
                 for ((what, ours), (_, theirs)) in numbers(&mut op.params.clone()).into_iter().zip(numbers(&mut main.0.params)) {
-                    let states = cutting_rows::start_value(&op.params, &tool, to, what).flatten() == Some(*ours);
-                    assert!(*ours <= *theirs + 1e-9 || states, "seed {seed}, {what} {ours} above {theirs}: {said:#?}");
+                    // The number that the tool states for the last pick that it has a number for.
+                    if cutting_rows::start_value(&op.params, &tool, to, what).flatten() == Some(*ours) {
+                        stated.insert(what, *ours);
+                    }
+                    assert!(*ours <= *theirs + 1e-9 || stated.get(what).is_some_and(|s| *ours <= *s), "seed {seed}, {what} {ours} above {theirs}: {said:#?}");
                     given += usize::from(*ours > *theirs + 1e-9);
                     (picks, less) = (picks + 1, less + usize::from(*ours < *theirs));
                     kinds.insert(kind.label);

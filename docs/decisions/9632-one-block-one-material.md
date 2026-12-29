@@ -23,24 +23,30 @@ setup read its own stock, a second word for one block, and nothing kept the two 
 - **Nothing remembers a deleted block.** One that is made again has no word, as before this
   change. The first try kept the word of the deleted one for the session. It came back after a
   later pick, after an undo, and in a new setup with the old name, so it is out in full.
-- **Where the block has no word**, the document speaks, and where that has none too, or the stock
-  of the block is deleted, the own stock of the setup.
-  A pick for the document does not end the word of an own stock: the brass that was picked for the
-  stock of a setup counts again when the setup goes back to it, as before.
+- **A block without a word hides no word.** The setup reads the block, else its own stock, else
+  the document. So after a new block a setup on it can run another material than the first one, as
+  before. `stock_material_kept` names both materials and the way out: on the stock page, in Issues,
+  at the open, at each post and in the answer to an agent, until the next pick. Nobody guesses a
+  word for the new block. A pick for the document does not end the word of an own stock.
 - **A pick** on the stock page, or by `set_stock_material`, is for the block. The page of a setup
   that takes over a stock says whose stock it is.
-- **The feeds only go down with the speed** (`commands/block_material.rs`, `lower`). The speed is
-  read from the row of the material each time, and nobody states a feed with it. So each feed of
-  the operation goes to the lowest of the one that stands, the one of the tool's row
-  (`reseeded_params`; for a turning kind the feed of its insert, #9631) and the one that keeps the feed per tooth at the new speed and with the
-  edges of now, as a whole number; each step to the lower of the first two. It is in the same
-  undo step. The status line says how many operations have lower feeds, and so does the answer to
-  an agent (`lowered_feeds`). A number that was no start value and lands on one of the new material goes one step
-  under it (F99 for F100), so that no later pick takes it for one.
-- **A pick keeps its law** for the operations that it reached before this change (the material
-  is for their own stock, or for the document): a seed goes to the row, also up, and a typed feed
-  stays. An operation whose material stays is not touched. An operation that it reaches only now, because its setup takes over the stock, only goes
-  down.
+- **A start value goes to a start value, only down** (`commands/block_material.rs`, `lower`). A
+  start value is the number of the kind, or the one of the tool in any material. When a command
+  that is no pick changes the material, it goes to the number that the tool states for the new one,
+  and stays where the tool states none. So it is still a start value at the next pick. Before, it
+  kept its feed per tooth, F480 for F600: no pick knew that number, and it stayed in steel.
+- **Each other feed keeps its feed per tooth** at the new speed and with the edges of now, only
+  down, as a whole number: a typed one, and the plunge feed of a mill, which no pick moves. One that
+  lands on a start value goes one step under it (F99 for F100).
+- **A pick keeps its law** for the operations on the stock of their own setup (`reseeded_params`):
+  a start value of the material before goes to the row, also up, and a typed feed stays. That law
+  forgets a start value on the way: brass F600, no material, steel left F600 in steel. Now a start
+  value of any material goes down to the row there. An operation on a block that its setup takes
+  over only goes down.
+- **The measure:** in no job is a speed above the one of before, except where the last pick for the
+  piece says so, and no feed, except where it is the one that the tool states for the last pick.
+- All of it is in the undo step of the command. The status line says how many operations have
+  lower feeds, and so does the answer to an agent (`lowered_feeds`).
 - **A project of before** in which such a setup ran another material opens with that material and
   posts the same program (`SetupDef::own_material`). The stock page says it, and the next pick,
   also of the material that the page shows already, gives both one. The open, each post and the
@@ -75,6 +81,8 @@ material is refused on another one, as before.
 
 **Dropped:**
 - To give a block that is made again the word of the deleted one. See above.
+- To let the document speak over the word of an own stock. The steel that was picked for a setup
+  ran with the brass of the document.
 - To write the word of the block at each takeover, without a pick. It destroys a word that
   somebody picked for another block.
 - To give a setup that stood on the block, and leaves it when another setup is deleted or turned,
