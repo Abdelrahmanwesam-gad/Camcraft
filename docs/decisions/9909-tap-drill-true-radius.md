@@ -15,6 +15,11 @@ have one cause: the sweep, and not the verdict, had the allowance. The
 simulation and the generation verdict must agree, or a program that one of
 them refuses can post through the other.
 
+The credit of the drill comes before the credit of a declared insert bore. A
+credit answers only a column that still has the verdict of the model, and the
+drill goes deeper than the thread. In the other order, the verdict convicts the
+drill below the floor of the thread.
+
 **This replaces two parts of #6125.**
 - "The simulation sweeps the drill at d/2 - TD1/2" is replaced by the credit.
 - A thread mill has no nominal size of its own: its hole gives the minor

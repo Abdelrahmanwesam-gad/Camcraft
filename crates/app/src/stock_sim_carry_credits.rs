@@ -270,11 +270,14 @@ pub(super) fn credit_face(
     if !reliefs.is_empty() {
         credit_corner_reliefs(dev, dex, facets, &reliefs);
     }
-    if !inserts.is_empty() {
-        credit_insert_bores(dev, dex, facets, &inserts);
-    }
+    // #9909: before the insert bores. Each credit answers only a column that
+    // still has the model's own verdict, and a tap drill goes deeper than the
+    // thread whose floor an insert bore states.
     if !taps.is_empty() {
         credit_tap_bores(dev, dex, facets, &taps);
+    }
+    if !inserts.is_empty() {
+        credit_insert_bores(dev, dex, facets, &inserts);
     }
     if scope.spanned {
         super::bores::credit_face(dev, dex, facets, credited);
