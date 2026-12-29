@@ -152,6 +152,23 @@ fn a_lean_at_its_other_solution_and_the_tool_along_x_are_read_on_the_joints() {
     }
 }
 
+/// The upright to a lean with an A and a B, no pole in it (row 4 of #9954): a wall on the way of the joints.
+#[test]
+fn a_lean_with_two_letters_is_read_on_the_joints_of_a_chain_with_a_outside() {
+    let chain = a_table_with(Some("b_head"));
+    let joints = crate::machine::tilt_chain::joint_angles(&chain, [30.0, -150.0, 0.0]).expect("solved");
+    let wall = crate::cl::tilt_chain::chain_axis([0.5 * joints[0], 0.5 * joints[1]]).map(|v| v * 20.0);
+    let (world, _h) = job(Some(wall));
+    let limited = with_travel(endless_b_table(), "B", (-360.0, 360.0));
+    for kind in KINDS {
+        let path = swing(kind, &[[0.0, 0.0], [30.0, -150.0]]);
+        assert!(!stated(&path, wall));
+        let says = said(&world, &chain, &path);
+        assert!(wall_at(&says, 1), "{kind:?}: {says:?}");
+        assert_eq!(said(&world, &limited, &path), Vec::<String>::new(), "{kind:?}: B turns as stated");
+    }
+}
+
 /// The edge is on a block at the tip on each way, as in an allowed cut. The shank meets the wall of the same
 /// part on the way of the machine only, and the law of the shank says it.
 #[test]

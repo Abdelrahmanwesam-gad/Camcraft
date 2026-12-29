@@ -3,15 +3,16 @@
 //! from J. J. Craig, "Introduction to Robotics", ch. 4.
 
 use super::*;
-use crate::cl::{ArcMove, angles_to_axis};
+use crate::cl::{ArcMove, angles_to_axis, axis_to_angles};
 use crate::fixture::a_turn_tests::machine as a_table_with;
 use crate::fixture_table_head::tests::endless_b_table;
 use crate::geometry::Point3;
 
-/// A rapid on the spot for each pose [A, B]. A 0 B 0 is the upright as stated.
+/// A rapid of 10 mm along X for each pose [A, B]; move `i` ends at X `10 i`. A 0 B 0 is the upright as stated.
 fn rapids(poses: &[[f64; 2]]) -> Toolpath {
-    let p = Point3::new(1.0, 2.0, 3.0);
-    Toolpath::new(poses.iter().map(|[a, b]| Move { axis: angles_to_axis([*a, *b, 0.0]), ..Move::new(MoveKind::Rapid, p, p, None) }).collect())
+    let p = |i: usize| Point3::new(10.0 * i as f64, 2.0, 3.0);
+    let to = |(i, [a, b]): (usize, &[f64; 2])| Move { axis: angles_to_axis([*a, *b, 0.0]), ..Move::new(MoveKind::Rapid, p(i.saturating_sub(1)), p(i), None) };
+    Toolpath::new(poses.iter().enumerate().map(to).collect())
 }
 
 /// `m` with the travel of its rotary `name`.
@@ -25,11 +26,11 @@ fn half_way(m: &Machine, poses: &[[f64; 2]]) -> Vec<(usize, [f64; 3])> {
     let Some(swings) = of(m, &rapids(poses)) else { return Vec::new() };
     let mut out = Vec::new();
     for at in 0..poses.len() {
-        let axes: Vec<[f64; 3]> =
-            swings.posted.path.moves.iter().enumerate().filter(|(i, _)| swings.posted.source(*i) == Some(at)).map(|(_, mv)| mv.axis.expect("posed")).collect();
-        if !axes.is_empty() {
-            assert_eq!(axes.len() % 2, 0, "the half is the end of a piece");
-            out.push((at, axes[axes.len() / 2 - 1]));
+        let own = |i: usize| swings.posted.source(i) == Some(at);
+        let mut pieces = swings.posted.path.moves.iter().enumerate().filter(|(i, _)| own(*i)).map(|(_, mv)| mv).peekable();
+        if pieces.peek().is_some() {
+            let half = pieces.find(|mv| (mv.to.x - (10.0 * at as f64 - 5.0)).abs() < 1e-9).expect("the half is the end of a piece");
+            out.push((at, half.axis.expect("posed")));
         }
     }
     out
@@ -127,5 +128,64 @@ fn the_pieces_of_a_move_join_from_end_to_end() {
         }
         let off = pieces.iter().map(|m| m.to.x.hypot(m.to.y)).fold(f64::INFINITY, f64::min);
         assert_eq!(off > 9.9, arc.is_some(), "{off}");
+    }
+}
+
+/// A chain with A outside, with no pole and no turn across B 180: the joints turn evenly, and the letters of a
+/// lean with an A and a B do not (#9954).
+#[test]
+fn a_chain_with_a_outside_turns_to_a_lean_with_two_letters_in_its_joints() {
+    let chain = a_table_with(Some("b_head"));
+    let joints = |a: f64, b: f64| {
+        let [x, y, z] = angles_to_axis([a, b, 0.0]).expect("an axis");
+        [(-y).atan2(z).to_degrees(), x.asin().to_degrees()]
+    };
+    for (from, to) in [([0.0, 0.0], [30.0, 50.0]), ([30.0, 50.0], [0.0, 0.0]), ([40.0, 20.0], [-25.0, 60.0])] {
+        let way = half_way(&chain, &[[0.0, 0.0], from, to]);
+        let (p, q) = (joints(from[0], from[1]), joints(to[0], to[1]));
+        let want = crate::cl::tilt_chain::chain_axis([0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])]);
+        let last = way.last().expect("a way of its own");
+        // The post writes a joint at 0.001 degrees.
+        assert!(last.0 == 2 && (0..3).all(|k| (last.1[k] - want[k]).abs() < 3e-5), "{from:?} to {to:?}: {way:?}, not {want:?}");
+    }
+    assert_eq!(half_way(&chain, &[[0.0, 0.0], [40.0, 0.0], [-30.0, 0.0]]), vec![], "one letter: the joints are the letters");
+}
+
+/// In each piece the letters stay on the way of the joints: at a pole, beside one, and across B 180.
+#[test]
+fn the_letters_of_each_piece_follow_the_joints() {
+    let chain = a_table_with(Some("b_head"));
+    let flips = with_travel(chain.clone(), "A", (-150.0, 30.0));
+    let endless = endless_b_table();
+    let cases: [(&Machine, [[f64; 2]; 3]); 6] = [
+        (&chain, [[0.0, 0.0], [70.0, 1.0], [70.0, 179.0]]),
+        (&chain, [[0.0, 0.0], [80.0, 0.0], [80.0, 180.0]]),
+        (&flips, [[0.0, 0.0], [10.0, 5.0], [60.0, 0.0]]),
+        (&endless, [[0.0, 0.0], [20.0, 170.3], [40.0, -170.0]]),
+        (&endless, [[20.0, 180.0], [90.0, 70.0], [35.0, 60.0]]),
+        (&endless, [[20.0, 33.0], [90.0, 70.0], [-35.0, 60.0]]),
+    ];
+    for (m, poses) in cases {
+        let path = rapids(&poses);
+        let swings = of(m, &path).expect("a way of its own");
+        let mut track = tilt_chain::JointTrack::new(m);
+        let solved = |mv: &Move| track.step(mv).or_else(|| track.step_upright(mv)).expect("posed").expect("solved").joints;
+        let joints: Vec<[f64; 3]> = path.moves.iter().map(solved).collect();
+        let mut held = UP;
+        for (i, mv) in swings.posted.path.moves.iter().enumerate() {
+            let axis = mv.axis.expect("posed");
+            if let Some(at) = swings.posted.source(i) {
+                let (la, lb) = (axis_to_angles(held), axis_to_angles(axis));
+                for s in (0..=8).map(|k| f64::from(k) / 8.0) {
+                    let on = angles_to_axis([la[0] + (lb[0] - la[0]) * s, la[1] + (lb[1] - la[1]) * s, 0.0]).expect("an axis");
+                    let x = mv.from.x + (mv.to.x - mv.from.x) * s;
+                    let share = (x - path.moves[at].from.x) / 10.0;
+                    let real = track.axis_at([0, 1].map(|j| joints[at - 1][j] + (joints[at][j] - joints[at - 1][j]) * share));
+                    let off = (0..3).map(|j| (on[j] - real[j]).powi(2)).sum::<f64>().sqrt().to_degrees();
+                    assert!(off < 0.02, "{poses:?}: move {at}, share {share}: {off} degrees off, {la:?} to {lb:?}");
+                }
+            }
+            held = axis;
+        }
     }
 }

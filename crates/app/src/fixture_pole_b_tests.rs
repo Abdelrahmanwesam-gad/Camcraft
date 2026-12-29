@@ -104,6 +104,45 @@ fn the_post_gate_reads_the_swing_at_the_held_b() {
     assert_eq!(hits(&stated), Vec::<usize>::new(), "a table with a travel turns to B 90 on the way");
 }
 
+/// The two laws of the post gate on one path, upright to A 90 with B 90 stated. A table that holds its B
+/// is struck at the posted B (#9840), with a clamp that stands still in the job too. A lone A table cannot
+/// stand the tool of that turn upright, so the clamp that stands still is refused by name (#9833).
+#[test]
+fn the_posted_b_and_the_lone_table_are_both_judged() {
+    let (world, _h, _) = seam_world();
+    let e = crate::model::find_by_name(&world, "OP").expect("op");
+    let mut op = crate::model::operation_of(&world, &e).expect("operation");
+    // A 3+2 kind: a rotary kind turns about a line of its own, and the lone table law leaves it alone.
+    op.params = operation::OpParams::Face {
+        floor_stock: 0.0,
+        holes: Default::default(),
+        blend_turns: false,
+        blend_radius: None,
+        tilt: None,
+        stepover: 4.0,
+        clearance_z: operation::Height::fixed(60.0),
+        cut_z: operation::Height::fixed(0.0),
+        top_z: None,
+        stepdown: None,
+        feed: 1200.0,
+        plunge_feed: 300.0,
+        climb: true,
+        picks: Default::default(),
+    };
+    let path = swing(MoveKind::Feed, &[[0.0, 0.0], [90.0, 90.0]]);
+    let rides = [on_the_tool(15.0, 45.0, 0.0)];
+    let mut clamp = rides;
+    (clamp[0].min.x, clamp[0].max.x) = (900.0, 901.0);
+    let said = |m: &Machine, fixed: &[FixtureBox]| {
+        machine::set(&world, "m.mch", Some(m));
+        crate::fixture_struck::op_hits(&world, &op, &path, &rides, fixed, &[]).map(|w| crate::fixture_struck::warned_moves(&w))
+    };
+    assert_eq!(said(&endless_b_table(), &clamp), Ok(vec![1]), "the table holds B 0");
+    let why = said(&a_table_with(None), &clamp).expect_err("a lone table");
+    assert!(why.contains("a fixture that stands still is not judged") && why.contains("no turn about its line"), "{why}");
+    assert!(said(&a_table_with(None), &[]).is_ok(), "nothing stands still");
+}
+
 /// An A table under a B head goes to B 0 at the pole, whatever B the path states.
 #[test]
 fn a_chain_with_a_outside_is_read_at_b_zero() {
@@ -173,5 +212,91 @@ fn a_stated_a_minus_90_that_posts_a_90_b_180_is_read_on_that_way() {
         let path = swing(kind, &[[0.0, 0.0], [-90.0, 0.0]]);
         assert_eq!(struck_by(&flips, &path, steel, false, 3.0), vec![1], "{kind:?}: to A 90 B 180");
         assert_eq!(struck_by(&open, &path, steel, false, 3.0), Vec::<usize>::new(), "{kind:?}: to A -90 B 0");
+    }
+}
+
+/// The table stands at the seam and turns on through the pole (finding 5086764275): from B 180 to B 60.
+#[test]
+fn a_turn_on_from_the_seam_is_read_on_the_side_of_the_table() {
+    let m = endless_b_table();
+    for kind in KINDS {
+        let path = swing(kind, &[[20.0, 180.0], [90.0, 70.0], [35.0, 60.0]]);
+        // Half way out of the pole the joints are A 62.5 B 120; the letters are at B 65.
+        assert_eq!(struck_by(&m, &path, on_the_tool(15.0, 62.5, 120.0), false, 3.0), vec![2], "{kind:?}");
+        assert_eq!(struck_by(&m, &path, on_the_tool(15.0, 62.5, -120.0), false, 3.0), Vec::<usize>::new(), "{kind:?}: the other side");
+    }
+}
+
+/// The upright to a lean with an A and a B on a chain with A outside, no pole in it (row 4 of #9954).
+#[test]
+fn a_chain_with_a_outside_is_read_in_its_joints_with_no_pole() {
+    let m = a_table_with(Some("b_head"));
+    for kind in KINDS {
+        let path = swing(kind, &[[0.0, 0.0], [30.0, -150.0]]);
+        let half = at_joints(&m, &path, 1, 0.5);
+        let steel = around(along(path.moves[1].to, half, 15.0), 0.5);
+        assert_eq!(struck_by(&m, &path, steel, false, 3.0), vec![1], "{kind:?}");
+        let mirror = around(along(path.moves[1].to, [-half[0], half[1], half[2]], 15.0), 0.5);
+        assert_eq!(struck_by(&m, &path, mirror, false, 3.0), Vec::<usize>::new(), "{kind:?}: the mirror image");
+    }
+}
+
+fn along(tip: Point3, axis: [f64; 3], up: f64) -> Point3 {
+    Point3::new(tip.x + up * axis[0], tip.y + up * axis[1], tip.z + up * axis[2])
+}
+
+fn around(c: Point3, half: f64) -> FixtureBox {
+    FixtureBox { min: Point3::new(c.x - half, c.y - half, c.z - half), max: Point3::new(c.x + half, c.y + half, c.z + half) }
+}
+
+/// The tool axis at share `s` of move `at`, by the joints that the post writes for `path`.
+fn at_joints(m: &Machine, path: &Toolpath, at: usize, s: f64) -> [f64; 3] {
+    let mut track = crate::machine::tilt_chain::JointTrack::new(m);
+    let solved = |mv: &Move| track.step(mv).or_else(|| track.step_upright(mv)).expect("posed").expect("solved").joints;
+    let j: Vec<[f64; 3]> = path.moves.iter().map(solved).collect();
+    track.axis_at([0, 1].map(|k| j[at - 1][k] + (j[at][k] - j[at - 1][k]) * s))
+}
+
+/// Random turns against the exact cylinder of the shank, on each kind of chain: a small box inside the tool at a
+/// random share of a move is struck (#9954).
+#[test]
+fn no_random_strike_on_the_way_of_the_joints_is_missed() {
+    let chain = a_table_with(Some("b_head"));
+    let turned = |lo, hi| crate::pole_swing::tests::with_travel(chain.clone(), "A", (lo, hi));
+    let limited = crate::pole_swing::tests::with_travel(endless_b_table(), "B", (-360.0, 360.0));
+    let machines = [
+        ("endless B table", endless_b_table()),
+        ("limited B table", limited),
+        ("A outside", chain.clone()),
+        ("A -120 to 30", turned(-120.0, 30.0)),
+        ("A -30 to 120", turned(-30.0, 120.0)),
+    ];
+    let mut seed = 9954_u64;
+    let mut random = move || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as f64 / f64::from(1_u32 << 31)
+    };
+    for (name, m) in &machines {
+        for case in 0..160_usize {
+            let mut pose = || match (random() * 6.0) as u32 {
+                0 => [90.0, random() * 360.0 - 180.0],
+                1 => [-90.0, random() * 360.0 - 180.0],
+                2 => [random() * 60.0, 180.0],
+                3 => [0.0, 0.0],
+                _ => [random() * 170.0 - 85.0, random() * 360.0 - 180.0],
+            };
+            let poses = [pose(), pose(), pose()];
+            let path = swing(KINDS[case % 2], &poses);
+            let (at, s) = (1 + case / 2 % 2, random());
+            let axis = at_joints(m, &path, at, s);
+            // Beside the axis, inside the radius of 3 mm: the box has a half diagonal of 0.35 mm.
+            let across = [axis[1], -axis[0]];
+            let long = across[0].hypot(across[1]).max(1e-9);
+            let (up, out) = (4.0 + 13.0 * random(), 5.0 * random() - 2.5);
+            let c = along(path.moves[at].to, axis, up);
+            let steel = around(Point3::new(c.x + out * across[0] / long, c.y + out * across[1] / long, c.z), 0.2);
+            let hits = struck_by(m, &path, steel, false, 3.0);
+            assert!(hits.contains(&at), "{name}, case {case}: {poses:?}, move {at} at {s}, {up} up, {out} out: {hits:?}");
+        }
     }
 }

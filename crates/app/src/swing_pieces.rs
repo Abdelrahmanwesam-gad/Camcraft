@@ -4,8 +4,10 @@
 //! write one angle about X, and A takes the short way to it. At A 90 each B is
 //! the same pose, and past A 90 the letters say B 180, so the letters go
 //! through poses that this machine cannot reach. This module gives such a turn
-//! in pieces along the angle about X. In so short a piece the letters and the
-//! angle hold the same axis, so a law that reads a path reads the real way.
+//! in pieces along the angle about X. No piece goes over a pole, and one that
+//! starts or ends at a pole has the letters of its own side there. So in each
+//! piece the letters and the angle hold the same axis, and a law that reads a
+//! path reads the real way.
 //!
 //! Provenance: RS-274 rotary words; our own LinuxCNC and PathPilot posts
 //! (`toolAngle`); no vendor source consulted.
@@ -26,6 +28,12 @@ const ARC_SAG: f64 = 0.002;
 const IN_PLANE: f64 = 1e-6;
 /// A turn this close to 180 degrees can post on either side.
 const HALF_TURN: f64 = 1e-3;
+/// The part of an axis across Y at a pole. It is only there to hold a B.
+const AT_POLE: f64 = 1e-12;
+/// The most that the letters leave the way inside a piece, degrees.
+const BEND: f64 = 5e-3;
+/// How many times a piece is halved for [`BEND`].
+const HALVES: u32 = 10;
 pub(crate) const UP: [f64; 3] = [0.0, 0.0, 1.0];
 
 /// Some moves of a path, cut in pieces, each with the move that it is from.
@@ -48,12 +56,71 @@ impl Pieces {
     }
 
     /// Move `at` of the path, which turns `turn` degrees at most in a joint,
-    /// with the tool on `axis` at each share of the move.
-    pub fn turn(&mut self, (at, mv): (usize, &Move), turn: f64, axis: &impl Fn(f64) -> [f64; 3]) {
-        self.push(Move { axis: Some(axis(0.0)), ..Move::new(MoveKind::Rapid, mv.from, mv.from, None) }, None);
+    /// with the tool on `axis` at each share of the move. A law turns the
+    /// letters from one end of a piece to the other, so in each piece the
+    /// letters have to stay on the way:
+    ///
+    /// - No piece goes over a pole (at the shares `poles`): the letters change B
+    ///   there. A piece that starts or ends at a pole has the B of its own side.
+    /// - No piece goes over B 180, where the letters go on from B -180.
+    /// - Beside a pole the pieces get short ([`BEND`]).
+    pub fn turn(&mut self, (at, mv): (usize, &Move), turn: f64, axis: &impl Fn(f64) -> [f64; 3], poles: &[f64]) {
+        let start = |p: Point3, axis| Move { axis: Some(axis), ..Move::new(MoveKind::Rapid, p, p, None) };
+        let mut on = axis(0.0);
+        self.push(start(mv.from, on), None);
+        let mut done = 0.0;
         for (a, b, end) in cut(mv, turn) {
-            self.push(Move { from: a, to: b, arc: None, axis: Some(axis(end)), ..*mv }, Some(at));
+            let first = done;
+            let point = |s: f64| {
+                let t = (s - first) / (end - first);
+                if s == end { b } else { Point3::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t) }
+            };
+            let mut from = a;
+            for s in poles.iter().copied().filter(|s| *s > first && *s < end).chain([end]) {
+                let mut leaves = Vec::new();
+                halve(axis, (done, s), HALVES, &mut leaves);
+                for (lo, hi) in leaves {
+                    let (own, mut next) = ends(axis, (lo, hi));
+                    if own != on {
+                        self.push(start(from, own), None);
+                    }
+                    let held = axis_to_angles(own)[1];
+                    if (axis_to_angles(next)[1] - held).abs() > 180.0 {
+                        next[0] = AT_POLE.copysign(held); // over B 180: the piece ends on it
+                    }
+                    let to = point(hi);
+                    self.push(Move { from, to, arc: None, axis: Some(next), ..*mv }, Some(at));
+                    (from, on) = (to, next);
+                }
+                done = s;
+            }
         }
+    }
+}
+
+/// The tool axis at the two ends of a piece. At a pole it has the B of the
+/// middle of the piece.
+fn ends(axis: &impl Fn(f64) -> [f64; 3], (lo, hi): (f64, f64)) -> ([f64; 3], [f64; 3]) {
+    let at = |s: f64| {
+        let [x, y, z] = axis(s);
+        if x.hypot(z) >= AT_POLE {
+            return [x, y, z];
+        }
+        let (sin, cos) = axis_to_angles(axis(0.5 * (lo + hi)))[1].to_radians().sin_cos();
+        [AT_POLE * sin, y, AT_POLE * cos]
+    };
+    (at(lo), at(hi))
+}
+
+/// The shares `lo` to `hi` of a move in pieces that the letters follow.
+fn halve(axis: &impl Fn(f64) -> [f64; 3], (lo, hi): (f64, f64), left: u32, out: &mut Vec<(f64, f64)>) {
+    let mid = 0.5 * (lo + hi);
+    let (a, b) = ends(axis, (lo, hi));
+    if left > 0 && apart(letters_between(a, b, 0.5), axis(mid)) > BEND.to_radians() {
+        halve(axis, (lo, mid), left - 1, out);
+        halve(axis, (mid, hi), left - 1, out);
+    } else {
+        out.push((lo, hi));
     }
 }
 
@@ -86,8 +153,10 @@ pub(crate) fn about_x(m: &Machine, path: &Toolpath) -> Option<Pieces> {
                 let (sin, cos) = (a + turn * s).to_radians().sin_cos();
                 [0.0, -sin, cos]
             };
-            if differs(&axis, from, held) {
-                out.turn((i, mv), turn.abs(), &axis);
+            if differs(&axis, from, held, 0.5 * IN_PLANE) {
+                let mut poles = [-270.0, -90.0, 90.0, 270.0].map(|p| (p - a) / turn);
+                poles.sort_by(f64::total_cmp);
+                out.turn((i, mv), turn.abs(), &axis, &poles);
             }
         }
     }
@@ -102,15 +171,26 @@ fn angle_about_x(axis: [f64; 3]) -> Option<f64> {
     (x.abs() <= IN_PLANE && deg.is_finite()).then_some(deg)
 }
 
-/// Whether the way `axis` leaves the way of the letters from `a` to `b`.
-pub(crate) fn differs(axis: &impl Fn(f64) -> [f64; 3], a: [f64; 3], b: [f64; 3]) -> bool {
-    let (la, lb) = (axis_to_angles(a), axis_to_angles(b));
+/// Whether the way `axis` leaves the way of the letters from `a` to `b`, or
+/// the letters have an X part over `plane`.
+pub(crate) fn differs(axis: &impl Fn(f64) -> [f64; 3], a: [f64; 3], b: [f64; 3], plane: f64) -> bool {
     (1..32).map(|k| f64::from(k) / 32.0).any(|s| {
-        let letters = angles_to_axis([0, 1, 2].map(|k| la[k] + (lb[k] - la[k]) * s)).unwrap_or(UP);
-        let on = axis(s);
-        let apart = (0..3).map(|k| (letters[k] - on[k]).powi(2)).sum::<f64>().sqrt();
-        !apart.is_finite() || apart > SAME_WAY.to_radians() // a way that is no number is not the same
+        let letters = letters_between(a, b, s);
+        let off = apart(letters, axis(s));
+        // A way that is no number is not the same.
+        !off.is_finite() || off > SAME_WAY.to_radians() || letters[0].abs() > plane
     })
+}
+
+/// The tool axis at share `s` of a turn of the letters from `a` to `b`.
+fn letters_between(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
+    let (la, lb) = (axis_to_angles(a), axis_to_angles(b));
+    angles_to_axis([0, 1, 2].map(|k| la[k] + (lb[k] - la[k]) * s)).unwrap_or(UP)
+}
+
+/// The chord between two tool axes.
+fn apart(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt()
 }
 
 /// `mv` in pieces: no joint turns more than [`PIECE`] in one, where the joints

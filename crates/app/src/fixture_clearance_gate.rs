@@ -35,18 +35,25 @@ pub(super) fn is_turning_op(op: &Operation, lathe: Option<&LatheClearance>) -> b
 /// carrying a C platter) is not checked here, or None. The distances of this
 /// report read one rotary line at most, so on a chain they are not those of
 /// the machine; a chain that the gate refuses is not checked either. The
-/// same holds for a table that turns under a tilting head (#9778).
+/// same holds for a table that turns under a tilting head (#9778), and for a
+/// turn that the machine makes on a different way than the path states (#9846).
 pub(super) fn chain_not_checked(world: &World, e: &Entity, op: &Operation, path: &ClPath, label: &str) -> Option<String> {
-    match crate::fixture::turning_chain_at(world, Some(e), op, path) {
+    let own_way = || {
+        let m = crate::machine::of_setup(world, op.setup.as_deref()).1?;
+        crate::pole_swing::of(&m, path)?;
+        Some(format!("{label}: clearance on a turn that this machine makes on its own way is not computed (the post gate judges that way)"))
+    };
+    let read = match crate::fixture::turning_chain_at(world, Some(e), op, path) {
         Ok(None) if crate::fixture::workholding_for(world, op.setup.as_deref()).1.is_empty() => None,
         Ok(None) => match crate::fixture_table_head::machine_path_of(world, op, path) {
-            Ok(None) => None,
+            Ok(None) => crate::fixture_lone_table::not_measured(world, op, path).map(|why| format!("{label}: {why}")), // #9833
             Ok(Some(_)) => Some(format!("{label}: clearance under a turning table and a tilting head is not computed (the post gate judges the fixtures that stand still at the posted table angle)")),
             Err(why) => Some(format!("{label}: {why}")),
         },
         Ok(Some(_)) => Some(format!("{label}: clearance on nested rotaries is not computed (the post gate judges the turning chain)")),
         Err(why) => Some(format!("{label}: {why}")),
-    }
+    };
+    read.or_else(own_way)
 }
 
 /// Run the non-mill workholding laws (`picked_tool_steel_hits` and

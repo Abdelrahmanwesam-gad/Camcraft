@@ -32,7 +32,14 @@ into a fixture on that way, and the gate said nothing.
 leaves the way open, judge both ways, never the easier one. The second
 reading only adds findings, so no verdict gets looser. The cost is that a job
 can stay held for a swing at the stated B that the machine does not run. It
-was held for that before this change too.
+was held for that before this change too, with one exception. Where the steel
+stands still and the table makes a half turn, the second reading solves the
+joints again from the changed letters and goes the other way round. That can
+hold a clear job. It refuses, it does not post.
+
+**With #9833.** `fixture_lone_table::judged` acts on a machine with one rotary
+only. The gate asks it first, on the stated path, and then reads the hits of
+the two ways. A lone A table has the two laws at one time: see #9863.
 
 **Considered and dropped.**
 
@@ -49,8 +56,9 @@ was held for that before this change too.
 
 - The warnings at generation and the link planner still sweep the stated B.
   The live post gate decides on the fixtures, and on the part (#9846).
-- On a chain with A outside, a move between two leans with both letters,
-  and no pole, turns in the joints and not in the letters. The sweep lerps the letters.
+- The limits of the first form (A -90 B 180, a half turn with no pole, a table
+  that stands at B 180, a lean with an A and a B on a chain with A outside) are
+  gone: #9846 and #9954 read the joints.
 
 **Cost to change later.** Low: two modules in the app crate,
 `fixture_pole_b` and `pole_swing`.

@@ -1,4 +1,4 @@
-## #9846 - The post gate reads the part on the turn that the machine makes
+## #9846, #9954 - The post gate reads the part on the turn that the machine makes
 
 **What was decided.** At A 90 and A -90 each B gives the same tool axis, so a
 path cannot say which B the machine holds there. The joint solver of the post
@@ -12,7 +12,10 @@ gives only the swings whose way differs from the way that the path states.
   tool, but the tool turns there on a different side of the part.
 - The same chain keeps the A that it held where the tool lies along X (B 90 and
   B -90). The travel of A can also turn a lean to its other solution: A 45 B 0
-  is A -135 B 180. These two are read where the pose has one letter.
+  is A -135 B 180.
+- The same chain turns its joints evenly from one lean to the next. The letters
+  of a lean with an A and a B do not turn evenly then, so the two ways part
+  between the ends (#9954).
 - B 180 and B -180 are one pose. A table that turns without end takes the near
   one, so a turn across B 180 or a half turn is given too, with a pole in the
   path or without one.
@@ -44,9 +47,11 @@ stock or the part. No new kind.
 
 **Considered and dropped.**
 
-- Each turn whose joints leave the letters, also with no pole and no turn
-  across B 180. On a chain with A outside that is most moves of a cut with both
-  letters. It is a law of its own, with its own cost and its own findings.
+- A list of the kinds of turns to read (the pole, B 180, one letter), the form
+  before #9954. It left out the lean with two letters. Now one comparison
+  decides: a turn is read when the joints leave the stated way by more than
+  0.001 degrees. On a chain with A outside that is most moves of a cut with both
+  letters.
 - A machine argument for `sim::verify::midpose`. The sim crate does not know
   the machine, and each law of each kind of operation would need it.
 - The stated way with only its B replaced (the first form of #9840). It is
@@ -66,9 +71,6 @@ stock or the part. No new kind.
   Metal that an operation ahead cut away still counts, so a correct job can
   be held. The message tells the user to move the tool away before the turn.
 - Copies of a pattern after the first one are not read for this.
-- On a chain with A outside, a move between two leans that each have both
-  letters, with no pole, still turns in the joints and is read by the letters
-  (#9840).
 
 **Cost to change later.** Low: `pole_swing` and `operation::part_pole_b` in the
 app crate, and one line in the post gate.
