@@ -26,7 +26,16 @@ wraps an axis can show it from 0 to 359.999, and that is a whole turn.
 **The refusal names the other way.** When only the other way is struck, the
 text of the post names the table and says to state `rollover: false` if the
 control always turns the posted way. The posted program does not go there, so
-the user could not find the strike without it.
+the user could not find the strike without it. For a table with no stated
+travel the text asks for the travel too: `rollover: false` alone makes such a
+table turn without end, and its posted angles change.
+
+**With #9840.** The gate reads the path with the stated B and with the B that
+the post writes at a pose along Y. Each of the two is read on each way round
+of the table. A move is called "the other way only" when the steel that rides
+the part is clear on both readings and the steel that stands still is clear on
+the posted way of the first reading that strikes. The joints of the first
+reading are those of the post.
 
 **A turn under 180 deg has one way.** The posted turn is then the short way.
 A control that goes the long way round for a small turn could not run a
@@ -43,7 +52,10 @@ tilted cut. At 180 deg exactly there is no short way, so both are judged.
   select the way by the sign of the angle.
 
 **Limits that stay.** The list of fixture findings (`get_fixture_findings`)
-does not say which way struck; the refusal of the post does. The head rotary is read on its posted way only. The way
+does not say which way struck; the refusal of the post does. When one move
+strikes one clamp on the posted way and a second clamp on the other way, the
+text names the two and does not say that the second is on the other way. The
+head rotary is read on its posted way only. The way
 of the table between two operations is not part of this reading.
 
 **Cost to change later.** Low: `verify::other_ways` (sim) makes the ways, and

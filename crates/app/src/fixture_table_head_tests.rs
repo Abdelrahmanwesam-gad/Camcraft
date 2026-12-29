@@ -169,6 +169,20 @@ fn a_stated_rollover_decides_and_a_short_travel_only_without_it() {
     }
 }
 
+/// The note names the keys that end the hold. For a table with no travel, `rollover: false` alone
+/// makes the posted way go on through B180: the travel is necessary too.
+#[test]
+fn the_note_names_the_keys_that_end_the_hold() {
+    let bare = b_table(None, None);
+    assert_eq!(struck_by_way(&bare, &[120.0, -120.0], AT_B180), [(1, true)]);
+    let note = |m: &Machine| other_way(table_and_head(m).expect("a B table under an A head").1);
+    assert!(note(&bare).contains("state rollover false and the travel for B"), "{}", note(&bare));
+    assert_eq!(struck_by_way(&b_table(Some(false), None), &[120.0, -120.0], AT_B180), [(1, false)], "rollover alone");
+    let stated = Some((-360.0, 360.0));
+    assert_eq!(struck_by_way(&b_table(Some(false), stated), &[120.0, -120.0], AT_B180), [], "the two keys");
+    assert!(note(&b_table(None, stated)).contains("state rollover false for B"));
+}
+
 /// A turn under a half turn has one way on each machine, and is not refused.
 #[test]
 fn a_turn_under_a_half_turn_is_judged_one_way() {
