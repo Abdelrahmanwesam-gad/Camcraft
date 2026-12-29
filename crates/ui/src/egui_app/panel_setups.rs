@@ -42,7 +42,7 @@ pub(crate) const SAVE_AREA: &str = "Panel setup save";
 
 /// The memory of the dialog: a save waits for its answer, and the reason of a refusal.
 fn ids() -> (Id, Id) {
-    (Id::new("camcraft-panel-setup-waits"), Id::new("camcraft-panel-setup-refused"))
+    (Id::unique("camcraft-panel-setup-waits"), Id::unique("camcraft-panel-setup-refused"))
 }
 
 /// The dialog does not close before the save is known: a refusal stays under the field.
@@ -52,7 +52,9 @@ fn body(ui: &mut egui::Ui, state: &mut State) {
     if state.panel_setup_ask.is_none() && ui.data(|d| d.get_temp::<bool>(waits)).is_some() {
         ui.data_mut(|d| d.remove::<bool>(waits));
         match state.issues_view.reasons.get(SAVE_AREA).map(str::to_owned) {
-            Some(why) => ui.data_mut(|d| d.insert_temp(refused, why)),
+            Some(why) => {
+                ui.data_mut(|d| d.insert_temp(refused, why));
+            }
             None => {
                 // Saved: the next opening starts with an empty name.
                 state.setup_name_draft.clear();
