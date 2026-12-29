@@ -7,7 +7,8 @@ LinuxCNC and Tormach posts write. A strike on either reading counts.
 
 - The turn is cut in pieces of one degree at most (`swing_pieces`). In so
   short a piece the letters and the angle hold the same axis, so the laws and
-  the sweep in `sim` do not change.
+  the sweep in `sim` do not change. In the one piece over the pole the letters
+  go up to 0.6 degrees to the side. The sweep encloses it.
 - Which machine posts this way is the answer that the seam law has already
   (`tilt_chain::posts_a_turn_short`, #8085).
 - A turn of 180 degrees can post on either side by the last digit. The two
@@ -24,6 +25,17 @@ findings, so no verdict gets looser. Other posts can write the letters on such
 a machine. The cost is that a job can stay held for a way that this machine
 does not turn. It was held for that before this change too.
 
+The pieces have a cost of their own. The laws read a pose at the end of a move
+with a wide upright column round the tool, and now each piece ends on a pose.
+So a fixture that is read as a box alone can be held with a true gap (27 mm in
+the worst box of the review, 5088103578). A fixture with a mesh is almost not
+affected. It is a refusal by name, not a missed strike.
+
+**With #9833** (steel that stands still beside a lone table). The pieces are
+read about the line of the table too, so a clamp that stands still is judged
+on the real way. Before that, `fixture_lone_table::judged` reads the stated
+path.
+
 **Considered and dropped.**
 
 - `B 0` at the pole in place of the stated B. It is correct for a turn into
@@ -36,6 +48,10 @@ does not turn. It was held for that before this change too.
 - The warnings at generation, the link planner and the laws of the part
   (gouge, contact) still sweep the letters (#9846).
 - A lone A that turns the tool (a head) is read by the letters only.
+- `judged` reads the letters. Where they leave the plane of the table on the
+  way (A 90 with a stated B of 90), a 3+2 job with steel that stands still is
+  refused by name, clear or not, and the table can make that turn. It refuses,
+  it does not post. The derived machine table is such steel.
 
 **Cost to change later.** Low: one module in the app crate and one call in
 `fixture_pole_b`.

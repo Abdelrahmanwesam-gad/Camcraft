@@ -6,6 +6,7 @@ use crate::commands::{CreateSetup, GenerateOperation, ImportModel, SelectPost, S
 use crate::fixture::FixtureBox;
 use crate::fixture::a_turn_tests::{machine as a_table_with, seam_world};
 use crate::geometry::cube;
+use crate::operation::Height;
 use crate::schema::{Location, PostRef};
 use crate::stock::StockShape;
 
@@ -59,6 +60,32 @@ fn a_jaw_on_the_way_of_a_lone_a_table_is_struck_for_each_stated_b() {
     }
 }
 
+/// Steel that stands still is read on the same way: the tool stays upright and the tip goes round the A line.
+#[test]
+fn standing_steel_on_the_way_of_the_tip_is_struck_for_each_stated_b() {
+    let (world, _h, _) = seam_world();
+    crate::machine::set(&world, "m.mch", Some(&shipped("LinuxCNC 4-axis")));
+    let op = crate::model::operation_of(&world, &crate::model::find_by_name(&world, "OP").expect("op")).expect("operation");
+    for ((kind, b), pole) in each_b().flat_map(|c| [90.0, -90.0].map(|p| (c, p))) {
+        // 15 mm up the upright tool, where the table stands at half the turn.
+        let (sin, cos) = (pole / 2.0_f64).to_radians().sin_cos();
+        let at = |d: f64| Point3::new(d, TIP.z * sin + d, TIP.z * cos + 15.0 + d);
+        let steel = [FixtureBox { min: at(-0.5), max: at(0.5) }];
+        let hits = crate::fixture_struck::op_hits(&world, &op, &turns(kind, &[[0.0, 0.0], [pole, b]]), &[], &steel, &[]).expect("judged");
+        assert_eq!(crate::fixture_struck::warned_moves(&hits), vec![1], "{kind:?}: A{pole} B{b}");
+    }
+}
+
+/// A move that states no axis holds the pose: the next turn starts from it, not from the upright.
+#[test]
+fn a_move_with_no_axis_holds_the_pose_for_the_next_turn() {
+    let m = shipped("LinuxCNC 4-axis");
+    let mut path = turns(MoveKind::Rapid, &[[90.0, 0.0], [90.0, 0.0], [20.0, 180.0]]);
+    path.moves[1].axis = None;
+    assert_eq!(struck(&m, &path, on_the_tool(125.0)), vec![2], "on the way from A90 to A160");
+    assert_eq!(struck(&m, &path, on_the_tool(45.0)), Vec::<usize>::new(), "off that way");
+}
+
 /// A jaw on the far side of the bar is off the way of the table, for each B.
 #[test]
 fn a_jaw_off_the_way_stays_clear() {
@@ -99,6 +126,56 @@ fn a_turn_is_cut_into_pieces_of_one_degree_the_short_way() {
     let half = about_x(&lone, &turns(MoveKind::Rapid, &[[0.0, 0.0], [0.0, 180.0]])).expect("a half turn");
     let at = about(&half);
     assert!(at.iter().any(|t| (t - 90.0).abs() < 1e-6) && at.iter().any(|t| (t + 90.0).abs() < 1e-6), "{at:?}");
+}
+
+/// A 3+2 kind: a rotary kind turns about a line of its own, and the lone table law (#9833) leaves it alone.
+fn face() -> crate::operation::OpParams {
+    crate::operation::OpParams::Face {
+        floor_stock: 0.0,
+        holes: Default::default(),
+        blend_turns: false,
+        blend_radius: None,
+        tilt: None,
+        stepover: 4.0,
+        clearance_z: Height::fixed(60.0),
+        cut_z: Height::fixed(0.0),
+        top_z: None,
+        stepdown: None,
+        feed: 1200.0,
+        plunge_feed: 300.0,
+        climb: true,
+        picks: Default::default(),
+    }
+}
+
+/// The two laws of a lone A table on one path, over the seam at 180 degrees: a jaw that rides the part is
+/// struck on the way of the table (#9863), and a clamp that stands still is judged about its line (#9833).
+/// A turn whose letters leave the plane of the table is refused with a clamp that stands still, clear or not.
+#[test]
+fn a_jaw_that_rides_and_a_clamp_that_stands_still_are_both_judged() {
+    for (name, _) in SHIPPED {
+        let (world, _h, _) = seam_world();
+        crate::machine::set(&world, "m.mch", Some(&shipped(name)));
+        let mut op = crate::model::operation_of(&world, &crate::model::find_by_name(&world, "OP").expect("op")).expect("operation");
+        op.params = face();
+        let boxed = |(min, max): (Point3, Point3)| FixtureBox { min, max };
+        let at = |z: f64| boxed((Point3::new(-0.5, -0.5, z - 0.5), Point3::new(0.5, 0.5, z + 0.5)));
+        for kind in KINDS {
+            let said = |poses: &[[f64; 2]], rides: &[FixtureBox], stands: &[FixtureBox]| {
+                crate::fixture_struck::op_hits(&world, &op, &turns(kind, poses), rides, stands, &[]).map(|w| crate::fixture_struck::warned_moves(&w))
+            };
+            let seam = [[50.0, 180.0], [-50.0, -180.0]];
+            // At 180 degrees the table has the tip at Z-40, and the shank stands over it.
+            let (jaw, clamp, far) = (boxed(on_the_tool(180.0)), at(-25.0), at(900.0));
+            assert_eq!(said(&seam, &[jaw], &[far]), Ok(vec![1]), "{name} {kind:?}: the jaw, with a clear clamp");
+            assert_eq!(said(&seam, &[], &[clamp]), Ok(vec![1]), "{name} {kind:?}: the clamp");
+            assert_eq!(said(&seam, &[], &[far]), Ok(vec![]), "{name} {kind:?}: clear");
+            let into = [[0.0, 0.0], [90.0, 90.0]];
+            assert_eq!(said(&into, &[boxed(on_the_tool(45.0))], &[]), Ok(vec![1]), "{name} {kind:?}: B 90 with nothing that stands still");
+            let why = said(&into, &[], &[far]).expect_err("the letters leave the plane");
+            assert!(why.contains("a fixture that stands still is not judged"), "{name} {kind:?}: {why}");
+        }
+    }
 }
 
 /// The lines that turn A, and what the post says, for a job on `machine` with a jaw of 1 mm at `jaw`.

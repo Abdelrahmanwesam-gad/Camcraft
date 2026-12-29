@@ -5,7 +5,8 @@
 //! the same pose, and past A 90 the letters say B 180, so the letters go
 //! through poses that this machine cannot reach. This module gives such a turn
 //! in pieces along the angle about X. In so short a piece the letters and the
-//! angle hold the same axis, so a law that reads a path reads the real way.
+//! angle hold the same axis, or in the one piece over the pole an axis less
+//! than a degree from it, so a law that reads a path reads the real way.
 //!
 //! Provenance: RS-274 rotary words; our own LinuxCNC and PathPilot posts
 //! (`toolAngle`); no vendor source consulted.
