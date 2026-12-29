@@ -190,16 +190,17 @@ fn a_long_tool_does_not_post_a_rapid_into_the_larger_stock() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// The user picks `source`, also when the setup reads it with no pick: then the
-/// way there goes over the other one.
+/// `source` is in force. The user picks it, but not an own stock that is there
+/// without a pick: such a pick says that another part lies there (#9854), and
+/// then the height of the cut part holds the post.
 fn pick(world: &World, h: &mut History, name: &str, source: StockSource) {
     use camcraft_app::setup_stock::{effective, stored};
-    if stored(world, name) == Some(source) {
+    let own = source == StockSource::Own && effective(world, name) == Some(source);
+    if own || stored(world, name) == Some(source) {
         return;
     }
     if effective(world, name) == Some(source) {
-        let other = if source == StockSource::Own { StockSource::FromPrevious } else { StockSource::Own };
-        h.execute(world, SetSetupStockSource::new(world, name, other).expect("the other source"));
+        h.execute(world, SetSetupStockSource::new(world, name, StockSource::Own).expect("the other source"));
     }
     h.execute(world, SetSetupStockSource::new(world, name, source).expect("the stock source"));
     assert_eq!(stored(world, name), Some(source));
@@ -244,13 +245,18 @@ fn a_new_block_of_the_same_size_has_no_cut_of_the_block_before_it() {
 
 /// Setup2 is turned and takes what Setup1 leaves. Setup3 holds the part as
 /// Setup2 does and has a block of its own: a clip, whatever Setup1 is to it.
+/// When the user picks that block, another part lies there (#9854): the post is
+/// held where its height is not the one that the simulation has.
 #[test]
 fn the_stock_enters_each_setup_from_the_one_directly_before_it() {
     let mut bad = Vec::new();
     for (block, picked, real) in [(15.0, false, 15.0), (15.0, true, 15.0), (19.8, false, 19.5), (19.8, true, 19.5)] {
         let (world, mut h) = two(Some(19.5), StockSource::FromPrevious);
         turned(&world, &mut h, StockSource::FromPrevious);
-        next(&world, &mut h, "Setup2", "Setup3", picked.then_some(StockSource::Own));
+        next(&world, &mut h, "Setup2", "Setup3", None);
+        if picked {
+            h.execute(&world, SetSetupStockSource::new(&world, "Setup3", StockSource::Own).expect("the pick"));
+        }
         assert_eq!(camcraft_app::setup_stock::effective(&world, "Setup3"), Some(StockSource::Own));
         h.execute(&world, ActivateSetup::new(&world, Some("Setup3")).expect("Setup3"));
         box_stock(&world, &mut h, 60.0, 60.0, block);
@@ -258,7 +264,9 @@ fn the_stock_enters_each_setup_from_the_one_directly_before_it() {
         h.execute(&world, SetSetupWorkOffset::new(&world, "Setup4", Some(3)).expect("G57"));
         h.execute(&world, SetSetupProbeWorkOffset::new(&world, Some("Setup4"), true).expect("the probe"));
         let (probe, sim) = (expects(&world, &mut h), top(&world, "Setup4"));
-        if probe != Ok(real) || (sim - real).abs() > 1e-6 {
+        let other = picked && block > real;
+        let right = if other { probe.as_ref().is_err_and(|why| why.contains("the own stock of 'Setup3' was picked, and the top of that part is at Z 19.8 mm")) } else { probe == Ok(real) };
+        if !right || (sim - real).abs() > 1e-6 {
             bad.push(format!("block of {block}, picked={picked}: probe {probe:?}, simulation {sim}, real {real}"));
         }
     }
