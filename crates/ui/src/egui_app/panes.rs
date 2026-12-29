@@ -82,6 +82,12 @@ pub(super) use cmd::{GENERATE_NAME, label_of, ribbon_plan, text_of, tip_of};
 pub(super) use app_bar::{FEEDBACK, FILE_MENU, HELP, HELP_URL, HIDE_DONATE, NAME};
 #[cfg(test)]
 pub(super) use app_bar_view::{VIEW_MENU, menu_keys};
+pub(super) use view_menus::TOOLPATHS;
+/// The rows of the View menu of the bar (tests read what it draws).
+#[cfg(test)]
+pub(super) fn view_menu_rows(state: &crate::state::State) -> Vec<solidcraft_ui_kit::Item> {
+    menu_rows::menu_items_of_view(&mut menu_rows::Rows::default(), state)
+}
 #[cfg(test)]
 pub(super) use app_bar_doc::{CLOSE_TAB, MORE_TABS, NEW_TAB, QUICK, document_name, tab_fill};
 #[cfg(test)]

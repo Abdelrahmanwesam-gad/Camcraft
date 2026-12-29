@@ -109,6 +109,8 @@ const OTHER_PLACES: &[(Cmd, &str)] = &[
     (Cmd::Settings, "the gear at the right end of the bar"),
     (Cmd::Theme, "Settings > Appearance"),
     (Cmd::Measure, "the Display menu of the viewport bar"),
+    (Cmd::Projection, "the Projection flyout of the Display menu of the viewport bar"),
+    (Cmd::Nav(crate::egui_app::viewport_bar::Nav::Wire), "the Display mode flyout of the Display menu of the viewport bar"),
     (Cmd::Copy, "the context menu of an operation in the Browser"),
     (Cmd::Paste, "the context menu of an operation in the Browser"),
     (Cmd::Delete, "the context menu of an operation in the Browser"),
@@ -118,21 +120,29 @@ const OTHER_PLACES: &[(Cmd, &str)] = &[
 ];
 
 /// Commands that only the command search and a key reach, each with its
-/// reason (#9758). Empty today: a command goes here only on purpose.
-const SEARCH_ONLY: &[(Cmd, &str)] = &[];
+/// reason (#9758). A command goes here only on purpose. These three are buttons of the viewport
+/// bar that a person may add in Settings, but that no default surface shows (#9962).
+const SEARCH_ONLY: &[(Cmd, &str)] = &[
+    (Cmd::Nav(crate::egui_app::viewport_bar::Nav::Back), "a button of the bar that the person adds; not on the default bar"),
+    (Cmd::Nav(crate::egui_app::viewport_bar::Nav::Left), "a button of the bar that the person adds; not on the default bar"),
+    (Cmd::Nav(crate::egui_app::viewport_bar::Nav::Bottom), "a button of the bar that the person adds; not on the default bar"),
+];
 
 /// #9758: each command of the table has a visible place, read from the live surfaces: the
 /// buttons and the menus of the ribbon groups (`left_groups`, `run_group`), the File menu, the
-/// quick actions, the menus of the bar (`app_bar_view::MENUS`: View is Cmd::View), the viewport
-/// bar's catalogue, and the controls of `OTHER_PLACES`; or it stands in `SEARCH_ONLY` with a
+/// quick actions, the menus of the bar (`app_bar_view::MENUS`: View is Cmd::View and its row
+/// Toolpaths), the DEFAULT buttons of the viewport bar (not its catalogue: a button that a person
+/// may add is no place that is drawn; that is why Paths, in the catalogue only, was counted
+/// as visible while only the search and the Browser's drop-down reached it), and the controls of `OTHER_PLACES`; or it stands in `SEARCH_ONLY` with a
 /// reason. A command that loses its last place turns this test red, also View out of the bar and
 /// one ribbon command dropped. The rule of the UI owner (29 Dec): a ribbon button is an action;
 /// what opens a place or changes the window stands in the Browser, the View menu or Settings
 /// (`docs/ui/design.md`, the ribbon).
 #[test]
 fn each_command_has_a_visible_place_or_stands_in_the_search_only_list() {
+    let h = file_only();
     use camcraft_app::machine::Kind;
-    use crate::egui_app::viewport_toolbar::{CATALOGUE, cmd_of};
+    use crate::egui_app::viewport_toolbar::{DEFAULT, cmd_of};
     let mut visible: Vec<Cmd> = Vec::new();
     for kind in [Kind::Mill, Kind::Lathe, Kind::WireEdm] {
         for setups in [0, 1, 3] {
@@ -153,13 +163,24 @@ fn each_command_has_a_visible_place_or_stands_in_the_search_only_list() {
     if keys.contains(&"library") {
         visible.push(Cmd::Tools);
     }
-    visible.extend(CATALOGUE.iter().filter_map(|n| cmd_of(*n)));
+    visible.extend(DEFAULT.iter().filter_map(|n| cmd_of(*n)));
+    // The View menu of the bar has the row Toolpaths.
+    let menu = panes::view_menu_rows(&h.state().state);
+    if menu.iter().any(|i| i.label == panes::TOOLPATHS) {
+        visible.push(Cmd::Paths);
+    }
     visible.extend(OTHER_PLACES.iter().map(|(c, _)| *c));
+    let mut wrong = Vec::new();
     for r in panes::TABLE {
         let listed = SEARCH_ONLY.iter().any(|(c, why)| *c == r.cmd && !why.is_empty());
-        assert!(visible.contains(&r.cmd) || listed, "{} has no visible place and is not in the search-only list", r.label);
-        assert!(!(listed && visible.contains(&r.cmd)), "{} is in the search-only list but has a visible place", r.label);
+        if !visible.contains(&r.cmd) && !listed {
+            wrong.push(format!("{} has no visible place and is not in the search-only list", r.label));
+        }
+        if listed && visible.contains(&r.cmd) {
+            wrong.push(format!("{} is in the search-only list but has a visible place", r.label));
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// #7698: each button of the ribbon is an action (the rule of the UI owner, 29 Dec):

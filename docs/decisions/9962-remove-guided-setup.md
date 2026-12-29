@@ -30,3 +30,30 @@ job" group of a router. The operation Rotary Guided, which is not related.
 Keeping the row for a while with a note (a second way for one job).
 
 **Cost to change later.** Low: a new window would be drawn over the same commands.
+
+## #5892, #9962 - The switch of all toolpaths is in the View menu and on the default bar
+
+**What was decided.** The View menu of the bar has a group "Show" with one check row,
+"Toolpaths", checked while all toolpaths show. It runs `Cmd::Paths`, the one path of the
+command. The default bottom bar gets the button after Frame (`viewport_toolbar::DEFAULT`, nine
+buttons with Display ten). The table row is "Toolpaths" in the View menu (it said "Paths" in a
+menu that the bar does not draw), so the command search says "View > Toolpaths" and still finds
+it by "paths". The three words stay: "Toolpaths" (menu), "Show all toolpaths" (Browser),
+"Show or hide toolpaths" (button).
+
+**Why.** The user missed it: since the ribbon became one row (24 December) the switch had only
+the View drop-down of the Browser and the command search. The default set of the bar
+(`5892`) was view and orientation buttons only; the switch is a view control too.
+
+**Stored lists.** A list that equals the default is stored as "no choice", so a person who
+never changed the bar gets the new button. A list that equals the OLD default can be stored
+only by a file that is not written by this program; it is a choice and stays as it is. The pill
+is ten buttons wide: at 1024 and at 1366 points it is drawn in the window with the Display button
+(test `the_default_bar_draws_the_toolpaths_button_at_both_widths`).
+
+**The guard of the visible places** (`tests/menu_ways.rs`) did not catch the loss because it
+counted the whole CATALOGUE of the viewport bar (the buttons a person MAY add) as a place; Paths
+was in it. It counts the DEFAULT bar now, lists all commands without a place at once, and the
+Display menu rows are named in `OTHER_PLACES`. Three commands have no drawn place: Back view,
+Left view and Bottom view (they are in the catalogue of the bar only); they stand in
+`SEARCH_ONLY` with that reason until the owner decides.

@@ -47,7 +47,7 @@ fn every_command_of_the_old_ribbon_has_a_place() {
         (Cmd::Frame, Menu::View),
         (Cmd::View, Menu::View),
         (Cmd::Theme, Menu::View),
-        (Cmd::Paths, Menu::Operation),
+        (Cmd::Paths, Menu::View),
     ];
     for (kind, caption, _) in MACHINE_MODES {
         let row = reach(kind, true);
