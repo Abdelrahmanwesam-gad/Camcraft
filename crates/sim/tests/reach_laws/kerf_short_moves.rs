@@ -19,10 +19,10 @@ use camcraft_sim::verify::{Mode, ToolGeom, acquit_kerf_by_stock_top, verify};
 /// The step of the short moves. The gap of each neck here is more.
 const STEP: f64 = 0.5;
 
-type P = (f64, f64, f64);
+pub(super) type P = (f64, f64, f64);
 
 /// A rapid to over the first point, a feed down to it, then feeds through the rest: whole, or in parts of [`STEP`].
-fn run(points: &[P], short: bool) -> Vec<Move> {
+pub(super) fn run(points: &[P], short: bool) -> Vec<Move> {
     let (x, y, _) = points[0];
     let mut m = vec![mv(MoveKind::Rapid, (x, y, 50.0), (x, y, TOP + 1.0)), mv(MoveKind::Plunge, (x, y, TOP + 1.0), points[0])];
     for w in points.windows(2) {
@@ -39,7 +39,7 @@ fn run(points: &[P], short: bool) -> Vec<Move> {
 }
 
 /// A slot along X at each height of `levels`, there and back.
-fn slot(levels: &[f64]) -> Vec<P> {
+pub(super) fn slot(levels: &[f64]) -> Vec<P> {
     let mut p = Vec::new();
     for (k, &z) in levels.iter().enumerate() {
         let (a, b) = if k % 2 == 0 { (-20.0, 20.0) } else { (20.0, -20.0) };

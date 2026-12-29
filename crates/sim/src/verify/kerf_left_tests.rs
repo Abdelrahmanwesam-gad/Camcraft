@@ -14,10 +14,16 @@ fn feed(a: (f64, f64, f64), b: (f64, f64, f64)) -> Move {
 
 /// Whether the column at X0 Y0 stands over `limit` after `moves`.
 fn stands(moves: &[Move], limit: f64) -> bool {
+    stands_with(0.0, moves, limit)
+}
+
+/// [`stands`] with a corner of this radius on the cutter.
+fn stands_with(corner_r: f64, moves: &[Move], limit: f64) -> bool {
+    let cutter = Cutter { corner_r, ..Cutter::flat(&TOOL) };
     let cx = VerifyContext { stock_top_z: 40.0, gouge_tol: 0.01, z_tol: 0.05, tool: &TOOL, ..Default::default() };
     let path = Toolpath { moves: moves.to_vec(), ..Toolpath::default() };
     let rest = Rest::new(&path, &cx, 0.01, &[]);
-    Left { rest: &rest, path: &path, at: moves.len(), tol: 0.01 }.stands(Point2::new(0.0, 0.0), 40.0, limit)
+    Left { rest: &rest, path: &path, cutter: &cutter, at: moves.len(), tol: 0.01 }.stands(Point2::new(0.0, 0.0), 40.0, limit)
 }
 
 fn level(z: f64) -> Move {
@@ -75,4 +81,28 @@ fn an_arc_down_counts_only_the_stay_at_its_deep_end() {
     assert!(stands(&[turn(35.0, 5.0)], 16.0), "the second stay is at the deep end: its flutes end near Z17");
     assert!(!stands(&[turn(40.0, 38.0)], 38.0), "a flat turn");
     assert!(stands(&[turn(5.0, 35.0)], 16.0), "the same turn going up");
+}
+
+/// The ball rises 1 at 3 from its axis, so the pass at Z30 starts at Z31 there and reaches the top. One at Z20 ends at Z30.
+#[test]
+fn a_round_corner_takes_the_column_from_its_own_height_up() {
+    let left = |corner_r: f64, low: f64| {
+        let pass = |z: f64| feed((-20.0, 3.0, z), (20.0, 3.0, z));
+        stands_with(corner_r, &[pass(30.0), pass(low)], low + 1.5)
+    };
+    assert!(!left(0.0, 20.0), "a square end leaves nothing between them");
+    assert!(left(5.0, 20.0), "Z30 to Z31 stands");
+    assert!(!left(5.0, 21.0), "1 closer");
+    assert!(!left(2.0, 20.0), "inside the flat of a corner of 2");
+}
+
+/// A ball down a slope of 1 in 2 that passes the column at 4 from its axis. Its edge is lowest there 1.646 over the tip at the
+/// nearest place: 5 - 3 sqrt(1.25). The lowest tip in reach with the rise of the nearest place would say 0.5.
+#[test]
+fn on_a_slope_the_edge_is_read_where_the_tool_was() {
+    let over = |z: f64| [level(22.0), feed((-20.0, 4.0, z + 10.0), (20.0, 4.0, z - 10.0))];
+    assert!(!stands_with(5.0, &over(30.3), 22.0), "the edge starts at Z31.95, under the Z32 of the flutes of the level");
+    assert!(stands_with(5.0, &over(30.6), 22.0), "at Z32.25: a ring stands");
+    let back = |z: f64| [level(22.0), feed((20.0, 4.0, z - 10.0), (-20.0, 4.0, z + 10.0))];
+    assert!(!stands_with(5.0, &back(30.3), 22.0) && stands_with(5.0, &back(30.6), 22.0), "the same slope going up");
 }

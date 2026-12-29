@@ -102,13 +102,14 @@ impl<'c, 'a> FeedsThere<'c, 'a> {
         }
         self.rest.clear_law_failed();
         let kerf = kerf_bands(cx);
+        let cutter = super::Cutter::judged(cx.tool, cx.cutter);
         let step = reach_step(cx.tool.radius, &kerf, tol);
         let wide = Law::of(cx, &self.rest, self.path, tol, true);
         let ahead = Ahead::of(there, cx.z_tol);
         let meets = |i: usize| {
             let Some(m) = self.path.moves.get(i) else { return true };
             // The grid comes first: it is a look at a few cells, and over air what this path cut says nothing.
-            let left = Left { rest: &self.rest, path: self.path, at: i, tol: cx.tightened(tol) };
+            let left = Left { rest: &self.rest, path: self.path, cutter: &cutter, at: i, tol: cx.tightened(tol) };
             let top = |q: Point2| column_ahead(there, q).map_or(cx.stock_top_z, |t| cx.stock_top_z.min(t));
             buried(m, cx, &kerf, (tol, step), &|q, h| left.stands(q, top(q), h), &|_| true) || wide.as_ref().is_some_and(|law| law.meets(m, i, Some(&ahead)))
         };

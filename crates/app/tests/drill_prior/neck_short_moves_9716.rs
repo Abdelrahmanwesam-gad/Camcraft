@@ -8,10 +8,12 @@
 
 use camcraft_app::commands::{AddTool, CreateOperation, CreateSetup, GenerateOperation, History, ImportModel, SetStock};
 use camcraft_app::finishing3d::FinishPattern;
+use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Point3, cube};
+use camcraft_app::machining3d::Entry3D;
 use camcraft_app::operation::{Height, OpParams, OpType, SrcRef, seed_params};
 use camcraft_app::stock::StockShape;
-use camcraft_app::tools::{Tool, catalog};
+use camcraft_app::tools::{Tool, ToolKind, catalog};
 use camcraft_app::verify::Warning;
 use camcraft_app::{model, posting};
 
@@ -55,4 +57,36 @@ fn a_neck_in_stock_over_the_flutes_holds_the_post_at_each_diameter() {
 fn the_same_job_with_flutes_over_the_block_posts() {
     let (shank, posted) = run(4.0, 23.0);
     assert_eq!((shank, posted), (0, Ok(())));
+}
+
+/// A Slot one tool wide, 16 mm deep in levels of `stepdown`, with a D8 mill on 8 mm of flute: the verdict of the post.
+fn round_corner_slot(corner_r: f64, shank_d: f64, stepdown: f64) -> Result<(), String> {
+    let world = camcraft_app::world::new_world();
+    let mut history = History::default();
+    history.execute(&world, SetStock::new(&world, StockShape::Box { dx: 80.0, dy: 60.0, dz: 30.0 }, Default::default()).expect("stock"));
+    let mill: Tool = catalog().into_iter().find(|(n, _)| *n == "EM-0800-4FL").map(|(_, t)| t).expect("catalog");
+    let kind = if corner_r > 0.0 { ToolKind::BullNose } else { ToolKind::EndMill };
+    let necked = Tool { kind, corner_r, flute_len: 8.0, shank_d, shank_len: 40.0, holder_d: 20.0, holder_len: 25.0, ..mill };
+    history.execute(&world, AddTool::new(&world, "Necked", necked).expect("tool"));
+    let mut params = seed_params(OpType::Slot.ordinal());
+    let OpParams::Slot { a, b, width, clearance_z, top_z, bottom_z, stepdown: step, entry, .. } = &mut params else {
+        panic!("a Slot");
+    };
+    (*a, *b, *width) = (Point2::new(-20.0, 0.0), Point2::new(20.0, 0.0), 8.0);
+    (*clearance_z, *top_z, *bottom_z) = (Height::fixed(60.0), Height::fixed(30.0), Height::fixed(14.0));
+    (*step, *entry) = (stepdown, Entry3D::Ramp);
+    history.execute(&world, CreateOperation::new(&world, "Slot1", "Necked", SrcRef::Stock, params).expect("create"));
+    history.execute(&world, GenerateOperation::new(&world, "Slot1").expect("generate"));
+    posting::post_setup_unwritten(&world).map(|_| ()).map_err(|e| format!("{e:?}"))
+}
+
+/// The ring of stock that the round corner of one level leaves stands over the flutes of the next level, 8 mm under it.
+#[test]
+fn a_neck_in_the_ring_under_a_round_corner_holds_the_post() {
+    for (corner, neck) in [(2.0, 7.2), (2.0, 8.0), (3.5, 6.0)] {
+        let refusal = round_corner_slot(corner, neck, 8.0).expect_err("the neck is in the ring");
+        assert!(refusal.contains("shank/holder at move"), "corner {corner}, neck {neck}: {refusal}");
+    }
+    assert_eq!(round_corner_slot(0.0, 7.2, 8.0), Ok(()), "a square end leaves no ring");
+    assert_eq!(round_corner_slot(2.0, 7.2, 7.2), Ok(()), "the levels are close enough for the flutes to take it");
 }

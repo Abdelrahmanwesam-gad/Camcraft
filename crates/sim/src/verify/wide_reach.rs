@@ -80,6 +80,7 @@ pub(super) struct Law<'r, 'c, 'a> {
     cx: &'r VerifyContext<'a>,
     rest: &'r Rest<'c, 'a>,
     path: &'r Toolpath,
+    cutter: super::Cutter,
     /// `(bottom above the tip, radius, length)`, wider than the cutter.
     bands: Vec<(f64, f64, f64)>,
     /// The bands of those with no annulus outside the tolerance.
@@ -154,7 +155,7 @@ impl<'r, 'c, 'a> Law<'r, 'c, 'a> {
         let skin = bands.iter().copied().filter(|b| b.1 + grow - tol <= r + tol).collect();
         let narrow = bands.iter().map(|b| b.1).fold(f64::INFINITY, f64::min);
         let cap = if there { None } else { SolidCap::of(cx.cap_solids, cx.model_excess) };
-        Some(Self { cx, rest, path, skin, chord_tol, tol, grow, step: reach_step(narrow, &[], RIM_SAG), cap, bands, there })
+        Some(Self { cx, rest, path, cutter, skin, chord_tol, tol, grow, step: reach_step(narrow, &[], RIM_SAG), cap, bands, there })
     }
 
     /// Whether a band of feed `m` (move `i`) meets standing material.
@@ -165,7 +166,7 @@ impl<'r, 'c, 'a> Law<'r, 'c, 'a> {
         let r = self.cx.tool.radius;
         let lean = m.axis.filter(|a| !is_upright(a));
         // The grid ahead comes first: over air what this path cut is not asked (#9342).
-        let left = Left { rest: self.rest, path: self.path, at: i, tol: self.tol };
+        let left = Left { rest: self.rest, path: self.path, cutter: &self.cutter, at: i, tol: self.tol };
         let stands = |q: Point2, h: f64| left.stands(q, self.lower(q, self.cx.stock_top_z, ahead), h);
         let in_stock = |q: Point2| self.in_stock(q);
         if lean.is_none() && buried(m, self.cx, &self.skin, (self.chord_tol, self.step), &stands, &in_stock) {

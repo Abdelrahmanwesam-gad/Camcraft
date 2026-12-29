@@ -79,6 +79,7 @@ pub(super) fn kerf_reach(
         return;
     }
     let bands = kerf_bands(cx);
+    let cutter = super::Cutter::judged(cx.tool, cx.cutter);
     let step = reach_step(cx.tool.radius, &bands, chord_tol);
     let named: std::collections::HashSet<usize> = others
         .iter()
@@ -92,7 +93,7 @@ pub(super) fn kerf_reach(
         if named.contains(&i) {
             continue; // law (c) or (c3) named it: one word per move
         }
-        let left = Left { rest, path, at: i, tol: cx.tightened(cx.gouge_tol) };
+        let left = Left { rest, path, cutter: &cutter, at: i, tol: cx.tightened(cx.gouge_tol) };
         if buried(m, cx, &bands, (chord_tol, step), &|q, limit| left.stands(q, cx.stock_top_z, limit), &|q| rest.in_stock(q)) {
             warns.push(Warning::ShankHit { at: i, part: false, point: None, short_mm: 0.0 });
         }

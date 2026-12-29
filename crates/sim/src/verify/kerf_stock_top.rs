@@ -115,7 +115,7 @@ pub fn acquit_kerf_by_stock_top(
         if m.kind == MoveKind::Rapid || m.axis.is_some_and(|a| !is_upright(&a)) {
             return true;
         }
-        let left = Left { rest: &rest, path, at, tol: cx.tightened(cx.gouge_tol) };
+        let left = Left { rest: &rest, path, cutter: &cutter, at, tol: cx.tightened(cx.gouge_tol) };
         let own = |q: Point2, h: f64| left.stands(q, cx.stock_top_z, h);
         let in_stock = |q: Point2| rest.in_stock(q);
         let whole = buried(m, cx, &kerf, (chord_tol, kerf_step), &|q, h| left.stands_if_cut_whole(q, h), &in_stock);

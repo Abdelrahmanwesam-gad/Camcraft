@@ -202,7 +202,7 @@ pub(super) fn acquit_reach_by_prior(
             })
         });
         let Some(rest) = rest.as_ref() else { return !over };
-        let left = super::kerf_reach::left::Left { rest, path, at, tol: cx.tightened(cx.gouge_tol) };
+        let left = super::kerf_reach::left::Left { rest, path, cutter: &cutter, at, tol: cx.tightened(cx.gouge_tol) };
         let named = |stands: &dyn Fn(Point2, f64) -> bool| super::kerf_reach::buried(m, cx, &kerf, (chord_tol, kerf_step), stands, &|q| rest.in_stock(q));
         let top = |q: Point2| column_ahead(prior, q).map_or(cx.stock_top_z, |t| cx.stock_top_z.min(t));
         !(over || k > kerf_from && !named(&|q, h| left.stands_if_cut_whole(q, h))) || named(&|q, h| left.stands(q, top(q), h)) || rest.failed_slice().is_some()
