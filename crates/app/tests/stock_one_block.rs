@@ -324,5 +324,7 @@ mod seeds_and_holds;
 mod kept;
 #[path = "stock_one_block/random_commands.rs"]
 mod random_commands;
+#[path = "stock_one_block/pick_law.rs"]
+mod pick_law;
 #[path = "stock_one_block/second_word.rs"]
 mod second_word;
