@@ -219,7 +219,8 @@ fn a_setup_without_a_stock_gets_each_answer_that_works() {
         d.text()
     };
     let steps = d.h.done_len();
-    give_material(&d.w, &mut d.h, &one(&d), brass).expect("brass");
+    let piece = one(&d);
+    give_material(&d.w, &mut d.h, &piece, brass).expect("brass");
     assert_eq!((says(&d, 1), camcraft_app::cutting::material_of(&d.w), d.h.done_len()), (BRASS, BRASS, steps + 1));
     assert_eq!(d.text(), by_hand);
     assert!(!held(&d) && d.posts().is_ok());
@@ -321,7 +322,8 @@ fn one_answer_is_one_step_on_each_stock_of_the_piece() {
         };
         d.on(3);
         let (before, steps) = (d.text(), d.h.done_len());
-        give_material(&d.w, &mut d.h, &one(&d), m.expect("one")).expect("the answer");
+        let piece = one(&d);
+        give_material(&d.w, &mut d.h, &piece, m.expect("one")).expect("the answer");
         assert_eq!((says(&d, 1), says(&d, 2), says(&d, 3)), (m, m, m), "not {other:?}");
         assert_eq!((d.h.done_len(), setup::active(&d.w)), (steps + 1, Some(name(3))));
         assert_eq!(d.text(), by_hand);
@@ -348,7 +350,8 @@ fn a_second_part_gets_its_own_stock() {
     assert_eq!(camcraft_app::setup_stock::describe(&d.w, "Setup2").as_deref(), Some("What Setup1 leaves behind"));
     assert_eq!(one(&d).facts(), "Setup2 cuts what Setup1 leaves behind");
     let before = d.text();
-    keep_own_stock(&d.w, &mut d.h, &one(&d), "Setup2").expect("the answer");
+    let piece = one(&d);
+    keep_own_stock(&d.w, &mut d.h, &piece, "Setup2").expect("the answer");
     assert!(!held(&d));
     let main = include_str!("jobs_on_main.txt").lines().find_map(|l| l.strip_prefix("two parts, the second one turned, its own stock | ")).expect("the line of main");
     assert_eq!(d.posts().expect("the post"), main);

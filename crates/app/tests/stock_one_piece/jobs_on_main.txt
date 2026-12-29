@@ -45,6 +45,10 @@ hostile read, 4: the first stock outlives its setup | S1500 F300. F120.
 hostile read, 6: before the stock is deleted | S1500 F300. F120.
 hostile read, 6: the stock of Setup2 is made again | S4000 F300. F120.
 hostile read, 8: the setup before is deleted | S4000 F300. F1200. S4000 F300. F1200.
+steel, brass, steel: as the file is | S4000 F300. F1200. S1500 F300. F120.
+steel, brass, steel: Setup1 is deleted | S4000 F300. F1200. S1500 F300. F120.
+steel, brass, steel: Setup2 to its own stock | S4000 F300. F1200. S1500 F300. F120.
+a copy without a cut between | S1500 F300. F120. S4000 F300. F1200.
 two parts, held in the same way | S1500 F300. F120. S4000 F300. F1200.
 two parts, the second one turned | S1500 F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. S4000 F300. F1200.
 two parts, the second one turned, its own stock | S1500 F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. F300. F120. S4000 F300. F1200.
