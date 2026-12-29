@@ -160,4 +160,4 @@ pub(crate) fn standing_hits(
 
 #[cfg(test)]
 #[path = "fixture_table_head_tests.rs"]
-mod tests;
+pub(crate) mod tests;
