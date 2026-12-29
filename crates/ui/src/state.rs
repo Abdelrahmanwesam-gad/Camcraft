@@ -145,8 +145,6 @@ mod tool_list;
 pub use tool_list::{HolderKind, ListBuilds, RowHolder, ToolHits, ToolListCache, ToolRow};
 #[path = "state_setup_mount.rs"]
 mod setup_mount;
-#[path = "state_guided_setup.rs"]
-pub(crate) mod guided_setup;
 #[path = "state_pockets.rs"]
 mod pockets;
 pub use pockets::PocketScan;
@@ -718,7 +716,6 @@ pub enum CommandKind {
     },
     /// "New setup": one more, also beside the unnamed one of an older project.
     AddSetup { carry: bool },
-    FinishGuidedSetup,
     DeleteSetup(String),
     /// Move the active-setup cursor. Inert for every stamp - it decides
     /// where NEW things join, never what already cuts.
@@ -2463,7 +2460,6 @@ impl State {
                 self.create_setup(name.as_deref(), datum_from.as_deref());
             }
             CommandKind::AddSetup { carry } => self.add_setup(carry),
-            CommandKind::FinishGuidedSetup => self.finish_guided_setup(),
             CommandKind::DeleteSetup(name) => self.delete_setup_named(&name),
             CommandKind::ActivateSetup(name) => {
                 match ActivateSetup::new(&self.world, name.as_deref()) {

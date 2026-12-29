@@ -12,7 +12,6 @@
 //! re-exported the same way, so the pages' call path did not change.
 
 mod controls;
-pub(crate) mod guide;
 mod row_name;
 mod form;
 // #6888: the Auto row over the app's one seed law (split from `form`).

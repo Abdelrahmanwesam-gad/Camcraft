@@ -232,7 +232,6 @@ pub(crate) fn shell_layout(
     // #3393: the cut recipe kit window, drawn here and not in the browser
     // pane, so the kit reads its words from the catalog.
     super::browser_pane::cut_recipe_dialog::window(ui.ctx(), state);
-    super::guided_setup::window(ui.ctx(), state);
     super::step_units_prompt::window(ui.ctx(), state); // #1874: the length unit of a STEP file that states none.
     super::dxf_units_dialog::window(ui.ctx(), state); // #1863: the DXF units prompt (None on a fresh State).
     super::fields::owner::say_left_behind(ui.ctx(), state); // #8935

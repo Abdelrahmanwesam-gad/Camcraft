@@ -400,34 +400,16 @@ by name when the walk cannot carry its stock across setups.
 
 Outside that scope the full gouge check stays in force.
 
-## Guided setup: New setup
+## A new setup
 
-In the menu of a setup, click **Guided setup…** to open
-the **Guided setup: New setup** window. It walks through four steps (or two
-when **Set stock and WCS now** is off) and creates and activates the new
-setup in one undo step:
-
-1. **Machine**: choose the **Machine** and **Post processor** for this setup
-   without changing the document's machine or any other setup. The **Post
-   processor** list holds the posts that serve the chosen machine and starts
-   with the machine file's own post (when that is a built-in post that serves
-   the machine and differs from the document's post). Clear **Set stock and
-   WCS now** (on by default) to skip the Stock and Work origin pages: the setup
-   then uses the defaults, and a block or origin typed earlier is not applied.
-2. **Stock**: tick **Replace stock with a block** (first setup) or **Define a
-   block** (later setup) to place an axis-aligned block by **X size**, **Y
-   size**, **Z size**, **Centre X**, **Centre Y** and **Bottom Z**.
-3. **Work origin**: tick **Place the origin at XYZ** to set **Origin X**,
-   **Origin Y** and **Origin Z** while keeping the existing orientation (use
-   the regular editor for viewport picks or orientation changes).
-4. **Review**: checks the setup summary before **Finish**. When creating the
-   first setup with unassigned operations present, tick **I understand these
-   changes affect unassigned operations** to continue.
-
-The guide window keeps a fixed body height and status area so **Back**,
-**Next**, **Finish** and **Cancel** stay in one row. Any reason you cannot
-continue appears as a plain hint, not as an error, and **Next** and **Finish**
-are the primary buttons. The guide of the MCP tool leaves the post unset.
+**New setup**, in the menu of a setup, adds a setup, makes it the active one,
+and opens its page. It is one undo step. Answer the page from the top: pick
+the **Machine** and its post, set the **Stock** and the **Work zero**, then
+the **Tools** and the **Workholding**. The header of each group shows a tick
+for what is set and a ring for what is not set yet, so the page says what is
+still open. To start from the stock and the work zero of the active setup, use
+**New setup with this stock and work zero** (see
+[Carrying stock to the next setup](#carrying-stock-to-the-next-setup)).
 
 ## Machines
 

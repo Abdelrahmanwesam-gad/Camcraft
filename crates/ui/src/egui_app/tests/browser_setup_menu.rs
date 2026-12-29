@@ -140,3 +140,67 @@ fn the_rows_of_one_tool_in_two_setups_have_their_own_ids() {
     one.dedup();
     assert!(keys.len() >= 2 && one.len() == keys.len(), "{keys:?}");
 }
+
+/// The rows of a setup's menu, from the "..." button of its page and from its Browser
+/// row: the same rows in the same order, and none of them opens a window to make a setup.
+#[test]
+fn the_menu_of_a_setup_has_these_rows_in_this_order_from_both_places() {
+    let mut h = shell_harness();
+    h.run_steps(3);
+    let state = &mut h.state_mut().state;
+    state.run(CommandKind::AddSetup { carry: true });
+    let name = camcraft_app::setup::active(&state.world).expect("an active setup");
+    let (leaves, ix) = row_of(state, |l| matches!(l, Leaf::Setup(s) if *s == name));
+    let rows = |items: &[solidcraft_ui_kit::menu::Item]| -> Vec<String> { items.iter().filter(|i| !i.is_sep()).map(|i| i.label.clone()).collect() };
+    let page = rows(&crate::egui_app::setup_home::menu::items(state, Some(&name)));
+    let browser = rows(&browser_menu::items(state, &leaves, ix));
+    let expected = [
+        "New setup",
+        "New setup with this stock and work zero",
+        "Regenerate stale",
+        "Regenerate the program",
+        "Simulate the program",
+        "Post the program\u{2026}",
+        "Export setup sheets\u{2026}",
+        "Machine\u{2026}",
+        "Post process\u{2026}",
+        "Add to the program",
+        "Workholding",
+        "Stock and work zero",
+        "Delete setup",
+    ];
+    assert_eq!(page, expected, "the \"...\" button of the page");
+    assert_eq!(browser, expected, "the Browser row");
+}
+
+/// "New setup", picked in the menu of either place, makes the setup, opens its page, and
+/// is one undo step.
+#[test]
+fn new_setup_in_the_menu_makes_the_setup_opens_its_page_and_undoes_in_one_step() {
+    for from_browser in [false, true] {
+        let mut h = shell_harness();
+        h.run_steps(3);
+        let state = &mut h.state_mut().state;
+        state.run(CommandKind::AddSetup { carry: false });
+        let before = camcraft_app::setup::names(&state.world);
+        let one = camcraft_app::setup::active(&state.world).expect("an active setup");
+        let depth = state.history.done_len();
+        let ctx = egui::Context::default();
+        let id = crate::egui_app::setup_home::menu::items(state, Some(&one)).into_iter().find(|i| i.label == "New setup").expect("the row").id;
+        if from_browser {
+            let (leaves, ix) = row_of(state, |l| matches!(l, Leaf::Setup(s) if *s == one));
+            browser_menu::pick(&ctx, state, &leaves, ix, &id);
+        } else {
+            crate::egui_app::setup_home::menu::pick(&ctx, state, Some(&one), &id);
+        }
+        state.drain_actions();
+        let after = camcraft_app::setup::names(&state.world);
+        assert_eq!(after.len(), before.len() + 1, "from_browser={from_browser}: {after:?}");
+        let new = camcraft_app::setup::active(&state.world).expect("the new setup is active");
+        assert_ne!(new, one, "from_browser={from_browser}: the new setup is the active one");
+        assert_eq!(state.pane_target(), UiTarget::SetupNode(new, crate::state::SetupPage::Settings), "from_browser={from_browser}: its page is open");
+        assert_eq!(state.history.done_len(), depth + 1, "from_browser={from_browser}: one step");
+        assert!(state.history.undo(&state.world));
+        assert_eq!(camcraft_app::setup::names(&state.world), before, "from_browser={from_browser}: one undo takes it back");
+    }
+}
