@@ -24,6 +24,8 @@
 use camcraft_app::commands::{AddTool, CreateOperation, CreatePatternFolder, History, SetStock};
 use camcraft_app::drilling::{CycleChoice, Hole, R_PLANE_ON_HOLE_TOP_NOTE};
 use camcraft_app::geo2d::Point2;
+use camcraft_app::machining2d::PocketStrategy;
+use camcraft_app::machining3d::Entry3D;
 use camcraft_app::operation::{Height, OpParams, SrcRef};
 use camcraft_app::schema::PatternKind;
 use camcraft_app::stock::StockShape;
@@ -237,4 +239,394 @@ fn the_r_plane_note_tells_the_true_floor() {
         note.contains("top Z 10.000"),
         "the note must tell the true floor (Z10.000), not the stock's top (Z30.000): {note}"
     );
+}
+/// What stands ahead of the drills. `Face` and `Pocket` cut the round down
+/// to that Z; `Raw` leaves the stock at Z30.
+enum Ahead {
+    Raw,
+    Face(f64),
+    Pocket(f64),
+}
+
+/// The second cycle. A tap names its catalog tool. `places` above 1 puts
+/// the cycle in a linear folder along +X.
+struct Second {
+    dia: f64,
+    at: Point2,
+    /// The mouth the cycle starts from. A faced or pocketed hole starts
+    /// on that floor; a raw hole starts on the stock top.
+    entry: f64,
+    floor: f64,
+    r: f64,
+    tap: Option<&'static str>,
+    places: u32,
+}
+
+fn face_params(cut: f64) -> OpParams {
+    OpParams::Face {
+        floor_stock: 0.0,
+        holes: Default::default(),
+        blend_turns: false,
+        blend_radius: None,
+        tilt: None,
+        stepover: 6.0,
+        clearance_z: Height::fixed(60.0),
+        cut_z: Height::fixed(cut),
+        top_z: Some(Height::fixed(STOCK_TOP)),
+        stepdown: Some(2.0),
+        feed: 1200.0,
+        plunge_feed: 300.0,
+        climb: true,
+        picks: Default::default(),
+    }
+}
+
+fn pocket_params(cut: f64) -> OpParams {
+    OpParams::Pocket {
+        floor_stock: 0.0,
+        blend_radius: None,
+        rest: None,
+        links: camcraft_app::links::Links::PLANAR,
+        stepover: 6.0,
+        stock_to_leave: 0.0,
+        clearance_z: Height::fixed(60.0),
+        retract_z: None,
+        top_z: Height::fixed(STOCK_TOP),
+        bottom_z: Height::fixed(cut),
+        stepdown: 5.0,
+        feed: 1200.0,
+        plunge_feed: 300.0,
+        climb: true,
+        strategy: PocketStrategy::Zigzag,
+        entry: Entry3D::Plunge,
+        helix_radius: 1.0,
+        optimal_load: 0.4,
+        blend_turns: false,
+        corner_relief: Default::default(),
+        tilt: None,
+        pass_start: Default::default(),
+        picks: Default::default(),
+    }
+}
+
+/// A tap with the catalog's pitch and kind, and a shank no wider than the
+/// thread, so the holder law is not what the row is asking.
+fn tap_tool(name: &str) -> Tool {
+    let src = catalog_tool(name);
+    Tool {
+        flute_len: 40.0,
+        shank_d: src.diameter,
+        shank_len: 30.0,
+        holder_d: src.diameter,
+        holder_len: 20.0,
+        ..src
+    }
+}
+
+/// One program on the 100 x 30 round: an optional Face or Pocket, one
+/// pilot hole, then the second cycle. The pilot's own R plane sits 2 mm
+/// over the surface it enters, so the pilot itself is not the row under
+/// test. `None` for the pilot is a program with no hole ahead.
+fn program(
+    ahead: Ahead,
+    pilot: Option<(f64, Point2, f64)>,
+    second: Second,
+) -> Result<World, String> {
+    let world = camcraft_app::world::new_world();
+    let mut h = History::default();
+    h.execute(
+        &world,
+        SetStock::new(
+            &world,
+            StockShape::Cylinder {
+                diameter: 2.0 * STOCK_R,
+                height: STOCK_TOP,
+            },
+            Default::default(),
+        )
+        .expect("stock"),
+    );
+    h.execute(
+        &world,
+        AddTool::new(&world, "Mill", catalog_tool("EM-1000-4FL")).expect("mill"),
+    );
+    let surface = match ahead {
+        Ahead::Raw => STOCK_TOP,
+        Ahead::Face(z) => {
+            add(&world, &mut h, "Face1", "Mill", face_params(z))
+                .map_err(|e| format!("Face1: {e}"))?;
+            z
+        }
+        Ahead::Pocket(z) => {
+            add(&world, &mut h, "Pocket1", "Mill", pocket_params(z))
+                .map_err(|e| format!("Pocket1: {e}"))?;
+            z
+        }
+    };
+    if let Some((dia, at, floor)) = pilot {
+        h.execute(
+            &world,
+            AddTool::new(&world, "PilotBit", drill_tool(dia)).expect("pilot tool"),
+        );
+        add(
+            &world,
+            &mut h,
+            "Hole1",
+            "PilotBit",
+            drill_op(at, dia / 2.0, surface, floor, surface + 2.0),
+        )
+        .map_err(|e| format!("Hole1 ({dia} mm): {e}"))?;
+    }
+    let (tool_name, tool) = match second.tap {
+        Some(name) => ("Tap", tap_tool(name)),
+        None => ("Dive", drill_tool(second.dia)),
+    };
+    h.execute(
+        &world,
+        AddTool::new(&world, tool_name, tool).expect("second tool"),
+    );
+    let mut params = drill_op(
+        second.at,
+        second.dia / 2.0,
+        second.entry,
+        second.floor,
+        second.r,
+    );
+    if second.tap.is_some() {
+        let OpParams::Drill {
+            cycle,
+            feed,
+            plunge_feed,
+            ..
+        } = &mut params
+        else {
+            unreachable!("a drill")
+        };
+        (*cycle, *feed, *plunge_feed) = (CycleChoice::Tap, 500.0, 500.0);
+    }
+    let op = CreateOperation::new(&world, "Second", tool_name, SrcRef::Stock, params)
+        .map_err(|e| format!("create Second: {e:?}"))?;
+    h.execute(&world, op);
+    if second.places > 1 {
+        let kind = PatternKind::Linear {
+            dir: [1.0, 0.0, 0.0],
+            count: second.places,
+            spacing: 10.0,
+        };
+        h.execute(
+            &world,
+            CreatePatternFolder::new(&world, &kind, Default::default(), &["Second".to_owned()])
+                .expect("folder"),
+        );
+    }
+    super::generate(&world, &mut h, "Second")?;
+    Ok(world)
+}
+
+fn second_at(
+    dia: f64,
+    at: Point2,
+    entry: f64,
+    r: f64,
+    tap: Option<&'static str>,
+    places: u32,
+) -> Second {
+    Second {
+        dia,
+        at,
+        entry,
+        floor: FLOOR,
+        r,
+        tap,
+        places,
+    }
+}
+
+/// `posts`: the cycle exists, no rapid-in-stock warning, the post gate
+/// open. `generates`: the cycle exists (the review's tap and folder rows
+/// then asked the post to regenerate an earlier op; that is not an R
+/// plane refusal). `refused`: the R plane law refuses by name.
+fn expect_row(name: &str, res: Result<World, String>, kind: &str) -> Option<String> {
+    match (kind, res) {
+        ("posts", Ok(world)) => {
+            let tp =
+                model::toolpath_of(&world, &model::find_by_name(&world, "Second").expect("op"))
+                    .expect("path");
+            let rapid = tp
+                .warnings
+                .iter()
+                .any(|w| matches!(w, Warning::RapidInStock { .. }));
+            let gate = posting::post_setup_unwritten(&world);
+            println!(
+                "row {name}: posts (rapid warning: {rapid}, post gate: {})",
+                if gate.is_ok() { "open" } else { "closed" }
+            );
+            if rapid || gate.is_err() {
+                Some(format!(
+                    "{name}: rapid warning: {rapid}, post gate: {}",
+                    gate.err().unwrap_or_default()
+                ))
+            } else {
+                None
+            }
+        }
+        ("generates", Ok(_)) => {
+            println!("row {name}: generates");
+            None
+        }
+        ("refused", Err(e)) if e.contains("R plane") => {
+            println!("row {name}: refused - {e}");
+            None
+        }
+        ("posts" | "generates", Err(e)) => {
+            Some(format!("{name}: refused, but the rapid is in air - {e}"))
+        }
+        ("refused", Ok(_)) => Some(format!("{name}: posted, but metal still stands over R")),
+        ("refused", Err(e)) => Some(format!(
+            "{name}: refused by another law, not the R plane's - {e}"
+        )),
+        _ => Some(format!("{name}: unknown expectation {kind}")),
+    }
+}
+
+/// The five jobs the probe found clear on `main` and refused on this head,
+/// plus the control in the same table. Stock 100 x 30. The faced holes
+/// start on the faced top (Z20) and their R plane is Z21. The rim job has
+/// no Face: R is Z32, over the stock top, so nothing stands over it.
+#[test]
+fn the_probe_clear_jobs_are_not_refused() {
+    let o = Point2::new(0.0, 0.0);
+    let faced = 20.0;
+    let r = 21.0;
+    let rows: Vec<(&str, Result<World, String>, &str)> = vec![
+        (
+            "drill 6.8 then drill 10, same centre, after a Face",
+            program(
+                Ahead::Face(faced),
+                Some((6.8, o, 0.0)),
+                second_at(10.0, o, faced, r, None, 1),
+            ),
+            "posts",
+        ),
+        (
+            "drill 6.8 then tap M8, same centre, after a Face",
+            program(
+                Ahead::Face(faced),
+                Some((6.8, o, 0.0)),
+                second_at(8.0, o, faced, r, Some("TAP-M8"), 1),
+            ),
+            "generates",
+        ),
+        (
+            "drill 6 at X0 then drill 6 at X5, after a Face",
+            program(
+                Ahead::Face(faced),
+                Some((6.0, o, 0.0)),
+                second_at(6.0, Point2::new(5.0, 0.0), faced, r, None, 1),
+            ),
+            "posts",
+        ),
+        (
+            "drill 6 at X-20 then drill 6 at X10 in a folder of 2, after a Face",
+            program(
+                Ahead::Face(faced),
+                Some((6.0, Point2::new(-20.0, 0.0), 0.0)),
+                second_at(6.0, Point2::new(10.0, 0.0), faced, r, None, 2),
+            ),
+            "generates",
+        ),
+        (
+            "rim, drill 5.9 then drill 6, R over the stock top",
+            program(
+                Ahead::Raw,
+                Some((5.9, spot(DEEPS[0]), 0.0)),
+                second_at(6.0, spot(DEEPS[0]), STOCK_TOP, 32.0, None, 1),
+            ),
+            "posts",
+        ),
+        (
+            "control, no Face: drill 6.8 then drill 10 with R21",
+            program(
+                Ahead::Raw,
+                Some((6.8, o, 0.0)),
+                second_at(10.0, o, STOCK_TOP, r, None, 1),
+            ),
+            "refused",
+        ),
+    ];
+    let wrong: Vec<String> = rows
+        .into_iter()
+        .filter_map(|(name, res, kind)| expect_row(name, res, kind))
+        .collect();
+    assert!(wrong.is_empty(), "the probe's jobs:\n{}", wrong.join("\n"));
+}
+
+/// Rows 1 to 6 of the pre-read (comment 8195349583). Round 100 x 30, holes
+/// at the centre unless a row names another place. A cut ahead that leaves
+/// the disc in air is credited; the two controls keep metal over R.
+#[test]
+fn the_pre_read_rows_credit_a_cut_ahead() {
+    let o = Point2::new(0.0, 0.0);
+    let face = 28.0;
+    let rows: Vec<(&str, Result<World, String>, &str)> = vec![
+        (
+            "Face to Z28, drill 5, drill 6 with R Z29",
+            program(
+                Ahead::Face(face),
+                Some((5.0, o, 0.0)),
+                second_at(6.0, o, face, 29.0, None, 1),
+            ),
+            "posts",
+        ),
+        (
+            "Face to Z28, drill 5, tap M6 with R Z29",
+            program(
+                Ahead::Face(face),
+                Some((5.0, o, 0.0)),
+                second_at(6.0, o, face, 29.0, Some("TAP-M6"), 1),
+            ),
+            "generates",
+        ),
+        (
+            "Pocket to Z20, drill 5, drill 6 with R Z22",
+            program(
+                Ahead::Pocket(20.0),
+                Some((5.0, o, 0.0)),
+                second_at(6.0, o, 20.0, 22.0, None, 1),
+            ),
+            "posts",
+        ),
+        (
+            "Face to Z28, a 6 mm hole 5 mm beside the centre, drill 6 at the centre with R Z29",
+            program(
+                Ahead::Face(face),
+                Some((6.0, Point2::new(5.0, 0.0), 0.0)),
+                second_at(6.0, o, face, 29.0, None, 1),
+            ),
+            "posts",
+        ),
+        (
+            "control: drill 5 then drill 6 with R Z29, no Face",
+            program(
+                Ahead::Raw,
+                Some((5.0, o, 0.0)),
+                second_at(6.0, o, STOCK_TOP, 29.0, None, 1),
+            ),
+            "refused",
+        ),
+        (
+            "control: Face to Z28, then the 5.9 mm rim limit",
+            program(
+                Ahead::Face(face),
+                Some((5.9, spot(DEEPS[0]), 0.0)),
+                second_at(6.0, spot(DEEPS[0]), R_PLANE, R_PLANE, None, 1),
+            ),
+            "refused",
+        ),
+    ];
+    let wrong: Vec<String> = rows
+        .into_iter()
+        .filter_map(|(name, res, kind)| expect_row(name, res, kind))
+        .collect();
+    assert!(wrong.is_empty(), "the pre-read rows:\n{}", wrong.join("\n"));
 }

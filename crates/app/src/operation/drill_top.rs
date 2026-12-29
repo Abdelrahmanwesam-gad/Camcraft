@@ -172,14 +172,16 @@ pub(super) fn r_plane_clear(
 /// from the disc says nothing about it.
 ///
 /// A refusal fires only where the rapid truly crosses material
-/// (`crosses`, proved at the call site): the raw material top over the
-/// disc - the facets as they stand, before the prior - disproves the
-/// crossing when it stands at or below the R plane, for then the rapid
-/// stops on the surface and the cycle's own laws judge the hole (a tap
-/// after a shallow drill keeps its pilot law). Where the top cannot be
-/// read - the rim, air around the disc - the refusal stands: the safe
-/// side of the Prime Directive, and the grid's read there is exactly the
-/// read that cannot be trusted.
+/// (`crosses`, proved at the call site). The raw top over the disc
+/// disproves the crossing when it stands at or below the R plane, and
+/// then the cycle's own laws judge the hole (a tap after a shallow drill
+/// keeps its pilot law). So does an R plane at or over every finite
+/// vertex of the stock and the part: nothing can stand over it, including
+/// at the rim where no facet meets the disc. So does a prior grid that
+/// reads at or under R while the whole padded disc lies inside the
+/// stock's walls (a Face, a pocket or a neighbour hole already cut). A
+/// cell that can fall outside the stock is not trusted (it reads as air),
+/// and where none of those proofs hold the refusal stands.
 ///
 /// The credit is the round stock's job - the rim hole #9337 names: a box
 /// or model stock keeps the grid's read, and a lathe's meridian read is

@@ -115,6 +115,56 @@ fn stack_bands(tool: &Tool, body: Option<&BodyBands>, name: &str) -> Result<(Vec
     }
 }
 
+/// Nothing of `part` or `stock` stands over `r_z`. An empty mesh is no
+/// material (a stock-source drill passes the part as empty, #7436). A
+/// non-finite height is unknown and blocks the proof: the safe side is
+/// to leave the refusal standing. The peak is the highest finite vertex,
+/// so a disc that meets no facet (the rim) is still cleared when R is
+/// at or over the whole stock.
+fn nothing_stands_over(part: &[Triangle], stock: &[Triangle], r_z: f64) -> bool {
+    if !r_z.is_finite() {
+        return false;
+    }
+    let mut peak = f64::NEG_INFINITY;
+    for t in part.iter().chain(stock) {
+        for p in [t.a, t.b, t.c] {
+            if !p.z.is_finite() {
+                return false;
+            }
+            peak = peak.max(p.z);
+        }
+    }
+    peak.is_finite() && r_z >= peak - TOL
+}
+
+/// The whole disc (`q`, `radius`) lies strictly inside every vertical
+/// wall of the stock mesh. A wall is a facet whose unit normal is mostly
+/// horizontal (a cap's normal is axial and is skipped). The signed
+/// distance is positive outside that wall's plane. Fewer than three
+/// walls, or a disc that meets one, is not inside: the padded grid must
+/// not be trusted there, because a cell centre just outside the stock
+/// reads as air (#9337 review).
+fn disc_inside_round(stock: &[Triangle], q: Point2, radius: f64) -> bool {
+    if !(radius.is_finite() && q.x.is_finite() && q.y.is_finite()) {
+        return false;
+    }
+    let mut walls = 0u32;
+    for t in stock {
+        let n = t.normal();
+        let nxy = n.x.hypot(n.y);
+        if !(nxy >= 0.5 && n.x.is_finite() && n.y.is_finite()) {
+            continue;
+        }
+        let (ux, uy) = (n.x / nxy, n.y / nxy);
+        let dist = (q.x - t.a.x) * ux + (q.y - t.a.y) * uy;
+        if !(dist.is_finite() && dist + radius < -TOL) {
+            return false;
+        }
+        walls += 1;
+    }
+    walls >= 3
+}
+
 /// `at` is the hole's mouth, the spot the refusal marks (#677).
 /// `unit` spells the depths in the document's unit (#740); the refusal
 /// runs on a worker thread with no World to read.
@@ -231,16 +281,26 @@ pub(super) fn axial_reach(
         // alone; the entry, flute and holder laws keep the grid's read
         // (#9850: the credit is the R plane law's, not the reach law's).
         let pb = prior_at(body);
-        // #9337 review: the credit's refusal claims the rapid down to R
-        // crosses uncut stock. The claim stands only where the crossing is
-        // not disproved: the raw material top over the disc - the facets as
-        // they stand, before the prior - disproves it when it stands at or
-        // below R, for then the rapid stops on the surface and the cycle's
-        // own laws judge the hole (a tap after a shallow drill keeps its
-        // pilot law). Where the top cannot be read - the rim, air around the
-        // disc - the refusal stands, the safe side of the Prime Directive.
+        // #9337 review, the rule the coordinator adopted (#9850): refuse
+        // only where material can still stand over R under the disc after
+        // the cuts ahead. Three proofs clear the crossing. The raw top
+        // over the disc, before the prior, stands at or under R (the rapid
+        // stops on the surface; a tap after a shallow drill keeps its
+        // pilot law). Or R is at or over the highest finite point of the
+        // stock and the part, so nothing can stand over the rapid, the rim
+        // included, where the disc meets no facet. Or a prior grid exists,
+        // the whole padded disc lies inside the stock's vertical walls, and
+        // that grid reads at or under R: a Face, a pocket or a neighbour
+        // hole already cut. A disc that can put a cell centre outside the
+        // stock does not trust the grid (that cell reads as air). A
+        // non-finite height blocks the peak proof.
         let raw_top = top_over(part, stock, xy.x, xy.y, body, None);
-        let crosses = !raw_top.is_some_and(|t| c.r_z >= t - TOL);
+        let on_raw = raw_top.is_some_and(|t| c.r_z >= t - TOL);
+        let over_all = nothing_stands_over(part, stock, c.r_z);
+        let pad = prior.map_or(0.0, |p| p.dex.cell.abs() * std::f64::consts::FRAC_1_SQRT_2);
+        let in_round = round && prior.is_some() && disc_inside_round(stock, q, body + pad);
+        let on_grid = in_round && pb.is_some_and(|z| z.is_finite() && c.r_z >= z - TOL);
+        let crosses = !(on_raw || over_all || on_grid);
         let pr = r_plane_open(drills, round, prior.is_some_and(|p| p.revolved), q, c.r_z, body, pb, crosses)?;
         r_tops.push(r_plane_clear(part, stock, c, body, pr)?);
         let entry = top::cut_by(Some(c.entry_z), pb).unwrap_or(c.entry_z);
