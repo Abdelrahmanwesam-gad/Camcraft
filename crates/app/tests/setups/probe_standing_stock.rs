@@ -190,17 +190,16 @@ fn a_long_tool_does_not_post_a_rapid_into_the_larger_stock() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// `source` is in force. The user picks it, but not an own stock that is there
-/// without a pick: such a pick says that another part lies there (#9854), and
-/// then the height of the cut part holds the post.
+/// The user picks `source`, also when the setup reads it with no pick: then the
+/// way there goes over the other one.
 fn pick(world: &World, h: &mut History, name: &str, source: StockSource) {
     use camcraft_app::setup_stock::{effective, stored};
-    let own = source == StockSource::Own && effective(world, name) == Some(source);
-    if own || stored(world, name) == Some(source) {
+    if stored(world, name) == Some(source) {
         return;
     }
     if effective(world, name) == Some(source) {
-        h.execute(world, SetSetupStockSource::new(world, name, StockSource::Own).expect("the other source"));
+        let other = if source == StockSource::Own { StockSource::FromPrevious } else { StockSource::Own };
+        h.execute(world, SetSetupStockSource::new(world, name, other).expect("the other source"));
     }
     h.execute(world, SetSetupStockSource::new(world, name, source).expect("the stock source"));
     assert_eq!(stored(world, name), Some(source));
@@ -253,10 +252,7 @@ fn the_stock_enters_each_setup_from_the_one_directly_before_it() {
     for (block, picked, real) in [(15.0, false, 15.0), (15.0, true, 15.0), (19.8, false, 19.5), (19.8, true, 19.5)] {
         let (world, mut h) = two(Some(19.5), StockSource::FromPrevious);
         turned(&world, &mut h, StockSource::FromPrevious);
-        next(&world, &mut h, "Setup2", "Setup3", None);
-        if picked {
-            h.execute(&world, SetSetupStockSource::new(&world, "Setup3", StockSource::Own).expect("the pick"));
-        }
+        next(&world, &mut h, "Setup2", "Setup3", picked.then_some(StockSource::Own));
         assert_eq!(camcraft_app::setup_stock::effective(&world, "Setup3"), Some(StockSource::Own));
         h.execute(&world, ActivateSetup::new(&world, Some("Setup3")).expect("Setup3"));
         box_stock(&world, &mut h, 60.0, 60.0, block);
