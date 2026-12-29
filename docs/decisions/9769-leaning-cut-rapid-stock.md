@@ -29,6 +29,10 @@ Law (d7) (`sim::verify::rapid_stack_lean`) called `Rest::new(path, ...)` over th
 6. **The overhang is read over the whole band at the low rim** (the review of PR #9812, https://github.com/NeoTech/Camcraft/pull/9812#discussion_r5086247725):
    - *Chosen:* the height for `part_over` is its own argument of `struck`. The low rim gives the top of its whole band, as before this change, and a point of the lattice gives the top of the bands on its line, also as before. The exact span at the rim is for the leaning cuts alone. The first version used that span for the two. It has almost no height at a corner, so a flange of the part over the rim hid a strike in raw stock.
    - *Dropped:* one height for the two readings. The leaning cuts need the heights that the band has on the line, and the overhang needs the top of the band.
+7. **A leaning cut is in the cells along it, not in each cell of its box** (the second review of PR #9812, https://github.com/NeoTech/Camcraft/pull/9812#discussion_r5087037945):
+   - *Chosen:* for each row of cells, the index takes the X range that the outline of the cut has there, grown by its radius. The range is never too small. A cell that is left out by mistake makes a cut clear less, never more.
+   - *Reading:* 1,500 lines of 300 mm at 45 degrees with a ball of radius 1 and 20 mm flutes: 1.7 million entries. The box gives 34.7 million (the measurement of the review). 10,000 such lines: 11.6 million entries (93 MB). The verdicts on 1,500 random rapids after leaning cuts are the same with the two indexes.
+   - *Dropped:* a long cut in short parts for the index. It gives more pieces for each point to read.
 
 ## What `main` names stays named
 
