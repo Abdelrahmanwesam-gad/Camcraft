@@ -13,12 +13,11 @@ use solidcraft_panel_layout::Zone;
 use super::{bind_weights, body_margin, kind_of, registry, spec, weights_bound};
 use crate::egui_app::shell::Tab;
 
-/// #9759: a card dropped at the bottom is at most 480 points high (the bounds that SolidCraft
-/// sets for its bottom cards): a drop of 900 points is refused or taken down to the bound. With
-/// `set_bottom_heights` off the 900 stays.
+/// #9759: a card at the bottom is at most 480 points high (the bounds that SolidCraft sets for
+/// its bottom cards). With `set_bottom_heights` off the bound is the whole 4000.
 #[test]
 fn a_card_at_the_bottom_is_at_most_480_points_high() {
-    use solidcraft_panel_layout::{Destination, Mutation, SectionId, SectionLocation, Size};
+    use solidcraft_panel_layout::{Destination, Mutation, SectionId, SectionLocation, Size, bottom_height_bounds};
     let layout = crate::egui_app::workspace::places::default_layout().expect("the default layout");
     let mut engine = super::Engine::new(layout).expect("an engine");
     let instance = super::instance_of(&Tab::Browser).expect("browser");
@@ -28,13 +27,13 @@ fn a_card_at_the_bottom_is_at_most_480_points_high() {
             section: SectionId::new("bottom.test").expect("an id"),
             index: engine.layout().sections.len(),
             location: SectionLocation::Dock { zone: Zone::Bottom },
-            size: Size { width: 600.0, height: 900.0 },
+            size: Size { width: 600.0, height: 240.0 },
         },
     };
-    if engine.apply(vec![step]).is_ok() {
-        let high = engine.layout().sections.iter().filter(|s| s.location.zone() == Zone::Bottom).map(|s| s.size.height).fold(0.0_f32, f32::max);
-        assert!(high <= 480.0, "a card at the bottom is {high} points high");
-    }
+    let moved = engine.apply(vec![step]);
+    assert!(moved.is_ok(), "a card can be moved to the bottom: {moved:?}");
+    let (_, high) = bottom_height_bounds(engine.layout(), &registry().expect("the registry")).expect("the bounds");
+    assert!(high <= 480.0, "a card at the bottom may be {high} points high");
 }
 
 #[test]

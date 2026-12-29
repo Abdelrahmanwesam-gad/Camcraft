@@ -126,6 +126,23 @@ pub(super) fn theme(rows: &mut Rows, state: &State) -> Vec<Item> {
 mod tests {
     use super::*;
 
+    /// #9758: each saved setup is a row to load and a row of Delete setup, ten of them (no cap).
+    #[test]
+    fn every_saved_setup_is_a_row_to_load_and_a_row_to_delete() {
+        let mut state = State::new();
+        for i in 1..=10 {
+            state.panel_setups.setups.push(camcraft_app::prefs::SavedSetup { name: format!("S{i:02}"), dock: serde_json::Value::Null });
+        }
+        let items = panels(&mut Rows::default(), &state);
+        let load: Vec<&str> = items.iter().filter(|i| i.children.is_empty()).map(|i| i.label.as_str()).collect();
+        let delete = items.iter().find(|i| i.label == DELETE_SETUP).expect("the Delete setup submenu");
+        for i in 1..=10 {
+            let name = format!("S{i:02}");
+            assert!(load.contains(&name.as_str()), "{name} is a row to load");
+            assert!(delete.children.iter().any(|c| c.label == name), "{name} is a row to delete");
+        }
+    }
+
     /// #1431, #5957: in the browser build the Browse row is off and says
     /// why on hover (the kit shows the row's tip); the other rows stay on.
     #[test]

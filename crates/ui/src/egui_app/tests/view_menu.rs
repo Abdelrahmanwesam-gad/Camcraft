@@ -239,23 +239,3 @@ fn a_long_project_name_overlaps_nothing_in_the_bar() {
         }
     }
 }
-
-/// #9758: each saved setup is a row of View and of Delete setup, with ten of them.
-#[test]
-fn ten_saved_setups_are_all_listed_to_load_and_to_delete() {
-    let mut h = shell();
-    for i in 1..=10 {
-        h.state_mut().state.panel_setup_ask = Some(crate::state::PanelSetupAsk::Save(format!("S{i:02}")));
-        h.run_steps(2);
-    }
-    assert_eq!(h.state().state.panel_setups.setups.len(), 10, "ten saved");
-    open(&mut h);
-    for i in 1..=10 {
-        assert!(h.query_all_by_label(&format!("S{i:02}")).count() > 0, "S{i:02} is a row of View");
-    }
-    h.get_by_label(panes::DELETE_SETUP).click();
-    h.run_steps(3);
-    for i in 1..=10 {
-        assert!(h.query_all_by_label(&format!("S{i:02}")).count() >= 2, "S{i:02} is a row to load and a row to delete");
-    }
-}
