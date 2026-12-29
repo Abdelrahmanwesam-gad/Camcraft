@@ -4,6 +4,9 @@
 //!
 //! Gate map (#9377): covers app::rest (cut_reading, on_the_table, one_part, reach_box), app::operation (blocks_beside, blocks_unread).
 
+use camcraft_app::schema::{ToolDef, Toolpath};
+use camcraft_app::tools::ToolKind;
+
 use super::*;
 
 /// How Setup1 cuts the bar of 60 mm.
@@ -123,6 +126,62 @@ fn a_cut_that_no_column_follows_counts_at_each_copy() {
                 assert!(why.contains("'Under' in an earlier setup cannot be followed"), "{why}");
             }
             None => posts(&what, &d, "Disc"),
+        }
+    }
+}
+
+/// What the trims of Setup1 become after they are generated. Such a job is not made in the usual way here: the read must refuse it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Becomes {
+    Same,
+    Tool(ToolKind),
+    /// The work turns to an angle.
+    Turned,
+}
+
+/// The block is 100 x 40, and the slot of Setup3 has a copy 20.001 beside it. With one side cut off by a mill, 25 mm are left: one part.
+/// After a cut that is not on the list there is no proof. A reamer cuts from its tip on, and the columns begin at the end of its lead.
+#[test]
+fn a_cut_that_the_columns_take_too_small_is_no_proof() {
+    use StockSource::{FromPrevious, Own};
+    let second = Some(40.001);
+    for (cut, becomes, want) in [
+        (Cut::OneSide, Becomes::Same, None),
+        (Cut::OneSide, Becomes::Tool(ToolKind::Torch), second),
+        (Cut::OneSide, Becomes::Tool(ToolKind::Turning), second),
+        (Cut::OneSide, Becomes::Turned, second),
+        (Cut::Narrow, Becomes::Same, second),
+        (Cut::Narrow, Becomes::Tool(ToolKind::Reamer), second),
+    ] {
+        for from in [Own, FromPrevious] {
+            let mut d = with_setup3();
+            let w = &d.world;
+            d.history.execute(w, AddTool::new(w, "Cutter", catalog_tool("EM-0600-4FL")).expect("tool"));
+            d.activate("Setup1");
+            trims(&mut d, cut, "Cutter");
+            for setup in ["Setup2", "Setup3"] {
+                stock_from(&mut d, setup, from);
+                if from == Own {
+                    d.activate(setup);
+                    d.declare(StockShape::Box { dx: 100.0, dy: 40.0, dz: 30.0 });
+                }
+            }
+            let find = |name: &str| model::find_by_name(&d.world, name).expect("entity");
+            match becomes {
+                Becomes::Same => {}
+                Becomes::Tool(kind) => find("Cutter").entity_view(&d.world).get::<&mut ToolDef>(|t| {
+                    t.tool.kind = kind;
+                    if kind == ToolKind::Reamer {
+                        (t.tool.tip_diameter, t.tool.tip_angle) = (4.0, 3.0);
+                    }
+                }),
+                Becomes::Turned => find("Trim").entity_view(&d.world).get::<&mut Toolpath>(|t| {
+                    let mut path = t.path.clone();
+                    path.moves.iter_mut().for_each(|m| m.rotary = Some(90.0));
+                    *t = Toolpath::new(path, t.warnings.clone());
+                }),
+            }
+            assert_eq!(disc_in_setup3(&mut d), (want, want), "{cut:?}, {becomes:?}, the stock of the later setups {from:?}");
         }
     }
 }

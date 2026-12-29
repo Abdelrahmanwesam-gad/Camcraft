@@ -222,7 +222,7 @@ fn a_part_that_was_cut_is_one_part_where_it_reaches_the_copy() {
         let what = format!("{cut:?}, Setup2 {two:?}, Setup3 {three:?}, turned {turned}");
         let mut d = Doc::new(30.0, None);
         d.activate("Setup1");
-        trims(&mut d, cut);
+        trims(&mut d, cut, "Mill");
         let w = &d.world;
         d.history.execute(w, CreateSetup::new(w, Some("Setup3"), Some("Setup2")).expect("Setup3"));
         if turned {
@@ -243,14 +243,14 @@ fn a_part_that_was_cut_is_one_part_where_it_reaches_the_copy() {
     }
 }
 
-/// The active setup cuts the block of 100 x 40.
-fn trims(d: &mut Doc, cut: Cut) {
+/// The active setup cuts the block of 100 x 40 with `tool`.
+fn trims(d: &mut Doc, cut: Cut, tool: &str) {
     for (name, y) in [("Trim", -17.5), ("Trim2", 17.5)].into_iter().take(if cut == Cut::Narrow { 2 } else { 1 }) {
         let mut slot = slot_across(y, 60.0);
         if let OpParams::Slot { width, bottom_z, .. } = &mut slot {
             (*width, *bottom_z) = (15.0, Height::fixed(0.0));
         }
-        d.add(name, "Mill", SrcRef::Stock, slot);
+        d.add(name, tool, SrcRef::Stock, slot);
     }
 }
 
@@ -312,7 +312,7 @@ fn a_place_that_two_setups_show_needs_the_proof_of_each() {
             switch_of(&mut d, "Before", 2, false);
             d.generate("Before");
         }
-        trims(&mut d, Cut::Narrow);
+        trims(&mut d, Cut::Narrow, "Mill");
         if over {
             let w = &d.world;
             d.history.execute(w, AlignPartToSetup::angles(w, "Setup2", [180.0, 0.0, 0.0]).expect("turn"));
@@ -340,7 +340,7 @@ fn the_block_of_an_empty_first_setup_proves_nothing() {
             d.declare(StockShape::Box { dx: 100.0, dy: 40.0, dz: 30.0 });
         }
         d.activate("Setup2");
-        trims(&mut d, cut);
+        trims(&mut d, cut, "Mill");
         let what = format!("the empty setup has a block {empty} wide");
         if second {
             held_in_setup3(&what, d, &["Trim", "Trim2"]);

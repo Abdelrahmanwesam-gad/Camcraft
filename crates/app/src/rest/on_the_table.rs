@@ -95,8 +95,12 @@ fn part_of(world: &World, chain: Option<&Chain>, unfollowed: Unfollowed) -> OneP
 }
 
 /// The moves up to the setup of `name`, or with `at_start` up to the one that its chain starts in, with the turns from there. It goes back
-/// through each own stock in the same hold. None where a cut is not known.
+/// through each own stock in the same hold. None where a cut is not known, or where the simulation leaves one out: a jet, a torch or a wire
+/// cuts under its tip too, and it can be missing in a chain of carries.
 fn chain_into(world: &World, name: &str, setup: Option<&str>, at_start: bool) -> Option<(Chain, Vec<CarryTurn>)> {
+    if left_out(world, name, setup) {
+        return None;
+    }
     let mut chain = chain_of(world, name, setup, true).ok()?;
     let turns = turns_after(&chain).into_iter().next().filter(|_| at_start).unwrap_or_default();
     let cut = cut_behind(world, &chain);
@@ -108,15 +112,20 @@ fn chain_into(world: &World, name: &str, setup: Option<&str>, at_start: bool) ->
     }
     for s in &mut chain.segments {
         // A probe takes no proof away.
-        s.ops.retain(|a| cut_kind(world, &a.name) != Cut::Nothing);
+        s.ops.retain(|a| crate::model::find_by_name(world, &a.name).and_then(|e| crate::model::operation_of(world, &e)).is_none_or(|op| cut_of(world, &op) != Cut::Nothing));
     }
     Some((chain, turns))
 }
 
-/// What becomes of the material that the operation `name` cuts.
-fn cut_kind(world: &World, name: &str) -> Cut {
-    let op = crate::model::find_by_name(world, name).and_then(|e| crate::model::operation_of(world, &e));
-    op.map_or(Cut::NotCounted, |op| cut_of(world, &op))
+/// An operation of an earlier setup, whose stock stays on the table up to `setup`, has a cut that the simulation leaves out.
+fn left_out(world: &World, name: &str, setup: Option<&str>) -> bool {
+    let own = crate::setup::effective(world, setup);
+    let order = crate::setup::operation_order(world);
+    let ahead = order.iter().take_while(|(n, _)| n != name).filter_map(|(_, e)| crate::model::operation_of(world, e));
+    ahead.filter(|op| !op.suppressed && cut_of(world, op) == Cut::NotCounted).any(|op| {
+        let at = crate::setup::effective(world, op.setup.as_deref());
+        at != own && stays_on(world, at.as_deref(), own.as_deref()).is_some()
+    })
 }
 
 /// The setups before the start of `chain` that have an operation and whose stock stays on the table up to it, in program order.
