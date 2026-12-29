@@ -21,95 +21,60 @@ the uncut stock".
   returns the raw dex when `!floor_judged`), and a column with material standing
   (a partial cut, e.g. a 5 mm floor left under the opening) keeps its top, because
   `empty_at` is false for it.
-- `GENERATOR_OUTPUT_VERSION` moves 8 -> 9 in the same PR (the #3704 law, stamp.rs:13):
-  the fix changes generator output (a path the false refusal refused now generates
-  clean, and a path saved with the false `ShankHit` warning reads Ok today because a
-  verify warning does not move the stamp). Every cache a project saved under the old
-  number reads Stale once and clears on regenerate. The goldens that digest the
-  version are re-recorded in the same PR, per the re-record notes in those
-  files: `waterjet_profile` (WATERJET_STAMP_BEFORE_5107), `wire_stamp`
-  (ONE_PROFILE_STAMP), `deburr_cache_stamp` (LEGACY_AUTOMATIC_STAMP),
-  `machine/laser_lead_plan` (LASER_STAMP_BEFORE_5107), the `thread_entry` drill
-  constant (DRILL_STAMP_BEFORE_7461; the thread constant stays the pre-#7461
-  reading the test asks the current stamp to differ from), `rotary_flow_lead`
-  (the lead-off stamp, retaken per the #7207 pattern), `contour_auto_level`
-  (the legacy zero-floor pin, 9_349_404_557_261_162_513) and the three legacy
-  stamps of `contour_dxf_sketch/open_chain_side_compat` (LegacyOpen,
-  LegacyInside, LegacyOutside). The version-floor const in
-  `contour_auto_level/floor_stock.rs` moves 8 -> 9 with the bump.
+- Staleness through a scoped salt, `crates/app/src/operation/stamp_9075.rs`:
+  the #3704 law gives a bump **or** a scoped salt ("generator output changes bump
+  the version or write a scoped salt so affected caches read Stale and cannot
+  post before regeneration", stamp.rs). The salt
+  `turned-over-opening-reads-air-9075` is written into the digest of an
+  operation whose setup carries stock from an earlier one
+  (`setup_stock::uses_carried_stock`) - exactly the reach of the fix:
+  `Body::display` differs from the raw tops only when the floor is judged, and
+  a floor is judged only by a turn (`floor_judged || turn.flips()`, carry.rs).
+  An operation of the first setup, of a setup with its own stock, or of a
+  document without setups keeps its stamp bit-for-bit (the implicit-setup law);
+  every operation of a carried setup reads Stale once and cannot post before
+  regeneration. A cache saved with the false `ShankHit` warning reads Ok today
+  because a verify warning does not move the stamp; the salt is what moves it.
 
-**The fixture re-stamp.** Every shipped example project reads Stale once under
-the new number, so the stamp lines of the 29 `examples/**/*.camproj` are
-renewed in the same PR, the shape of the salt re-stamps (`10c106cfdd`,
-`2d19e5477f`, `aa6bf2c5ff`: "only the stamp lines change"). 75 of the 78
-lines differ from main across the 29 files: three keep main's values on
-purpose (below).
+**The rework, on the coordinator's decision.** The first head of this PR
+(coor ORDER, seq 221723, 2026-12-29: "no version bump, a stamp salt with its
+own module (only the operations that it reaches), examples and goldens back
+to main") replaced the version-bump path the first head carried:
+`GENERATOR_OUTPUT_VERSION` 8 -> 9, the re-recording of the nine test
+constants that digest the version (`waterjet_profile`, `wire_stamp`,
+`deburr_cache_stamp`, `machine/laser_lead_plan`, `thread_entry`,
+`rotary_flow_lead`, `contour_auto_level` + `floor_stock`,
+`contour_dxf_sketch/open_chain_side_compat`) and the renewal of 75 stamp
+lines of the 29 shipped example projects. That head passed the full
+verification (SUITE_EXIT=0, quick gate 65 steps, 0 failed, 0 stalled). The
+reworked head puts the examples and the constants back to their base values
+and carries the scoped salt instead.
 
-The value written to a renewed line is the **fresh-load live digest**: what
-`operation::op_stamp` computes on a freshly loaded document, the same target
-the past re-stamps used ("the old value is the digest without the salt",
-`2d19e5477f`). A local probe (never committed) walked every
-`examples/**/*.camproj`, loaded each with the same `project::load` the tests
-use, and printed each operation's saved stamp, its live digest and its
-derived status: 74 of the 78 operations match, 4 do not.
+No shipped example carries stock from an earlier setup (no `examples/**`
+declares `FromPrevious`), so the scoped salt moves no shipped stamp line:
+the example projects stand at main's values and no golden moves. Root
+first-part Pocket1 + Drill1 and guide-3d 3D Finish1 stay Stale by design,
+exactly as on main, and the shipped `.nc` files keep encoding main's
+regeneration sequence (the reading recorded during the first head's
+verification: `examples/first-part.nc` line 60 `G00 X-46.49 Y-26.54 Z45.`
+is the regeneration lead-in, and lines 312-330 post `G73 ... F115.` against
+the cache feed of 300).
 
-**Why not regeneration-derived values.** A first probe pass regenerated every
-operation in memory before reading the stamps, and its values went into the
-tree; the full verification caught it red -
-`first_part_posts_the_shipped_program` and
+**The lesson of the dropped re-stamp path (kept as a record).** The first
+head's re-stamp wrote fresh-load live digests - what `operation::op_stamp`
+computes on a freshly loaded document ("the old value is the digest without
+the salt", `2d19e5477f`). A first probe pass regenerated every operation in
+memory before reading the stamps, and its values went red in the full
+verification: `first_part_posts_the_shipped_program` and
 `ramp_limit::stating_changing_or_clearing_a_limit_marks_the_operation_stale`
-failed (SUITE_EXIT=101, 2 of 65 gate steps). The program-ahead rest term
-digests each predecessor's *cached path signature*: `Ahead` (rest/ahead.rs)
-holds no stamp field, and rest.rs:42 records that a recorded `stamp` term
-"was the first design". A regeneration pass rewrites the predecessors'
-caches, so every operation regenerated after a drifted predecessor inherits a
-rest term computed from moves that were never saved. The four wrong values
-are exactly such inheritances: catalog first-part Pocket1 + Drill1 (after
-Face1's 38 -> 39 move change), root first-part Drill1 (after Pocket1's
-204 -> 239) and guide-3d 3D Finish1 (after 3D Pocket1's 2220 -> 1256). All
-four read Stale on a fresh load. A stamp line never enters a live digest, so
-the fresh-load pass has no fixed point to chase: one pass, no regeneration,
-mutually consistent values. Catalog Pocket1 + Drill1 take their live digests
-(`12410925846959210402`, `16083338479882234060`): their moves are identical
-under regeneration, so the cache post equals the regen post, the goldens do
-not move, and the ramp_limit Ok pin is restored.
-
-**Three operations keep main's stamp on purpose (Stale by design).** Root
-first-part 2D Pocket1 + Drill1 and guide-3d 3D Finish1 carry caches that
-predate the current generation law: root Pocket1 regenerates 204 -> 239
-moves (a different lead-in), Drill1 regenerates with the per-rev feed 115
-against the saved 300 (`5d9ca61fb5`), guide-3d Finish1 regenerates
-1829 -> 4206. The shipped goldens encode the current-law regeneration output,
-not the caches: `examples/first-part.nc` line 60 is `G00 X-46.49 Y-26.54
-Z45.` - the regeneration lead-in (the caches say -46.5/-26.55) - and lines
-312-330 post `G73 ... F115.` (the cache feed is 300). On main these
-operations read Stale, and `cam.generate` skips the Ok ones and regenerates
-the Stale ones (script/api.rs:238), so `process` reproduces the .nc
-byte-for-byte on every run. Stamping them Ok would switch the post to the
-stale caches and break `first_part_programs`; main's values (differ from any
-v9 digest) keep main's exact regeneration sequence, including Drill1's regen
-reading Pocket1's fresh 239-move cut. Renewing those caches and regenerating
-the .nc files would be golden churn outside #9075: a fixture-hygiene finding
-is recorded, not done here. (`guide_3d_posts` asserts post success and size
-only, but main's pattern is the anchor for all three.)
-
-The drift the first pass measured stands as an observation, with one
-correction: a test in the tree does compare the posted program against a
-fresh regenerate's product - `first_part_programs` posts and compares the
-shipped .nc - and that comparison is what pinned the mechanism above. The
-last-digit precision family (`rough-finish` 3D Pocket1, the four `five-axis`
-surfaces, `indexed` Tilted pocket: 1-2 ulp, equal counts) and the older
-recordings (catalog Face1 38 -> 39, `guide-workholding` 2D Contour1 45 -> 30)
-move no stamp on a fresh load: their lines carry the live digest, the
-operation reads Ok, and the cache post matches the golden (the example
-catalog suites and `catalog_2d_first_part` are green in the verification
-runs). None of these files reaches the Carried arm the fix changes.
-
-The three WRITE_GOLDEN families (`first-continuous-4axis-part`,
-`first-4axis-part`, `first-router-part`) regenerate to bit-identical moves
-(probe), so their stamp lines renew the same way and their .nc files stay
-untouched; the suite run below is the check that `continuous_project::compare`
-and the posting tests accept the renewed files.
+(SUITE_EXIT=101, 2 of 65 gate steps). The program-ahead rest term digests
+each predecessor's *cached path signature*: `Ahead` (rest/ahead.rs) holds no
+stamp field, and a regeneration pass rewrites the predecessors' caches, so
+every operation regenerated after a drifted predecessor inherits a rest term
+computed from moves that were never saved. The fresh-load pass - no
+regeneration, one pass, no fixed point to chase, a stamp line never entering
+a live digest - was the correct target. The machinery is dropped with the
+version bump; the lesson stands for any future re-stamp.
 
 **What the fix clears, and what it does not** (the pinning test's readings,
 crates/app/tests/drill_prior/slot_stack_9000.rs):
@@ -175,15 +140,26 @@ the grid agree with its own doc ("The tops standing") and with `empty_at`.
   points (the note of the issue): nothing in the tree asks that today; `display`
   gives the air per column from the floors the body already keeps. Dropped; the note
   stands if a law later needs it.
-- A scoped salt file (the stamp_9000 pattern) instead of the version bump: a salt
-  tightens (an old cache cannot post a feed that the new law refuses); this fix
-  loosens a false refusal, and the #3704 law gives the bump for a defect fix that
-  moves generator output. Dropped.
+- The version bump 8 -> 9 with the fixture re-stamp: the first head of this PR
+  carried it (and passed the full verification), and the coordinator's decision
+  replaced it with the scoped salt. The bump moved every stamp of every
+  project and churned 75 stamp lines of 29 example projects plus nine test
+  constants, while the fix reaches only the operations of carried setups.
+  Dropped.
+- A finer scope than the setup's carry (by operation kind, or by a probe of
+  the carried grid at stamp time): a grid probe would simulate the carry on
+  every status read, and a kind scope risks missing a kind that reads the
+  grid. `uses_carried_stock` is the cheap setup-level predicate, and it is
+  exactly the condition under which `display` can differ from the raw tops.
+  A carried setup without a flip gets the salt and regenerates to identical
+  output - a harmless over-scope. Dropped in favour of the setup-level scope.
 
 **What it would cost to change later.** Going back to the raw tops brings the false
-refusal back (a turned-over opening reads as stock again). The version bump cannot be
-undone per project: every cache saved under 9 reads Stale once after a later bump,
-which is the settled cost of the #3704 law.
+refusal back (a turned-over opening reads as stock again), and a cache saved under
+the salt would then read Ok with the old findings: dropping the salt per project
+leaves that gap, so the salt stands with the fix. The #3704 discipline stands for
+later changes: a fix that moves generator output bumps the version or writes a
+scoped salt in the same PR.
 
 **The word before the merge.** The issue carries the note: "More than one law reads
 this grid. A repair at `into_tops` makes some of them accept a program that they
