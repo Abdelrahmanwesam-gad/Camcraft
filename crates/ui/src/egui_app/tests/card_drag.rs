@@ -105,20 +105,105 @@ fn a_release_outside_the_window_puts_the_card_back() {
     assert!(h.state().dock.rect_of(&Tab::Browser).is_some(), "the card is still there");
 }
 
-/// A number typed in a field of the dragged card and not applied is still
-/// typed after the drag, and no command ran for the move.
+/// A number typed in a field of Properties and not applied is still typed after
+/// the drag of Properties itself, and no command ran for the move.
 #[test]
 fn a_typed_number_survives_the_drag_of_its_card() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::NodeT;
     let mut h = shell();
-    h.state_mut().state.setup_name_draft = "Draft".to_owned();
-    h.state_mut().state.panel_setups_open = true;
-    h.run_steps(3);
+    let (label, spin) = {
+        let spin = h.query_all_by_role(Role::SpinButton).next().expect("a number field in Properties");
+        (spin.accesskit_node().label().unwrap_or_default().to_string(), spin.rect())
+    };
+    let right = h.state().dock.rect_of(&Tab::Properties).expect("properties");
+    assert!(right.contains(spin.center()), "the field is in the Properties card");
+    h.get_by_role_and_label(Role::SpinButton, &label).click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::SpinButton, &label).type_text("7");
+    h.run_steps(2);
+    let typed = h.get_by_role_and_label(Role::SpinButton, &label).value();
     let before = h.state().state.history.done_entry_ids();
     let at = pick_up(&mut h, &Tab::Properties);
     release(&mut h, at);
-    assert_eq!(h.state().state.setup_name_draft, "Draft", "the typed text is kept");
+    h.run_steps(3);
+    assert_eq!(h.get_by_role_and_label(Role::SpinButton, &label).value(), typed, "the typed number is kept");
     assert_eq!(h.state().state.history.done_entry_ids(), before, "the drag ran no command");
     assert!(h.state().state.pending.is_empty());
+}
+
+/// The header of the card of `tab` as it is drawn (a float is drawn inside the window).
+fn header(h: &H, tab: &Tab) -> Pos2 {
+    let r = h.state().dock.rect_of(tab).expect("laid out");
+    Pos2::new(r.left() + 70.0, r.top() + 12.0)
+}
+
+/// A floating card moves by its header, as drawn, and its stored place is its drawn place.
+#[test]
+fn a_floating_card_moves_by_its_header_and_is_stored_where_it_is_drawn() {
+    for height in [720.0_f32, 768.0] {
+        let mut h = Harness::builder().with_size(Vec2::new(1280.0, height)).build_ui_state(frame, ShellUi::seeded());
+        h.run_steps(3);
+        let at = pick_up(&mut h, &Tab::Browser);
+        release(&mut h, at);
+        let (stored, drawn) = (h.state().dock.floats()[0], h.state().dock.rect_of(&Tab::Browser).expect("drawn"));
+        assert!((stored.min - drawn.min).length() < 1.5 && (stored.max - drawn.max).length() < 1.5, "{height}: stored {stored:?} and drawn {drawn:?} are one");
+        assert!(drawn.bottom() <= height, "{height}: the float is inside the window: {drawn:?}");
+        let from = header(&h, &Tab::Browser);
+        let to = from + egui::vec2(-150.0, -60.0);
+        press(&mut h, from);
+        glide(&mut h, from, to);
+        release(&mut h, to);
+        let moved = h.state().dock.rect_of(&Tab::Browser).expect("drawn");
+        assert!((moved.min - drawn.min).length() > 100.0, "{height}: the card moved: {drawn:?} -> {moved:?}");
+        assert_eq!(h.state().dock.floats().len(), 1, "{height}: still a float");
+    }
+}
+
+/// A floating card goes back into a column, and into another card as a tab.
+#[test]
+fn a_floating_card_docks_to_the_left_and_as_a_tab() {
+    let zone = |h: &H, tab: &str| h.state().dock.arrangement().iter().find(|p| p.tab == tab).map(|p| (p.zone, p.slot));
+    let mut h = shell();
+    let at = pick_up(&mut h, &Tab::Browser);
+    release(&mut h, at);
+    let from = header(&h, &Tab::Browser);
+    let to = Pos2::new(40.0, 400.0);
+    press(&mut h, from);
+    glide(&mut h, from, to);
+    release(&mut h, to);
+    assert_eq!(zone(&h, "Browser").map(|z| z.0), Some("left"), "docked at the left: {:?}", h.state().dock.arrangement());
+    // Again out, then as a tab into Properties.
+    let at = pick_up(&mut h, &Tab::Browser);
+    release(&mut h, at);
+    let from = header(&h, &Tab::Browser);
+    let p = h.state().dock.rect_of(&Tab::Properties).expect("properties");
+    let to = Pos2::new(p.center().x, p.top() + 60.0);
+    press(&mut h, from);
+    glide(&mut h, from, to);
+    release(&mut h, to);
+    assert_eq!(zone(&h, "Browser"), zone(&h, "Properties"), "a tab in Properties: {:?}", h.state().dock.arrangement());
+}
+
+/// A card dropped at the bottom lands there, inside the window, at 720 and at 768.
+#[test]
+fn a_card_dropped_at_the_bottom_lands_there_inside_the_window() {
+    for height in [720.0_f32, 768.0] {
+        let mut h = Harness::builder().with_size(Vec2::new(1280.0, height)).build_ui_state(frame, ShellUi::seeded());
+        h.run_steps(3);
+        let from = grab(&h, &Tab::Browser);
+        press(&mut h, from);
+        let to = Pos2::new(640.0, height - 95.0);
+        glide(&mut h, from, Pos2::new(640.0, 300.0));
+        glide(&mut h, Pos2::new(640.0, 300.0), to);
+        let preview = h.state().dock.drag_preview();
+        assert!(preview.is_some_and(|r| r.bottom() <= height), "{height}: the outline is inside the window: {preview:?}");
+        release(&mut h, to);
+        let zone = h.state().dock.arrangement().iter().find(|p| p.tab == "Browser").map(|p| p.zone);
+        assert_eq!(zone, Some("bottom"), "{height}: lands at the bottom: {:?}", h.state().dock.arrangement());
+        let r = h.state().dock.rect_of(&Tab::Browser).expect("drawn");
+        assert!(r.bottom() <= height && r.height() < 0.6 * height, "{height}: inside the window: {r:?}");
+    }
 }
 
 /// After a drop the window comes to rest: no frame without input (`run` panics

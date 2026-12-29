@@ -53,7 +53,11 @@ pub(super) const MAX_HEIGHT: f32 = 4000.0;
 /// a usual operation name stands whole beside its state glyph and its eye.
 pub(super) const BROWSER_WIDTH: f32 = 246.0;
 pub(super) const PROPERTIES_WIDTH: f32 = 296.0;
-const DEFAULT_HEIGHT: f32 = 600.0;
+/// A card's default height, for a float and for the bottom row (SolidCraft: 320). It is at
+/// most what a 640 point window can hold, so a float is drawn where it is stored (#9759).
+const DEFAULT_HEIGHT: f32 = 320.0;
+/// The tallest a card at the bottom may be.
+const BOTTOM_MAX_HEIGHT: f32 = 480.0;
 /// The Issues card (#5503): header, tab row and three rows high; the host's
 /// bottom row is full width, so its width bound is the window's.
 pub(super) const ISSUES_HEIGHT: f32 = 172.0;
@@ -123,6 +127,11 @@ pub(super) fn registry() -> PanelResult<PanelRegistry> {
         registry.register(spec(tab, kind.clone()))?;
         // #7534: a side column stays at most `MAX_WIDTH` wide, as before.
         registry.set_side_widths(&kind, vec![(MIN_WIDTH, MAX_WIDTH)])?;
+        // #9759: a card dropped at the bottom has a height that fits the window (the Issues
+        // card keeps its own), as SolidCraft sets for its bottom cards.
+        if !matches!(tab, Tab::Issues) {
+            registry.set_bottom_heights(&kind, vec![(MIN_HEIGHT, BOTTOM_MAX_HEIGHT)])?;
+        }
     }
     Ok(registry)
 }
