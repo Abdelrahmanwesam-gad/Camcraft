@@ -1,4 +1,4 @@
-//! The jobs of the reviews of #9632 as data. Each one gives a document; what `main` posts for it is
+//! The jobs of #9632 as data. Each one gives a document; what `main` posts for it is
 //! in `jobs_on_main.txt`, written by a run of `main` ([`super::table`] has the way).
 //! Provenance: our own tests.
 
@@ -92,7 +92,7 @@ fn three(document: M, materials: [M; 3]) -> Doc {
     d
 }
 
-/// B and C ask at the same time in the form of before: brass everywhere, steel picked on C.
+/// Brass everywhere; steel is picked in Setup3 while it takes over from Setup2.
 fn two_words() -> Doc {
     let mut d = three(None, [BRASS; 3]);
     d.takes(3);
@@ -139,13 +139,13 @@ pub fn all() -> Vec<(String, Doc)> {
         job(&on("no next step"), picked(active));
         let mut d = picked(active);
         d.delete_setup(1);
-        job(&on("A: Setup1 is deleted"), d);
+        job(&on("Setup1 is deleted"), d);
         let mut d = picked(active);
         d.own(2);
-        job(&on("B: Setup2 to its own stock"), d);
+        job(&on("Setup2 to its own stock"), d);
         let mut d = picked(active);
         copy_of_two(&mut d);
-        job(&on("C, D: a new Setup3 with the datum of Setup2"), d);
+        job(&on("a new Setup3 with the datum of Setup2"), d);
         let mut d = picked(active);
         copy_of_two(&mut d);
         d.takes(3);
@@ -165,27 +165,27 @@ pub fn all() -> Vec<(String, Doc)> {
     d.takes(2);
     d.face(1);
     d.face(2);
-    job("F: a project of before with steel and brass", Doc::open(&d.text()));
+    job("a project of before with steel and brass", Doc::open(&d.text()));
     d.reopen();
     d.material(2, STEEL);
     d.own(2);
-    job("F: steel is picked in Setup2, then its own stock", d);
+    job("a project of before, steel is picked in Setup2, then its own stock", d);
     for (document, pick) in [(STEEL, BRASS), (BRASS, STEEL), (None, STEEL), (STEEL, STEEL)] {
         job(&format!("a block made again, document {document:?}, pick {pick:?}"), made_again(document, pick, |_| {}));
     }
-    job("review 3, 1: steel picked in Setup2 between", made_again(STEEL, BRASS, |d| {
+    job("a block made again, steel picked in Setup2 between", made_again(STEEL, BRASS, |d| {
         d.own(2);
         d.material(2, STEEL);
         d.takes(2);
     }));
-    job("review 3, 2: two new setups with the old names", made_again(STEEL, BRASS, |d| {
+    job("a block made again, two new setups with the old names", made_again(STEEL, BRASS, |d| {
         d.delete_setup(2);
         d.delete_setup(1);
         d.setup(None);
         d.setup(None);
         d.takes(2);
     }));
-    job("review 3, 3: the brass was undone", made_again(STEEL, STEEL, |d| {
+    job("a block made again, the brass was undone", made_again(STEEL, STEEL, |d| {
         let deleted = d.text();
         d.stock(1);
         d.material(1, BRASS);
@@ -206,7 +206,7 @@ pub fn all() -> Vec<(String, Doc)> {
     d.stock(1);
     d.face(1);
     d.face(2);
-    job("review 4, 1: Setup2 takes over from a setup without a stock", d);
+    job("a block made again, Setup2 takes over from a setup without a stock", d);
     let mut d = three(STEEL, [None, BRASS, None]);
     d.takes(3);
     d.delete_stock(2);
@@ -216,13 +216,13 @@ pub fn all() -> Vec<(String, Doc)> {
     d.stock(2);
     d.face(2);
     d.face(3);
-    job("review 4, 2: Setup2 comes back to a new stock", d);
-    job("review 4, 3: stainless for the document, undone", made_again(BRASS, STEEL, |d| {
+    job("a new stock, Setup2 comes back to a new stock", d);
+    job("a block made again, stainless for the document, undone", made_again(BRASS, STEEL, |d| {
         d.document(Some(WorkMaterial::Stainless304));
         d.undo(1);
     }));
-    job("review 4, 4: saved and opened", made_again(BRASS, STEEL, Doc::reopen));
-    job("review 4, 5: both setups are deleted", {
+    job("a block made again, saved and opened", made_again(BRASS, STEEL, Doc::reopen));
+    job("a block made again, both setups are deleted", {
         let mut d = made_again(STEEL, BRASS, |d| {
             d.delete_setup(2);
             d.delete_setup(1);
@@ -235,7 +235,7 @@ pub fn all() -> Vec<(String, Doc)> {
     });
     for face_first in [false, true] {
         let mut d = steel_for_the_document(face_first);
-        job(&format!("review 5, before its last step, Face first: {face_first}"), {
+        job(&format!("steel for the document after brass, still taken over, Face first: {face_first}"), {
             let mut d = Doc::open(&d.text());
             if !face_first {
                 d.face(2);
@@ -246,15 +246,15 @@ pub fn all() -> Vec<(String, Doc)> {
         if !face_first {
             d.face(2);
         }
-        job(&format!("review 5, 1 and 2, Face first: {face_first}"), d);
+        job(&format!("steel for the document after brass, then its own stock, Face first: {face_first}"), d);
     }
     let mut d = steel_for_the_document(true);
     d.reopen();
     d.own(2);
-    job("review 5, 3: saved and opened", d);
+    job("steel for the document after brass, its own stock, saved and opened", d);
     let mut d = steel_for_the_document(true);
     d.delete_setup(1);
-    job("review 5, 4: Setup1 is deleted", d);
+    job("steel for the document after brass, Setup1 is deleted", d);
     let mut d = Doc::blocks(&[BRASS]);
     d.setup(None);
     d.takes(2);
@@ -262,8 +262,8 @@ pub fn all() -> Vec<(String, Doc)> {
     d.document(STEEL);
     d.own(2);
     d.face(2);
-    job("review 5, 5: Setup2 gets its first stock on the brass", d);
-    job("review 6, 1: a proposed stock follows a part", proposed());
+    job("steel for the document after brass, Setup2 gets its first stock on the brass", d);
+    job("a proposal, a proposed stock follows a part", proposed());
     let mut d = Doc::with_rows((1500.0, 200.0), &[(BRASS, 4000.0, 1200.0)]);
     for (i, m) in [(1, STEEL), (2, BRASS)] {
         d.setup(None);
@@ -272,24 +272,24 @@ pub fn all() -> Vec<(String, Doc)> {
     }
     d.face(2);
     d.takes(2);
-    job("review 6, 2: no row for steel", d);
+    job("a tool with no row for steel", d);
     let mut d = three(BRASS, [BRASS, None, None]);
     d.takes(3);
     d.material(3, STEEL);
     d.takes(2);
     d.own(3);
     d.face(3);
-    job("hostile read, 1: three setups", d);
+    job("three setups, 1: steel picked in the last one", d);
     let mut d = two_words();
     d.reopen();
     d.own(3);
     d.face(3);
-    job("hostile read, 2: saved with two words", d);
+    job("three setups, 2: saved with two words", d);
     let mut d = two_words();
     d.h.execute(&d.w, CreateSetup::new(&d.w, Some("Setup4"), Some("Setup3")).expect("a copy"));
     d.own(4);
     d.face(4);
-    job("hostile read, 3: a copy of Setup3", d);
+    job("three setups, 3: a copy of Setup3", d);
     let mut d = Doc::blocks(&[BRASS, BRASS]);
     d.h.execute(&d.w, ReorderSetup::new(&d.w, "Setup2", 0).expect("order"));
     d.takes(1);
@@ -298,23 +298,23 @@ pub fn all() -> Vec<(String, Doc)> {
     d.delete_setup(1);
     d.setup(None);
     d.face(1);
-    job("hostile read, 4: the first stock outlives its setup", d);
+    job("two setups, the first stock outlives its setup", d);
     let mut d = Doc::blocks(&[None, STEEL]);
     d.document(BRASS);
     d.takes(2);
     d.face(2);
-    job("hostile read, 6: before the stock is deleted", Doc::open(&d.text()));
+    job("two setups, before the stock is deleted", Doc::open(&d.text()));
     d.reopen();
     d.delete_stock(2);
     d.stock(2);
-    job("hostile read, 6: the stock of Setup2 is made again", d);
+    job("two setups, the stock of Setup2 is made again", d);
     let mut d = three(None, [STEEL, BRASS, BRASS]);
     d.takes(2);
     d.takes(3);
     d.face(2);
     d.face(3);
     d.delete_setup(1);
-    job("hostile read, 8: the setup before is deleted", d);
+    job("three setups, 4: the setup before is deleted", d);
     // A file in which Setup2 has brass and Setup3 steel, and both take over the steel of Setup1.
     let old = || {
         let mut d = three(STEEL, [STEEL, BRASS, STEEL]);

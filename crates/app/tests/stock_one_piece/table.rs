@@ -1,4 +1,4 @@
-//! Each job of the reviews posts byte for byte the program of `main`, or it is held and names the two
+//! Each job posts byte for byte the program of `main`, or it is held and names the two
 //! materials. `jobs_on_main.txt` is the output of this file on a build of `main`:
 //! `cargo test -p camcraft-app --test files_s stock_one_piece::table -- --nocapture`, its JOB lines. When the
 //! Fanuc post itself changes, make it again.
@@ -20,7 +20,7 @@ fn sum(text: &str) -> u64 {
 }
 
 #[test]
-fn each_job_of_the_reviews_posts_as_on_main_or_is_held() {
+fn each_job_posts_as_on_main_or_is_held() {
     let main: Vec<&str> = include_str!("jobs_on_main.txt").lines().collect();
     let (mut wrong, mut held, mut same) = (Vec::new(), 0, 0);
     let jobs = jobs::all();

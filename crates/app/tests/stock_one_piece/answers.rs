@@ -106,7 +106,7 @@ fn beside(d: &Doc, name: &str) -> (Option<camcraft_app::tools::WorkMaterial>, Ve
     (stock_material::in_force(&d.w, Some(name)), runs.collect())
 }
 
-/// The law of the answers, on each job of the reviews.
+/// The law of the answers, on each job.
 #[test]
 fn after_any_answer_the_piece_has_no_pair() {
     let mut pressed = 0;

@@ -30,7 +30,7 @@ pub fn name(setup: usize) -> String {
 }
 
 impl Doc {
-    /// The tool of the reviews: S4000 F800, steel S1500 F120, brass S4000 F1200.
+    /// The tool of the jobs: S4000 F800, steel S1500 F120, brass S4000 F1200.
     pub fn new() -> Self {
         Self::with_rows((4000.0, 800.0), &[(STEEL, 1500.0, 120.0), (BRASS, 4000.0, 1200.0)])
     }
