@@ -15,24 +15,26 @@ const TOP: f64 = 20.0;
 
 /// Setup1 faced its block to `left`; Setup2 has an equal block, a probe and a Face.
 fn job(left: f64, pick: bool) -> Doc {
-    with_faces(Doc::blocks(&[STEEL, STEEL]), left, 12.0, pick)
-}
-
-fn with_faces(mut d: Doc, left: f64, second: f64, pick: bool) -> Doc {
-    d.face_to(1, Some(left));
-    d.face_to(2, Some(second));
+    let mut d = Doc::blocks(&[STEEL, STEEL]);
     if pick {
         d.own(2);
     }
+    d.face_to(1, Some(left));
+    probed(d, 2, 12.0)
+}
+
+/// A Face to `z` in the setup, behind its probe.
+fn probed(mut d: Doc, setup: usize, z: f64) -> Doc {
+    d.face_to(setup, Some(z));
     let probe = catalog().into_iter().find(|(n, _)| *n == "PRB-0400").expect("a probe").1;
     d.h.execute(&d.w, AddTool::new(&d.w, "P", probe).expect("tool"));
-    d.h.execute(&d.w, SetSetupWorkOffset::new(&d.w, "Setup2", Some(1)).expect("G55"));
-    probe_on(&mut d, true);
+    d.h.execute(&d.w, SetSetupWorkOffset::new(&d.w, &name(setup), Some(1)).expect("G55"));
+    probe_on(&mut d, setup, true);
     d
 }
 
-fn probe_on(d: &mut Doc, on: bool) {
-    let set = SetSetupProbeWorkOffset::new(&d.w, Some("Setup2"), on).expect("the probe");
+fn probe_on(d: &mut Doc, setup: usize, on: bool) {
+    let set = SetSetupProbeWorkOffset::new(&d.w, Some(&name(setup)), on).expect("the probe");
     d.h.execute(&d.w, set);
 }
 
@@ -128,8 +130,8 @@ fn a_probe_on_another_part_does_not_post() {
     }
 }
 
-/// The two ways out of the line, and each one ends the hold. Setup2 is a copy of Setup1, or the user set an
-/// equal block there: that one stands over the part that Setup1 cut, so it goes first.
+/// The two ways out of the line, and each one ends the hold. A block that the user set in Setup2 stands over
+/// the part that Setup1 cut, so there the line has one way.
 #[test]
 fn both_ways_out_end_the_hold() {
     for by_hand in [false, true] {
@@ -140,24 +142,84 @@ fn both_ways_out_end_the_hold() {
             d.stock(2);
             d.material(2, STEEL);
         }
-        let d = with_faces(d, 19.7, 16.0, true);
+        d.own(2);
+        d.face_to(1, Some(19.7));
+        let d = probed(d, 2, 16.0);
         let line = holds(&d).remove(0);
         // The same part: Setup2 takes over what Setup1 leaves. The probe expects that height, and it is there.
-        let first = if by_hand { "delete the stock of 'Setup2' and " } else { "" };
-        assert!(line.contains(&format!("if it is the same part, {first}let 'Setup2' take what 'Setup1' leaves behind")), "{line}");
-        let mut same = Doc::open(&d.text());
-        if by_hand {
-            same.delete_stock(2);
+        assert_eq!(line.contains("if it is the same part, let 'Setup2' take what 'Setup1' leaves behind, or if it is another part, turn off"), !by_hand, "{line}");
+        assert!(!line.contains("delete"), "{line}");
+        if !by_hand {
+            let mut same = Doc::open(&d.text());
+            same.takes(2);
+            assert!(holds(&same).is_empty());
+            assert!(matches!(machine(&same.program().expect("the post"), 19.7), Machine::Moves(by) if by.abs() < 1e-6));
         }
-        same.takes(2);
-        assert!(holds(&same).is_empty());
-        assert!(matches!(machine(&same.program().expect("the post"), 19.7), Machine::Moves(by) if by.abs() < 1e-6), "{by_hand}");
         // Another part: no probe in Setup2.
-        assert!(line.contains("if it is another part, turn off 'Probe work offset' in 'Setup2'"), "{line}");
+        assert!(line.ends_with("turn off 'Probe work offset' in 'Setup2'"), "{line}");
         let mut other = Doc::open(&d.text());
-        probe_on(&mut other, false);
+        probe_on(&mut other, 2, false);
         assert!(holds(&other).is_empty());
         assert!(!other.program().expect("the post").contains("G31"));
+    }
+}
+
+/// Another part lies in Setup2, and it lies there in Setup3 too, where nobody picked. The cycle of Setup3
+/// expects what the simulation brings: the body of Setup1 with the cuts of Setup2. `real` is the top of the
+/// part of Setup2 with the cuts from there on.
+#[test]
+fn a_pick_before_the_probe_counts_for_it() {
+    let job = |second: Option<f64>, pick: bool, takes: bool| {
+        let mut d = Doc::blocks(&[STEEL]);
+        d.part();
+        d.setup(Some(1));
+        d.setup(Some(1));
+        if pick {
+            d.own(2);
+        }
+        if takes {
+            d.takes(3);
+        }
+        d.face_to(1, Some(19.7));
+        second.into_iter().for_each(|z| d.face_to(2, Some(z)));
+        probed(d, 3, 16.0)
+    };
+    for (second, takes, expects, real) in [
+        (Some(19.9), false, 19.7, 19.9),
+        (None, false, 19.7, 20.0),
+        (None, true, 19.7, 20.0),
+        (Some(19.9), true, 19.7, 19.9),
+        (Some(19.0), false, 19.0, 19.0),
+        (Some(19.0), true, 19.0, 19.0),
+    ] {
+        let row = format!("{second:?} {takes}");
+        let free = job(second, false, takes);
+        assert!(holds(&free).is_empty(), "{row}");
+        let cycle = free.program().expect("without a pick it posts");
+        assert!(matches!(machine(&cycle, expects), Machine::Moves(by) if by.abs() < 1e-6), "{row}");
+        let moves = machine(&cycle, real);
+        let right = matches!(moves, Machine::Moves(by) if by.abs() < 1e-6);
+        let mut d = job(second, true, takes);
+        let lines = holds(&d);
+        assert_eq!(lines.is_empty(), right, "{row}: {moves:?} {lines:?}");
+        if right {
+            assert!(d.program().is_ok_and(|text| text == cycle), "{row}");
+            continue;
+        }
+        assert!(lines[0].contains(&format!("the own stock of 'Setup2' was picked, and the top of that part is at Z {real} mm")), "{}", lines[0]);
+        assert!(lines[0].contains("let 'Setup2' take what 'Setup1' leaves behind") && lines[0].ends_with("in 'Setup3'"), "{}", lines[0]);
+        assert!(d.program().is_err(), "{row}");
+        d.takes(2);
+        assert!(holds(&d).is_empty() && d.program().is_ok(), "{row}: {:?}", d.program());
+    }
+}
+
+/// The numbers are compared as the program has them: three decimals.
+#[test]
+fn a_difference_that_the_program_has_is_held() {
+    for (left, by) in [(19.9992, 0.001), (19.9994, 0.001), (19.9997, 0.0)] {
+        assert!(matches!(machine(&cycle(left, None), TOP), Machine::Moves(found) if (found - by).abs() < 1e-6), "{left}");
+        assert_eq!(holds(&job(left, true)).len(), usize::from(by > 0.0), "{left}");
     }
 }
 

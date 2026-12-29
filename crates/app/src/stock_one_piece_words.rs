@@ -95,12 +95,13 @@ impl Piece {
         (!says.is_empty()).then(|| format!("{} for the same piece. The post waits until {agree} agree.", says.join(", ")))
     }
 
-    /// The own stock can be picked in `setup`, nobody did, and this is about it: a click on it says that it
-    /// is another piece.
+    /// This is about `setup`, nobody picked its source, and the own stock there ends it, alone or with the
+    /// one of each other setup.
     #[must_use]
     pub fn can_pick(&self, setup: &str) -> bool {
         let about = |s: &Said| if self.is_held() { self.note(setup).is_some() } else { self.silent().contains(&s) };
-        self.0.iter().skip(1).any(|s| s.setup == setup && !s.picked && s.block.is_some() && about(s))
+        let at = self.0.iter().skip(1).position(|s| s.setup == setup && !s.picked && s.can_own && about(s)).map(|i| i + 1);
+        at.is_some_and(|i| self.agree_after(&[i]) || self.each_pick().is_some())
     }
 
     /// What the page of `setup` says after [`Self::note`]: how to say that it is another piece. A warning

@@ -54,6 +54,16 @@ pub(crate) fn new_block_on_the_way(world: &World, names: &[String], from: usize,
     })
 }
 
+/// The last setup after `from` up to `to` whose own stock somebody picked, and the setup before it (#9854).
+/// Another part lies there then, also where the simulation brings the body of before past it.
+pub(crate) fn picked_on_the_way(world: &World, from: Option<&str>, to: &str) -> Option<(String, String)> {
+    let names = crate::setup::names(world);
+    let at = |name: &str| names.iter().position(|n| n == name);
+    let (first, last) = (from.map_or(Some(0), at)?, at(to)?);
+    let picked = (first + 1..=last).rev().find(|i| setup_stock::stored(world, &names[*i]) == Some(StockSource::Own))?;
+    setup_stock::same_hold(world, &names[picked - 1], &names[picked]).then(|| (names[picked - 1].clone(), names[picked].clone()))
+}
+
 /// The setups that the stock enters after `frame`, in order; the last one is
 /// `to`. With no `frame` the program starts: the first one is the setup whose
 /// block it starts on.

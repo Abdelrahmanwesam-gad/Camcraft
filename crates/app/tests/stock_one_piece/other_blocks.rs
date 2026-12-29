@@ -169,12 +169,76 @@ fn the_metal_comes_past_an_empty_setup_with_an_own_stock() {
     d.face_to(3, Some(14.0));
     assert!(setup_stock::stored(&d.w, "Setup3").is_none());
     holds(&d, 54_000.0, Some("Setup2"));
+    // Setup2 is turned over and Setup3 is turned back, each with its own block and no cut: the last one counts.
+    let mut d = Doc::blocks(&[STEEL, STEEL, BRASS, STEEL]);
+    d.part();
+    d.block(3, 15.0);
+    d.material(3, BRASS);
+    d.turned(2);
+    d.own(2);
+    d.own(3);
+    d.face_to(1, Some(19.0));
+    d.face_to(4, Some(14.0));
+    let volume = setup_stock::incoming(&d.generated().w, "Setup4").expect("a body").volume;
+    assert!((volume - 54_000.0).abs() < 1.0, "{volume}");
+    assert!(held(&d) && one(&d).facts() == "Setup4 cuts what Setup3 leaves behind", "{}", one(&d).facts());
     // All cuts are in steel: the brass of the empty Setup2 is in no body.
     holds(&job(BRASS, STEEL, 18.0), 68_400.0, None);
     // Setup3 says by its word that it takes over what Setup2 leaves: the body of Setup1 comes in there too.
     let mut d = job(BRASS, BRASS, 18.0);
     d.takes(3);
     holds(&d, 68_400.0, Some("Setup1"));
+}
+
+/// Setup3 is a copy of Setup1 from before that block got higher. Its own stock would hold the post as an old
+/// copy, so it is no answer here.
+#[test]
+fn an_old_copy_is_no_answer() {
+    for old in [false, true] {
+        let mut d = Doc::blocks(&[BRASS, BRASS]);
+        d.block(1, 18.0);
+        d.material(1, BRASS);
+        d.block(2, if old { 20.0 } else { 18.0 });
+        d.material(2, BRASS);
+        d.setup(Some(1));
+        if old {
+            d.block(1, 20.0);
+        }
+        d.material(1, STEEL);
+        d.face_to(1, Some(17.0));
+        d.takes(3);
+        d.face_to(3, Some(16.0));
+        assert!(held(&d));
+        assert_eq!(one(&d).with_own_stock(), (!old).then_some("Setup3"));
+        assert_eq!(one(&d).problem().contains("another piece"), !old, "{}", one(&d).problem());
+        d.own(3);
+        assert!(!held(&d));
+        assert_eq!(d.program().is_ok(), !old, "{:?}", d.program());
+    }
+}
+
+/// The page asks for the pick only where it ends the hold, alone or with the pick in each other setup.
+#[test]
+fn the_page_asks_only_for_a_pick_that_helps() {
+    use camcraft_app::tools::WorkMaterial;
+    let asks = |d: &Doc| (1..=3).map(|i| one(d).pick_line(&name(i)).is_some()).collect::<Vec<_>>();
+    // Setup3 takes over the empty Setup2 by its word: a pick in Setup2 changes nothing.
+    let mut d = Doc::blocks(&[STEEL, BRASS, STEEL]);
+    d.takes(3);
+    d.face(1);
+    d.face(3);
+    assert!(held(&d));
+    assert_eq!(asks(&d), [false, false, false]);
+    d.own(2);
+    assert!(held(&d));
+    // Three metals: each later setup needs its own pick.
+    let mut d = Doc::blocks(&[STEEL, BRASS, Some(WorkMaterial::Copper)]);
+    (1..=3).for_each(|i| d.face(i));
+    assert_eq!(asks(&d), [false, true, true]);
+    // Setup3 goes with Setup2: one pick there.
+    let mut d = Doc::blocks(&[STEEL, BRASS, BRASS]);
+    (1..=3).for_each(|i| d.face(i));
+    assert_eq!(asks(&d), [false, true, false]);
 }
 
 /// A contour round the part at stated heights needs no stock.

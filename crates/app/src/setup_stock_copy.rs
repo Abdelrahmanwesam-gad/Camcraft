@@ -274,12 +274,18 @@ fn top_at(world: &World, of: &str, seen: &str, p: Point3) -> Result<Option<f64>,
     Ok(crate::pick::soup_hit(&facets, [p.x, p.y, above], [0.0, 0.0, -1.0]).map(|(_, hit)| hit[2]))
 }
 
+/// Whether a pick of the own stock in `name` gives an old copy, which holds the post (#9854).
+pub(crate) fn pick_is_old(world: &World, name: &str) -> bool {
+    !setup_stock::has_declared_stock(world, Some(name)) && old(world, name, name).is_some()
+}
+
+fn problem(world: &World, name: &str, user: &str) -> Option<String> {
+    is_copy(world, name).then(|| old(world, name, user))?
+}
+
 /// Why the own stock of `name` is a copy that is too small now, if it is.
 /// `user` is the setup of the program that stands on it.
-fn problem(world: &World, name: &str, user: &str) -> Option<String> {
-    if !is_copy(world, name) {
-        return None;
-    }
+fn old(world: &World, name: &str, user: &str) -> Option<String> {
     let from = source_setup(world, name)?;
     let own = setup::stock_entity(world, Some(name))?;
     let shape = model::stock_def_of(world, &own)?;

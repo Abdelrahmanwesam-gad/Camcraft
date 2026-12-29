@@ -48,7 +48,7 @@ fn a_strap_in_the_whole_block_of_another_part_does_not_post() {
     let lines = judge(&d.w).problems;
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains("fixture 'strap' is drawn inside the stock 'Setup2/Stock'"), "{}", lines[0]);
-    assert!(lines[0].ends_with("; if it is the part that 'Setup1' cut, let 'Setup2' take what 'Setup1' leaves behind"), "{}", lines[0]);
+    assert!(lines[0].ends_with("; if it is the part of 'Setup1', let 'Setup2' take what 'Setup1' leaves behind"), "{}", lines[0]);
     assert!(d.program().is_err_and(|why| why.contains(&lines[0])));
     // The way out for the same part.
     d.takes(2);
@@ -68,4 +68,40 @@ fn without_a_pick_the_strap_is_not_judged() {
     d.suppress(1, true);
     let lines = judge(&d.w).problems;
     assert!(lines.len() == 1 && !lines[0].contains("leaves behind"), "{lines:?}");
+}
+
+/// Setup2 is empty, its own stock is picked, and the strap is in Setup3: that whole block lies there.
+#[test]
+fn a_pick_in_an_empty_setup_before_the_strap_counts() {
+    for (pick, cut) in [(true, false), (false, false), (true, true)] {
+        let mut d = Doc::blocks(&[STEEL, STEEL, STEEL]);
+        d.face_to(1, Some(10.0));
+        if pick {
+            d.own(2);
+        }
+        if cut {
+            d.face_to(2, Some(11.0));
+        }
+        let mut d = strapped(d, 3);
+        let lines = judge(&d.w).problems;
+        // A cut in Setup2 can have made the place for the strap, as without a pick.
+        assert_eq!(lines.len(), usize::from(pick && !cut), "{lines:?}");
+        assert_eq!(d.program().is_ok(), lines.is_empty());
+        if let Some(line) = lines.first() {
+            assert!(line.ends_with("let 'Setup2' take what 'Setup1' leaves behind"), "{line}");
+            d.takes(2);
+            assert!(judge(&d.w).problems.is_empty() && d.program().is_ok());
+        }
+    }
+}
+
+/// The strap is in the finished part too: another stock does not end that, so the line does not say it.
+#[test]
+fn a_strap_in_the_finished_part_has_no_other_stock_as_its_way_out() {
+    let mut d = job(true);
+    d.h.execute(&d.w, ImportModel::from_mesh("core", cube(Point3::new(22.0, -4.0, 0.0), Point3::new(26.0, 4.0, 16.0))));
+    let lines = judge(&d.w).problems;
+    assert!(lines.len() == 1 && lines[0].contains("the part 'core' and the stock 'Setup2/Stock'") && !lines[0].contains("leaves behind"), "{lines:?}");
+    d.takes(2);
+    assert!(judge(&d.w).problems.iter().any(|line| line.contains("the part 'core'")));
 }

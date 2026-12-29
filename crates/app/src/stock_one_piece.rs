@@ -30,7 +30,7 @@ use crate::posting::GateWarning;
 use crate::stock_sim::{Cut, cut_of, route};
 use crate::tools::WorkMaterial;
 use crate::setup_stock::{self, StockSource};
-use crate::{model, setup, stock_material, stock_proposal};
+use crate::{model, setup, setup_stock_copy, stock_material, stock_proposal};
 
 #[path = "stock_one_piece_words.rs"]
 mod words;
@@ -63,6 +63,8 @@ pub struct Said {
     picked: bool,
     /// It is held in another way than the setup before it, so an own stock is a new block there.
     turned: bool,
+    /// Its own stock can be the answer: it is there, and it is no copy that is old now, which holds the post too.
+    can_own: bool,
     /// Its operations that take material away, in the order of the program.
     cuts: Vec<String>,
 }
@@ -107,6 +109,7 @@ pub fn pieces(world: &World) -> Vec<Piece> {
             material: stock_material::in_force(world, Some(name)),
             of_document: stock_material::of_setup(world, Some(name)).is_none(),
             stock: stocks[i].clone(),
+            can_own: before.is_some() && block.is_some() && !setup_stock_copy::pick_is_old(world, name),
             block,
             shared_with: None,
             starts: before.is_none_or(|b| setup_stock::between(world, b, name) == StockSource::Own),
@@ -325,7 +328,7 @@ impl Piece {
         let places = wrong.into_iter().filter_map(|s| self.0.iter().position(|t| t == s));
         let start = |at: usize| self.0.iter().take(at + 1).rposition(|s| s.starts).unwrap_or(0);
         let turned = |at: usize| (0..at).rev().filter(|i| self.0[*i].turned);
-        places.flat_map(|at| [start(at), at].into_iter().chain(turned(at))).filter(|i| *i > 0 && self.0[*i].block.is_some()).collect()
+        places.flat_map(|at| [start(at), at].into_iter().chain(turned(at))).filter(|i| *i > 0 && self.0[*i].can_own).collect()
     }
 
     /// Do the pieces agree when each setup of `at` starts from its own stock? For a warning also: no warning.
@@ -354,7 +357,7 @@ impl Piece {
 
     /// Whether this ends when each setup with a stock is a piece of its own.
     fn with_each_own_stock(&self) -> bool {
-        let each: Vec<usize> = (1..self.0.len()).filter(|i| self.0[*i].block.is_some()).collect();
+        let each: Vec<usize> = (1..self.0.len()).filter(|i| self.0[*i].can_own).collect();
         !self.others().is_empty() && self.agree_after(&each)
     }
 }
