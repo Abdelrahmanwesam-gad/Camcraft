@@ -52,8 +52,10 @@
   `a_post_between_two_across_samples_is_read_when_both_scans_miss`). What
   still reads 0 is material thinner than one lattice step, or no material at
   all. The re-read runs for a foot whose scans read 0; a foot that holds no
-  material pays two dense scans, and the read is a post-time read of
-  `seat_check::findings`, not a per-frame read. Where an exact point
+  material skips it, because the heights read says so (#9489 review 2,
+  SHOULD-FIX 2). The read is a read of `seat_check::findings`: the Issues
+  card recomputes it on every document edit under its frame cost, not only
+  at post time. Where an exact point
   ray cannot be read, a chuck falls back to the older heights read, and the
   scans of a vise and a top read no material. Each of these states nothing
   rather than a wrong length.
@@ -82,6 +84,17 @@
   (`seat_check_own.rs`): the small-grip warning joins the two kinds already on
   its list. It names a measured length and holds nothing, so it is said at a
   setup's own stock as at a declared setup.
+- **Named limit (rework of #9489).** The seat reads the contact of a foot as
+  one projection per direction: a shape that stands on the foot only at a
+  0.5 mm rim or a 45-degree ribbon still covers the whole foot in the
+  projection and says nothing. The review's probes P4b-1 and P4b-2 read
+  `[]` at the reviewed head 932e4ac17d (a tube corner under a 20 x 20 foot,
+  a 0.5 mm bar rotated 45 degrees across it). The true 2D contact width is
+  out of the scope of the rework and goes to #9505. This PR repairs the jaw
+  rays (B1, B2), the vise parity after the word (B3), the jaw-face strips
+  (B4) and the foot band and symmetry (B5b, B5c), per the coordinator's
+  decision of 2026-12-28 on the rework. Where the review states no
+  dimension, the number of a pin is ours and is marked in its comment.
 - The lattice of 0.25 mm is wider than the gaps of a comb: six ribs of
   0.15 mm with 0.1 mm air between them stand on every sample of the
   lattice, and the merge of the runs read one run of 1.400 mm for a
@@ -111,3 +124,37 @@ system's own resolution.
 three measurement laws are in `crates/app/src/seat_check_grip.rs`; the call
 sites are one line each (`seat_check_other.rs` twice, `seat_check_vise.rs`,
 `seat_check_carriers.rs`).
+
+**A line contact says its own word (rework of #9489, decision of the worker).**
+The `bottom` condition of the foot band (5c above) clips the standing columns
+of a tangent cylinder to the widths whose material starts within one film of
+the plane. On the line-contact pin of #8305 (`uncut.rs`, a lying bar on a
+plate) the reading then moves from about 1.95 to about 0.93, across the
+`SMALL_GRIP` limit of 1.0, and the plate says both `fixture_carrier_line`
+("touches it in a line only") and `fixture_grip_small` ("only 0.931 mm of
+the stock is still on it"). The old reading above the limit was a lattice
+artifact: a tangent contact has no width at the point of touch, and the scan
+of a round surface reports a chord whose value depends on where the lattice
+lands. A line contact is not a grip story: the plate carries nothing, and the
+small overlap it reads is the bar's own width at the tangent. The generation
+of `seat_check_carriers.rs` now computes the line finding first and says the
+small-grip word only where the line finding stands and its word is said: the
+part that touches in a line is told to hold the part in a vise or a V-block,
+which is the whole counsel (#8305). The own-stock path does not say the line
+word: `seat_check_own.rs` keeps only NOT_CHECKED, GRIP_SMALL and LOWER among
+the unchecked words (#8329), so there the small word must stand alone. The
+first form of this change suppressed the small word in every path, and the
+two own-stock pins (the 0.5 mm shelf over the block edge and the 0.9 mm post,
+both of which read `[]` in the build of 2026-12-28) then said no word at all:
+the line word they yielded to is dropped before the answer leaves that path.
+The condition is now `line_finding.is_none() || s.held.is_own()`. This is
+robust for any lattice phase: any reading at or below the limit yields to the
+line word where that word is said, and stands where it is not. **Dropped.**
+Dropping 5c: the floating-shelf pin (P4a, a 0.06 mm
+air gap) then reads silent, the failure this rework removes. A height
+threshold between the shelf gap (0.06 = 3 films) and the curved surface of
+the cylinder near the line (2.35 films): a magic number tied to one geometry
+that a slightly different stock or plate moves across. Changing the #8305
+expectation: forbidden, it is the word of that issue. A phase-free read of
+the tangent contact (a wider analytic band): out of the scope the coordinator
+set for this rework.

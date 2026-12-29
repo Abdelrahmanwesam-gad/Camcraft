@@ -4,6 +4,7 @@
 
 use std::f64::consts::FRAC_PI_2;
 
+use super::edge::{on_an_edge, DOVETAIL};
 use super::shims::{self, Kind, Shim};
 use super::{Finding, Level, Scene, Steel, Step};
 use crate::accessory::Accessory;
@@ -147,6 +148,18 @@ fn touches(g: (f64, f64), tol: f64) -> bool {
     g.0.abs() <= tol && g.1.abs() <= tol
 }
 
+/// #9489 review 2, BLOCKER 4: the length of the stock that is still between the
+/// jaws, as the least of the two jaw faces. Each face reads one thin strip
+/// against it, the depth of the film plus one TOL, so a wide body cannot mask
+/// the small contact of a tab at a face; the judge takes the minimum of the two.
+fn jaw_left(s: &Scene, plan: &Plan, z: Range, wide: Range, jaws: Range) -> Option<f64> {
+    let deep = s.held.tol + TOL;
+    [(jaws.0, jaws.0 + deep), (jaws.1 - deep, jaws.1)]
+        .into_iter()
+        .filter_map(|strip| super::grip::jaw_span(s, plan, z, wide, strip))
+        .reduce(f64::min)
+}
+
 fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let seen = |finding, spare| Seen { steel: v, finding, spare };
     let mut f = s.hold(&v.name);
@@ -219,10 +232,11 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
         // The flanks slope away from a lip: that can be its grip, or a floor.
         let thin = on_an_edge(s, &plan, (to, to + reach), wide, on).map(|what| if lip { format!("{what}. {DOVETAIL}") } else { what });
         let mut found: Vec<Finding> = thin.and_then(|what| super::unless_seen(s.unchecked(&v.name, what), s.word.as_ref(), v)).into_iter().collect();
-        // #8587: the length of the stock that is still between the jaws: the sum
-        // of the runs of the material inside the jaws' band, never the outermost
-        // faces of the section (#9489 review 2, BLOCKER 2).
-        if let Some(left) = super::grip::jaw_span(s, &plan, (to, to + reach), wide, jaws) {
+        // #8587: the length of the stock that is still between the jaws: the
+        // least of the two jaw faces, each read as the sum of the runs of the
+        // material in one thin strip against it, never the outermost faces of
+        // the section (#9489 review 2, BLOCKER 2 and BLOCKER 4).
+        if let Some(left) = jaw_left(s, &plan, (to, to + reach), wide, jaws) {
             found.extend(super::grip::small(s, &v.name, left, "between its jaws"));
         }
         return seen(found, false);
@@ -277,41 +291,18 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     if let Err(why) = seat {
         f.refusal = Some(why);
     }
-    seen(s.unless_said(f, v).into_iter().collect(), false)
-}
-
-/// The undercut of a dovetail is not in the drawn jaw, so its flanks are not judged.
-const DOVETAIL: &str = "The jaws have a dovetail lip: the flanks of a dovetail are not judged";
-
-/// Material that is lower than this in the jaws is an edge and no side, mm.
-const EDGE: f64 = 1.0;
-/// How far the side can stand behind such an edge before it is said, mm.
-const BEHIND: f64 = 0.5;
-
-/// What to say when the jaws touch only an edge of a cut stock, as the thin floor
-/// that a contour leaves round the part: the part itself stands off them.
-pub(super) fn on_an_edge(s: &Scene, plan: &Plan, z: Range, wide: Range, on: Range) -> Option<String> {
-    if !s.held.cut() || !s.held.exact() {
-        return None;
+    // #8587: a small grip is said even where the user's word holds the post back
+    // (#9489 review 2, BLOCKER 3, as the chuck judge does): the jaws still touch
+    // the stock where they stand now, and the grip between them is read at that
+    // band.
+    let said = s.unless_said(f, v);
+    let quiet = said.is_none();
+    let mut out: Vec<Finding> = said.into_iter().collect();
+    if quiet && now.is_some_and(|n| touches(gaps(jaws, n), tol))
+        && let Some(left) = jaw_left(s, &plan, (floor, floor + reach), wide, jaws) {
+        out.extend(super::grip::small(s, &v.name, left, "between its jaws"));
     }
-    // A jaw that is itself low, as over a grip step, asks for half of what it has. The
-    // steel there goes on above the jaw: a side does, and a floor ends in the jaw.
-    let side = s.held.faces_over(plan, z, wide, (EDGE.min(0.5 * (z.1 - z.0)), EDGE));
-    let side = match side {
-        Ok(side) => side,
-        Err(why) => return Some(format!("its grip cannot be judged: {why}")),
-    };
-    // With nothing higher there, each column is of the edge.
-    let (behind, off) = match side {
-        Some(side) => (side, (side.0 - on.0).max(on.1 - side.1)),
-        None => ((0.0, 0.0), f64::INFINITY),
-    };
-    if off <= BEHIND {
-        return None;
-    }
-    let steel = s.held.height_outside(plan, z, wide, behind);
-    let what = format!("the jaws hold {steel:.3} mm of steel, as a thin floor round the part is");
-    Some(if off.is_finite() { format!("{what}; the part stands {off:.3} mm off them. Cut the floor away, or clamp on the part") } else { what })
+    seen(out, false)
 }
 
 /// The steps that stand vise `v` and its parallels at the floor height

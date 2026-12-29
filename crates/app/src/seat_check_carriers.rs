@@ -11,11 +11,8 @@
 //!   proven and nothing perhaps, the nearest one holds the post.
 //!
 //! A part that touches its carriers in a line only (a bar that lies) is said:
-//! it needs a vise or a V-block.
-//!
-//! Not judged here: a gap between a carrier and what is under it, and whether
-//! the part tips on the carriers that touch. Both are said ([`stack`]).
-//!
+//! it needs a vise or a V-block. Not judged here: a gap between a carrier and
+//! what is under it, and whether the part tips; both are said ([`stack`]).
 //! Provenance: our own geometry; a part on parallels, blocks or a plate under
 //! clamps is plain shop practice (machine-tool handbooks).
 
@@ -244,15 +241,15 @@ pub(super) fn judge(s: &Scene, holders: &[&Steel], said: &[String]) -> Vec<Findi
         });
         // #8587: a top that carries the part on a small overlap says its length; a
         // holder carries the part first, so the overlap says nothing then (#9489).
-        // Review 2, SHOULD-FIX 2: a top is hushed when another top at the same
-        // height carries more than the small limit.
-        let small = holders.is_empty().then(|| {
+        // A top is hushed when another at the same height carries more. A line
+        // contact is no grip: the small word yields only where the line is said.
+        let line_finding = on_a_line(s, &c, holders);
+        let small = (holders.is_empty() && (line_finding.is_none() || s.held.is_own())).then(|| {
             let reads: Vec<(f64, &str, f64)> = c.tops.iter().filter(|(_, gap)| (*gap).abs() <= s.held.tol)
-                .filter_map(|(t, _)| top_of(t).map(|top| (top.z, t.name.as_str(), on_its_top(s, &top))))
-                .collect();
+                .filter_map(|(t, _)| top_of(t).map(|top| (top.z, t.name.as_str(), on_its_top(s, &top)))).collect();
             super::grip::small_among(s, &reads, "on it")
         }).into_iter().flatten();
-        let line = small.chain(sunk).chain(on_a_line(s, &c, holders)).collect::<Vec<_>>();
+        let line = small.chain(sunk).chain(line_finding).collect::<Vec<_>>();
         if low.is_empty() {
             return line;
         }

@@ -58,6 +58,8 @@ mod alone;
 mod beside;
 #[path = "seat_check_carriers.rs"]
 mod carriers;
+#[path = "seat_check_edge.rs"]
+mod edge;
 #[path = "seat_check_grip.rs"]
 mod grip;
 #[path = "seat_check_inside.rs"]

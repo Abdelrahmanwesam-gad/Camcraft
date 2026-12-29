@@ -9,12 +9,17 @@ use super::*;
 use camcraft_app::geometry::quat_from_axis_angle;
 
 /// The boxes of one mesh, as the stock of a pin.
-fn mesh_stock(j: &mut (World, History), name: &str, boxes: &[(Point3, Point3)]) {
+pub(super) fn mesh_stock(j: &mut (World, History), name: &str, boxes: &[(Point3, Point3)]) {
     let tris: Vec<Triangle> = boxes
         .iter()
         .flat_map(|(a, b)| cube(*a, *b).facets.iter().copied().collect::<Vec<_>>())
         .collect();
-    j.1.execute(&j.0, ImportModel::from_mesh(name, Mesh::from_facets(tris)));
+    mesh_from(j, name, Mesh::from_facets(tris));
+}
+
+/// A mesh as the stock of a pin, at the default location.
+pub(super) fn mesh_from(j: &mut (World, History), name: &str, mesh: Mesh) {
+    j.1.execute(&j.0, ImportModel::from_mesh(name, mesh));
     j.1.execute(
         &j.0,
         SetStock::new(&j.0, StockShape::FromModel { source: name.into() }, Location::default()).expect("stock"),
@@ -67,8 +72,33 @@ fn polygon_bar(sides: usize, bands: &[(f64, f64, f64)]) -> Mesh {
     Mesh::from_facets(t)
 }
 
+/// A closed prism from a star-shaped ring `(angle in degrees, radius)`: the
+/// bottom and top fans from the centre and the side walls between neighbours.
+/// A fan triangle at a radial wall (two ring points at one angle) is a sliver
+/// of no area and is left out; the wall itself stands.
+pub(super) fn polar_prism(ring: &[(f64, f64)], z0: f64, z1: f64) -> Mesh {
+    let p = Point3::new;
+    let pt = |deg: f64, r: f64, z: f64| p(r * deg.to_radians().cos(), r * deg.to_radians().sin(), z);
+    let n = ring.len();
+    let bot: Vec<Point3> = ring.iter().map(|&(d, r)| pt(d, r, z0)).collect();
+    let top: Vec<Point3> = ring.iter().map(|&(d, r)| pt(d, r, z1)).collect();
+    let (cb, ct) = (p(0.0, 0.0, z0), p(0.0, 0.0, z1));
+    let mut t: Vec<Triangle> = Vec::new();
+    for k in 0..n {
+        let j = (k + 1) % n;
+        let apart = (ring[k].0 - ring[j].0).rem_euclid(360.0).min((ring[j].0 - ring[k].0).rem_euclid(360.0));
+        if apart > 1e-6 {
+            t.push(Triangle::new(cb, bot[j], bot[k]));
+            t.push(Triangle::new(ct, top[k], top[j]));
+        }
+        t.push(Triangle::new(bot[k], bot[j], top[j]));
+        t.push(Triangle::new(bot[k], top[j], top[k]));
+    }
+    Mesh::from_facets(t)
+}
+
 /// A block at `to`, in a world with no declared setup.
-fn placed_block(j: &mut (World, History), to: Location) -> String {
+pub(super) fn placed_block(j: &mut (World, History), to: Location) -> String {
     let cmd = InsertAccessory::new(&j.0, &block(20.0), None, AccessoryPlacement::At(to)).expect("block");
     let name = cmd.name().to_owned();
     j.1.execute(&j.0, cmd);

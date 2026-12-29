@@ -11,6 +11,8 @@ mod alone;
 mod dovetail;
 #[path = "grip_material.rs"]
 mod grip_material;
+#[path = "grip_probes.rs"]
+mod grip_probes;
 #[path = "law.rs"]
 mod law;
 #[path = "once.rs"]
@@ -25,6 +27,8 @@ mod skin;
 mod small_grip;
 #[path = "spare.rs"]
 mod spare;
+#[path = "star_bar.rs"]
+mod star_bar;
 #[path = "table.rs"]
 mod table;
 #[path = "uncut.rs"]
