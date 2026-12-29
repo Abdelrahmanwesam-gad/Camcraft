@@ -189,6 +189,101 @@ fn opts_for(stem: &str) -> Value {
     }
 }
 
+/// PROBE #9963 (temporary, goes away before the PR): prints, for each mill
+/// post, the blocks from the cut of the first part to the cut of the second.
+/// It asserts nothing about the order. `ORDER` is a reading aid from the first
+/// `G55` on; the printed blocks are the evidence.
+#[test]
+fn probe_9963_down_before_across() {
+    // Op1 has its datum at 0: the second datum is lower, at the same height, higher.
+    for origin_z in [-20.0, 0.0, 20.0] {
+        for safe_z in [true, false] {
+            for case in ["no-record", "same-tool", "new-tool"] {
+                let stream = probe_9963_stream(origin_z, case);
+                for stem in all_mill_posts() {
+                    let mut m = machine_for(&stem);
+                    if !safe_z {
+                        if let Some(o) = m.as_object_mut() {
+                            o.remove("safeRetractZ");
+                        }
+                    }
+                    let cps = read(&format!("assets/posts/{stem}.cps"));
+                    println!("=== {stem} datum2={origin_z} safe_z={safe_z} {case}");
+                    match engine::run_with(&cps, &m, &stream, &opts_for(&stem)) {
+                        Err(e) => println!("REFUSED {e}"),
+                        Ok(out) => {
+                            for w in &out.warnings {
+                                println!("WARN {w}");
+                            }
+                            probe_9963_print(&out.program);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `G54` at X10 Y10, then `G55` at X40 Y10 with its datum at `origin_z`.
+fn probe_9963_stream(origin_z: f64, case: &str) -> String {
+    let mut recs = section_params("Op1", "S1", 1, true, 26.0);
+    recs.extend([
+        Record::Section { begin: true },
+        mv(MoveKind::Rapid, 10.0, 10.0, 26.0, None),
+        mv(MoveKind::Feed, 10.0, 10.0, 5.0, Some(300.0)),
+        mv(MoveKind::Rapid, 10.0, 10.0, 26.0, None),
+        Record::Section { begin: false },
+    ]);
+    for r in section_params("Op2", "S2", 2, false, 26.0) {
+        recs.push(match r {
+            Record::Param { name, .. } if name == "StartX" => p("StartX", json!(40.0)),
+            Record::Param { name, .. } if name == "OriginZ" => p("OriginZ", json!(origin_z)),
+            other => other,
+        });
+    }
+    match case {
+        "same-tool" => recs.push(Record::Tool { number: 1, name: "T1".into() }),
+        "new-tool" => recs.push(Record::Tool { number: 2, name: "T2".into() }),
+        _ => {}
+    }
+    recs.extend([
+        Record::Section { begin: true },
+        mv(MoveKind::Rapid, 40.0, 10.0, 26.0, None),
+        mv(MoveKind::Feed, 40.0, 10.0, 5.0, Some(300.0)),
+        Record::Section { begin: false },
+    ]);
+    cnc::serialize(&recs)
+}
+
+fn probe_9963_print(program: &str) {
+    let lines: Vec<&str> = program.lines().collect();
+    let is_cut = |l: &&str| has_val(&line_tokens(l), 'Z', 5.0);
+    let Some(first) = lines.iter().position(is_cut) else {
+        println!("ORDER ? no cut found, the whole program:\n{program}");
+        return;
+    };
+    let end = lines[first + 1..].iter().position(is_cut).map_or(lines.len(), |i| first + 1 + i + 1);
+    let between = &lines[first..end];
+    match between.iter().position(|l| has_val(&line_tokens(l), 'G', 55.0)) {
+        None => println!("ORDER ? no G55 found"),
+        Some(g55) => {
+            let part2 = &between[g55..];
+            let down = part2.iter().position(|l| has_val(&line_tokens(l), 'Z', 26.0));
+            let across = part2.iter().position(|l| has_val(&line_tokens(l), 'X', 40.0));
+            let order = match (down, across) {
+                (Some(d), Some(a)) if d < a => "DOWN FIRST",
+                (Some(d), Some(a)) if d == a => "ONE BLOCK",
+                (Some(_), Some(_)) => "ACROSS FIRST",
+                _ => "? no Z26 or no X40 after G55",
+            };
+            println!("ORDER {order}");
+        }
+    }
+    for l in between {
+        println!("{l}");
+    }
+}
+
 #[test]
 fn every_shipped_mill_post_positions_x_y_z_after_g54_to_g55_with_one_tool() {
     let posts = all_mill_posts();
