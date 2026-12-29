@@ -97,9 +97,13 @@ pub fn pieces(world: &World) -> Vec<Piece> {
             None => all.push((i, Piece(vec![said(i, cuts)]))),
         }
     }
-    // A setup without a stock has no block that a later one can cut.
-    let has_block = |p: &Piece| p.0.first().is_some_and(|s| s.block.is_some());
-    all.into_iter().map(|(_, piece)| piece).filter(|p| has_block(p) && (p.is_held() || !p.silent().is_empty())).collect()
+    // A setup without a stock leaves no block behind. So the metal is the one of the first setup of
+    // the chain that has a stock, and the piece starts there.
+    let from_the_block = |(_, Piece(said)): (usize, Piece)| {
+        let first = said.iter().position(|s| s.block.is_some())?;
+        Some(Piece(said.into_iter().skip(first).collect()))
+    };
+    all.into_iter().filter_map(from_the_block).filter(|p| p.is_held() || !p.silent().is_empty()).collect()
 }
 
 /// What the gate says of the pieces, read one time for a post.

@@ -179,6 +179,11 @@ impl Doc {
         posting::post_setup_unwritten(&self.generated().w).map(|posted| posted.program)
     }
 
+    /// The post of the paths that are there.
+    pub fn posts_as_it_is(&self) -> Result<String, String> {
+        posting::post_setup_unwritten(&self.w).map(|posted| posted.program)
+    }
+
     /// The program as [`words`], or why the post refuses it.
     pub fn posts(&self) -> Result<String, String> {
         self.program().map(|text| words(&text))

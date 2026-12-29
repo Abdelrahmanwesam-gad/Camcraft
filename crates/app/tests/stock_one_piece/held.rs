@@ -98,6 +98,27 @@ fn an_empty_setup_counts_only_as_the_reference() {
     assert!(held(&d), "the cut is back");
 }
 
+/// Setup1 has no stock, so it leaves no block behind: the piece is the one of Setup2, and Setup3 cuts
+/// that in another metal.
+#[test]
+fn a_piece_starts_at_the_first_setup_with_a_stock() {
+    let mut d = Doc::blocks(&[None, STEEL, BRASS]);
+    d.takes(2);
+    d.takes(3);
+    d.face(2);
+    d.face(3);
+    d.delete_stock(1);
+    assert!(held(&d));
+    assert_eq!(one(&d).title(), "One piece, two materials: Setup2 says Mild steel, Setup3 says Brass");
+    // The document speaks for Setup1, but there is no metal of it.
+    d.document(Some(camcraft_app::tools::WorkMaterial::Copper));
+    assert_eq!(one(&d).facts(), "Setup3 cuts what Setup2 leaves behind");
+    d.material(3, STEEL);
+    assert!(!held(&d));
+    // On `main` the post refuses the job for another reason.
+    assert!(d.generated_where_it_can().posts_as_it_is().is_err_and(|why| !why.contains("one piece")));
+}
+
 /// The mark of a center punch takes no material away.
 #[test]
 fn a_center_punch_is_no_cut() {

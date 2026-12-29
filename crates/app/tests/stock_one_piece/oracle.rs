@@ -62,7 +62,10 @@ pub fn law(d: &Doc) -> (BTreeSet<(String, String)>, BTreeSet<String>) {
         pieces.entry(metal).or_default().push(row);
     }
     let (mut pairs, mut silent) = (BTreeSet::new(), BTreeSet::new());
-    for (root, piece) in pieces.values().map(|p| (p[0], p)).filter(|(root, _)| root.has_stock) {
+    for piece in pieces.into_values() {
+        // The metal is the one of the first setup that has a stock.
+        let piece: Vec<&Setup> = piece.into_iter().skip_while(|s| !s.has_stock).collect();
+        let Some(root) = piece.first() else { continue };
         let Some(reference) = piece.iter().find(|s| s.says.is_some()) else { continue };
         let cuts: Vec<&&Setup> = piece.iter().filter(|s| s.cuts && s.says.is_some()).collect();
         // "S with a cut is held if its stated material differs from the reference of the piece, or
