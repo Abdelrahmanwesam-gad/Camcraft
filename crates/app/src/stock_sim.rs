@@ -255,11 +255,13 @@ pub const ELECTRODE_FIELD_REFUSAL: &str = "the stock view has no sinker electrod
 /// (`simulate_document`) carries the body across such setups (#317) and
 /// reads the part in the frame the program ends in instead.
 ///
-/// #9085: match `carry::step_setups` when selecting which setups count -
-/// when the program contains cutting operations (`Cut::Counted`), ignore
-/// setups that hold only non-cutting operations (such as a touch probe);
-/// when the program cuts nothing at all, count every active operation's
-/// setup as before.
+/// #9085: ignore setups that hold only non-cutting operations (`Cut::Nothing`,
+/// such as a touch probe) when the program contains operations that cut
+/// (`Cut::Counted` or `Cut::NotCounted`, such as a plasma torch), so a
+/// probe-only setup never suppresses judging of cutting setups while
+/// unsimulated cuts in a turned setup keep their "not judged" notice on
+/// the setup sheet, Checks card and field view; when the program cuts
+/// nothing at all, count every active operation's setup as before.
 pub(crate) fn part_facets(world: &flecs_ecs::prelude::World) -> Result<Vec<Triangle>, String> {
     if !crate::setup_align::any_aligned(world) {
         return Ok(part_facets_as_modelled(world));
@@ -275,7 +277,7 @@ pub(crate) fn part_facets(world: &flecs_ecs::prelude::World) -> Result<Vec<Trian
         if !all_setups.contains(&eff) {
             all_setups.push(eff.clone());
         }
-        if cut_of(world, &op) == Cut::Counted && !cutting_setups.contains(&eff) {
+        if cut_of(world, &op) != Cut::Nothing && !cutting_setups.contains(&eff) {
             cutting_setups.push(eff);
         }
     }

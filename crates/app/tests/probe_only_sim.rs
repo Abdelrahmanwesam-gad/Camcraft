@@ -7,25 +7,27 @@
 //! still refuses by name.
 //!
 //! Gate map (#592, #9085): covers app::stock_sim, sim::stock_sim (stock_grid's lattice sizing,
-//! simulate_document, part_facets), app::stock_view, app::stock_play, app::posting (verification_report's sim clause).
+//! simulate_document, part_facets), app::stock_view, app::stock_play, app::setup_sheet, app::posting (verification_report's sim clause).
 //! Provenance: our own fixtures.
 
 use flecs_ecs::prelude::World;
 
 use camcraft_app::commands::{
     ActivateSetup, AddTool, AlignPartToSetup, CreateOperation, CreateSetup, EditOperationParams,
-    GenerateOperation, History, ImportModel, SetStock,
+    GenerateOperation, History, ImportModel, SetSetupMachine, SetSetupStockSource, SetStock,
 };
 use camcraft_app::geometry::{cube, Point3, IDENTITY_Q};
-use camcraft_app::operation::{Height, HeightReference, OpParams, SrcRef};
+use camcraft_app::operation::{Height, HeightReference, OpParams, PlasmaComp, PlasmaOp, SrcRef};
 use camcraft_app::posting;
 use camcraft_app::probing::{ProbeDir, ProbeMode};
 use camcraft_app::schema::Location;
 use camcraft_app::setup_align::AlignPreset;
+use camcraft_app::setup_sheet;
+use camcraft_app::setup_stock::StockSource;
 use camcraft_app::stock::StockShape;
 use camcraft_app::stock_play::PlaySeed;
 use camcraft_app::stock_view::field_view_with;
-use camcraft_app::tools::catalog;
+use camcraft_app::tools::{catalog, torch_tool};
 use camcraft_app::world::new_world;
 
 /// A 76 x 51 x 25 mm part (3 x 2 x 1 in), Z -25..0, and one top-face
@@ -251,4 +253,136 @@ fn turned_setup1_cuts_in_its_own_frame_when_turned_setup2_only_probes() {
     assert!(view.target.is_some(), "Setup1's turned frame produces a target: {:?}", view.target_note);
     assert_eq!(view.target_note, None);
     PlaySeed::gather(&world, true, COARSE_TEXELS).expect("judged PlaySeed succeeds");
+}
+
+#[test]
+fn setup1_cuts_and_turned_setup2_plasma_torch_keeps_not_judged() {
+    // Setup1 mills the top face; Setup2 flips over X on a plasma table with
+    // its own stock and a Plasma Profile (`Cut::NotCounted`). Leaving Setup2
+    // in `part_facets` keeps the "not judged" line on the sheet, in Checks,
+    // and in the field view while the torch cut is not simulated.
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 20.0))));
+    let at = Location { pos: Point3::new(0.0, 0.0, -2.0), rot: IDENTITY_Q };
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 24.0 }, at).expect("stock"));
+    let mill = catalog().into_iter().find(|(n, _)| *n == "EM-0400-2FL").map(|(_, t)| t).expect("mill tool");
+    h.execute(&world, AddTool::new(&world, "EM-0400-2FL", mill).expect("add mill"));
+    h.execute(&world, AddTool::new(&world, "PT-KERF-150", torch_tool(1.5)).expect("add torch"));
+
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
+    let face = OpParams::Face {
+        floor_stock: 0.0,
+        holes: Default::default(),
+        tilt: None,
+        stepover: 3.0,
+        clearance_z: Height::fixed(30.0),
+        cut_z: Height::fixed(20.0),
+        top_z: None,
+        stepdown: None,
+        feed: 1200.0,
+        plunge_feed: 300.0,
+        climb: true,
+        blend_turns: false,
+        blend_radius: None,
+        picks: Default::default(),
+    };
+    h.execute(&world, CreateOperation::new(&world, "Face1", "EM-0400-2FL", SrcRef::Stock, face).expect("face op"));
+    h.execute(&world, GenerateOperation::new(&world, "Face1").expect("generate face"));
+
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup2"));
+    h.execute(&world, SetSetupMachine::builtin(&world, "Setup2", "Tormach 1300PL").expect("1300PL"));
+    h.execute(&world, AlignPartToSetup::preset(&world, "Setup2", AlignPreset::FlipX).expect("flip Setup2"));
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::Own).expect("setup2 own stock"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 24.0 }, at).expect("setup2 stock"));
+    let plasma = OpParams::PlasmaProfile(PlasmaOp {
+        clearance_z: Height::fixed(30.0),
+        top_z: Height::fixed(20.0),
+        bottom_z: Height::fixed(0.0),
+        kerf: None,
+        comp: PlasmaComp::Computer,
+        reversed: false,
+        lead_in: 4.0,
+        lead_out: 3.0,
+        small_hole_dia: 32.0,
+        small_hole_feed: 0.65,
+        overburn: 1.0,
+        feed: Some(2500.0),
+        pierce_height: None,
+        cut_height: None,
+        pierce_delay: None,
+        picks: Default::default(),
+        rules: Default::default(),
+        tabs: None,
+        leads: Default::default(),
+        chain_overrides: Vec::new(),
+        finish: Default::default(),
+    });
+    h.execute(&world, CreateOperation::new(&world, "Plasma1", "PT-KERF-150", SrcRef::Entity("part".into()), plasma).expect("plasma op"));
+    h.execute(&world, GenerateOperation::new(&world, "Plasma1").expect("generate plasma"));
+
+    let clause = posting::sim_clause(&world);
+    let note = clause.not_judged.expect("Checks card keeps not-judged notice for turned torch cut");
+    assert!(note.contains("spans setups"), "{note}");
+    let sheet = setup_sheet::simulate_verdict(&world);
+    assert!(sheet.starts_with("SIM: not judged - ") && sheet.contains("spans setups"), "{sheet}");
+    let report = posting::verification_report(&world);
+    assert!(report.not_judged.as_deref().is_some_and(|s| s.contains("spans setups")), "{:?}", report.not_judged);
+    let view = field_view_with(&world, COARSE_TEXELS).expect("field_view returns view with target_note");
+    assert!(view.target.is_none(), "field view must not drop its span refusal while Setup2 cuts with a torch");
+    assert!(view.target_note.as_deref().is_some_and(|s| s.contains("spans setups")), "{:?}", view.target_note);
+}
+
+#[test]
+fn two_turned_probe_only_setups_keep_not_judged_refusal() {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 20.0))));
+    let at = Location { pos: Point3::new(0.0, 0.0, -2.0), rot: IDENTITY_Q };
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 24.0 }, at).expect("stock"));
+    let probe = catalog().into_iter().find(|(n, _)| *n == "PRB-0400").map(|(_, t)| t).expect("probe tool");
+    h.execute(&world, AddTool::new(&world, "PRB-0400", probe).expect("add probe"));
+
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
+    let p = OpParams::Probe {
+        clearance_z: Height::of(HeightReference::TopOfModel, 25.0),
+        mode: ProbeMode::Face,
+        dir: ProbeDir::ZNeg,
+        dir_y: ProbeDir::YPos,
+        target: [0.0, 0.0, 20.0],
+        radius: 10.0,
+        size: [0.0, 0.0],
+        approach: 5.0,
+        overtravel: 1.0,
+        backoff: 1.0,
+        fast_feed: 300.0,
+        slow_feed: 30.0,
+        depth: 3.0,
+        inset: 5.0,
+        set_wcs: Some(0),
+        tolerance: 0.5,
+    };
+    h.execute(&world, CreateOperation::new(&world, "Probe1", "PRB-0400", SrcRef::Entity("part".into()), p.clone()).expect("probe1"));
+    h.execute(&world, GenerateOperation::new(&world, "Probe1").expect("generate probe1"));
+
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup2"));
+    h.execute(&world, AlignPartToSetup::preset(&world, "Setup2", AlignPreset::FlipX).expect("flip Setup2"));
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::Own).expect("setup2 own stock"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 24.0 }, at).expect("setup2 stock"));
+    h.execute(&world, CreateOperation::new(&world, "Probe2", "PRB-0400", SrcRef::Entity("part".into()), p).expect("probe2"));
+    h.execute(&world, GenerateOperation::new(&world, "Probe2").expect("generate probe2"));
+
+    let clause = posting::sim_clause(&world);
+    assert_eq!(clause.problem, None);
+    assert_eq!(clause.not_judged, None);
+    let view = field_view_with(&world, COARSE_TEXELS).expect("field_view returns view with target_note");
+    assert!(view.target.is_none(), "probe-only turned setups must still refuse field view target");
+    assert!(view.target_note.as_deref().is_some_and(|s| s.contains("spans setups")), "{:?}", view.target_note);
+    let play_err = match PlaySeed::gather(&world, true, COARSE_TEXELS) {
+        Ok(_) => panic!("probe-only turned setups must still refuse judged PlaySeed"),
+        Err(e) => e,
+    };
+    assert!(play_err.contains("spans setups"), "{play_err}");
 }
