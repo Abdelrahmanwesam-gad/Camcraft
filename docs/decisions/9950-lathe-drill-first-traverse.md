@@ -1,16 +1,14 @@
 ## #9950 - First traverse of a drill that a turning post writes
 
-Agents: m3-agy · mkinney (first version), tank-tbob · mkinney (rework after the decision https://github.com/NeoTech/Camcraft/pull/10113#issuecomment-8214287736)
-
 A turning post opens an on-centre Drill (no cross holes) with one diagonal rapid `G00 X0. Z<R>` from the place where the tool stands. `clearance_z` is not in the program. The first-traverse law read mill orders only, thus no law read this move.
 
 ### What was decided
 
 1. The law is in its own module, `first_traverse_turning`. `generate` and the live read of the post (`first_traverse_live`) use the same two functions.
-2. The height is the R plane of the first cycle record. It is not the end of the first move: with the clearance not over R, the path has no rapid to R, and its first move ends in the hole.
+2. The height is the R plane of the first cycle record. It is not the end of the first move: with the clearance not over R, a path from before #9651 has no rapid to R, and its first move ends in the hole. A path from after #9651 opens with a rapid at R.
 3. The law asks which post writes the section, not the kind of the work. It reads a Drill on a lathe, and an on-centre Drill on a mill-turn (`lathe_voice::voice`), because only a turning post can write that one. It does not read a Drill in a setup that holds the part in the spindle of a mill: that post goes to the clearance height first.
 4. The height is judged against the fixtures only (`stock_top` is `-inf`).
-5. `Warning::FirstTraverseLow` has a field `lathe` (`#[serde(default)]`, so old files load). The text names the R plane as the remedy. On the issues card it is a cause of its own, because a finding of the mill law has a different remedy.
+5. `Warning::FirstTraverseLow` has a field `lathe` (`#[serde(default)]`, so old files load). The text names the R plane as the remedy. On the issues card it is a cause of its own, because a finding of the mill law has a different remedy. For the same reason it has its own line in the display fold (`warning_fold`).
 6. A stamp salt (`first-traverse-lathe-drill-9950`) makes the cached axial drills of a lathe and a mill-turn read Stale one time.
 
 ### Why
