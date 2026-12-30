@@ -135,11 +135,12 @@ fn another_active_setup_or_a_delete_does_not_move_a_holder() {
 fn every_holder_of_a_setup_is_in_the_table() {
     // Structs with a `setup` field that are not a window or dialog that stands open: each is
     // built and used in one step, or is read at the moment of use against the document.
-    const NOT_A_WINDOW: [&str; 5] = [
+    const NOT_A_WINDOW: [&str; 6] = [
         "DxfUnitsPrompt",  // a held drawing: the answer imports into the setup that was active when it was dropped
         "TextDraft",       // text on a page of its setup; Setup and New setup wait while text is typed
         "PointsPick",      // lay-on-three-points of one setup, a viewport mode, not a window
         "PlanePick",       // lay-on-a-plane of one setup, a viewport mode
+        "AxisDraft",       // in-plane axis picks of one setup, a viewport mode
         "HoldingEdit",     // a number on its way to the queue, one frame
     ];
     const IN_TABLE: [&str; 8] = [
