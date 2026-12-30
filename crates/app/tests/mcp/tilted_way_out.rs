@@ -326,7 +326,7 @@ fn a_head_up_to_the_side_posts_and_so_does_a_plain_job() {
     // A slope up to the top face at B30 and B60, and the upright side at B90.
     let slope = |lean: f64| Part { lean, top: 50.0, under: 50.0 };
     let over_corner = json!({ "clearance_z": { "reference": "fixed", "offset": 70.0 } });
-    for (part, more) in [(slope(-60.0), over_corner.clone()), (slope(-30.0), over_corner), (Part { lean: 0.0, ..ISSUE }, over_top(ISSUE))] {
+    for (part, more) in [(slope(-60.0), over_corner), (slope(-30.0), json!({})), (Part { lean: 0.0, ..ISSUE }, json!({}))] {
         let nc = Job::issue("side", part, more).assert_posts("Fanuc");
         assert!(nc.contains(&format!("B{:.0}.", part.b_deg())), "B{}: {nc}", part.b_deg());
     }

@@ -22,6 +22,13 @@
      leaning tool on the way must thus be over the stock and the fixtures, at each X and
      Y. The finding is `HeadTurnHit` again. The two reviews of #9905 at `c8d11c4484`
      measured such a job 1.5 mm deep in the block with no finding.
+- The law reads the clearance number that the post writes: the height resolved in the Z of
+  the setup. For a height that is not a fixed number (for example 15 mm over the stock),
+  the height along the tilted tool is a different number. A form of this law read that
+  one. It held a clear job, and it missed a clamp that was over the posted number (a
+  review of #9905 at `494b761476`). The finding names a number in the Z of the setup, to
+  be set as a fixed height. A fixed height is the same number along the tool, so the
+  start can move with it. The law then reads the new start.
 - A start that is 0.0005 mm or less under the clearance height is read as one that is on
   it. The post reads the start from the CL text, which rounds it to 0.001 mm, so it can
   write the second form for such a start. The law compared the numbers that are not rounded, and a job with

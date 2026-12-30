@@ -90,8 +90,16 @@ pub(super) fn tilts_head(world: &World, setup: Option<&str>, params: &OpParams) 
     params.tilt().is_some() && crate::machine::of_setup(world, setup).1.is_some_and(|m| rides(Some(&m.axes)))
 }
 
+/// The clearance height that the post writes (`posting_streams`): the reference of the
+/// height is read in the Z of the setup. `along`, the height along the tilted tool, is a
+/// different number for each reference but a fixed one. The post refuses by name a height
+/// that does not resolve.
+pub(super) fn posted_clearance((world, op): (&World, &Operation), along: f64) -> f64 {
+    super::resolve_params(world, op.setup.as_deref(), Some(&op.src), &op.params).map_or(along, |hs| hs.clearance)
+}
+
 /// Adds the finding of the first rapids of `path` (in the world) to `warns`.
-/// `clearance` is the height that the user set: the number that the post writes.
+/// `clearance` is the number that the post writes ([`posted_clearance`]).
 pub(super) fn judge(
     (world, op): (&World, &Operation),
     path: &Toolpath,
@@ -151,7 +159,7 @@ pub(super) fn judge(
 
 /// The first rapids of one operation and the metal round them.
 struct First<'a> {
-    /// The start at the clearance that the user set, and the tilted tool there.
+    /// The start at the posted clearance, and the tilted tool there.
     start: Point3,
     axis: [f64; 3],
     clearance: f64,

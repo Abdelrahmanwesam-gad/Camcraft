@@ -184,7 +184,7 @@ fn live_over(
     let standing = super::blocks_beside::with_hidden(&standing, &beside, (beside_top, own_top), over.turned.is_some() || posed.turn.is_some()); // #9377
     super::on_standing_top::judge(judged_path, &op.params, mill, frame.as_ref(), (&over, &posed), (&standing, &super::carried_top::Carried { world, op_name, setup, tool_r: tool.diameter * 0.5 }), &mut warns); // #9272, #9330
     if let Some(f) = frame.as_ref().filter(|_| !post_order.first && super::first_traverse_head::rides(rots)) {
-        super::first_traverse_head::judge((world, op), path, f, hs.clearance, &metal, &fixtures, &mut warns); // #9727
+        super::first_traverse_head::judge((world, op), path, f, super::first_traverse_head::posted_clearance((world, op), hs.clearance), &metal, &fixtures, &mut warns); // #9727
     }
     Some(Live { warns, table_unjudged })
 }

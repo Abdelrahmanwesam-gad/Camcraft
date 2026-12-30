@@ -71,6 +71,8 @@ impl Job {
     fn assert_way_up_clear(&mut self) -> String {
         assert_eq!(self.found(), Vec::new());
         assert_eq!(holds(&mut self.c), ["head_turn_hit"]);
+        let why = self.post("Fanuc").expect_err("the turn is held");
+        assert!(why.contains(SLOT) && why.contains("93"), "names a clear height: {why}");
         let raise = |z: f64| json!({ "name": SLOT, "params": { "clearance_z": at(z) } });
         self.c.ok("edit_operation", raise(93.0));
         self.make(SLOT);

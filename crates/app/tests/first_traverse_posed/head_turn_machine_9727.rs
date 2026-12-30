@@ -1,15 +1,19 @@
-//! #9727: what the machine and the post tell the law of the first rapids on a head that
-//! tilts: the spindle housing, and the order that a script of the user declares.
+//! #9727: what the machine, the post and the heights tell the law of the first rapids on a
+//! head that tilts: the spindle housing, the order that a script of the user declares, and
+//! the clearance number of a height that is not fixed.
 //!
 //! Provenance: the reviews of #9905, our own synthetic block; no vendor material.
 //!
-//! Gate map (#9727): covers app::operation (first_traverse_head, first_traverse_posed).
+//! Gate map (#9727): covers app::operation (first_traverse_head, first_traverse_live,
+//! first_traverse_posed).
 
-use camcraft_app::commands::{History, LoadMachine, SelectPost};
+use camcraft_app::commands::{EditOperationParams, GenerateOperation, History, LoadMachine, SelectPost};
 use camcraft_app::geometry::Point3;
-use camcraft_app::posting;
+use camcraft_app::operation::{Height, HeightReference, OpParams};
 use camcraft_app::schema::PostRef;
 use camcraft_app::verify::Warning;
+use camcraft_app::{model, posting};
+use flecs_ecs::prelude::World;
 
 use super::head_turn_9727::{JOB, Job, held_in, world_of};
 
@@ -59,4 +63,44 @@ fn a_script_that_declares_the_turn_first_is_not_read_by_this_law() {
     });
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(held, [true, false], "plain, declared");
+}
+
+/// `job` with its clearance as a height over the top of the stock. The post writes that
+/// height in the Z of the setup. Along the tilted tool, the top is a different number.
+fn over_the_stock(job: &Job<'_>, offset: f64) -> World {
+    let world = world_of(job);
+    let op = model::find_by_name(&world, "P").expect("op");
+    let mut params = model::operation_of(&world, &op).expect("operation").params;
+    let OpParams::Slot { clearance_z, .. } = &mut params else { panic!("a slot") };
+    *clearance_z = Height { reference: HeightReference::TopOfStock, offset };
+    let mut h = History::default();
+    h.execute(&world, EditOperationParams::new(&world, "P", params).expect("edit"));
+    h.execute(&world, GenerateOperation::new(&world, "P").expect("generate"));
+    world
+}
+
+/// On the right face, the top is at Z40 in the setup and at 20 along the tool: 15 mm over it
+/// is Z55 in the program and 35 along the tool. The read at 35 held this clear job (a
+/// review of #9905).
+#[test]
+fn a_height_over_the_stock_is_read_at_the_z_that_the_post_writes() {
+    let world = over_the_stock(&Job { tilt: (0.0, 90.0), ..JOB }, 15.0);
+    let held = held_in(&world);
+    assert!(held.is_empty(), "{held:?}");
+    let program = posting::post_setup_unwritten(&world).expect("the program posts").program;
+    let up = program.lines().find(|l| l.contains("G43") && l.contains('Z')).expect("the first Z");
+    assert!(up.contains("Z55."), "{up}");
+}
+
+/// The other direction. The origin of the plane is 30 mm behind the face, so the top is at
+/// 65 along the tool: 5 mm over it is Z45 in the program and 70 along the tool. A clamp to
+/// Z50 is in the way of the upright tool, and the read at 70 went over it.
+#[test]
+fn a_clamp_over_the_z_that_the_post_writes_is_held() {
+    let clamp = Some((Point3::new(100.0, 100.0, 0.0), Point3::new(110.0, 110.0, 50.0)));
+    let world = over_the_stock(&Job { tilt: (0.0, 90.0), at: Some((0.0, 0.0)), origin: 35.0, clamp, ..JOB }, 5.0);
+    let held = held_in(&world);
+    let low = |w: &Warning| matches!(w, Warning::FirstTraverseLow { height_mm: 45.0, top_mm: 50.0, fixture: true, tilted: false, .. });
+    assert!(held.iter().any(low), "{held:?}");
+    posting::post_setup_unwritten(&world).expect_err("the program must not post");
 }
