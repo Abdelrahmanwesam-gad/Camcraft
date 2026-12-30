@@ -298,3 +298,77 @@ fn a_row_of_parts_that_the_setup_before_faced_posts() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// Setup2 turns the row by 180 about Z and Setup3 holds it in the same way. So the Y- of Setup3 is the Y+ of Setup1, where no block is faced.
+#[test]
+fn a_turn_between_two_earlier_setups_ends_the_credit() {
+    for turn in [0.0, 180.0] {
+        let mut d = block(false, StockSource::FromPrevious);
+        d.activate("Setup1");
+        d.add("Face", "Mill", SrcRef::Stock, face_to(10.0));
+        folder_of(&mut d, "Face", 3, 45.0);
+        let w = &d.world;
+        d.history.execute(w, CreateSetup::new(w, Some("Setup3"), None).expect("Setup3"));
+        for name in ["Setup2", "Setup3"].into_iter().filter(|_| turn > 0.0) {
+            d.history.execute(w, camcraft_app::commands::AlignPartToSetup::angles(w, name, [0.0, 0.0, turn]).expect("turn"));
+        }
+        stock_from(&mut d, "Setup3", StockSource::FromPrevious);
+        d.activate("Setup3");
+        operation(&mut d, Reader::Rapid, 0.0);
+        folder_of(&mut d, "Op", 2, 45.0);
+        generate_ahead(&mut d);
+        assert_eq!(held(&mut d, Reader::Rapid, &format!("three setups, turned {turn}")), turn > 0.0, "turned {turn}");
+    }
+}
+
+/// Setup2 faces each part of the row itself, and Setup1 has only a tilted cut at each one. The columns do not follow that cut, so it gives no credit, and
+/// the face of Setup2 still counts for the second part. Over the first part each low rapid is held after a tilted cut, by the law of the first place.
+#[test]
+fn a_tilted_cut_before_leaves_the_face_of_the_setup_as_a_cut() {
+    let mut d = block(false, StockSource::FromPrevious);
+    d.activate("Setup1");
+    tilted_disc(&mut d, 30.0);
+    folder_of(&mut d, "Disc", 3, 45.0);
+    d.generate("Disc");
+    d.activate("Setup2");
+    d.add("Face", "Mill", SrcRef::Stock, face_to(10.0));
+    folder_of(&mut d, "Face", 3, 45.0);
+    operation(&mut d, Reader::Rapid, -45.0);
+    ["Face", "Op"].into_iter().for_each(|op| d.generate(op));
+    // The usual machine has no axis that tilts, so the program does not post.
+    let warnings = answer(&d, "Op", "disc-and-a-face").0;
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+/// Setup1 cuts 15 mm off the side of Y-, and Setup2 has that side on top. Copy 2 of a slot of Setup1 is 45 along Y-, so 45 higher here. The hop
+/// is over the block that is cut and under the uncut one. The note says how high the uncut one is, and has the 45 one time.
+#[test]
+fn the_note_has_the_height_of_the_uncut_block_one_time() {
+    let mut d = block(false, StockSource::FromPrevious);
+    d.activate("Setup1");
+    let mut trim = slot_across(-17.5, 60.0);
+    if let OpParams::Slot { width, bottom_z, .. } = &mut trim {
+        (*width, *bottom_z) = (25.0, Height::fixed(0.0));
+    }
+    d.add("Trim", "Mill", SrcRef::Stock, trim);
+    d.add("Slot", "Mill", SrcRef::Stock, slot_across(5.0, 45.0));
+    folder_of(&mut d, "Slot", 2, 45.0);
+    let w = &d.world;
+    d.history.execute(w, camcraft_app::commands::AlignPartToSetup::angles(w, "Setup2", [-90.0, 0.0, 0.0]).expect("turn"));
+    d.activate("Setup2");
+    generate_ahead(&mut d);
+    let b = camcraft_app::setup_stock::effective_stock_aabb(&d.world, Some("Setup2")).expect("the block");
+    let w = &d.world;
+    d.history.execute(w, AddTool::new(w, "Drill", Tool { flute_len: 60.0, ..catalog_tool("DR-0600") }).expect("tool"));
+    let mut params = drill(0.5 * (b.min.y + b.max.y), b.max.z + 37.0, b.max.z - 20.0);
+    if let OpParams::Drill { holes, clearance_z, .. } = &mut params {
+        (holes[0].xy.x, holes[1].xy.x) = (-61.0, 61.0);
+        *clearance_z = Height::fixed(b.max.z + 90.0);
+    }
+    d.history.execute(w, CreateOperation::new(w, "Op", "Drill", SrcRef::Entity("part".into()), params).expect("drill"));
+    d.generate("Op");
+    let notes = model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Op").expect("op")).expect("path").path.notes.clone();
+    let high = format!("up to Z{:.3} at most", b.max.z + 45.0);
+    assert!(notes.iter().any(|n| n.contains(&high)), "{high}: {notes:?}");
+    assert!(answer(&d, "Op", "high").1.is_err());
+}

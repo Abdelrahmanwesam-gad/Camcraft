@@ -1,23 +1,17 @@
 //! What stands at each copy of an operation in a pattern folder (#9212).
 //!
-//! The path of an operation is planned one time, at its own place, and the
-//! post writes it at each enabled copy of its folder. So the drilled holes
-//! and the lowered stock that the plan reads must stand at each of those
-//! copies, not at the first one only.
+//! The path of an operation is planned one time, at its own place, and the post writes it at each enabled copy of its folder. So
+//! the drilled holes and the lowered stock that the plan reads must stand at each of those copies, not at the first one only.
 //!
-//! - An operation ahead that cuts each copy in the same way counts as it
-//!   always did: one in the same folder, or one that has a copy of its own
-//!   at each place.
-//! - For each other one the stock is read at each copy, in the frame of the
-//!   plan: its path is moved to where it cuts as that copy sees it. The
-//!   highest stock of all copies counts. A drilled hole counts when each
-//!   copy has it, as wide and as deep.
-//! - Where a copy meets nothing of them, or the work is too much to read,
-//!   they count as not there. The first place always counts (`rest::alone`).
+//! - An operation ahead that cuts each copy in the same way counts as it always did: one in the same folder, or one that has a
+//!   copy of its own at each place.
+//! - For each other one the stock is read at each copy, in the frame of the plan: its path is moved to where it cuts as that copy
+//!   sees it. The highest stock of all copies counts. A drilled hole counts when each copy has it, as wide and as deep.
+//! - Where a copy meets nothing of them, or the work is too much to read, they count as not there. The first place always counts
+//!   (`rest::alone`).
 //!
-//! The raw stock of a copy is the raw stock of the first one. On one plate
-//! (a shift inside the stock) nothing stands past the edge of the plate but the
-//! block of another copy (`rest::plate`).
+//! The raw stock of a copy is the raw stock of the first one. On one plate (a shift inside the stock) nothing stands past the
+//! edge of the plate but the block of another copy (`rest::plate`).
 //!
 //! Provenance: our own document model of the pattern folders (#3012).
 

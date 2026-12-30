@@ -19,10 +19,10 @@ use flecs_ecs::prelude::World;
 use crate::cl::{TiltedFrame, Toolpath};
 use crate::geometry::{Point3, Triangle};
 use crate::stock_sim::Dexel;
-use crate::verify::{self, Reads, VerifyContext, Warning};
+use crate::verify::{self, VerifyContext, Warning};
 
 use super::rapid_clip::ClippedBlocks;
-use super::rapid_copies::{AtCopies, CutAt, MOST_FACETS, MOST_SOLIDS, SAME, V, box_round, sub, swept, unread};
+use super::rapid_copies::{AtCopies, CutAt, MOST_FACETS, MOST_SOLIDS, SAME, V, box_round, sub, swept};
 use super::rapid_stack::Span;
 
 /// An uncut block, in the frame of the operation.
@@ -77,7 +77,7 @@ pub(super) struct There<'a> {
     pub(super) uncut: Result<&'a [Uncut], &'a String>,
     pub(super) cuts: Option<&'a crate::rest::CutsThere>,
     pub(super) plunges: bool,
-    /// How much higher than the first one a block can stand.
+    /// How much higher than the first one a block can stand. The stock top of the context has it already.
     pub(super) rise: f64,
 }
 
@@ -88,18 +88,16 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
     if there.unproved.as_ref().is_some_and(Vec::is_empty) {
         return Vec::new();
     }
-    let Ok(uncut) = there.uncut else {
-        let cx = &VerifyContext { stock_top_z: f64::INFINITY, ..cx.clone() };
-        return unread(path, cx, &verify::rapid_suspects(path, cx, None, Reads::Whole), warns).into_iter().collect();
-    };
-    if uncut.is_empty() {
+    let unknown = there.uncut.is_err();
+    let uncut = there.uncut.unwrap_or_default();
+    if uncut.is_empty() && !unknown {
         return Vec::new();
     }
-    let top = uncut.iter().flat_map(|u| &u.solid).flat_map(|t| [t.a.z, t.b.z, t.c.z]).fold(cx.stock_top_z, f64::max);
+    let top = uncut.iter().flat_map(|u| &u.solid).flat_map(|t| [t.a.z, t.b.z, t.c.z]).fold(if unknown { f64::INFINITY } else { f64::NEG_INFINITY }, f64::max);
     let error = uncut.iter().map(|u| u.error).fold(cx.model_excess.max(0.0), f64::max);
-    let cx = &VerifyContext { model_excess: error, stock_top_z: top + there.rise, ..cx.clone() };
+    let cx = &VerifyContext { model_excess: error, stock_top_z: cx.stock_top_z.max(top + there.rise), ..cx.clone() };
     let all: Vec<usize> = (0..path.moves.len()).collect();
-    let layers = there.unproved.as_ref().filter(|_| error.is_finite()).and_then(|blocks| layers((there.places, uncut), blocks, swept(path, cx, &all)));
+    let layers = there.unproved.as_ref().filter(|_| !unknown && error.is_finite()).and_then(|blocks| layers((there.places, uncut), blocks, swept(path, cx, &all)));
     let mut read = |near: Option<&AtCopies>, cuts: Option<CutAt<'_>>| {
         let no = |_: &[usize]| false;
         let rapids = super::rapid_copies::rapids(path, cx, bodies, (there.places, cuts, &[]), near, &no, warns);

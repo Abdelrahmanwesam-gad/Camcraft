@@ -17,7 +17,7 @@
   | The first traverse of an operation | `blocks_beside.rs` |
 
 - Behind a carried stock the four had that block, and only the first traverse had its height too. The other three took the stock top of the first part. After a face from Z30 to Z10 a rapid at Z12 was thus over the stock, and nothing read it.
-- Only a cut that the program made at that place makes the block lower: one of an operation ahead in the same setup, and, in a carried stock, one of an earlier setup whose own folder made it at that same place. For the last one all copies of that folder are on, its path is not out of date, its tool is one that the columns follow, and no turn is between. So a row of parts that Setup1 faces and Setup2 drills posts as before.
+- Only a cut that the program made at that place makes the block lower: one of an operation ahead in the same setup, and, in a carried stock, one of an earlier setup whose own folder made it at that same place. For the last one all copies of that folder are on, its path is not out of date, its tool is one that the columns follow, the tool is upright and the work does not turn in it, and no turn is between. So a row of parts that Setup1 faces and Setup2 drills posts as before.
 - The size of that block goes into the stamp if an earlier setup cut the part. A path with a second place after such a cut has one more word in its stamp, so each path that was judged with a lower block, or with another proof, reads Stale one time.
 - The stamp of such a path has what the proof reads: the cuts of the setups before, their places, how each one is read, and the size of its tool with the holder. A path with no second place, or with no cut in an earlier setup, keeps its stamp.
 
@@ -40,6 +40,7 @@
 - A stock for one copy alone cannot be stated today: a stock belongs to a setup.
 - One box goes round all that an operation with a reamer, a tap or a thread tool reaches. With holes near each corner through the block, nothing is left for a proof, and a clear job can be held.
 - Two places that share only a narrow strip of the part can be held, also behind an own stock: so a copy 18 mm beside, on a part that is 20 mm wide.
+- A feed whose holder is over the faced second block, and a feed straight down over it, are held in a carried stock, where a rapid posts. `main` holds them too: these two readings of a copy take the uncut block with the cuts of the setup alone. To free them is a part of #10160.
 - A copy that is switched off counts as cut, also behind an own stock. So a clear job can be held there; that is the safe side.
 
 **Cost to change later:** one function and one part of the stamp. No stored field and no file format changes.

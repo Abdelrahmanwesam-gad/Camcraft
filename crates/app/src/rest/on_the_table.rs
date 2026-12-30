@@ -176,14 +176,16 @@ pub(super) fn write(world: &World, name: &str, setup: Option<&str>, h: &mut std:
 }
 
 /// The cuts of the earlier setups that a carried stock has, which count at a second place too (#9809): the ones that their own folder makes at
-/// each of its copies, all on, with a path that is not out of date. A turn between ends the way, and so does an own stock.
+/// each of its copies, all on, with a path that is not out of date. A tilted or a turned one is not among them: the columns do not follow it, and one such
+/// cut would take the others with it. A turn between ends the way, and so does an own stock.
 pub(super) fn made_at_each_copy(world: &World, name: &str, setup: Option<&str>) -> Vec<Ahead> {
     let mut segments = chain_into(world, name, setup, (false, true)).map(|(chain, _)| chain.segments).unwrap_or_default();
     let mut out = Vec::new();
+    let upright = |a: &Ahead| crate::stock_sim::first_posed(&a.moves).is_none() && a.moves.iter().all(|m| m.rotary.is_none());
     let mut stays = segments.pop().is_some_and(|s| s.turn.as_ref().is_some_and(moves_nothing));
     while let Some(s) = segments.pop().filter(|_| stays) {
         stays = s.turn.as_ref().is_some_and(moves_nothing);
-        out.extend(s.ops.into_iter().filter(|a| a.cut && !a.suppressed && reading(world, a) == Reading::Columns && at_each_copy(world, &a.name)));
+        out.extend(s.ops.into_iter().filter(|a| a.cut && !a.suppressed && reading(world, a) == Reading::Columns && upright(a) && at_each_copy(world, &a.name)));
     }
     out
 }
