@@ -269,3 +269,49 @@ fn a_slow_row_never_plunges_at_the_start_value() {
     let phrase = chip_pair::of_entity(&d.w, &e).expect("the note").phrase;
     assert!(phrase == "tool T states no feed, so it plunges at F12", "{phrase}");
 }
+
+/// Three programs that a machine could not run at the start values run at the feed of a slow tool: two over
+/// the feed of an axis, one over the power of the spindle and the chip load of the table. The checks did not
+/// move: the same operation with a given F1200 is refused with the same words.
+#[test]
+fn a_slow_tool_posts_where_the_start_value_is_refused() {
+    let axis = |name: &str| camcraft_app::machine::AxisLimits { name: name.into(), feed: Some(500.0), ..Default::default() };
+    let slow = || Machine { model: "M".into(), kind: Some("mill".into()), spindle_max: Some(2500.0), axes: ["X", "Y", "Z"].map(axis).to_vec(), ..Default::default() };
+    let weak = || Machine { model: "P".into(), kind: Some("mill".into()), spindle_max: Some(20_000.0), spindle_power: Some(0.05), ..Default::default() };
+    let brass = Some(WorkMaterial::Brass);
+    let row = |feed: f64| vec![CuttingRow::plain(brass, 1000.0, feed)];
+    let over = "Y tops out at 500";
+    // The kind, the flutes, the general speed and feed, the rows, the material, the machine, the speed and
+    // the feeds that run, and the words at F1200.
+    for (kind, flutes, (rpm, feed), rows, material, machine, runs, words) in [
+        ("2D Offset", 4, (8000.0, 5.0), vec![], None, slow(), (2500.0, 5.0, 1.0), vec![over]),
+        ("2D Offset", 2, (8000.0, 5.0), vec![], None, slow(), (2500.0, 5.0, 1.0), vec![over]),
+        ("2D Pocket", 4, (4000.0, 800.0), row(4.0), brass, weak(), (1000.0, 4.0, 1.0), vec!["spindle power estimated", "above the machine's 0.05 kW", "over the 0.1000 that the table allows for Brass (x3.00)"]),
+    ] {
+        let mut d = Doc::new(tool(4000.0, 800.0, &[]), material);
+        d.h.execute(&d.w, LoadMachine::new(&d.w, "m.mch".into(), Some(machine)).expect("machine"));
+        // The operation is there before the tool gets its slow feed, so its stored feed is the start value.
+        d.add(index(kind)).expect(kind);
+        d.h.execute(&d.w, ChangeTool::new(&d.w, "T", Tool { rpm, feed, flutes: Some(flutes), cutting: rows, ..d.tool() }).expect("tool"));
+        assert_eq!(pair(&d.op().0.params), Some((1200.0, 300.0)), "{kind}");
+        let depth = |v: f64| json!({ "reference": "top_of_stock", "offset": v });
+        d.h.execute(&d.w, EditOperationParams::with_params_patch(&d.w, "Op", &json!({ "top_z": depth(0.0), "bottom_z": depth(-1.0) })).expect("heights"));
+        let at = format!("{kind}, {flutes} flutes, F{feed}");
+        let now = |d: &Doc| {
+            let op = d.op().1;
+            let (feed, plunge) = pair(&op.params).expect("feeds");
+            (posting::posted_rpm_in(&d.w, &op, &d.tool()), feed, plunge)
+        };
+        let said = |d: &mut Doc| {
+            d.h.execute(&d.w, GenerateOperation::new(&d.w, "Op").expect("path"));
+            posting::post_setup_unwritten(&d.w).map(|p| p.program).map_err(|e| e.to_string())
+        };
+        assert_eq!(now(&d), runs, "{at}");
+        let program = said(&mut d).expect("it posts");
+        assert!(program.contains(&format!("F{:.0}.", runs.1)) && !program.contains("F1200"), "{at}: {program}");
+        assert_eq!(chip_pair::warning_texts(&d.w, None), Vec::<String>::new(), "{at}: no note is left");
+        d.h.execute(&d.w, EditOperationParams::with_params_patch(&d.w, "Op", &json!({ "feed": 1200.0 })).expect("given"));
+        let refused = said(&mut d).expect_err("F1200 is refused");
+        assert!(words.iter().all(|w| refused.contains(w)), "{at}: {refused}");
+    }
+}
