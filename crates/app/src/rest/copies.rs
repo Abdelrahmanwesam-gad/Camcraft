@@ -388,7 +388,7 @@ pub(super) fn term(world: &World, name: &str, setup: Option<&str>, chain: &Chain
     }
     let outside = shown_outside(world, &p, name, chain);
     let ahead = cut_ahead(&p, chain, &turns, |a| shows(world, a)).into_iter().map(|(v, _)| v);
-    BehindClip::of(world, name, chain.segments.last().and_then(|s| s.setup.as_deref())).write(world, p.own.iter().map(|(_, c)| *c).chain(outside.iter().copied()).chain(ahead), &mut h);
+    BehindClip::of(world, name, chain.segments.last().and_then(|s| s.setup.as_deref())).write(world, p.own.iter().map(|(_, c)| *c).chain(outside.iter().copied()).chain(ahead), false, &mut h);
     if !outside.is_empty() {
         h.write(b"blocks-of-later-folders-9299");
         put(&mut outside.into_iter(), &mut h);

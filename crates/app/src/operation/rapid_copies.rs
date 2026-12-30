@@ -63,6 +63,10 @@ const MOST_FACETS: usize = 4_000_000;
 /// Two shifts nearer than this (mm) are one.
 const SAME: f64 = 1e-6;
 
+fn near(v: V) -> bool {
+    v.iter().all(|x| x.abs() < SAME)
+}
+
 pub(super) fn sub(a: V, b: V) -> V {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -118,18 +122,20 @@ pub(super) struct AtCopies {
 impl Copies {
     /// The blocks that can stand: the one of the first place, and one for each copy that does not surely share it (`shared`: a point
     /// of the stock is in the two). That proof is not made between two other copies: where the block of the one is, is not known. Each
-    /// one of `others` shows a block in the same way.
-    fn blocks(&self, others: &[V], shared: impl Fn(V) -> bool) -> Vec<V> {
+    /// one of `others` shows a block in the same way. With each: does it stand on the first block that is on the table, by `on_the_first`
+    /// and by the part that is left of it? That can be so where a narrower declared stock proves nothing (#9445, #9809).
+    fn blocks(&self, others: &[V], shared: impl Fn(V) -> bool, on_the_first: impl Fn(V) -> bool) -> Vec<(V, bool)> {
         // The proof by the cut part is one more condition, or it has the cuts of the stock itself.
         let (part, declared) = (self.one_part.as_ref(), |c: V| self.one_part.as_ref().is_some_and(|p| p.alone) || shared(c));
-        std::iter::once([0.0; 3]).chain(self.places.iter().enumerate().filter(|(i, (_, c))| !(part.is_none_or(|p| p.copies.get(*i) == Some(&true)) && declared(*c))).map(|(_, (_, c))| *c))
-            .chain(others.iter().enumerate().filter(|(i, c)| !(part.is_none_or(|p| p.others.get(*i) == Some(&true)) && declared(**c))).map(|(_, c)| *c))
-            .collect()
+        let copies = self.places.iter().enumerate().map(|(i, (_, c))| (*c, part.is_none_or(|p| p.copies.get(i) == Some(&true))));
+        let others = others.iter().enumerate().map(|(i, c)| (*c, part.is_none_or(|p| p.others.get(i) == Some(&true))));
+        let past = copies.chain(others).filter(|(c, left)| !(*left && declared(*c))).map(|(c, left)| (c, near(c) || left && on_the_first(c)));
+        std::iter::once(([0.0; 3], true)).chain(past).collect()
     }
 
     /// [`Self::blocks`] for the stock `solids`. `None` when that is too much to read. `true_shape`: the solids are the stock and not a
     /// box round it. `behind` must agree with each proof: the stock can be declared larger than the block that stands (#9445).
-    fn blocks_of(&self, solids: &[&[Triangle]], true_shape: bool, behind: &ClippedBlocks) -> Option<Vec<V>> {
+    fn blocks_of(&self, solids: &[&[Triangle]], true_shape: bool, behind: &ClippedBlocks) -> Option<Vec<(V, bool)>> {
         if self.places.len() > MOST_COPIES {
             return None;
         }
@@ -139,23 +145,23 @@ impl Copies {
         if others.len() > MOST_OTHERS && others.len().saturating_mul(facets) > MOST_FACETS {
             return None;
         }
-        let blocks = self.blocks(others, |v| true_shape && behind.shared(v) && solids.iter().any(|a| solids.iter().any(|b| share_a_point(a, b, v, self.stretch))));
+        let blocks = self.blocks(others, |v| true_shape && behind.shared(v) && solids.iter().any(|a| solids.iter().any(|b| share_a_point(a, b, v, self.stretch))), |v| behind.on_the_first(v));
         (blocks.len() <= MOST_COPIES + MOST_OTHERS).then_some(blocks)
     }
 
     /// `solids` as the copies have them, in the frame of the path, where they come into `reach`. `None` when that is too much to read,
     /// and when the work is cancelled. `behind` stands at each place that is not on
     /// the first block: what is cut of that one is not known, and the gate of #9175 reads it.
-    fn at_copies(&self, blocks: &[V], (solids, behind): (&[&[Triangle]], &ClippedBlocks), reach: Span) -> Option<AtCopies> {
+    fn at_copies(&self, blocks: &[(V, bool)], (solids, behind): (&[&[Triangle]], &ClippedBlocks), reach: Span) -> Option<AtCopies> {
         let own = solids.len();
         let solids: Vec<&[Triangle]> = solids.iter().copied().chain(behind.standing().ok()?).collect();
-        let stand: Vec<usize> = blocks.iter().map(|b| if behind.on_the_first(*b) { own } else { solids.len() }).collect();
+        let stand: Vec<usize> = blocks.iter().map(|(_, first)| if *first { own } else { solids.len() }).collect();
         let spans: Vec<Span> = solids.iter().map(|f| Span::of(f.iter().flat_map(|t| [t.a, t.b, t.c]))).collect();
         let (mut out, mut known, mut facets) = (AtCopies::default(), HashMap::new(), 0usize);
         for (_, c) in &self.places {
             camcraft_motion::cancel::check_inner().ok()?;
             let mut mine = Vec::new();
-            for (v, here) in blocks.iter().zip(&stand).map(|(b, here)| (sub(*c, *b), *here)) {
+            for (v, here) in blocks.iter().zip(&stand).map(|((b, _), here)| (sub(*c, *b), *here)) {
                 for (k, (f, _)) in solids.iter().zip(&spans).enumerate().take(here).filter(|(_, (_, own))| own.moved([-v[0], -v[1]]).meets(reach)) {
                     let key = (k, v.map(|x| (x / SAME).round() as i64));
                     if let Some(at) = known.get(&key) {
@@ -170,7 +176,7 @@ impl Copies {
                     known.insert(key, out.solids.len());
                     mine.push(out.solids.len());
                     // The block that stands behind the setup (`k >= own`) is no solid of the first place: no law has read it (#9445).
-                    out.unmoved.push(k < own && v.iter().all(|x| x.abs() < SAME));
+                    out.unmoved.push(k < own && near(v));
                     out.solids.push(f.iter().map(|t| Triangle::new(to(t.a), to(t.b), to(t.c))).collect());
                 }
             }
@@ -305,7 +311,7 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
     let behind = &raw.carried.behind;
     let blocks = copies.blocks_of(&solids, true_shape, behind);
     // With each place on the first block that stands, nothing more stands than the setup reads.
-    let beside = if blocks.as_ref().is_some_and(|b| b.iter().all(|b| behind.on_the_first(*b))) { &ClippedBlocks::NONE } else { behind };
+    let beside = if blocks.as_ref().is_some_and(|b| b.iter().all(|(_, first)| *first)) { &ClippedBlocks::NONE } else { behind };
     // The true side of a round bar stands past the flats of its mesh.
     let cx = &VerifyContext { model_excess: (raw.excess.max(0.0) + error).max(copies.own_error).max(beside.error), stock_top_z: cx.stock_top_z.max(beside.top()) + rise, ..cx.clone() };
     // Carried bodies can sit lower than the bounding box in `raw.solid` (#9539).

@@ -7,6 +7,7 @@
 - The cut part is one more proof, and takes the place of none. The stock that the setup declares, and the own chain of the operation, must agree as before: that stock can be smaller than the block of the setup before. So no place that was held gets free.
 - Only a cut on the list of `rest/cut_reading.rs` counts, also for a carried stock. After each other one there is no proof, and a copy counts as a block of its own. In a carried stock the reach of a tool is a proof only where these two readings had one before: so for a reamer or a tap, and not for a tilted tool or a T-slot cutter. A job that they held stays held. The moves of such a cut stay in the count of all moves: with more than 1,000,000 together there is no proof.
 - A place that another folder shows on the declared box was known as "on the first block". It is asked now, if a setup before the chain cut the part.
+- A place that the cut part does not prove has the block that was put on the table, with its own height: a setup that declares only what is left does not say how high a second block is. The size of that block goes into the stamp if an earlier setup cut the part.
 - The stamp of such a path has what the proof reads: the cuts of the setups before, their places, how each one is read, and the size of its tool with the holder. A project with no such setup, and with only cuts that the columns follow, keeps each stamp.
 
 **Why:** the Prime Directive. The job needs no turned bar and no rare tool: two flats by an end mill are enough. With the same stock carried, the program was held.

@@ -147,7 +147,8 @@ pub(crate) fn write_ahead(world: &World, name: &str, setup: Option<&str>, h: &mu
     }
     let behind = super::BehindClip::of(world, name, setup);
     if !behind.is_empty() {
-        behind.write(world, places(world, name).into_iter().chain(super::places_of_others(world, name, setup).unwrap_or_default()), h);
+        let cut = super::cut_before(world, name, setup) || super::cuts_behind(world, name, setup);
+        behind.write(world, places(world, name).into_iter().chain(super::places_of_others(world, name, setup).unwrap_or_default()), cut, h);
     }
     super::on_the_table::write(world, name, setup, h);
     let Ok(chain) = chain_of(world, name, setup, false) else { return h.write(b"the program ahead is refused") };

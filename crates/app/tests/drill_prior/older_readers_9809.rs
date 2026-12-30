@@ -8,6 +8,9 @@ use camcraft_app::commands::EditOperationParams;
 
 use super::*;
 
+#[path = "behind_at_a_copy_9809.rs"]
+mod behind;
+
 /// The warnings of `op`, and what the post says of all files.
 fn answer(d: &Doc, op: &str, what: &str) -> (Vec<Warning>, Result<(), String>) {
     let tp = model::toolpath_of(&d.world, &model::find_by_name(&d.world, op).expect("op")).map(|tp| tp.warnings.clone());
