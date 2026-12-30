@@ -358,3 +358,26 @@ fn a_half_turn_with_opposite_rounding_meets_a_wall_on_each_side() {
     }
     assert_eq!(named((0.0, 1e-9), &|_| true), vec![], "no wall");
 }
+
+/// #10007: a long tool with a thin shank, on a turn in place in raw stock. All its ways on one
+/// lattice have more points than a lattice holds, and the turn was named without a reading.
+#[test]
+fn a_half_turn_of_a_long_slim_tool_is_read_on_lattices_that_hold_it() {
+    let t = ToolGeom { radius: 1.5, shank_radius: 1.5, shank_len: 130.0, holder_radius: 15.0, holder_len: 30.0, ..tool(50.0) };
+    let (_, outline) = block();
+    let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, mode: Mode::Boundary, stock_top_z: 30.0, clearance_z: 50.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
+    let stock = StandingStock { solid: None, outline: Some(&outline), facets: None, prior: None };
+    let tool = Tool::of(&cx).expect("a tool of this law");
+    let fits = |p: &[&Placed<'_>]| lattice::Lattice::under(p.iter().copied(), &stock, lattice::cell_of(&stock, 1.5)).is_ok();
+    // With an X of 3e-6 the canonical way goes past a side (#9823).
+    for x in [0.0, 3e-6, -3e-6, 8.6e-6] {
+        let turn = turn_at(40.0, [x, 1.0, 0.0], [x, -1.0, 0.0])[1];
+        let Reading::Low(ways) = read(&turn, (Some([x, 1.0, 0.0]), turn.axis), &tool, Part::Stack, &cx) else { panic!("X {x}: the level holder is under the top") };
+        let all: Vec<_> = ways.iter().flatten().collect();
+        assert!(!fits(&all), "X {x}, the ways together: a row of this test is over the limit");
+        let read: Vec<Vec<_>> = parts(&ways, true).map(|p| p.iter().collect()).collect();
+        assert_eq!(read.iter().map(Vec::len).sum::<usize>(), all.len(), "X {x}: each band is read one time");
+        assert_eq!(read[0].len(), ways[0].len(), "X {x}: the first entry is on one lattice");
+        assert!(read.iter().all(|p| fits(p)), "X {x}: each part is on a lattice that holds it");
+    }
+}

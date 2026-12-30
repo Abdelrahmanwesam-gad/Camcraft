@@ -31,7 +31,11 @@ fn half_turn_about_x(a: [f64; 3], b: [f64; 3]) -> Option<(f64, f64)> {
     midpose::turn_about_x(a, b).filter(|(from, to)| (to - from).abs() >= HALF_TURN)
 }
 
-/// The ways of a [`half_turn_about_x`] as letters, from and to; none for another turn.
+/// How many of the [`ways_about_x`], from the first, go over the tip and under it.
+pub(super) const OVER_AND_UNDER: usize = 2;
+
+/// The ways of a [`half_turn_about_x`] as letters, from and to; none for another turn. The
+/// first [`OVER_AND_UNDER`] hold B at 0.
 ///
 /// B held at 0 goes over the tip or under it. Where the two poses are at A 90 and A -90, B does
 /// not move the axis, and the sign of a rounding error in X makes it 90 or -90 (#10007). So the
