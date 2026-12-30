@@ -7,10 +7,10 @@
 # only carries merged, reviewed code, so no fork can run code on the runner).
 # One run per commit (#3184): each push has its own concurrency group, runs on
 # a free camcraft-post-merge runner and always finishes. No run cancels
-# another, so a red run names exactly its own commit. A job waits only for a
-# free runner: the `verdict` of an older run can wait behind the lanes of newer
-# runs. That delay is accepted (#6112, docs/decisions/6112-*.md): the result is
-# late, never lost. Runs can finish out of order: the report jobs run one at a time and
+# another, so a red run names exactly its own commit. A job of an older run,
+# `verdict` too, can wait for a free runner behind the lanes of newer runs.
+# That delay is accepted (#6112, docs/decisions/6112-*.md): the result is late,
+# never lost. Runs can finish out of order: the report jobs run one at a time and
 # each one waits its turn (#8045), and the script goes by the order of the
 # commits, not of the reports (post-merge-report.sh).
 # A cut does not stop this gate (#5684): main keeps merging and testing while
@@ -61,8 +61,8 @@ env:
 permissions:
   contents: read
 
-# One group per commit (#3184): a push never waits behind, and never cancels,
-# the run of another commit. A dispatch gets the group of its ref.
+# One group per commit (#3184): in its group, a push never waits behind, and
+# never cancels, the run of another commit. A dispatch gets the group of its ref.
 concurrency:
   group: post-merge-${{ inputs.ref || github.sha }}
   cancel-in-progress: false
