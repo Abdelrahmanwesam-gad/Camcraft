@@ -85,6 +85,21 @@ fn a_table_that_cannot_be_read_is_refused_by_name() {
     assert_eq!(joints(&head, &both), [Vec::<usize>::new()]);
 }
 
+/// The shipped microARC on the right side states -X, and its post negates the
+/// words: the pose gives the sense of its turn. A lone B along -Y has no post
+/// that does so.
+#[test]
+fn a_lone_a_can_state_its_line_either_way() {
+    for name in ["Tormach 770MX + microARC 4", "Tormach 770MX + microARC 4 (right side)"] {
+        assert_eq!(joints(&machine(name), &turn([-135.0, 0.0], false)), [vec![0]], "{name}");
+    }
+    let mut lone = with([Some(true); 2]);
+    lone.axes.retain(|a| a.name != "A");
+    rotary_mut(&mut lone, "B").axis = Some([0.0, -1.0, 0.0]);
+    let why = frames(&lone, &turn([0.0, 40.0], false), Some(PIVOT)).expect_err("refused");
+    assert!(why.contains("the line of B is not along +Y"), "{why}");
+}
+
 /// The WCS origin does not stand in for a pivot that nobody stated, also where
 /// a lone rotary does not say that it is a table: the gate has no other
 /// refusal there. Under a head no pivot is used.

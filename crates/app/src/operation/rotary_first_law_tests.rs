@@ -126,3 +126,20 @@ fn the_scripts_that_turn_on_the_way_down() {
     assert!(turns_going_down("function onRapid() {}"));
     assert!(!turns_going_down("rotariesBeforeTraverse = true;"));
 }
+
+/// A lone A has no B: a pose under the part is one turn about X, to the same
+/// tool axis. The letters of that pose are A and B180.
+#[test]
+fn a_lone_a_reads_a_pose_as_one_turn() {
+    let mut m = machine(None, 60000.0);
+    let pose = |m: &Machine, deg: f64| {
+        let axis = crate::cl::tilt_chain::chain_axis([deg, 0.0]);
+        let mv = Move { axis: Some(axis), ..Move::new(MoveKind::Rapid, Point3::ZERO, Point3::ZERO, None) };
+        joints_at(m, &mv).expect("a turn")
+    };
+    m.axes.retain(|a| a.name != "B");
+    for deg in [-170.0, -135.0, -30.0, 30.0, 135.0, 170.0] {
+        let [a, b] = pose(&m, deg);
+        assert!((a - deg).abs() < 1e-9 && b == 0.0, "A{deg}: A{a} B{b}");
+    }
+}

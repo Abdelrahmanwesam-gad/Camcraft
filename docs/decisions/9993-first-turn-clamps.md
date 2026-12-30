@@ -30,7 +30,13 @@ or the stock.
   stands still is refused: the WCS origin does not stand in for the pivot. A
   lone rotary, or one of a pair, that does not state what it turns is refused
   too, for the reason of #9833: the pivot refusal of the post does not see it.
-  A line that is stated along -X or -Y is refused, as for #9778.
+  A line that is stated along -X or -Y is refused, as for #9778, with one
+  exception: a lone A. The shipped microARC on the right side states -X, and
+  its post negates the words, so the pose gives the sense of the turn.
+- A machine with a lone A has no B. A pose under the part (the letters A and
+  B180) is read as one turn about X, the short way, for the work and for the
+  fixtures. The letters as joints refused each rotary job on a microARC that a
+  user's own post writes, because the derived machine table stands still.
 - An A/B pair that states nothing (a job saved before #804) and a setup that
   states no pivot: the pair counts as a head, by the decision of #9702. Its
   test (`the_same_saved_job_with_a_clear_clamp_posts`) stays as it is.

@@ -22,7 +22,7 @@ use crate::posting::swing_pivot;
 use crate::schema::Operation;
 use crate::verify::{other_ways, FirstTurn, FirstTurnSteel, RotaryAxis, SteelBand, TablePose, TurnTable, TurnWay};
 
-use super::rotary_first_law::NO_TURN;
+use super::rotary_first_law::{lone_a, NO_TURN};
 
 /// The letters of the joints and the line that each one turns on.
 const LETTERS: [(&str, [f64; 3]); 2] = [("A", [1.0, 0.0, 0.0]), ("B", [0.0, 1.0, 0.0])];
@@ -135,7 +135,9 @@ fn rotary<'m>(machine: &'m Machine, letter: &str) -> Option<&'m AxisLimits> {
 ///
 /// # Errors
 /// A table with no line that can be read: also one that is stated along -X or
-/// -Y (as in `fixture_table_head`), and one with no stated pivot. An A/B pair
+/// -Y (as in `fixture_table_head`), and one with no stated pivot. A lone A can
+/// state -X (the shipped microARC on the right side): its post negates the
+/// words, and the pose gives the sense of the turn. An A/B pair
 /// that states nothing (a job saved before #804) counts as a head there (the
 /// decision of #9702): it has no line to read as a table.
 fn frames(machine: &Machine, turn: &FirstTurn, pivot: Option<Point3>) -> Result<Vec<Vec<TurnTable>>, String> {
@@ -148,9 +150,13 @@ fn frames(machine: &Machine, turn: &FirstTurn, pivot: Option<Point3>) -> Result<
     for joint in order.into_iter().filter(|k| turn.joints[*k].abs() > NO_TURN) {
         let (letter, dir) = LETTERS[joint];
         let Some(axis) = rotary(machine, letter) else { return Err(format!("{} has no rotary {letter}", machine.model)) };
+        let along = |u: [f64; 3]| {
+            let on = (0..3).map(|k| u[k] * dir[k]).sum::<f64>();
+            if lone_a(machine) { on.abs() } else { on }
+        };
         let line = match index_swing::rotary_line(axis) {
             _ if index_swing::off_origin(axis) => Err(format!("the stated pivot or offset of {letter} moves its line off the WCS origin")),
-            RotaryLine::Horizontal(u) if (0..3).map(|k| u[k] * dir[k]).sum::<f64>() >= 1.0 - 1e-9 => {
+            RotaryLine::Horizontal(u) if along(u) >= 1.0 - 1e-9 => {
                 pivot.map(|origin| RotaryAxis { origin, dir }).ok_or_else(|| {
                     format!(
                         "the place of the line of {letter} is not known ({}): state the WCS origin from the rotary pivot on the setup's Machine page (or set_setup_wcs_from_pivot)",

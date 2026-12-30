@@ -143,15 +143,26 @@ pub(crate) fn on_fixtures(world: &World) -> Vec<(String, OnFixtures)> {
     turning(world, None).into_iter().filter_map(read).collect()
 }
 
+/// The only rotary of `machine` is an A.
+pub(super) fn lone_a(machine: &Machine) -> bool {
+    let mut rotaries = machine.axes.iter().filter(|a| a.rotary);
+    rotaries.next().is_some_and(|a| a.name.trim().eq_ignore_ascii_case("A")) && rotaries.next().is_none()
+}
+
 /// The joints [A, B] that `mv` turns to from A0 B0. None where nothing turns:
 /// no rotary, an upright pose, or a pose that has no solution (the machine
-/// check refuses it by name).
+/// check refuses it by name). A lone A has no B to turn: the pose is one turn
+/// about X there (A0 B180 is its A180), the short way, as the posts for a 4th
+/// axis write it.
 fn joints_at(machine: &Machine, mv: &Move) -> Option<[f64; 2]> {
     if !machine.axes.iter().any(|a| a.rotary) {
         return None;
     }
     let step = JointTrack::new(machine).step(mv)?.ok()?;
-    let joints = [step.joints[0], step.joints[1]];
+    let joints = match mv.axis {
+        Some([x, y, z]) if lone_a(machine) && x.abs() < 1e-9 => [(-y).atan2(z).to_degrees(), 0.0],
+        _ => [step.joints[0], step.joints[1]],
+    };
     joints.iter().any(|v| v.abs() > NO_TURN).then_some(joints)
 }
 
