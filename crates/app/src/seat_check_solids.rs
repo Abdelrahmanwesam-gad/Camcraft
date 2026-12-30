@@ -8,7 +8,8 @@
 //!   plate that stands half in the jaw and half in the bed is all in one piece.
 //! - **What the sizes do not tell** has a [`Part`]: the bed of a vise and the body of a chuck have
 //!   ledges and slots for clamps, a plate and a 1-2-3 block have holes for studs, and the heel of
-//!   a clamp is what the user puts there, a step block or a block. These pairs are not read.
+//!   a clamp is what the user puts there, a step block or a block. These pairs are not read. The
+//!   strap is drawn level, and a tail can be higher: behind the stud it is not read against the two.
 //!
 //! Provenance: the separating axis test for convex solids, still and moving (public literature:
 //! Gottschalk, Lin and Manocha, "OBBTree", 1996; Ericson, "Real-Time Collision Detection", 2005);
@@ -38,7 +39,10 @@ enum Part {
     /// A block: its holes are drawn solid.
     Block,
     StepBlock,
+    /// The strap of a clamp from its toe to its stud.
     Strap,
+    /// The strap behind the stud, where a step block or a block can carry it, also higher than the toe.
+    Tail,
     /// The heel that each clamp is drawn with.
     Heel,
     Stud,
@@ -50,10 +54,18 @@ impl Part {
         let open = |a, b| {
             matches!(
                 (a, b),
-                (Self::Strap | Self::Heel | Self::Stud, Self::Bed) | (Self::Stud, Self::Plate | Self::Block) | (Self::Heel, Self::Block | Self::StepBlock)
+                (Self::Strap | Self::Tail | Self::Heel | Self::Stud, Self::Bed)
+                    | (Self::Stud, Self::Plate | Self::Block)
+                    | (Self::Tail | Self::Heel, Self::Block | Self::StepBlock)
             )
         };
         !open(self, o) && !open(o, self)
+    }
+
+    /// Is `o` in the way of a move? Also the tail of a strap: out of the strap into its tail is no way out.
+    fn stops(self, o: Self) -> bool {
+        let tail = |a, b| matches!((a, b), (Self::Tail, Self::Block | Self::StepBlock));
+        self.reads(o) || tail(self, o) || tail(o, self)
     }
 }
 
@@ -243,7 +255,8 @@ impl Maker {
             }),
             Accessory::StrapClamp { strap_length, strap_width, strap_thickness, stud_diameter, stud_height, stud_offset, heel_length, clamp_height } => {
                 let (y, top) = (vise_grip::around(0.0, strap_width), clamp_height + strap_thickness);
-                self.cuboid(Part::Strap, (0.0, strap_length), y, (clamp_height, top));
+                self.cuboid(Part::Strap, (0.0, stud_offset), y, (clamp_height, top));
+                self.cuboid(Part::Tail, (stud_offset, strap_length), y, (clamp_height, top));
                 self.cuboid(Part::Heel, (strap_length - heel_length, strap_length), y, (0.0, top));
                 let r = 0.5 * stud_diameter;
                 let round: Vec<(f64, f64)> = (0..16).map(|k| (TAU * f64::from(k) / 16.0).sin_cos()).map(|(s, c)| (stud_offset + r * c, r * s)).collect();
@@ -295,7 +308,7 @@ impl Piece {
 
     /// Between which distances along the unit direction `d` it is in `o`.
     fn in_it(&self, o: &Self, d: Point3) -> Option<Range> {
-        if !self.part.reads(o.part) {
+        if !self.part.stops(o.part) {
             return None;
         }
         let mut out = (f64::NEG_INFINITY, f64::INFINITY);

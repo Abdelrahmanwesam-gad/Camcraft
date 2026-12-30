@@ -18,10 +18,13 @@
   block (a 1-2-3 block is drawn with its holes solid).
 - **The heel of a clamp is what the user puts there.** Each clamp is drawn with a
   heel, so a step block or a block that is drawn under the tail is the same steel
-  two times. The heel is not read against the two. The strap and the stud are,
-  but for the stud in a block.
+  two times. The heel is not read against the two. A step has the height that it
+  has, so a tail is often higher than the toe, and the strap is drawn level: from
+  the stud to its end it is not read against the two either. From the toe to the
+  stud it is, and the stud is read against a step block.
 - **A soft jaw can take the place of the hard plate.** The vise is drawn with its
-  plates. A soft jaw that stands upright with its back to a jaw, and in no more
+  plates. A soft jaw that stands upright with its back to a jaw (a plain one, with
+  no nest, either way round: it is the same steel), and in no more
   than the plate (`jaw_thickness`), is a warning: the post says it, and that it
   stands nearer to the cut if the plate is on. Deeper, or in the bed, it is held.
   **The maintainer can change this**: a hold there refuses a job that is right
@@ -63,11 +66,16 @@ fixtures in each other by chance, and each is held now:
 
 **With #9983.** Its head `1183ecb277` names two fixtures in each other too, but
 only where the old sizes of an imported piece hold the setup. There one fault can
-be named by both. The pull request that merges second drops one of the two.
-On a soft jaw that is drawn in the plate of its vise the two agree: no hold.
+be named by both. It also reads imported and plain fixtures, by the box round
+them, and this rule reads neither. So the pull request that merges second takes
+out only the double: `in_each_other` of #9983 leaves the pairs where both sizes
+are known to this rule and keeps the others, or this rule leaves out a pair that
+has a hold. On a soft jaw that is drawn in the plate of its vise the two agree:
+no hold.
 
-**A limit.** A clamp is drawn level. A tail step that is higher than the strap is
-drawn stands in the strap, and is held.
+**A limit.** The sizes do not tell a block that carries the tail of a clamp from
+one that is drawn there by mistake. In the heel, or in the strap behind the stud,
+it has no word, as on `main`.
 
 **Cost to change later.** Small: one call in `seat_check_kept.rs` and two files. The readers
 of the post gate moved from `seat_check.rs` to `seat_check_gate.rs` as they are,

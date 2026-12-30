@@ -105,19 +105,20 @@ fn as_drawn(world: &World, e: &Entity, def: &FixtureDef) -> bool {
 }
 
 /// The thickness of the hard plate of the vise `a`, where the soft jaw `b` can stand in its place: it
-/// stands upright with its back to one of the jaws, and in no steel but that plate.
+/// stands upright with its back to one of the jaws, and in no steel but that plate. With no nest its
+/// face and its back are the same steel, so the way that it is turned says nothing.
 fn for_a_plate(a: &Sized, b: &Sized) -> Option<f64> {
     let p = a.def.vise.as_ref()?;
-    if !matches!(b.def.accessory, Some(Accessory::SoftJaw { .. })) {
-        return None;
-    }
+    let Some(Accessory::SoftJaw { spec, .. }) = &b.def.accessory else { return None };
     let along = |axis: Point3| {
         let (u, v) = (quat_rotate_point(a.at.rot, axis), quat_rotate_point(b.at.rot, axis));
         u.x * v.x + u.y * v.y + u.z * v.z
     };
     let (up, back) = (along(Point3::new(0.0, 0.0, 1.0)), along(Point3::new(0.0, 1.0, 0.0)));
     let square = up > 1.0 - 1e-9 && back.abs() > 1.0 - 1e-9;
-    (square && b.body.depth_in(&Body::with_a_bare_jaw(p, a.at, back > 0.0)).is_none()).then_some(p.jaw_thickness)
+    let in_the_plate = |plus: bool| b.body.depth_in(&Body::with_a_bare_jaw(p, a.at, plus)).is_none();
+    let fits = in_the_plate(back > 0.0) || (spec.nest.is_none() && in_the_plate(back < 0.0));
+    (square && fits).then_some(p.jaw_thickness)
 }
 
 /// A block, or a pair of them.
