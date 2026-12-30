@@ -6,7 +6,7 @@
 use super::*;
 
 use camcraft_app::accessory::JawChuck;
-use camcraft_app::commands::{ConfirmHang, MoveFixture, SetAccessory};
+use camcraft_app::commands::{ConfirmHang, MarkOperationReviewed, MoveFixture, SetAccessory};
 
 /// `shape` that nothing cut yet, turned over in Setup2 with a cut there, and the
 /// height of its underside.
@@ -114,6 +114,9 @@ fn steel_all_inside_a_cut_stock_is_held_too() {
         op(&world, &mut h, "Back", SrcRef::Stock, face(27.0));
         put(&world, &mut h, &Accessory::Block { length: 20.0, width: 40.0, height: 20.0 }, at(16.0, 0.0, -20.0));
         put(&world, &mut h, &Accessory::Block { length: 20.0, width: 40.0, height: 20.0 }, at(-16.0, 0.0, z));
+        // The blocks stand where Setup1 has the stock that Top cuts, so Top asks for a review one time (#10163).
+        assert!(refused(&world), "{z}: Top asks");
+        h.execute(&world, MarkOperationReviewed::new(&world, "Top").expect("review"));
         assert_eq!(refused(&world), held, "{z}: {:?}", posting::verification_gate(&world));
     }
 }
