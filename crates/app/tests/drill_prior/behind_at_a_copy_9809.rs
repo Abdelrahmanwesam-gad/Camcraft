@@ -67,30 +67,43 @@ fn the_block_behind_a_low_own_stock_stands_at_a_copy() {
 }
 
 /// Setup2 cuts its low own stock narrow, and Setup3 carries that on. The block of Setup1 stands at copy 2 there too, and its height is in the
-/// stamp: Setup1 has a cut over the bottom only, so nothing else asks for it.
+/// stamp. Setup1 has a cut over the bottom, or a probe only: then the cuts behind the stock of Setup2 are none, and no other term has it.
 #[test]
 fn the_block_behind_a_carried_low_stock_stands_at_a_copy() {
-    for narrow in [true, false] {
+    for (narrow, probe) in [(true, false), (true, true), (false, false), (false, true)] {
         let mut d = block(false, StockSource::Own);
         d.activate("Setup1");
-        d.add("Top", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
+        if probe {
+            let w = &d.world;
+            d.history.execute(w, AddTool::new(w, "Probe", catalog_tool("PRB-0400")).expect("probe tool"));
+            let mut touch = crate::declared_over_9073::probe();
+            if let OpParams::Probe { target, .. } = &mut touch {
+                *target = [0.0, 0.0, 6.0];
+            }
+            d.add("Touch", "Probe", SrcRef::Entity("part".into()), touch);
+        } else {
+            d.add("Top", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
+        }
         d.activate("Setup2");
         d.declare(stock(40.0, 10.0));
         if narrow {
             trims(&mut d, Cut::Narrow, "Mill");
+        } else {
+            d.add("Trim", "Mill", SrcRef::Stock, slot_across(0.0, 45.0));
         }
         let w = &d.world;
         d.history.execute(w, CreateSetup::new(w, Some("Setup3"), None).expect("Setup3"));
         stock_from(&mut d, "Setup3", StockSource::FromPrevious);
         d.activate("Setup3");
         hop_with_a_copy(&mut d, true, 30.0);
-        let (warnings, posted) = answer(&d, "Drill1", &format!("behind-carried-{narrow}"));
-        assert_eq!((!warnings.is_empty(), posted.is_err()), (narrow, narrow), "narrow {narrow}: {warnings:?}, {posted:?}");
+        let (warnings, posted) = answer(&d, "Drill1", &format!("behind-carried-{narrow}-{probe}"));
+        let what = format!("narrow {narrow}, only a probe in Setup1 {probe}: {warnings:?}, {posted:?}");
+        assert_eq!((!warnings.is_empty(), posted.is_err()), (narrow, narrow), "{what}");
         if narrow {
-            assert!(d.fresh("Drill1"));
+            assert!(d.fresh("Drill1"), "{what}");
             d.activate("Setup1");
             d.declare(stock(40.0, 40.0));
-            assert!(!d.fresh("Drill1"), "the block behind is higher now");
+            assert!(!d.fresh("Drill1"), "{what}: the block behind is higher now");
         }
     }
 }
