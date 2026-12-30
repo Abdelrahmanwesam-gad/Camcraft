@@ -28,6 +28,10 @@ keep their stamp.
 - A finding on a wall of the part is not read again by the solids, so it takes the one
   top of the bar at each point.
 
+**A part in the bar.** The audit of #9831 found the same gap for a Trace and an Engrave of the
+top face of a part, on the setup's own bar and on a bar taken uncut. The one reading above
+closes it, with no code for these kinds. The rows are in `lying_round_feed_9921`.
+
 **Dropped.**
 
 - A finer mesh for each round stock: it changes the simulation and each stored stamp

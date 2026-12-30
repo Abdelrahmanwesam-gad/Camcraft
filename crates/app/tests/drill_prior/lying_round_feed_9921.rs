@@ -14,13 +14,14 @@ use camcraft_app::commands::{ActivateSetup, AddTool, CreateOperation, CreateSetu
 use camcraft_app::finishing3d::FinishPattern;
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Point3, cube, quat_from_axis_angle, quat_mul};
-use camcraft_app::operation::{Height, OpParams, OpType, SrcRef, seed_params};
+use camcraft_app::operation::{FeatureSel, GeoSel, Height, OpParams, OpType, SrcRef, seed_params};
 use camcraft_app::schema::Location;
 use camcraft_app::setup_stock::StockSource;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::Tool;
 use camcraft_app::verify::Warning;
 use camcraft_app::{model, posting};
+use flecs_ecs::prelude::World;
 
 use super::low_hop_beside_9001::{catalog_tool, long_mill, slot};
 
@@ -44,6 +45,9 @@ enum Cut {
     /// The outline of the stock (#9814) with a wide shank: it crosses the crest at each end of the bar.
     Trace,
     Engrave,
+    /// The outline of the top face of the part in the bar, with a thin neck (the audit of #9831).
+    TraceOfFace,
+    EngraveOfFace,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -63,6 +67,18 @@ fn job(dia: f64, turn: f64, cut: Cut, under: f64) -> Job {
     Job { dia, turn, cut, under, carried: false, cut_ahead: false }
 }
 
+fn top_z_of(p: &mut OpParams) -> &mut Height {
+    let (OpParams::Trace { top_z, .. } | OpParams::Engrave { top_z, .. }) = p else { panic!("a Trace or an Engrave") };
+    top_z
+}
+
+/// The top face of the part.
+fn top_face(w: &World) -> SrcRef {
+    let features = model::features_of(w, &model::find_by_name(w, "part").expect("part")).expect("features");
+    let face = features.faces.iter().find(|f| f.normal[2] > 0.999).expect("the top face");
+    SrcRef::Selection(vec![GeoSel { entity: "part".into(), feature: FeatureSel::Face(face.id) }])
+}
+
 /// The shank findings of the cut, and if the post is refused. The bar is 120 mm
 /// long, along Y, and its true top is at Z = the diameter.
 fn held(job: Job) -> (bool, bool) {
@@ -80,7 +96,9 @@ fn held(job: Job) -> (bool, bool) {
     }
     // The tip that puts the end of the flute `under` the true top.
     let tip = job.dia - job.under - FLUTE;
-    h.execute(&w, ImportModel::from_mesh("part", cube(Point3::new(-4.0, -4.0, tip - 20.0), Point3::new(4.0, 4.0, tip))));
+    let of_face = matches!(job.cut, Cut::TraceOfFace | Cut::EngraveOfFace);
+    let (x, y) = if of_face { (12.0, 8.0) } else { (4.0, 4.0) };
+    h.execute(&w, ImportModel::from_mesh("part", cube(Point3::new(-x, -y, tip - 20.0), Point3::new(x, y, tip))));
     let mut add = |name: &str, tool: Tool, src: SrcRef, params: OpParams| {
         h.execute(&w, AddTool::new(&w, format!("T{name}").as_str(), tool).expect("tool"));
         h.execute(&w, CreateOperation::new(&w, name, format!("T{name}").as_str(), src, params).expect("create"));
@@ -108,8 +126,8 @@ fn held(job: Job) -> (bool, bool) {
             (*top_z, *bottom_z) = (Height::fixed(job.dia), Height::fixed(tip));
             (necked(catalog_tool("BN-0600"), 4.0), part(), p)
         }
-        Cut::Trace | Cut::Engrave => {
-            let kind = if job.cut == Cut::Trace { OpType::Trace } else { OpType::Engrave };
+        Cut::Trace | Cut::Engrave | Cut::TraceOfFace | Cut::EngraveOfFace => {
+            let kind = if matches!(job.cut, Cut::Trace | Cut::TraceOfFace) { OpType::Trace } else { OpType::Engrave };
             let mut p = seed_params(kind.ordinal());
             let (OpParams::Trace { clearance_z, retract_z, top_z, bottom_z, stepdown, .. }
             | OpParams::Engrave { clearance_z, retract_z, top_z, bottom_z, stepdown, .. }) = &mut p
@@ -120,7 +138,13 @@ fn held(job: Job) -> (bool, bool) {
             // Top must be in the span of the mesh, which ends under the true top. The path thus has a
             // first level at Top, and its kerf is clear: a thin neck is in air there, and a wide shank is not.
             (*top_z, *bottom_z, *stepdown) = (Height::fixed(job.dia - 1.0), Height::fixed(tip), 20.0);
-            (necked(catalog_tool("EM-0600-4FL"), 10.0), SrcRef::Stock, p)
+            if of_face {
+                // One level, from the true top: the neck is in the metal that the flutes leave.
+                *top_z_of(&mut p) = Height::fixed(job.dia);
+                (necked(catalog_tool("EM-0600-4FL"), 4.0), top_face(&w), p)
+            } else {
+                (necked(catalog_tool("EM-0600-4FL"), 10.0), SrcRef::Stock, p)
+            }
         }
         cut => {
             let shank = if matches!(cut, Cut::Shank | Cut::ShankOfStock) { 10.0 } else { 4.0 };
@@ -136,7 +160,7 @@ fn held(job: Job) -> (bool, bool) {
     (tp.warnings.iter().any(|w| matches!(w, Warning::ShankHit { .. })), post.is_err())
 }
 
-const CUTS: [Cut; 7] = [Cut::Shank, Cut::Neck, Cut::ShankOfStock, Cut::NeckOfStock, Cut::Finish, Cut::Trace, Cut::Engrave];
+const CUTS: [Cut; 9] = [Cut::Shank, Cut::Neck, Cut::ShankOfStock, Cut::NeckOfStock, Cut::Finish, Cut::Trace, Cut::Engrave, Cut::TraceOfFace, Cut::EngraveOfFace];
 
 /// The heights of the issue between the two tops.
 const BETWEEN: [(f64, f64); 3] = [(300.0, 0.5), (300.0, 0.15), (100.0, 0.15)];
@@ -144,16 +168,20 @@ const BETWEEN: [(f64, f64); 3] = [(300.0, 0.5), (300.0, 0.15), (100.0, 0.15)];
 /// The rows of the issue, on the bar of the setup and on one that the setup takes.
 #[test]
 fn a_band_between_the_mesh_and_the_true_top_holds_the_post() {
+    let mut bad = Vec::new();
     for (dia, under) in BETWEEN {
         for cut in CUTS {
             for turn in [CORNER, SIDE] {
                 for carried in [false, true] {
                     let job = Job { carried, ..job(dia, turn, cut, under) };
-                    assert_eq!(held(job), (true, true), "{job:?}");
+                    if held(job) != (true, true) {
+                        bad.push(job);
+                    }
                 }
             }
         }
     }
+    assert!(bad.is_empty(), "{} rows are not held: {bad:#?}", bad.len());
 }
 
 /// A band over the true top posts, as before.
