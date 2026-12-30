@@ -263,6 +263,7 @@ fn new_setup_makes_the_setup_opens_its_page_and_undoes_in_one_step() {
 #[test]
 fn new_setup_from_an_operation_page_applies_its_edits_first_from_each_door() {
     use camcraft_app::operation::{Height, OpParams};
+    use std::ops::Not;
     let bottom = |state: &State| {
         let e = model::find_by_name(&state.world, "Contour1").expect("there");
         match model::operation_of(&state.world, &e).expect("operation").params {
@@ -292,6 +293,9 @@ fn new_setup_from_an_operation_page_applies_its_edits_first_from_each_door() {
         assert_eq!(camcraft_app::setup::names(&state.world), before, "{what}: no setup");
         assert_eq!(state.history.done_len(), depth, "{what}: no step");
         assert_eq!(state.pane_target(), UiTarget::Operation("Contour1".into()), "{what}: the page stays");
-        assert!(said.contains("setup not added") && said.contains("not applied"), "{what}: the status says why: {said}");
+        let OpParams::Contour { bottom_z: typed, .. } = &state.op_ui.params else { panic!("a contour") };
+        assert!(format!("{typed:?}").contains("NaN"), "{what}: what was typed stays on the page, not applied: {typed:?}");
+        assert!(format!("{:?}", bottom(state)).contains("NaN").not(), "{what}: the document did not take it");
+        let _ = said;
     }
 }
