@@ -27,27 +27,27 @@ exit_criteria = [
 [[area.milestone]]
 id = "cut-0-35-0-t01"
 name = "Train 35-01 (safety): P1: unsafe or wrong output [simulation, other, turning, 2D, G-code, MCP]"
-issues = [8395, 9056, 9729, 9059, 9266, 9331, 9067, 9585, 9590, 9618, 9631, 9632, 9696, 9769, 10002, 9809, 9814, 9881, 10015, 10018, 10144, 10111, 10060, 9966, 10057, 10061, 9984, 10134, 10142, 9854, 9884, 10006, 9360]
+issues = [10184, 8395, 9056, 9729, 9059, 9266, 9331, 9067, 9585, 9590, 9618, 9631, 9632, 9696, 9769, 10002, 9809, 9814, 9881, 10015, 10018, 10111, 10144, 10060, 9966, 10057, 10061, 9984, 10134, 9854, 9884, 10006, 9360]
 
 [[area.milestone]]
 id = "cut-0-35-0-t02"
 name = "Train 35-02 (safety): P1: unsafe or wrong output [simulation, 2D, G-code]"
-issues = [9365, 9351, 9377, 9395, 9400, 9581, 9592, 9636, 9642, 9675, 9661, 9716, 9459, 9722, 9754, 9767, 9793, 9822, 9833, 9842, 9871, 9920, 9921, 9963, 10010, 10000, 9404, 8587]
+issues = [9365, 9351, 9377, 9395, 9400, 9581, 9592, 9636, 9642, 9675, 9661, 9716, 9459, 9722, 9754, 9767, 9793, 9822, 9833, 9842, 9871, 9920, 9921, 9963, 10010, 10000, 9404, 8587, 10163, 10166, 10182, 10171]
 
 [[area.milestone]]
 id = "cut-0-35-0-t03"
 name = "Train 35-03 (safety): P1: unsafe or wrong output [simulation, 2D, G-code, multi-axis]"
-issues = [9406, 9415, 9432, 9433, 9434, 9445, 9447, 9460, 9505, 9569, 6545, 9402, 9835, 9837, 9827, 9840, 9841, 9847, 10026, 9864, 9914, 9993, 9950, 9658]
+issues = [9406, 9415, 9432, 9433, 9434, 9445, 9447, 9460, 9505, 9569, 6545, 9402, 9835, 9837, 9827, 9840, 9841, 9847, 10026, 9864, 9914, 9993, 9950, 9658, 10142, 10179, 10164]
 
 [[area.milestone]]
 id = "cut-0-35-0-t04"
-name = "Train 35-04 (safety): P1: unsafe or wrong output [simulation, G-code, 3D, 2D, other, multi-axis]"
-issues = [9470, 9477, 6696, 9407, 7377, 7469, 9342, 9536, 9526, 9392, 9651, 9702, 9778, 9714, 9710, 9852, 9876, 9866, 9870, 9727, 9929, 9934]
+name = "Train 35-04 (safety): P1: unsafe or wrong output [simulation, G-code, 3D, 2D, other, multi-axis, turning]"
+issues = [9470, 9477, 6696, 9407, 7377, 7469, 9342, 9536, 9526, 9392, 9651, 9702, 9778, 9714, 9710, 9852, 9876, 9866, 9870, 9727, 9929, 9934, 10189, 10155, 10167, 10159, 10168]
 
 [[area.milestone]]
 id = "cut-0-35-0-t05"
 name = "Train 35-05 (safety): P1: unsafe or wrong output [2D, other, simulation, multi-axis]"
-issues = [9310, 9441, 9077, 9092, 9499, 9556, 9574, 9580, 8844, 9863, 9941, 9577, 9909, 10070, 10101, 9846, 9954]
+issues = [9310, 9441, 9077, 9092, 9499, 9556, 9574, 9580, 8844, 9863, 9941, 9577, 9909, 10070, 10101, 10191, 9846, 9954]
 
 [[area.milestone]]
 id = "cut-0-35-0-t06"
@@ -182,7 +182,7 @@ issues = [9725, 9770, 9818, 9794, 9836, 9860, 9895, 10078]
 [[area.milestone]]
 id = "cut-0-35-0-t32"
 name = "Train 35-32: Added after the plan [other]"
-issues = [9756, 6717, 10136]
+issues = [9756, 6717, 10136, 10180]
 
 [[area.milestone]]
 id = "cut-0-35-0-t33"
@@ -192,7 +192,7 @@ issues = [9867, 9995, 10037, 10091, 10108, 10109, 10130, 8072]
 [[area.milestone]]
 id = "cut-0-35-0-t34"
 name = "Train 35-34 (safety): Added after the plan [multi-axis]"
-issues = [9868, 6483, 10140]
+issues = [9868, 6483, 10140, 10157, 10162, 10176, 10156, 10160]
 
 # ---------------------------------------------------------------- 2
 [[area]]
@@ -355,12 +355,12 @@ issues = [9650, 9709, 9765, 9768, 9787, 9789, 9908, 9910]
 [[area.milestone]]
 id = "cut-0-36-0-t30"
 name = "Train 36-30 (safety): Added after the plan [G-code, multi-axis, 2D]"
-issues = [9550, 9764, 9939, 9799, 9811, 9728, 9843]
+issues = [9550, 9764, 9939, 9799, 9811, 9728, 9843, 10170]
 
 [[area.milestone]]
 id = "cut-0-36-0-t31"
 name = "Train 36-31: Added after the plan [other]"
-issues = [9684, 9826, 9968, 9991, 9717, 9747, 9925, 9815]
+issues = [9684, 9826, 9968, 9991, 9717, 9747, 9925, 9815, 10178, 10181]
 
 [[area.milestone]]
 id = "cut-0-36-0-t32"
@@ -391,6 +391,11 @@ issues = [10066, 9782, 10067]
 id = "cut-0-36-0-t37"
 name = "Train 36-37 (safety): V2 path kernel: rows and load limit [2D]"
 issues = [8781, 8794, 8888]
+
+[[area.milestone]]
+id = "cut-0-36-0-t38"
+name = "Train 36-38 (safety): Added after the plan [simulation, G-code, turning, multi-axis]"
+issues = [10154, 10175, 10174, 10183, 10172, 10186]
 
 # ---------------------------------------------------------------- 3
 [[area]]
@@ -538,7 +543,7 @@ issues = [9504, 9615, 9610]
 [[area.milestone]]
 id = "cut-0-37-0-t26"
 name = "Train 37-26 (safety): Added after the plan [G-code]"
-issues = [9295, 9524, 9576, 9746, 9772, 9800, 9955]
+issues = [9295, 9524, 9576, 9746, 9772, 9800, 9955, 10194]
 
 [[area.milestone]]
 id = "cut-0-37-0-t27"
@@ -706,12 +711,12 @@ issues = [8975, 9251, 9254, 8689, 8690, 9197, 9225, 7094]
 [[area.milestone]]
 id = "cut-0-38-0-t26"
 name = "Train 38-26 (safety): Added after the plan [2D]"
-issues = [9468, 9902, 9911, 9912]
+issues = [9468, 9902, 9911, 9912, 9898, 9751, 10152]
 
 [[area.milestone]]
 id = "cut-0-38-0-t27"
 name = "Train 38-27: Added after the plan [other]"
-issues = [6903, 7357, 9381, 6646, 8278, 10029, 9697]
+issues = [6903, 7357, 9381, 6646, 8278, 10029, 9697, 9737, 10020]
 
 # ---------------------------------------------------------------- 5
 [[area]]
@@ -1194,7 +1199,7 @@ issues = [5674, 10054]
 reason = "paused by the maintainer (P?)"
 
 [[area.parked]]
-issues = [485, 612, 924, 1918, 1984, 1986, 2228, 2401, 5162, 5272, 5554, 5556, 5559, 5761, 5884, 7669, 8167, 9898]
+issues = [485, 612, 924, 1918, 1984, 1986, 2228, 2401, 5162, 5272, 5554, 5556, 5559, 5761, 5884, 7669, 8167]
 reason = "needs design first (P8, P9)"
 
 # ---------------------------------------------------------------- 17
@@ -1243,7 +1248,7 @@ issues = [6292, 4245]
 reason = "needs research"
 
 [[area.parked]]
-issues = [93, 1039, 4257, 4285, 4479, 4525, 4639, 4642, 4831, 5163, 5234, 5596, 6109, 6119, 6574, 7630, 7632, 7633, 7635, 7636, 7637, 7638, 8155, 8308, 9047, 9178, 9234, 10020]
+issues = [93, 1039, 4257, 4285, 4479, 4525, 4639, 4642, 4831, 5163, 5234, 5596, 6109, 6119, 6574, 7630, 7632, 7633, 7635, 7636, 7637, 7638, 8155, 8308, 9047, 9178, 9234]
 reason = "needs design first (P8, P9)"
 
 # ---------------------------------------------------------------- 19
@@ -1360,12 +1365,17 @@ summary = "Open issues that no cut has, by subject, then by priority, then the o
 why_here = "An issue gets a cut when the plan of the next cut is written."
 exit_criteria = []
 
+[[area.milestone]]
+id = "later-other"
+name = "No subject yet"
+issues = [10187, 10188]
+
 [[area.parked]]
 issues = [681]
 reason = "paused by the maintainer (P?)"
 
 [[area.parked]]
-issues = [9737, 9751, 9005]
+issues = [9005]
 reason = "needs design first (P8, P9)"
 
 [[close]]
