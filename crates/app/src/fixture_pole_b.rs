@@ -9,9 +9,11 @@
 //! the sweep turns between them: the posted reading takes the one that the
 //! table holds.
 //!
+//! A table with an A about X and no other rotary has no B at all. Its turns
+//! are read as an angle about X ([`crate::swing_pieces`], #9863).
+//!
 //! Not read here: a chain with A outside whose travel permits only A -90
-//! B 180 (#9846), and a lone A table, where some posts turn A about X with no
-//! regard to the stated B (#9863).
+//! B 180 (#9846).
 //!
 //! Provenance: RS-274 rotary letters and the singular pose of a two-rotary
 //! chain (J. J. Craig, "Introduction to Robotics", ch. 2-4), through our own
@@ -49,7 +51,7 @@ fn posted(m: &Machine, path: &Toolpath) -> Option<Toolpath> {
     }
     let mut track = tilt_chain::JointTrack::new(m);
     if !track.has_pair() {
-        return None; // one rotary: no solver chooses a B (#9863)
+        return None; // one rotary: `swing_pieces` reads its turns
     }
     let mut out = path.clone();
     let mut changed = false;
@@ -80,7 +82,11 @@ fn in_half_turn(b: f64) -> f64 {
 /// steel that stands still read at the table angle where the table turns
 /// under a tilting head (#9778). Where the post writes a different B at a
 /// pose along Y, the path with that B is read too, and a strike on either one
-/// counts.
+/// counts. The same applies to a turn that a lone A table makes about X.
+///
+/// The second list has those of the hits that only the other way round of the
+/// table has (#9841): no strike on the posted way, and none on the steel that
+/// rides the part, is known for the move.
 ///
 /// # Errors
 /// By name, when the pose of the machine cannot be read.
@@ -91,32 +97,48 @@ pub(crate) fn swept_hits(
     tool: (&ToolGeom, &HolderStack),
     wh: &Workholding<'_>,
     (spindle, meshes, swell): (Option<(f64, f64)>, &[MeshedFixture], f64),
-) -> Result<Vec<Warning>, String> {
-    let read = |path: &Toolpath| -> Result<Vec<Warning>, String> {
+) -> Result<(Vec<Warning>, Vec<Warning>), String> {
+    let m = machine::of_setup(world, op.setup.as_deref()).1;
+    let at_posted_b = m.as_ref().and_then(|m| posted(m, path));
+    let about_x = m.as_ref().and_then(|m| crate::swing_pieces::about_x(m, path));
+    let readings = [Some((path, None)), at_posted_b.as_ref().map(|p| (p, None)), about_x.as_ref().map(|t| (&t.path, Some(t)))];
+    // Each hit, and if only the other way round has it.
+    let mut hits: Vec<(Warning, bool)> = Vec::new();
+    for (second, (path, pieces)) in readings.into_iter().flatten().enumerate() {
+        // A piece of a turn reports the move of the path that it is from.
+        let of_path = |w: Warning| match (pieces, w) {
+            (None, w) => Some(w),
+            (Some(t), Warning::FixtureHit { at, fixture_part }) => t.source(at).map(|at| Warning::FixtureHit { at, fixture_part }),
+            _ => None,
+        };
         // A table that turns under a tilting head carries the part away from the
-        // steel that stands still: that steel is read on its own path.
-        let run = if wh.fixed.is_empty() { None } else { machine_path_of(world, op, path)? };
-        let in_part_frame = Workholding { fixed: if run.is_some() { &[] } else { wh.fixed }, ..*wh };
-        let mut hits = padded_hits(path, tool, &in_part_frame, spindle, meshes, (operation::GOUGE_TOL, swell));
-        if let Some(run) = &run {
-            add_new(&mut hits, standing_hits(run, tool, wh.fixed, spindle, meshes, swell));
+        // steel that stands still: that steel is read on its own paths.
+        let runs = if wh.fixed.is_empty() { None } else { machine_path_of(world, op, path)? };
+        let in_part_frame = Workholding { fixed: if runs.is_some() { &[] } else { wh.fixed }, ..*wh };
+        let struck = padded_hits(path, tool, &in_part_frame, spindle, meshes, (operation::GOUGE_TOL, swell));
+        for w in struck.into_iter().filter_map(of_path) {
+            let mut known = false;
+            if second > 0 {
+                // The posted program strikes on this move too.
+                for (_, other) in hits.iter_mut().filter(|(h, _)| same_move(h, &w)) {
+                    (*other, known) = (false, true);
+                }
+            }
+            if !known {
+                hits.push((w, false));
+            }
         }
-        Ok(hits)
-    };
-    let mut hits = read(path)?;
-    if let Some(at_posted_b) = machine::of_setup(world, op.setup.as_deref()).1.and_then(|m| posted(&m, path)) {
-        add_new(&mut hits, read(&at_posted_b)?);
-    }
-    Ok(hits)
-}
-
-/// `more` onto `hits`, one report for each move.
-fn add_new(hits: &mut Vec<Warning>, more: Vec<Warning>) {
-    for w in more {
-        if !hits.iter().any(|h| same_move(h, &w)) {
-            hits.push(w);
+        if let Some(runs) = &runs {
+            for (w, other) in standing_hits(runs, tool, wh.fixed, spindle, meshes, swell) {
+                let Some(w) = of_path(w) else { continue };
+                if !hits.iter().any(|(h, _)| same_move(h, &w)) {
+                    hits.push((w, other));
+                }
+            }
         }
     }
+    let other_way = hits.iter().filter(|(_, other)| *other).map(|(w, _)| *w).collect();
+    Ok((hits.into_iter().map(|(w, _)| w).collect(), other_way))
 }
 
 #[cfg(test)]
