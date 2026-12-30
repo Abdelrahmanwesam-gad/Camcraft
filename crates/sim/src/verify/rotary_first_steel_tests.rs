@@ -142,12 +142,13 @@ fn the_bound_on_the_motion_holds() {
     }
 }
 
+fn cube(lo: [f64; 3], hi: [f64; 3]) -> Vec<Triangle> {
+    let p = |i: usize| Point3::new(if i & 1 == 0 { lo[0] } else { hi[0] }, if i & 2 == 0 { lo[1] } else { hi[1] }, if i & 4 == 0 { lo[2] } else { hi[2] });
+    [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]].map(|[a, b, c]| Triangle::new(p(a), p(b), p(c))).to_vec()
+}
+
+/// Two closed blocks with a wide gap: one fixture with one box.
 fn hollow() -> Vec<Triangle> {
-    // Two closed blocks with a wide gap: one fixture with one box.
-    let cube = |lo: [f64; 3], hi: [f64; 3]| {
-        let p = |i: usize| Point3::new(if i & 1 == 0 { lo[0] } else { hi[0] }, if i & 2 == 0 { lo[1] } else { hi[1] }, if i & 4 == 0 { lo[2] } else { hi[2] });
-        [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]].map(|[a, b, c]| Triangle::new(p(a), p(b), p(c)))
-    };
     [cube([-200.0, -70.0, 0.0], [-150.0, -60.0, 15.0]), cube([150.0, -70.0, 0.0], [200.0, -60.0, 15.0])].concat()
 }
 
@@ -163,6 +164,11 @@ fn the_gap_of_a_closed_mesh_is_clear_and_its_steel_is_not() {
     assert_eq!(read(&turn, Some(&open)), Ok(true), "an open mesh proves nothing");
     turn.to.x = 175.0;
     assert_eq!(read(&turn, Some(&mesh)), Ok(true));
+    // A tool that is all inside the steel touches no face of it.
+    let (lo, hi) = ([-500.0; 3], [500.0; 3]);
+    let solid = MeshedFixture::new("solid", block(lo, hi), cube(lo, hi).into());
+    let inside = FirstTurnSteel::new(&turn, &[], &stack, 0.0).and_then(|r| r.meets(&every(&turn), &block(lo, hi), Some(&solid)));
+    assert_eq!(inside, Ok(true));
 }
 
 /// The distance that the control can leave the turn by counts against the job.

@@ -96,3 +96,27 @@ fn a_table_that_wraps_is_read_on_the_other_way_too() {
     rotary_mut(&mut m, "B").turns_part = Some(false);
     assert_eq!(ends(&m, 180.0), [(180.0, false)]);
 }
+
+/// The posted way takes the holder to X+, the other way round to X-.
+#[test]
+fn a_clamp_on_the_other_way_round_is_struck_and_the_way_is_named() {
+    use crate::verify::FixturePart::{Flute, Holder};
+    let mut m = with([Some(true); 2]);
+    let turn = FirstTurn { to: Point3::new(0.0, 5.0, -50.0), from_z: 100.0, joints: [0.0, 180.0], a_outer: true };
+    let block = |name: &str, x: f64| Fixture {
+        name: name.to_owned(),
+        steel: FixtureBox { min: Point3::new(x - 10.0, -20.0, -20.0), max: Point3::new(x + 10.0, 20.0, 20.0) },
+        fixed: false,
+    };
+    let stack = [(Flute, 0.0, 40.0, 3.0), (Holder, 40.0, 80.0, 20.0)].map(|(part, lo, hi, r)| SteelBand { part, lo, hi, r });
+    let mut on = Fixtures { all: vec![block("left", -60.0)], meshes: Vec::new(), stack: stack.to_vec(), pad: 0.0, pivot: Point3::ZERO };
+    let read = |on: &Fixtures, m: &Machine| on.struck(m, &turn, &|_| vec![TurnWay::Stops(vec![[1.0; 3]])]).expect("readable");
+    rotary_mut(&mut m, "B").rollover = Some(false);
+    assert_eq!(read(&on, &m), Struck::default());
+    rotary_mut(&mut m, "B").rollover = Some(true);
+    let found = read(&on, &m);
+    assert!(found.names == ["left"] && found.other_way.is_some(), "{found:?}");
+    // The posted way strikes too: the text is about that one.
+    on.all.push(block("right", 60.0));
+    assert_eq!(read(&on, &m), Struck { names: vec!["left".into(), "right".into()], other_way: None });
+}

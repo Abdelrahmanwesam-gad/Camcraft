@@ -123,14 +123,15 @@ fn on_the_clamp(world: &World) -> Vec<String> {
 }
 
 /// Only the first turn goes through the clamp: the cut and each other move
-/// of the program are clear of it, so there is one finding.
+/// of the program are clear of it, so there is one finding. A height that is
+/// clear of the bar alone is no advice.
 #[test]
 fn a_clamp_that_only_the_first_turn_meets_holds_the_post() {
     let (world, mut h) = measured("Fanuc", 17.7);
     clamp(&world, &mut h, "clamp", CLAMP);
     let found = problems(&world);
     let [why] = found.as_slice() else { panic!("one finding: {found:?}") };
-    for part in ["OP: move 1: ", "X60.000 Y14.477 Z17.700 with the tool at A0 B0", "A-80.018 B180", "through the workholding (clamp) on that turn"] {
+    for part in ["OP: move 1: ", "X60.000 Y14.477 Z17.700 with the tool at A0 B0", "A-80.018 B180", "through the workholding (clamp) on that turn - move the fixture out of"] {
         assert!(why.contains(part), "{part}: {why}");
     }
     assert_eq!(on_the_clamp(&world), found);
