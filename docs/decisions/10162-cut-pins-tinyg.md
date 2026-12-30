@@ -80,12 +80,15 @@ only what #10162 decided, and cites that file where a record already stands.
   dump. The tap feed is the tool's own pitch x rpm (TAP-M6: 600 x 1.0).
   **Why:** the issue's Tests row names exactly this comparison, "with a
   plain drill and a tap".
-- **Point 4: the 601-line test file - done by the round-5 split.** The suite
-  is five files, each under the 400-line law: the root
-  `drill_opening_rapid.rs`, `support.rs`, `words.rs`, `klartext.rs` and
-  `tap.rs` (the tap row's fixtures, added by this PR). The two rows live in
-  the root file; every file stays under the law. No further split is needed;
-  nothing was dropped.
+- **Point 4: the 601-line test file - done by the round-5 split, kept by
+  the review-fix split.** The suite is six files, each under the 400-line
+  law: the root `drill_opening_rapid.rs`, `support.rs`, `words.rs`,
+  `klartext.rs`, `tap.rs` (the tap row's fixtures, added by this PR) and
+  `writers.rs` (the warning-refusal and expected-writer policy, split out
+  of `support.rs` in the review-fix round: review 6567469525 found
+  `support.rs` at 462 lines, past the law; the split is a pure move along
+  the domain seam the review named). The two rows live in the root file;
+  every file stays under the law. Nothing was dropped.
 - **Point 5: the texts.** (a) One-more-rapid-line on `grbl`, `carvera` and
   `fluidnc`: recorded in the #9651 file (bullet "One helper gives the cut
   place") and the reason stands in one test - the doc of

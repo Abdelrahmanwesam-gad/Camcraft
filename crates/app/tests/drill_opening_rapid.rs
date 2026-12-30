@@ -39,6 +39,8 @@ use camcraft_app::tools::Tool;
 
 #[path = "drill_opening_rapid/support.rs"]
 mod support;
+#[path = "drill_opening_rapid/writers.rs"]
+mod writers;
 #[path = "drill_opening_rapid/words.rs"]
 mod words;
 #[path = "drill_opening_rapid/klartext.rs"]
@@ -47,6 +49,7 @@ mod klartext;
 mod tap;
 
 use support::*;
+use writers::*;
 use words::*;
 use klartext::post_klartext;
 use tap::{tap_matrix, tap_tool};
