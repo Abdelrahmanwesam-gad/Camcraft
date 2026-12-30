@@ -17,7 +17,7 @@ use super::version::tag_of;
 use crate::fixture_clash::place;
 use crate::geometry::Triangle;
 use crate::schema::{Location, Operation};
-use crate::setup_align::{compose, inverse, stored};
+use crate::setup_align::{compose, inverse};
 use crate::{model, setup};
 
 /// A stock that a step changes: its name, and its solid after the step, as the setup that has
@@ -48,31 +48,40 @@ pub(super) fn comes_round(world: &World, op: &Operation, left: &[Left]) -> bool 
     under.into_iter().any(|stock| holds_unread(world, op, stock, carried_turn(world, declared, &stock.0).unwrap_or_default()))
 }
 
-/// The same for a turn of setups, in the step of the setup `name`. `left` is its own stock after
-/// the turn, when that goes along. A setup can take the block of the setup before it, or begin
-/// to take it by the turn: then the block turns with the setup, and the fixture stands still.
-pub(super) fn turns_round(world: &World, op: &Operation, name: &str, next: &Next, left: Option<&Left>) -> bool {
+/// The same for a turn of setups, in the step of the setup `name`. `left` has the stock of each
+/// setup that turns, after the turn, when that goes along. A setup can take the block of the
+/// setup before it, or begin to take it by the turn: then the block turns with the setup, and
+/// the fixture stands still. The setup that has the block can also turn alone, below this one.
+pub(super) fn turns_round(world: &World, op: &Operation, name: &str, next: &Next, left: &[Left]) -> bool {
     let declared = op.setup.as_deref();
     if !answers(world, op, name, next) {
         return false;
     }
     let (Some((from, _)), Some((to, _)), Some(target)) = (origin_in(world, declared, &Next::default()), origin_in(world, declared, next), setup::effective(world, declared)) else { return false };
-    // A setup that stands still sees its block as before, unless it takes another one now.
-    let turned = setup::belongs(world, declared, name);
-    if !turned && from == to {
-        return false;
-    }
-    if to == target && let Some(stock) = left.filter(|_| turned) {
-        return holds_unread(world, op, stock, Location::default());
-    }
-    if to == target && from == to {
-        return false;
-    }
     let stock = setup::stock_entity_name(world, Some(&to));
-    let Some(block) = model::find_by_name(world, &stock).and_then(|e| model::world_facets(world, &e)) else { return false };
-    // The world has the block as its setup holds it now.
-    let pose = compose(stored(world, &to).unwrap_or_default(), inverse(next.held(world, &target).unwrap_or_default()));
-    holds_unread(world, op, &(stock, block.to_vec()), if to == target { Location::default() } else { pose })
+    let left = left.iter().find(|(name, _)| *name == stock);
+    let turns = |setup: &str| next.turned.iter().any(|(n, _)| n == setup);
+    // The same block as before: one of its own that stands still in the setup, or a casting
+    // that turns with the part below a setup that does not turn. A box is fitted again, or it
+    // stays in the axes of its setup: then a setup after it gets another block.
+    let same = if to == target {
+        left.is_none()
+    } else {
+        !turns(&target) && (!turns(&to) || left.is_some() && made_from(world, &stock).is_some())
+    };
+    if from == to && same {
+        return false;
+    }
+    let block = match left {
+        Some((_, solid)) => solid.clone(),
+        None => match model::find_by_name(world, &stock).and_then(|e| model::world_facets(world, &e)) {
+            Some(solid) => solid.to_vec(),
+            None => return false,
+        },
+    };
+    // The block is in the axes of its setup, as that one holds the part after the turn.
+    let pose = if to == target { Location::default() } else { compose(next.held(world, &to).unwrap_or_default(), inverse(next.held(world, &target).unwrap_or_default())) };
+    holds_unread(world, op, &(stock, block), pose)
 }
 
 /// Whether the solid of a fixture of another setup than that of the operation is in the stock.

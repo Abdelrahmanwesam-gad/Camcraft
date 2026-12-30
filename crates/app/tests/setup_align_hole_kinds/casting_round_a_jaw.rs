@@ -12,7 +12,8 @@ use super::version_places::{own_notes, update};
 use super::version_places_stock::block;
 use super::*;
 use camcraft_app::commands::turn_places::{LOOSE, VERSION};
-use camcraft_app::commands::{ImportFixture, MoveModel, SetStockSourceOnly};
+use camcraft_app::commands::{ActivateSetup, CreateSetup, DeleteEntity, ImportFixture, MoveModel, SetSetupRelative, SetSetupStockSource, SetStockSourceOnly};
+use camcraft_app::setup_stock::StockSource;
 
 type Step = fn(&World, &mut History);
 
@@ -193,6 +194,94 @@ fn a_half_turn_that_puts_the_casting_on_a_jaw_asks() {
         if asks {
             assert!(end.is_err_and(|why| why.contains(LOOSE)), "{src} X{x}: held by the note");
         }
+    }
+}
+
+fn box_at(world: &World, h: &mut History, x: f64) {
+    let at = Location { pos: Point3::new(x, 0.0, -10.0), ..Default::default() };
+    h.execute(world, SetStock::new(world, StockShape::Box { dx: 100.0, dy: 60.0, dz: 20.0 }, at).expect("the box"));
+}
+
+/// The Slot on the part is in the setup `last`, which takes the box of the setup before it.
+/// `others`: a second body, and then the box does not go along with the part.
+fn box_job(x: f64, last: &str, others: bool) -> (World, History) {
+    let (world, mut h) = casting();
+    box_at(&world, &mut h, x);
+    for name in ["blank", "next part"].into_iter().take(if others { 1 } else { 2 }) {
+        h.execute(&world, DeleteEntity::new(&world, name).expect("one body less"));
+    }
+    for name in ["Setup3", "Setup4"] {
+        h.execute(&world, CreateSetup::new(&world, None, None).expect(name));
+    }
+    if last == "Setup3" {
+        // Setup2 has a box of its own, and turns along with Setup1.
+        h.execute(&world, SetSetupRelative::link(&world, "Setup2", "Setup1", [0.0; 3]).expect("link"));
+        h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+        box_at(&world, &mut h, x);
+    }
+    h.execute(&world, SetSetupStockSource::new(&world, last, StockSource::FromPrevious).expect("the box of the setup before"));
+    let e = model::find_by_name(&world, "Slot").expect("the slot");
+    let mut op = model::operation_of(&world, &e).expect("params");
+    (op.setup, op.src) = (Some(last.into()), SrcRef::Entity("part".into()));
+    e.entity_view(&world).set(op);
+    floor(&world, 6.0);
+    h.execute(&world, ActivateSetup::new(&world, Some(last)).expect("activate"));
+    (world, h)
+}
+
+/// Pre-read of #10169: the setup that has the box turns, and the setup that takes the box stands
+/// still. The box is fitted again, or stays in the axes of its setup, so the Slot cuts another
+/// block. The jaw of Setup4 stands still, beside the old one.
+#[test]
+fn a_box_that_changes_below_a_setup_that_stands_still_asks() {
+    let locate: Step = |w, h| h.execute(w, AlignPartToSetup::locating(w, "Setup1", turned_by(180.0)).expect("locate"));
+    let half: Step = |w, h| turn(w, h, "Setup1", 180.0);
+    let quarter: Step = |w, h| turn(w, h, "Setup1", 90.0);
+    let eighth: Step = |w, h| turn(w, h, "Setup1", 45.0);
+    let rows: [(&str, &str, f64, bool, (f64, f64), Step, bool); 9] = [
+        // The box is from X-40 to X60, and from X-60 to X40 after the locate.
+        ("a locate onto the jaw", "Setup2", 10.0, false, (-50.0, 0.0), locate, true),
+        ("a locate beside the jaw", "Setup2", 10.0, false, (-80.0, 0.0), locate, false),
+        ("a half turn, the box stays on the part", "Setup2", 10.0, false, (-50.0, 0.0), half, false),
+        // The new box has its corners on the axes, 80 mm from the origin.
+        ("an eighth turn onto the jaw", "Setup2", 0.0, false, (-64.0, 0.0), eighth, true),
+        ("an eighth turn beside the jaw", "Setup2", 0.0, false, (-64.0, 40.0), eighth, false),
+        ("the box of a linked setup, onto the jaw", "Setup3", 0.0, false, (-64.0, 0.0), eighth, true),
+        ("the box of a linked setup, beside the jaw", "Setup3", 0.0, false, (-64.0, 40.0), eighth, false),
+        // The box stays in the axes of Setup1, so it lies along Y for Setup2.
+        ("a box beside two parts, onto the jaw", "Setup2", 0.0, true, (0.0, -42.0), quarter, true),
+        ("a box beside two parts, beside the jaw", "Setup2", 0.0, true, (0.0, -70.0), quarter, false),
+    ];
+    let mut bad = Vec::new();
+    for (what, last, x, others, (jx, jy), step, asks) in rows {
+        let (world, mut h) = box_job(x, last, others);
+        jaw_at(&world, &mut h, jx, jy, "Setup4");
+        reviewed(&world, &mut h);
+        let before = program(&world, &mut h);
+        step(&world, &mut h);
+        let said = own_notes(&world, "Slot");
+        let by: &[&str] = if asks { &[LOOSE] } else { &[] };
+        let back = h.undo(&world) && own_notes(&world, "Slot").is_empty() && h.redo(&world) && own_notes(&world, "Slot") == by;
+        let end = program(&world, &mut h);
+        let held = end.as_ref().is_err_and(|why| why.contains("Slot") && why.contains(LOOSE));
+        if said != by || !back || held != asks || before.is_err() || end.is_ok() == asks {
+            bad.push(format!("{what}: {said:?}, undo and redo={back}, before: {:?}, after: {:?}", before.err(), end.err()));
+        }
+    }
+    assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// A casting turns with the part, so Setup2 sees the same block when only Setup1 turns. A jaw
+/// that is in it from before is no news.
+#[test]
+fn a_casting_that_turns_below_a_setup_that_stands_still_asks_nothing() {
+    for angle in [45.0, 90.0, 180.0] {
+        let (world, mut h, _) = carried(0.0, 6.0);
+        source(&world, "next part");
+        jaw_at(&world, &mut h, 0.0, -20.0, "Setup3");
+        reviewed(&world, &mut h);
+        turn(&world, &mut h, "Setup1", angle);
+        assert!(own_notes(&world, "Slot").is_empty(), "{angle}: {:?}", own_notes(&world, "Slot"));
     }
 }
 

@@ -28,6 +28,12 @@ An operation on the jaw itself, or on a stock that is made from it.
 **A box stock counts too.** The box of a document with one part goes along with that part, and
 the operation cuts it in the same way as a casting.
 
+**A box below a setup that stands still.** Setup2 takes the box of Setup1, and only Setup1 turns.
+A casting turns with the part, so Setup2 sees the same block and nothing asks. A box is fitted
+again, or it stays in the axes of Setup1 when the document has a second part. Then Setup2 gets
+another block, and it is read as Setup2 holds it. This also holds for the box of a setup that is
+linked to the one that turns: the command gives the stocks of all setups that turn.
+
 **Dropped.** To turn the check round and read the step back on the fixture, as
 `in_block::Moved::Block` does. It cannot state a new shape, or a box that is fitted again.
 

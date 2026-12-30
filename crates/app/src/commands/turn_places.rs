@@ -138,8 +138,8 @@ pub(super) struct Changes(Vec<(String, State, State)>, Folders);
 struct State(Operation, OperationMeta);
 
 impl Changes {
-    /// `name` is one of the setups that the command turns, and `left` its stock after that.
-    pub(super) fn setup(world: &World, name: &str, next: &Next, profile: Option<Ride>, left: Option<&Left>) -> Result<Self, CommandError> {
+    /// `name` is one of the setups that the command turns, and `left` has their stocks after that.
+    pub(super) fn setup(world: &World, name: &str, next: &Next, profile: Option<Ride>, left: &[Left]) -> Result<Self, CommandError> {
         let new = next.turned.iter().find(|(n, _)| n == name).and_then(|(_, a)| *a);
         let delta = compose(new.unwrap_or_default(), inverse(crate::setup_align::stored(world, name).unwrap_or_default()));
         let folders = pattern::folders(world, Some(name), delta);
