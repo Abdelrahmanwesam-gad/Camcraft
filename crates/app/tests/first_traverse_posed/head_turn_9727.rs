@@ -241,6 +241,19 @@ fn a_tilt_in_a_and_b_is_read_in_the_joints_that_are_posted() {
     }
 }
 
+/// B 180 and B -180 are one pose, with one turn of the head (A105 B0). The start is 45 mm
+/// off the face, so the turn is clear. The rim of the tilted cutter goes in the face on the
+/// next rapid: that finding is not of this law, and it is the same on the three.
+#[test]
+fn a_plane_at_b_minus_180_is_read_as_the_one_at_b_180() {
+    let read = |b: f64| run(&Job { tilt: (75.0, b), at: Some((0.0, -20.0)), ..JOB }).0;
+    let rows = [180.0, -180.0, -179.9999].map(|b| (b, read(b)));
+    for (b, held) in &rows {
+        assert!(!held.iter().any(|w| matches!(w, Warning::HeadTurnHit { .. })), "B{b}: {rows:?}");
+        assert_eq!(format!("{held:?}"), format!("{:?}", rows[0].1), "B{b}");
+    }
+}
+
 /// At 30 degrees the start is over the block and the way is free. A tall clamp
 /// behind the block is under the clearance plane, and it is in the way of the upright
 /// tool.

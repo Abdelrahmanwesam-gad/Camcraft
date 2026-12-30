@@ -17,7 +17,9 @@
 - The two ways go in the joints that the post writes (`Chain::solve`), not in the
   letters of the plane (`crates/post/src/machine/head_turn.rs`). On the shipped
   "Tilt-head 5-axis", A carries B, so a plane at A84 B-88 is posted as A89.79 B-5.996.
-  The end pose is the same, and the way to it is not. The first form of this law read
+  The end pose is the same, and the way to it is not. The last pose is taken from the
+  joints too: B 180 and B -180 are one pose, and the sweep, which turns in pose letters,
+  read a full turn between the two and held clear jobs (the pre-read of #9905). The first form of this law read
   the letters, and such a job posted 1.96 mm deep (review of #9905).
 - The finding names a clearance height that is clear, in whole mm. The law reads that
   height as it reads the one of the user. It is not a formula. A height over the Z

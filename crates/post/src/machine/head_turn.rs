@@ -30,7 +30,6 @@ pub type Step = (Stop, Stop);
 pub struct HeadTurn {
     over: Point3,
     start: Point3,
-    axis: [f64; 3],
     joints: [f64; 2],
     chain: Chain,
 }
@@ -41,7 +40,7 @@ impl HeadTurn {
         let letters = axis_to_angles(axis);
         // The post refuses a pose that the chain does not solve, by name.
         let [a, b, _] = chain.solve(letters, None, false).map_or(letters, |s| s.joints);
-        Self { over, start, axis, joints: [a, b], chain: chain.clone() }
+        Self { over, start, joints: [a, b], chain: chain.clone() }
     }
 
     /// The ways that a control can go, each as its stops: all axes in proportion, and
@@ -87,11 +86,13 @@ impl HeadTurn {
     }
 
     /// The moves of `steps`, which join. Before them stands one move that holds the tool
-    /// as it is at the start of the first step: step `k` is the move `k + 1`.
+    /// as it is at the start of the first step: step `k` is the move `k + 1`. The last pose
+    /// is the one of the joints too, not the asked axis: B 180 and B -180 are one pose, and
+    /// a reader in pose letters would see a full turn between the two.
     #[must_use]
     pub fn path(&self, steps: &[Step]) -> Toolpath {
         let tip = |s: Stop| Point3::new(self.over.x, self.over.y, self.over.z + (self.start.z - self.over.z) * s[0]);
-        let pose = |s: Stop| if s == DONE { self.axis } else { self.chain.axis_of([self.joints[0] * s[1], self.joints[1] * s[2]]) };
+        let pose = |s: Stop| self.chain.axis_of([self.joints[0] * s[1], self.joints[1] * s[2]]);
         let hold = steps.first().map(|(from, _)| {
             let (p, a) = (tip(*from), pose(*from));
             rapid(Point3::new(p.x + a[0], p.y + a[1], p.z + a[2]), p, a)
@@ -155,7 +156,7 @@ mod tests {
         }
     }
 
-    /// The end of each way is the asked pose, and the poses between are those of the
+    /// The end of each way is the asked pose (to the 0.001 deg of the word), and the poses between are those of the
     /// joints on the chain. For A84 B-88 on a head whose A carries B, the joints are
     /// A89.79 B-5.996: the tool goes over -Y, and not over -X as the letters do.
     #[test]
@@ -163,7 +164,9 @@ mod tests {
         let t = turn(&head(true), 84.0, -88.0);
         assert!((t.joints[0] - 89.79).abs() < 2e-3 && (t.joints[1] + 5.996).abs() < 2e-3, "{:?}", t.joints);
         let path = t.path(&t.steps(&[DONE], 1.0, 100.0));
-        assert_eq!(path.moves.last().map(|m| (m.to, m.axis)), Some((t.start, Some(t.axis))));
+        let (end, asked) = (path.moves.last().unwrap(), angles_to_axis([84.0, -88.0, 0.0]).unwrap());
+        assert_eq!(end.to, t.start);
+        assert!(end.axis.unwrap().iter().zip(asked).all(|(u, v)| (u - v).abs() < 2e-5), "{end:?}");
         let half = path.moves[path.moves.len() / 2].axis.unwrap();
         assert!(half[0].abs() < 0.1 && half[1] < -0.6 && half[2] > 0.6, "{half:?}");
         let letters = turn(&head(false), 84.0, -88.0);
@@ -185,6 +188,20 @@ mod tests {
         for m in t.path(&t.steps(&[DONE], 0.5, 100.0)).moves {
             let a = m.axis.unwrap();
             assert!(a[0].abs() < 1e-4 && a[1] < 1e-9, "{a:?}");
+        }
+    }
+
+    /// B 180 and B -180 are one pose. No way goes from the one to the other: a reader in
+    /// pose letters takes that for a full turn (the pre-read of #9905).
+    #[test]
+    fn no_way_goes_over_the_seam_of_the_pose_letters() {
+        for a_outer in [true, false] {
+            for (a, b) in [(60.0, 180.0), (60.0, -180.0), (75.0, -180.0), (80.0, -180.0), (75.0, -179.9999), (-75.0, -180.0)] {
+                let t = turn(&head(a_outer), a, b);
+                let letters: Vec<f64> = t.path(&t.steps(&[DONE], 0.5, 100.0)).moves.iter().map(|m| axis_to_angles(m.axis.unwrap())[1]).collect();
+                let most = letters.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+                assert!(most <= 180.0 + 1e-6, "A{a} B{b}, A outer {a_outer}: B turns {most}");
+            }
         }
     }
 
