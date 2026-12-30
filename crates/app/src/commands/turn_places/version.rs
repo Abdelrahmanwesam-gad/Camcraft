@@ -9,7 +9,7 @@
 use flecs_ecs::prelude::{Entity, World};
 
 use super::in_block::Moved;
-use super::{bodies, castings, finds_its_target, holds_place};
+use super::{LOOSE, bodies, castings, finds_its_target, holds_place};
 use crate::fixture_clash::place;
 use crate::geometry::{Triangle, revision};
 use crate::schema::{Location, Operation};
@@ -51,17 +51,53 @@ pub(crate) fn placed_at(world: &World, name: &str, new: &[Triangle], to: Locatio
 }
 
 /// The operations that ask because an import gives the body `name` the `new` shape and a
-/// fixture tag in one step. It has no tag before (#10015), or it is not in the document
-/// (#10018). A setup that holds the part turned turns a body with no tag and no fixture, so
-/// the update reads the new shape where the fixture never stands. The shape of now, with a
-/// tag, is read by the tag (`Changes::tag`).
-pub(crate) fn tagged_on(world: &World, name: &str, new: &[Triangle]) -> Placed {
-    let solids = match model::find_by_name(world, name) {
-        Some(e) if model::geometry_signature(world, &e) == Some(revision::signature(&model::features_of_local(new))) => return Placed::new(),
-        Some(e) => solids_of(world, name, &e, Moved::Shape(new, None)),
-        None => vec![new.to_vec()],
+/// fixture tag of `setup` in one step, with the note of the step. The body has no tag before
+/// (#10015), or it is not in the document (#10018). A setup that holds the part turned turns
+/// a body with no tag and no fixture, so the update reads the new shape where the fixture
+/// never stands. The same shape again is a tag only ([`tagged_in`]). Another shape of a
+/// fixture is read by the update.
+pub(crate) fn tagged_on(world: &World, name: &str, new: &[Triangle], setup: Option<&str>) -> (Placed, &'static str) {
+    let Some(e) = model::find_by_name(world, name) else {
+        return (rows(world, |op| castings::cuts_solid(world, op, name, &[new.to_vec()])), LOOSE);
     };
-    rows(world, |op| castings::cuts_solid(world, op, name, &solids))
+    if model::geometry_signature(world, &e) == Some(revision::signature(&model::features_of_local(new))) {
+        return (tagged_in(world, name, setup), LOOSE);
+    }
+    if model::is_fixture(world, &e) {
+        return (Placed::new(), VERSION);
+    }
+    let solids = solids_of(world, name, &e, Moved::Shape(new, None));
+    (rows(world, |op| castings::cuts_solid(world, op, name, &solids)), VERSION)
+}
+
+/// The operations that ask because the body `name` gets the fixture tag of `setup` where it
+/// stands (#10060). The gouge check reads a body with no tag, and the strike check of a setup
+/// reads the fixtures of that setup only. So the tag, or a tag of another setup, can take the
+/// body away from the check that held the post. It asks each operation that cuts a stock with
+/// the solid in it, as a move of the fixture to that place does. An operation with its places
+/// on the part cuts the stock too: it asks when the tag is for another setup, because no check
+/// reads the body there. An operation of `setup` that has only this body in its stock cuts the
+/// body itself, and the strike check reads it from now on: it asks nothing. The tag that the
+/// body has already changes nothing.
+pub(crate) fn tagged_in(world: &World, name: &str, setup: Option<&str>) -> Placed {
+    let Some(e) = model::find_by_name(world, name) else { return Placed::new() };
+    let to = setup::effective(world, setup);
+    let is_to = |declared: Option<&str>| setup::effective(world, declared) == to;
+    if crate::fixture::def_of(world, &e).is_some_and(|def| is_to(def.setup.as_deref())) {
+        return Placed::new();
+    }
+    let solids = solids_of(world, name, &e, Moved::Nothing);
+    let cuts_it = |op: &Operation| {
+        let from = bodies::sources(world, op, bodies::Stocks::All);
+        from.iter().filter(|n| bodies::stock_at(world, n).is_some()).all(|n| bodies::part_in(world, n) == bodies::Part::One(name.to_owned()))
+    };
+    rows(world, |op| {
+        if is_to(op.setup.as_deref()) {
+            !cuts_it(op) && castings::cuts_solid(world, op, name, &solids)
+        } else {
+            castings::cuts_solid(world, op, name, &solids) || castings::cuts_solid_round_part(world, op, name, &solids)
+        }
+    })
 }
 
 /// A part with no tag asks each operation that stores a place: the others read the new
