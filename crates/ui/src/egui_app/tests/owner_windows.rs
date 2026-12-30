@@ -93,9 +93,9 @@ fn the_search_and_the_menu_row_leave_an_open_library_window_alone() {
     let st = &mut h.state_mut().state;
     st.run(CommandKind::AddSetup { carry: false });
     st.open_fixture_library_insert("Setup1".into());
-    let marked = |st: &State| matches!(&st.fixture_lib, Some(crate::state::FixtureLibDialog::Insert(d)) if d.setup == "marked 9962");
+    let marked = |st: &State| matches!(&st.fixture_lib, Some(crate::state::FixtureLibDialog::Insert(d)) if d.selected.as_deref() == Some("marked 9962"));
     if let Some(crate::state::FixtureLibDialog::Insert(d)) = st.fixture_lib.as_mut() {
-        d.setup = "marked 9962".into();
+        d.selected = Some("marked 9962".into());
     }
     assert!(marked(st), "the input state");
     let ctx = egui::Context::default();
