@@ -312,6 +312,9 @@ mod pocket3d;
 // #3325: the 2D Offset takes a start and an exit pick.
 #[path = "start_exit_shared/offset2d.rs"]
 mod offset2d;
+// #3325: the 2D Pocket takes a start and an exit pick.
+#[path = "start_exit_shared/pocket.rs"]
+mod pocket;
 #[path = "start_exit_shared/circular.rs"]
 mod circular;
 
