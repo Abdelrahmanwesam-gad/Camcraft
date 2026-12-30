@@ -225,7 +225,7 @@ pub(super) fn rapids_in_stock(
                 // #9421: that reading knows the mesh of the bar only.
                 && !bar.is_some_and(|round| {
                     let pieces = rapids_posed::pieces(m, pose, cutter, cx.gouge_tol);
-                    rapids_posed_bar::in_bar(rest, cutter, round, (&pieces, path, &poses), (a, b), (low, d), i)
+                    rapids_posed_bar::in_bar(rest, cutter, round, (&pieces, path, &poses), (a, b), d, i)
                 });
             if rest.law_failed() || crate::stop::cut_short() {
                 return;

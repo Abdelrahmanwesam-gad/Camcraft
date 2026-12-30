@@ -283,3 +283,17 @@ fn the_bound_of_a_square_holds_the_metal_in_it() {
     }
     assert!(seen > 5000, "{seen} squares");
 }
+
+/// The low side of a leaning tip is under its centre: at 60 degrees by 2.6 mm. The rapid goes along a floor in the
+/// top of the bar at Z49.8, and metal stands to the bar's top on the other side of it, so the upright tool is
+/// held. The leaning one is clear of that metal, but not of each floor.
+#[test]
+fn the_low_side_of_a_leaning_tip_is_read_over_a_cut_floor() {
+    for (floor, hit) in [(49.7, true), (49.5, true), (48.0, true), (47.3, true), (47.1, false), (46.0, false)] {
+        // From Y-1.5 on.
+        let cuts: Vec<_> = (0..4).map(|k| 1.5 + 5.0 * f64::from(k)).map(|y| (Point3::new(-10.0, y, floor), Point3::new(130.0, y, floor))).collect();
+        let way = (Point3::new(50.0, 0.0, 49.8), Point3::new(70.0, 0.0, 49.8));
+        assert!(held(bar(), &cuts, way), "floor {floor}: upright");
+        assert_eq!(held_as(bar(), &cuts, way, lean(60.0, 90.0), Turn::Before), hit, "floor {floor}: the low side is at Z47.2");
+    }
+}

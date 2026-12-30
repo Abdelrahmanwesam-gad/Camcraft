@@ -13,6 +13,9 @@
 //! - Where the pose changes along the cut, a piece of the way is read at the pose of
 //!   its middle, and it needs more depth by the most that the pose strays from it. The
 //!   pose at the end of each piece is exact.
+//! - That stray (and the one of a chord of an arc) can move the tool along its axis
+//!   too. So a point is read that much lower on the tool, where it is thinner, and the
+//!   cutting part ends that much lower.
 //! - The set of points that deep in one convex atom along one straight way is convex:
 //!   a segment, or a box, with its corners in it is all in it.
 //! - Bounded: past a limit the metal stands.
@@ -41,7 +44,9 @@ const SAME: f64 = 1e-6;
 struct Sweep {
     frame: Frame,
     way: [f64; 3],
-    /// The depth that a point needs to be gone.
+    /// How far the real tool can stray from this one, mm.
+    stray: f64,
+    /// The depth that a point needs to be gone: over the allowance and the stray.
     need: f64,
     lo: Point3,
     hi: Point3,
@@ -85,28 +90,32 @@ impl PosedCuts {
     /// The pieces of the way of one cut. An upright cut is in the rest model already.
     fn add(&mut self, m: &Move, (from, to): (Pose, Pose), cutter: &Cutter, (tol, allow): (f64, f64)) {
         let up = [0.0, 0.0, 1.0];
-        let axis = |p: Pose| p.and_then(normalize_axis).unwrap_or(up);
-        let (a0, a1) = (axis(from), axis(to));
+        // A pose that is no direction gives no credit.
+        let axis = |p: Pose| p.map_or(Some(up), normalize_axis);
+        let (Some(a0), Some(a1)) = (axis(from), axis(to)) else { return };
         if is_upright(&a0) && is_upright(&a1) {
             return;
         }
         // The chords of an arc stray from it by up to the tolerance of the chords.
         let tol = if tol.is_finite() && tol > 0.0 { tol } else { 0.01 };
-        let need = allow + if m.arc.is_some() { tol } else { 0.0 };
+        let chord = if m.arc.is_some() { tol } else { 0.0 };
+        // The farthest point of the cutting part from the tip.
+        let far = cutter.flute_len.hypot(cutter.radius);
         if midpose::change(from, to).is_none() {
             for (p, q) in m.segments3(tol) {
-                self.push((p, q), a1, need, cutter);
+                self.push((p, q), a1, (allow, chord), cutter);
             }
         } else {
             for iv in midpose::intervals(m, a0, a1, cutter.flute_len, tol) {
-                self.push((iv.p0, iv.p1), iv.am, need + iv.swing * cutter.flute_len, cutter);
-                self.push((iv.p1, iv.p1), iv.a1, need, cutter);
+                self.push((iv.p0, iv.p1), iv.am, (allow, chord + iv.swing * far), cutter);
+                self.push((iv.p1, iv.p1), iv.a1, (allow, chord), cutter);
             }
         }
-        self.push((m.to, m.to), a1, allow, cutter);
+        self.push((m.to, m.to), a1, (allow, 0.0), cutter);
     }
 
-    fn push(&mut self, (p, q): (Point3, Point3), axis: [f64; 3], need: f64, cutter: &Cutter) {
+    fn push(&mut self, (p, q): (Point3, Point3), axis: [f64; 3], (allow, stray): (f64, f64), cutter: &Cutter) {
+        let need = allow + stray;
         if !(p.is_finite() && q.is_finite() && need.is_finite()) {
             return;
         }
@@ -114,7 +123,7 @@ impl PosedCuts {
         let (r, l) = (cutter.radius, cutter.flute_len);
         let end = |k: usize, p: f64, q: f64| (p.min(q) + (axis[k] * l).min(0.0) - r, p.max(q) + (axis[k] * l).max(0.0) + r);
         let (x, y, z) = (end(0, p.x, q.x), end(1, p.y, q.y), end(2, p.z, q.z));
-        self.sweeps.push(Sweep { frame, way: frame.local(q), need, lo: Point3::new(x.0, y.0, z.0), hi: Point3::new(x.1, y.1, z.1) });
+        self.sweeps.push(Sweep { frame, way: frame.local(q), stray, need, lo: Point3::new(x.0, y.0, z.0), hi: Point3::new(x.1, y.1, z.1) });
     }
 
     /// Whether one cut took all of the convex piece with these corners.
@@ -123,14 +132,17 @@ impl PosedCuts {
         if *reads > MOST_READS {
             return false;
         }
+        let top = atoms.iter().map(|a| a.z1).fold(0.0, f64::max);
         let mut all = |s: &Sweep| {
             *reads += 1;
             let inside = |p: &Point3| p.x >= s.lo.x && p.x <= s.hi.x && p.y >= s.lo.y && p.y <= s.hi.y && p.z >= s.lo.z && p.z <= s.hi.z;
             corners.iter().all(inside)
                 && atoms.iter().any(|a| {
+                    // The point is read lower by the stray, so the top comes down by two of them.
+                    let a = Atom { z1: a.z1.min(top - 2.0 * s.stray), ..*a };
                     corners.iter().all(|&p| {
-                        let point = Body::from_edge(&s.frame.seg(p, p), s.way);
-                        pen(&point, a, s.need, s.need, 0.0, pts) >= s.need - SAME
+                        let at = s.frame.seg(p, p).map(|[x, y, z]| [x, y, z - s.stray]);
+                        pen(&Body::from_edge(&at, s.way), &a, s.need, s.need, 0.0, pts) >= s.need - SAME
                     })
                 })
         };
@@ -142,3 +154,7 @@ impl PosedCuts {
         found.is_some()
     }
 }
+
+#[cfg(test)]
+#[path = "posed_cuts_tests.rs"]
+mod tests;

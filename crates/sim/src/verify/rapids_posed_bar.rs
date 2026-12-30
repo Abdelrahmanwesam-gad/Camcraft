@@ -7,11 +7,11 @@
 //! that the second reading clears is asked here one more time, with the bar itself.
 //!
 //! The question is that of [`super::rapids_capsule`], less what a leaning tool does
-//! not meet: some column of the bar near the rapid has metal over the height of an
-//! upright tip, no cut before the rapid took it, and the posed cutter goes through
-//! it. A square of the quadtree is dropped where the cutter, grown by the reach of
-//! the square, stays off all metal in it. The bar has an exact height above and
-//! below each point, so the air under its side is air here.
+//! not meet: some column of the bar near the rapid has metal over the lowest point of
+//! the posed cutter (its low side is under the tip), no cut before the rapid took it,
+//! and the posed cutter goes through it. A square of the quadtree is dropped where the
+//! cutter, grown by the reach of the square, stays off all metal in it. The bar has an
+//! exact height above and below each point, so the air under its side is air here.
 //!
 //! What an earlier cut of a leaning tool took is gone ([`super::posed_cuts`]): the
 //! rest model has the cuts of an upright tool only.
@@ -87,8 +87,16 @@ impl Swept {
     }
 }
 
-/// Whether the rapid `i` along `pieces`, seen from +Z along `a -> b` with its lowest
-/// tip at `low`, takes a posed cutter through the metal of `bar` that the cuts
+/// A height that no point of the posed cutter is under, along all `pieces`.
+fn lowest(pieces: &[Piece], cutter: &Cutter) -> f64 {
+    let reach = cutter.atoms().iter().map(|a| a.z1).fold(0.0, f64::max);
+    let r = cutter.atoms().iter().map(Atom::rho_max).fold(0.0, f64::max);
+    let of = |&(p, q, a): &Piece| p.z.min(q.z) - r * a[0].hypot(a[1]) + (reach * a[2]).min(0.0);
+    pieces.iter().map(of).fold(f64::INFINITY, f64::min)
+}
+
+/// Whether the rapid `i` along `pieces`, seen from +Z along `a -> b`,
+/// takes a posed cutter through the metal of `bar` that the cuts
 /// before it left. `d` is the radius of the footprint. `path` and `poses` are of the
 /// whole program.
 pub(super) fn in_bar(
@@ -97,14 +105,14 @@ pub(super) fn in_bar(
     bar: RoundBar,
     (pieces, path, poses): (&[Piece], &Toolpath, &[(Pose, Pose)]),
     (a, b): (Point2, Point2),
-    (low, d): (f64, f64),
+    d: f64,
     i: usize,
 ) -> bool {
     let cx = rest.cx();
     let slack = if cx.gouge_tol.is_finite() { cx.gouge_tol.max(0.0) } else { 0.0 };
     let r = cx.tool.radius + slack;
     let atoms = cutter.atoms();
-    let sound = [a.x, a.y, b.x, b.y, low, cutter.lift_at(d)].into_iter().all(f64::is_finite)
+    let sound = [a.x, a.y, b.x, b.y].into_iter().all(f64::is_finite)
         && pieces.iter().all(|(p, q, _)| p.is_finite() && q.is_finite());
     if !sound || atoms.is_empty() || !(d.is_finite() && d > 0.0 && r.is_finite() && r > 0.0) {
         return true; // nothing can be read: the conviction stands
@@ -116,6 +124,7 @@ pub(super) fn in_bar(
             (fr, fr.local(q))
         })
         .collect();
+    let bottom = lowest(pieces, cutter);
     let mut tool = Swept { atoms, ways, allow: slack, pts: Vec::with_capacity(16) };
 
     let (s_lo, s_hi) = bar.shadow();
@@ -166,7 +175,7 @@ pub(super) fn in_bar(
         };
         high = high.min(floor(hd));
         let under = below.top_near(p, hd).map_or(f64::NEG_INFINITY, |z| -z);
-        let foot = under.max(low + cutter.lift_at((far - hd).max(0.0)));
+        let foot = under.max(bottom);
         if foot >= high || !tool.meets(p, (foot, high), hd) {
             continue;
         }
@@ -180,7 +189,7 @@ pub(super) fn in_bar(
         }
         if let Some(top) = bar.top_at(p).filter(|_| far <= d) {
             let top = top.min(floor(0.0));
-            let foot = below.top_at(p).map_or(f64::NEG_INFINITY, |z| -z).max(low + cutter.lift_at(far));
+            let foot = below.top_at(p).map_or(f64::NEG_INFINITY, |z| -z).max(bottom);
             if foot < top && tool.stands(posed, p, (foot, top)) {
                 return true;
             }
