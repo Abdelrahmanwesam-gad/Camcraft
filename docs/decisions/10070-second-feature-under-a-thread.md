@@ -34,9 +34,15 @@ makes the drill Stale. Without it, a shorter tap leaves the old verdict.
 - The pair reads the threads of the setup of the drill, as before. If the lower
   ear gets its thread in a different setup, the drill of the first setup is
   refused. The remedy is a drill operation for each ear.
+- A break-through that the operation of the thread states is not in the depth of
+  the thread, also where it goes into the next ear. That drill is refused. The
+  remedy is a bottom in the lower ear.
 
-**Limit that stays.** Two plates that touch, with holes at D1 on one axis, are
-one feature: no gap shows that the second plate has no thread.
+**Limit that stays.** Two plates of one body that touch, with holes at D1 on one
+axis, are one feature: no gap shows that the second plate has no thread. The
+verdict of the drill reads the bodies of the part, the kept parts and the parts
+beside it as separate sets. Two plates in different sets are two features there,
+which is the stricter reading.
 
 **Dropped.**
 - To end the credit at the end of the thread: this refuses each blind hole that

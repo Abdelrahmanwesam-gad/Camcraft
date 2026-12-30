@@ -12,7 +12,7 @@ use camcraft_app::drilling::CycleChoice;
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, Triangle};
 use camcraft_app::model;
-use camcraft_app::operation::{GenStamp, OpParams, OpStatus, SrcRef, ThreadInsert};
+use camcraft_app::operation::{GenStamp, Height, OpParams, OpStatus, SrcRef, ThreadInsert};
 use camcraft_app::posting::verification_gate;
 use camcraft_app::schema::{PatternKind, PatternOrder};
 use camcraft_app::stock_sim::simulate_document;
@@ -360,12 +360,18 @@ fn eared(part: Vec<Triangle>, by: By, diameter: f64, low: f64) -> (World, Histor
 
 /// The thread's hole ends at `low`.
 fn set_floor(world: &World, h: &mut History, low: f64) {
+    set_depth(world, h, low, None);
+}
+
+/// The thread's hole ends at `floor`, and its operation states `bottom`.
+fn set_depth(world: &World, h: &mut History, floor: f64, bottom: Option<f64>) {
     let e = model::find_by_name(world, "Thread0").expect("Thread0");
     let mut params = model::operation_of(world, &e).expect("Thread0").params;
-    if let OpParams::Drill { holes, .. } | OpParams::Thread { holes, .. } = &mut params {
-        holes[0].floor_z = low;
+    if let OpParams::Drill { holes, bottom_z, .. } | OpParams::Thread { holes, bottom_z, .. } = &mut params {
+        holes[0].floor_z = floor;
+        *bottom_z = bottom.map(Height::fixed);
     }
-    h.execute(world, EditOperationParams::new(world, "Thread0", params).expect("the floor of the thread"));
+    h.execute(world, EditOperationParams::new(world, "Thread0", params).expect("the depth of the thread"));
 }
 
 #[test]
@@ -406,6 +412,24 @@ fn a_change_of_the_depth_of_the_thread_asks_the_drill_again() {
     assert_eq!(drill_status(&world), OpStatus::Stale, "the tap ends in the gap now");
     generate(&world, &mut h, "Drill1");
     assert!(blocking(&world, "Drill1") > 0, "the lower ear has no thread");
+}
+
+#[test]
+fn a_stated_bottom_is_the_depth_of_the_thread() {
+    // The hole of the thread goes through the two ears (its floor is at 0);
+    // the operation states a higher bottom, in the gap or in the upper ear.
+    for (by, bottom) in [(By::Tap(8.0, 1.25), 8.0), (By::Mill(R_M8), 12.0)] {
+        let (world, mut h) = job(ears(R_M8, R_M8), &[Threaded { at: [0.0, 0.0], by }], 6.8, -3.0);
+        set_depth(&world, &mut h, 0.0, None);
+        generate(&world, &mut h, "Drill1");
+        assert_eq!((drill_status(&world), blocking(&world, "Drill1")), (OpStatus::Ok, 0), "{by:?}: a thread in each ear");
+        set_depth(&world, &mut h, 0.0, Some(bottom));
+        assert_eq!(drill_status(&world), OpStatus::Stale, "{by:?}: only the bottom moved");
+        generate(&world, &mut h, "Drill1");
+        generate(&world, &mut h, "Thread0");
+        assert!(blocking(&world, "Drill1") > 0, "{by:?}: the drill's own verdict");
+        assert_refused(&world, &format!("{by:?} to the stated bottom {bottom}"));
+    }
 }
 
 #[test]
