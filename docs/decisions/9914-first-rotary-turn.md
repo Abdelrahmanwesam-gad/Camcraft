@@ -20,7 +20,7 @@ has the kind `rotary_turn`, as the finding of #9876.
   read: one rate alone gives no order. The orders of one axis after the other
   (the ends) are read on their lines. The places between them are read in
   parts that are halved until no point of the tool is more than 1 mm from a
-  place that was read. A turn that needs more than 1048576 places is refused.
+  place that was read. A turn that needs more than 65536 places is refused.
 - A strike that is less than 1 mm deep and only between those lines can pass.
 - Thus a rate that is taken out of the machine file does not turn a hold into a
   program. The price: a turn that is clear at the true rates can be held while

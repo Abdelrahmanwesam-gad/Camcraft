@@ -126,6 +126,21 @@ fn a_strike_between_the_orders_is_read() {
     assert_eq!(law.strikes(&t, &ways), Ok(Some(true)));
 }
 
+/// Two chips far apart make a round of radius 200 with nothing in it. The turn
+/// strikes neither, but it has too many places to read: it is refused. With
+/// each rate stated, and with a turn past the end of the work, it is clear.
+#[test]
+fn a_turn_with_too_many_places_is_refused_and_not_clear() {
+    let chip = |x: f64| Triangle::new(Point3::new(x, 0.0, -199.0), Point3::new(x + 1.0, 0.0, -199.0), Point3::new(x, 1.0, -200.0));
+    let law = |x: f64| FirstTurnLaw::new(&AX, (None, None), &[chip(x), chip(x + 600.0)], &held_by(10.0), &LAW).unwrap_or_else(|e| panic!("{e}"));
+    let t = first(60.0, 80.0, false, 60.0);
+    let why = law(-300.0).strikes(&t, &turn_ways(travel(&t), [None; 3])).expect_err("too many places");
+    assert!(why.contains("does not state the rapid rate of each axis"), "{why}");
+    assert_eq!(law(-300.0).strikes(&t, &turn_ways(travel(&t), [Some(1.0); 3])), Ok(None));
+    let past = law(1000.0);
+    assert_eq!(past.strikes(&t, &turn_ways(travel(&t), [None; 3])), Ok(None));
+}
+
 /// Right jobs: no place that the axes can be at is in the bar. The two poses
 /// at B180 have about 3 mm between the holder and the bar, as in the second
 /// review.
@@ -133,6 +148,16 @@ fn a_strike_between_the_orders_is_read() {
 fn a_right_job_with_one_rotary_stays_free_with_each_rate_left_out() {
     for (a, a_outer, holder) in [(44.0, false, 10.0), (90.0, false, 10.0), (20.0, true, 31.5)] {
         stays_free(a, 0.0, a_outer, holder, 17.5);
+    }
+}
+
+/// A large bar has more places near it, and is read to the end too.
+#[test]
+fn a_right_job_on_a_large_bar_is_read_to_the_end() {
+    let law = FirstTurnLaw::new(&AX, (None, None), &long_bar(100.0, 150.0), &held_by(31.5), &LAW).unwrap_or_else(|e| panic!("{e}"));
+    for (a, b) in [(44.0, 0.0), (-80.0, 180.0), (78.75, 180.0), (60.0, 30.0)] {
+        let t = first(a, b, false, 140.0);
+        assert_eq!(law.strikes(&t, &turn_ways(travel(&t), [None; 3])), Ok(None), "A{a} B{b}");
     }
 }
 

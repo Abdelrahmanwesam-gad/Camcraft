@@ -181,6 +181,8 @@ fn what_cannot_be_read_is_never_clear() {
     }
     let flat = RotaryAxis { origin: Point3::ZERO, dir: [0.0; 3] };
     assert!(FirstTurnLaw::new(&flat, (None, None), &bar(6.0), &cutter(), &LAW).is_err());
+    // No work at all is not a clear turn.
+    assert_eq!(FirstTurnLaw::stays_out(&t, &every_way(&t), &AX, (None, None), &[], &cutter(), &LAW), None);
 }
 
 #[path = "rotary_first_rates_tests.rs"]
