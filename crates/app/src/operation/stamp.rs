@@ -297,6 +297,7 @@ fn stamp_full(
     super::stamp_8959::write(world, setup, src, params, &mut h); // #8959: the shank and the holder on a rapid over cut stock
     super::stamp_9056::write(params, &mut h); // #9056: the shank and the holder on a leaning rapid over standing stock
     super::stamp_9729::write(params, &mut h); // #9729: a leaning rapid turn over 180 degrees in B on the short way round
+    super::stamp_9852::write(world, tool_name, setup, params, &mut h); // #9852: the shank of a rotary operation in the true round of its stock, and over a flute shorter than its ball
     super::stamp_9000::write(world, tool_name, setup, src, params, &mut h); // #9000: a wide shank or holder in open stock on a feed
     super::stamp_9716::write(world, tool_name, setup, src, params, &mut h); // #9716: a neck in stock over the flutes on a feed
     super::stamp_9073::write(world, op_name, setup, &mut h); // #9073: a declared block over the carried stock
@@ -347,6 +348,7 @@ fn stamp_full(
     super::stamp_deburr_holder::salt(world, tool_name, params, &mut h);
     super::stamp_deburr::write(params, &mut h);
     super::stamp_8191::write(params, &mut h); // #8191: the march's chord cap
+    super::stamp_8692::write(params, &mut h); // #8692: the channel budget of #8625 - a saved rings path of a planner kind reads Stale once
     // #2848: a rotary op's picks named the whole model before. A path
     // cached under that reading is stale until the op is generated again.
     if matches!(src, SrcRef::Selection(_))
