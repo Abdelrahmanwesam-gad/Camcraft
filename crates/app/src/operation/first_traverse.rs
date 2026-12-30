@@ -155,6 +155,32 @@ pub(super) fn posted_height(params: &OpParams, start: f64, clearance: f64) -> f6
     }
 }
 
+/// `path` for the laws of the stock (#10187): its first rapid from the height
+/// that the post comes from ([`verify::posted_start`]), or `None` where the
+/// path states that way itself. `clearance` is in the path's frame.
+///
+/// The post goes to the higher of the clearance and the start, so a Retract
+/// under the clearance is the end of a rapid down, also where the path only
+/// stands there. The operations are those whose post opens in that order
+/// ([`answers`]). The rotary kinds are not among them: their stock turns, and
+/// the column laws do not read them. A turning tool comes from the side.
+pub(super) fn as_posted(path: &Toolpath, params: &OpParams, mill: bool, clearance: f64) -> Option<Toolpath> {
+    column_read(params, mill).then(|| verify::posted_start(path, clearance)).flatten()
+}
+
+/// Whether [`as_posted`] is for this operation.
+fn column_read(params: &OpParams, mill: bool) -> bool {
+    use verify::Mode;
+    answers(params, mill) && !matches!(params.kind().info().mode, Mode::Rotary | Mode::Radial | Mode::Revolve)
+}
+
+/// Whether the path of this operation can open under its clearance height, so
+/// that [`as_posted`] changes what the laws read: the stamp of #10187. A Multi-Axis
+/// Contour with a Retract does. Each other kind opens at its clearance.
+pub(super) fn opens_low(params: &OpParams) -> bool {
+    column_read(params, true) && matches!(params, OpParams::MultiAxisContour { retract_z: Some(_), .. })
+}
+
 /// The rotary kinds' law (#2965): the path's first point and its tool
 /// axis, carried to the world when the path is in a tilted frame, read
 /// against the work swept about its axis.
