@@ -132,6 +132,8 @@ pub struct Finding {
     pub refusal: Option<String>,
     /// The word that lets the part hang at this height, where one is enough.
     pub hang: Option<Hang>,
+    /// The blocks and the parallels that the seat named in a jaw: `in_a_jaw` names the others.
+    in_jaw: Vec<String>,
 }
 
 impl Finding {
@@ -226,6 +228,7 @@ fn finding(fixture: &str, setup: &str, from: &str, level: Level, kind: &'static 
         steps: Vec::new(),
         refusal: None,
         hang: None,
+        in_jaw: Vec::new(),
     }
 }
 

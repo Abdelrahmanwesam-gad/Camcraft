@@ -98,9 +98,14 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
     }
     // It reads the jaws of the vise too, so it covers `Shim::jaw` (#9461): a pair
     // whose bar stands in the jaw steel is held and named, one time.
-    for (why, advice) in shims.iter().chain(&spare).filter_map(|t| out_of_place(t, v, p, plan, soft)) {
+    for t in shims.iter().chain(&spare) {
+        let Some((why, advice)) = out_of_place(t, v, p, plan, soft) else { continue };
         what.push(why);
         f.refusal = Some(advice);
+        // Of a pair across the jaws it says no depth.
+        if !t.across() {
+            f.in_jaw.push(t.steel.name.clone());
+        }
     }
     let mut touch = true;
     // Each side of the grip, with the vise `up` higher than it stands.

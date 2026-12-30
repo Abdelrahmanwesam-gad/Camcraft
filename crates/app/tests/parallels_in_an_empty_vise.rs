@@ -313,3 +313,18 @@ fn the_vise_that_holds_the_stock_names_the_pair_one_time() {
         assert_eq!(holds[0].what.matches(&format!("'{name}'")).count(), 1, "{holds:?}");
     }
 }
+
+/// The same with soft jaws at the stock: they are read on a path of their own.
+#[test]
+fn the_soft_jaws_that_hold_the_stock_name_the_pair_one_time() {
+    for side in [1.0, -1.0] {
+        let mut j = Job::bare(60.0, 10.0);
+        j.empty = j.vise(&sized(84.0), Location::default());
+        for (y, deg) in [(22.0, 0.0), (-22.0, 180.0)] {
+            j.insert(&Accessory::SoftJaw { width: 125.0, height: 20.0, thickness: 20.0, spec: JawSpec::default() }, spot(0.0, y, 0.0, deg));
+        }
+        let low = Accessory::Parallels { height: 10.0, thickness: 10.0, length: 20.0, spacing: 24.0 };
+        let name = j.insert(&low, spot(0.0, side * 3.0, 0.0, 0.0));
+        j.held(&name, 3.0, jaw_word(true), &format!("side {side}"));
+    }
+}
