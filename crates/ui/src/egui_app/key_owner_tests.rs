@@ -142,7 +142,7 @@ fn ctrl_s_still_queues_save_with_the_tool_library_open() {
 pub(crate) type Opener = (&'static str, fn(&mut State));
 
 /// How each holder window opens in a test, by its title in `HOLDERS`.
-pub(crate) const OPENERS: [Opener; 13] = [
+pub(crate) const OPENERS: [Opener; 14] = [
     ("Tool library", |s| s.open_tool_library()),
     ("Tool shape", |s| s.tool_shape_editor = Some("Block".into())),
     ("Fixture library", |s| s.open_profile_fixture_dialog("Setup1".into())),
@@ -158,6 +158,7 @@ pub(crate) const OPENERS: [Opener; 13] = [
     ("New setup", |s| s.setups_ui.guide = Some(crate::state::guided_setup::GuidedSetup::new(s, Vec::new()))),
     ("Settings", |s| s.settings.open = true),
     ("Panel setups", |s| s.panel_setups_open = true),
+    ("Cut recipes", |s| s.cut_recipe_open = true),
     ("Unsaved changes", |s| s.unsaved_prompt = Some(CommandKind::FrameAll)),
     ("DXF units", |s| {
         let source = DxfSource::Path("part.dxf".into());

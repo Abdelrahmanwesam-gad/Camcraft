@@ -144,6 +144,7 @@ pub(in crate::egui_app) fn window(ctx: &Context, state: &mut State) {
     let Some(mut draft) =
         ctx.data_mut(|data| data.remove_temp::<Option<Dialog>>(draft_id()).flatten())
     else {
+        state.cut_recipe_open = false;
         return;
     };
     let _span = crate::frame_cost::span("browser/cut_recipe_dialog");
@@ -179,6 +180,7 @@ pub(in crate::egui_app) fn window(ctx: &Context, state: &mut State) {
         }
         _ => {}
     }
+    state.cut_recipe_open = !close;
     if !close {
         ctx.data_mut(|data| data.insert_temp(draft_id(), Some(draft)));
     }
