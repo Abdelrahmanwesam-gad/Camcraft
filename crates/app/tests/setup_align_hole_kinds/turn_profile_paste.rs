@@ -4,7 +4,7 @@
 //! Provenance: the job of the review of the pull request, over the plate of the parent
 //! suite.
 use super::turn_casting::{floor, reviewed};
-use super::turn_fixture_casting::program;
+use super::turn_fixture_casting::{casting, program};
 use super::turn_profile_casting::on_the_line;
 use super::version_into_casting::insert_vise_in;
 use super::version_places::{own_notes, update};
@@ -67,18 +67,65 @@ fn pasted(profile: bool, change: Step) -> (Vec<String>, Result<String, String>) 
 fn pasted_after(profile: bool, before: Step, change: Step) -> (Vec<String>, Result<String, String>) {
     let (world, mut h) = job(profile);
     before(&world, &mut h);
-    reviewed(&world, &mut h);
-    let slot = model::find_by_name(&world, "Slot").expect("the slot");
-    let mut copy = model::operation_of(&world, &slot).expect("params");
-    let (places, mut notes) = (Places::copy(&world, &copy), Vec::new());
-    change(&world, &mut h);
-    places.place(&world, "Pasted", &mut copy, &mut notes).expect("the paste is not refused");
-    reviewed(&world, &mut h);
-    let mut meta = model::operation_meta_of(&world, &slot);
+    paste_over(&world, &mut h, change)
+}
+
+/// [`pasted`], in a job that stands.
+fn paste_over(world: &World, h: &mut History, change: Step) -> (Vec<String>, Result<String, String>) {
+    reviewed(world, h);
+    let slot = model::find_by_name(world, "Slot").expect("the slot");
+    let mut copy = model::operation_of(world, &slot).expect("params");
+    let (places, mut notes) = (Places::copy(world, &copy), Vec::new());
+    change(world, h);
+    places.place(world, "Pasted", &mut copy, &mut notes).expect("the paste is not refused");
+    reviewed(world, h);
+    let mut meta = model::operation_meta_of(world, &slot);
     meta.needs_review.clone_from(&notes);
-    slot.entity_view(&world).set(copy).set(meta);
-    assert_eq!(own_notes(&world, "Slot"), notes);
-    (notes, program(&world, &mut h))
+    slot.entity_view(world).set(copy).set(meta);
+    assert_eq!(own_notes(world, "Slot"), notes);
+    (notes, program(world, h))
+}
+
+/// The jaw of Setup2 in the job of `casting`, `long` mm along X with its middle at `x`.
+fn cast_jaw(x: f64, long: f64) -> Vec<Triangle> {
+    moved(block(long, 8.0, 14.0), Point3::new(x, 0.0, 0.0), [0.0, 0.0, 0.0, 1.0])
+}
+
+/// #9842, #9881: the same in a casting, which names no part in it. The jaw can be a vise
+/// that an import replaced before the copy. The side of the casting is at X-50.
+#[test]
+fn a_paste_reads_a_new_version_of_a_jaw_in_a_casting() {
+    let rows: [(&str, f64, Step, bool); 6] = [
+        ("comes into the slot", -80.0, |w, h| update(w, h, "jaw", cast_jaw(-30.0, 8.0)), true),
+        ("grows into the slot", -80.0, |w, h| update(w, h, "jaw", cast_jaw(-55.0, 70.0)), true),
+        ("goes out", -30.0, |w, h| update(w, h, "jaw", cast_jaw(-80.0, 8.0)), true),
+        ("another shape in the slot", -30.0, |w, h| update(w, h, "jaw", cast_jaw(-30.0, 12.0)), true),
+        ("another shape beside it", -80.0, |w, h| update(w, h, "jaw", cast_jaw(-80.0, 12.0)), false),
+        ("the same shape again", -30.0, |w, h| update(w, h, "jaw", cast_jaw(-30.0, 8.0)), false),
+    ];
+    let mut bad = Vec::new();
+    for ((what, x, change, asks), (line, was_vise)) in rows.into_iter().flat_map(|r| [(false, false), (true, false), (false, true)].map(|k| (r, k))) {
+        let (world, mut h) = casting();
+        if line {
+            on_the_line(&world, &mut h);
+        }
+        floor(&world, 6.0);
+        let jaw = ImportModel::from_mesh("jaw", Mesh::from_facets(cast_jaw(x, 8.0)));
+        h.execute(&world, ImportFixture::new(&world, jaw, Some("Setup2")).expect("the jaw of Setup2"));
+        if was_vise {
+            // What `UpdateModel` over a vise leaves: the sizes on the steel of the user.
+            let e = model::find_by_name(&world, "jaw").expect("the jaw");
+            let mut def = camcraft_app::fixture::def_of(&world, &e).expect("a fixture");
+            def.vise = Some(camcraft_app::vise::size("6 in").expect("a vise of the list").half_open());
+            e.entity_view(&world).set(def);
+        }
+        let (notes, end) = paste_over(&world, &mut h, change);
+        let held = end.as_ref().is_err_and(|why| why.contains("Slot") && why.contains(LOOSE));
+        if notes.iter().any(|n| n == LOOSE) != asks || held != asks || end.is_ok() == asks {
+            bad.push(format!("{what}, line={line}, was a vise={was_vise}: {notes:?}, {}", end.err().unwrap_or_else(|| "it posts".into())));
+        }
+    }
+    assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
 }
 
 type Step = fn(&World, &mut History);
@@ -131,7 +178,7 @@ fn jaw_for_the_vise(world: &World, h: &mut History, x: f64) {
     update(world, h, &vise, moved(block(8.0, 8.0, 20.0), Point3::new(x, 0.0, 0.0), [0.0, 0.0, 0.0, 1.0]));
 }
 
-/// #9881: only the place of a body was compared at the paste. So a jaw that got a new
+/// #9842: only the place of a body was compared at the paste. So a jaw that got a new
 /// version since the copy asked nothing when it came into the box or went out of it, and
 /// the job posted.
 #[test]

@@ -15,7 +15,7 @@ use camcraft_app::plate::{self, PlateParams};
 use camcraft_app::project;
 use camcraft_app::vise::{self, ViseParams};
 
-fn at(x: f64, y: f64, tris: Vec<Triangle>) -> Vec<Triangle> {
+pub(super) fn at(x: f64, y: f64, tris: Vec<Triangle>) -> Vec<Triangle> {
     moved(tris, Point3::new(x, y, 0.0), [0.0, 0.0, 0.0, 1.0])
 }
 
@@ -26,7 +26,7 @@ fn wrong(world: &World, h: &mut History, body: &str, new: Vec<Triangle>, asks: b
 }
 
 /// [`wrong`], for each step that gives a body a new shape. Only the notes `by` can hold it.
-fn wrong_after(world: &World, h: &mut History, step: impl FnOnce(&World, &mut History), asks: bool, by: &[&str]) -> Option<String> {
+pub(super) fn wrong_after(world: &World, h: &mut History, step: impl FnOnce(&World, &mut History), asks: bool, by: &[&str]) -> Option<String> {
     reviewed(world, h);
     let first = program(world, h);
     step(world, h);
@@ -98,7 +98,7 @@ pub(super) fn insert_vise_in(world: &World, h: &mut History, setup: &str, pos: P
     name
 }
 
-fn import_over(world: &World, h: &mut History, body: &str, new: Vec<Triangle>) {
+pub(super) fn import_over(world: &World, h: &mut History, body: &str, new: Vec<Triangle>) {
     let import = ImportModel::from_mesh(body, Mesh::from_facets(new));
     h.execute(world, ImportFixture::new(world, import, Some("Setup2")).expect("the import over the fixture"));
 }
@@ -127,7 +127,7 @@ fn a_jaw_in_the_place_of_a_plate_or_a_vise_asks_in_the_casting() {
     assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
 }
 
-fn move_to(world: &World, h: &mut History, body: &str, x: f64, y: f64) {
+pub(super) fn move_to(world: &World, h: &mut History, body: &str, x: f64, y: f64) {
     let to = Location { pos: Point3::new(x, y, 0.0), ..Default::default() };
     h.execute(world, MoveFixture::new(world, body, to).expect("the move"));
 }
