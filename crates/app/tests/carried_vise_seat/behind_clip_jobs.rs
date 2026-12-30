@@ -77,7 +77,8 @@ impl Link {
     }
 }
 
-pub(super) fn link(d: &mut Dice, first: bool) -> Link {
+/// `odds`: one setup in so many has a pick, and one is on another machine.
+pub(super) fn link(d: &mut Dice, first: bool, odds: Option<[u64; 2]>) -> Link {
     #[allow(clippy::cast_precision_loss)]
     let deep = if first { (1 + d.roll(10)) as f64 } else { (1 + d.roll(3)) as f64 };
     let does = match d.roll(if first { 5 } else { 9 }) {
@@ -96,12 +97,12 @@ pub(super) fn link(d: &mut Dice, first: bool) -> Link {
     if first {
         return Link { does, picked: None, turned: false, tilted: false, block: None, other_machine: false };
     }
-    let picked = match d.roll(8) {
+    let picked = match d.roll(odds.map_or(8, |o| 2 * o[0])) {
         0 => Some(true),
         1 => Some(false),
         _ => None,
     };
-    Link { does, picked, turned: d.one_in(4), tilted: d.one_in(10), block, other_machine: d.one_in(12) }
+    Link { does, picked, turned: d.one_in(4), tilted: d.one_in(10), block, other_machine: d.one_in(odds.map_or(12, |o| o[1])) }
 }
 
 /// The job, and its cuts: (setup, bottom).
@@ -174,8 +175,11 @@ fn setups(chain: &[Link]) -> Option<Made> {
 }
 
 /// What each setup does. `None`: a cut with no path, so there is no job.
-pub(super) fn job(chain: &[Link]) -> Option<Made> {
+/// `first` comes before the first cut.
+pub(super) fn job(chain: &[Link], first: impl FnOnce(&mut Made) -> Option<()>) -> Option<Made> {
     let (mut m, n) = (setups(chain)?, chain.len());
+    activate(&m.w, &mut m.h, LAST);
+    first(&mut m)?;
     for (i, l) in chain.iter().enumerate() {
         let (name, op_name) = (setup_name(i, n), format!("Op{}", i + 1));
         activate(&m.w, &mut m.h, &name);
@@ -245,8 +249,7 @@ impl Metal {
 
     /// The metal in the program of the machine of the last setup: the same job without the setups on the other ones.
     pub(super) fn on_its_machine(m: &Made, setups: usize) -> Option<Self> {
-        let machine = |i: usize| camcraft_app::setup_mount::machine_of(&m.w, Some(&setup_name(i, setups)));
-        let away: Vec<usize> = (0..setups).filter(|i| machine(*i) != machine(setups - 1)).collect();
+        let away: Vec<usize> = (0..setups).filter(|i| !on_the_machine_of_the_last(m, *i, setups)).collect();
         let mut other = without(m, setups, &away)?;
         generate(&mut other);
         Self::of(&other)
@@ -277,6 +280,11 @@ impl Metal {
         }
         deep
     }
+}
+
+pub(super) fn on_the_machine_of_the_last(m: &Made, i: usize, setups: usize) -> bool {
+    let machine = |i: usize| camcraft_app::setup_mount::machine_of(&m.w, Some(&setup_name(i, setups)));
+    machine(i) == machine(setups - 1)
 }
 
 fn generate(m: &mut Made) {

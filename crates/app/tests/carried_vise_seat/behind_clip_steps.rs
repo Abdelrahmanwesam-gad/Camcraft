@@ -129,7 +129,13 @@ fn another_machine_of_the_document_asks_again() {
     let (world, mut h) = job_with(Mid::Two);
     let document = |name: &str| camcraft_app::commands::LoadMachine::builtin(&world, name).expect("a machine");
     h.execute(&world, document("Tormach 770M"));
-    h.execute(&world, SetSetupMachine::builtin(&world, "Setup1", "Tormach 770M").expect("a machine"));
+    // Only Setup2 has the machine of the document, and it cuts too: with another one the program goes there and back.
+    for s in ["Setup1", "Setup2b", "Setup3"] {
+        h.execute(&world, SetSetupMachine::builtin(&world, s, "Tormach 770M").expect("a machine"));
+    }
+    activate(&world, &mut h, "Setup2");
+    op(&world, &mut h, "Second", SrcRef::Stock, face(26.0));
+    activate(&world, &mut h, "Setup3");
     let cmd = fit3(&world).expect("fits");
     let vise = cmd.name().to_owned();
     h.execute(&world, cmd);
@@ -251,15 +257,12 @@ fn a_wrong_vise_under_an_operation_never_posts() {
 /// project opened again, and the strap is held at each step.
 #[test]
 fn a_cut_that_goes_off_before_a_picked_block_asks_again() {
-    use super::steel::{answer, chain, face_in, slab};
+    use super::steel::{answer, chain, face_in, slab, strap};
     let mut j = chain(4, slab([24.0, 24.0], 0.0, 26.0), RAW);
     j.1.execute(&j.0, AlignPartToSetup::preset(&j.0, "Setup3", AlignPreset::FlipX).expect("turn"));
+    strap(&mut j, "Setup4", [30.5, -5.0, 5.0], [40.0, 5.0, 6.0]);
     face_in(&mut j, "Setup1", "Top", 27.0);
     assert!(pick(&j.0, &mut j.1, "Setup2", StockSource::Own));
-    let (world, mut h) = j;
-    h.execute(&world, ImportModel::from_mesh("strap", cube(Point3::new(30.5, -5.0, 5.0), Point3::new(40.0, 5.0, 6.0))));
-    h.execute(&world, TagFixture::new(&world, "strap", Some("Setup4")).expect("a strap"));
-    let mut j = (world, h);
     face_in(&mut j, "Setup4", "Last", 27.5);
     let (world, mut h) = j;
     let all = |world: &World| {

@@ -107,5 +107,5 @@ pub(super) fn is_clear(world: &World, setup: &str, clear: impl Fn(&Body) -> bool
     let program = Program::by_the_tools(world);
     let Way::Real { start, .. } = program.way(setup, None) else { return false };
     program.body(setup, &start).ok().flatten().is_some_and(|b| clear(&b))
-        && (!start.whole || program.incoming(setup).is_ok_and(|b| b.is_none_or(|b| clear(&b))))
+        && (!start.picked || program.incoming(setup).is_ok_and(|b| b.is_none_or(|b| clear(&b))))
 }

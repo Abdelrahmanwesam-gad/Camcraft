@@ -74,7 +74,7 @@ impl<'w> Program<'w> {
     /// Those of [`Self::body`].
     pub(crate) fn incoming(&self, setup: &str) -> Result<Option<Arc<Body>>, String> {
         let first = setup::first(self.world).ok_or("there is no setup")?;
-        self.body(setup, &Start { setup: first, whole: false })
+        self.body(setup, &Start { setup: first, whole: false, picked: false })
     }
 
     /// The way that the simulation brings the stock into `setup`, where the rest chain starts in `chain`. With no
