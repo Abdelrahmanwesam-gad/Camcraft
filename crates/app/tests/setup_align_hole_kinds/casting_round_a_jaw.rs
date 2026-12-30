@@ -173,6 +173,29 @@ fn a_turn_of_the_setup_that_puts_the_casting_on_a_jaw_asks() {
     assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
 }
 
+/// P6f of #10149: a half turn of Setup1 puts the casting on a jaw of Setup2 that stands still.
+#[test]
+fn a_half_turn_that_puts_the_casting_on_a_jaw_asks() {
+    for (src, x, asks) in [("part", -42.0, true), ("next part", -42.0, true), ("part", -100.0, false)] {
+        let (world, mut h) = casting();
+        floor(&world, 6.0);
+        // The casting is from X-10 to X90. The half turn puts it from X-90 to X10.
+        casting_to(&world, &mut h, 40.0);
+        source(&world, src);
+        jaw_at(&world, &mut h, x, 0.0, "Setup2");
+        reviewed(&world, &mut h);
+        turn(&world, &mut h, "Setup1", 180.0);
+        let said = own_notes(&world, "Slot");
+        raw_stock_only(&world, &mut h);
+        let end = program(&world, &mut h);
+        println!("P6f {src} X{x}: notes={said:?} post={:?}", end.as_ref().map(String::len));
+        assert_eq!(said, if asks { vec![LOOSE.to_owned()] } else { Vec::new() }, "{src} X{x}");
+        if asks {
+            assert!(end.is_err_and(|why| why.contains(LOOSE)), "{src} X{x}: held by the note");
+        }
+    }
+}
+
 /// Setup2 holds the casting of Setup1 turned, and a jaw of Setup3 stands still in Setup2. The
 /// casting moves in the document, and Setup2 sees that move turned: X-40 there is Y-40 here.
 #[test]
