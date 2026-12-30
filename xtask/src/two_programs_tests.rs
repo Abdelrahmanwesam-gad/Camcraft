@@ -1,12 +1,12 @@
-//! CamCraft and SolidCraft stay two programs that share building blocks and file formats (AGENTS.md, "Two
-//! programs"). The list `xtask/two-programs.txt` names the packages that make SolidCraft an application: the
+//! CamCraft and SolidCraft stay two programs that share building blocks and file formats (docs/process/code.md,
+//! "Two programs"). The list `xtask/two-programs.txt` names the packages that make SolidCraft an application: the
 //! build does not use them. Its line `guard = off` ends the checks. Provenance: the decision of the maintainer of 2026-12-30.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 const LIST: &str = "xtask/two-programs.txt";
-const HELP: &str = "CamCraft and SolidCraft stay two programs (AGENTS.md, \"Two programs\"); a change needs the word of the maintainer";
+const HELP: &str = "CamCraft and SolidCraft stay two programs (docs/process/code.md, \"Two programs\"); a change needs the word of the maintainer";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().map(Path::to_path_buf).unwrap_or_default()

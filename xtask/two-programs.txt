@@ -1,4 +1,4 @@
-# CamCraft and SolidCraft are two programs (AGENTS.md, "Two programs").
+# CamCraft and SolidCraft are two programs (docs/process/code.md, "Two programs").
 # Shared building blocks are welcome: UI kit, look, colours, icons, windows, viewport, solidcore, file formats.
 # A plugin of SolidCraft may ask CamCraft and show its answer: the two stay separate.
 # The packages below make SolidCraft an application. CamCraft does not build with them. `*` stands for any end of a name.

@@ -402,15 +402,6 @@ role of each session and the overall work.
   `scripts/collect-decisions.ps1`, `scripts/collect-decisions.sh` and
   `crates/ui/AGENTS.md`.
 
-- **Two programs.** CamCraft and SolidCraft look and feel alike, and they
-  share building blocks (UI kit, look, windows, viewport, solidcore) and file
-  formats. More of that is welcome. They do not become one application: no
-  program contains the other. The path planning of CamCraft (toolpaths,
-  simulation, posts) runs in CamCraft only. A plugin of SolidCraft may ask
-  CamCraft and show its answer. A test holds the list
-  `xtask/two-programs.txt`; a change of the list, also `guard = off`, needs
-  the word of the maintainer.
-
 ## Clean-Room Protocol
 
 - Do not read, decompile, disassemble or trace HSMWorks binaries or source.
