@@ -23,7 +23,8 @@ decision names each operation that cuts the stock. One question too many is poss
 **An operation with its places on the part asks at a tag of another setup.** It cuts the
 casting too. The issue lists it as not run. It was run here: the gouge check refused a Slot
 and a Pocket, and after the tag of Setup2 they posted with no note. At a tag of its own setup
-such an operation asks nothing, because the strike check reads the jaw there.
+such an operation asks nothing, because the strike check reads the jaw there. An import that
+brings a jaw of another setup into the casting asks it too, by the same rule (`meets`).
 
 **A soft jaw.**
 - A jaw that stands in the stock of the operation asks one time at its tag, also when the
