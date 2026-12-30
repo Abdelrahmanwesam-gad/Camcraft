@@ -320,15 +320,18 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
     };
     let there: Option<CutAt<'_>> = Some(&there);
     let plunges = copies.plunges.then(|| super::plunge_copies::judge(path, cx, bodies, (&copies.places, there), near.as_ref(), &all_in_it, warns)).flatten();
-    let rapids = rapids(path, cx, bodies, (&copies.places, there, first, Some(highest(copies.uncut.as_deref()) + rise)), near.as_ref(), &all_in_it, warns);
+    let rapids = rapids(path, cx, bodies, (&copies.places, there, first, Some(stands_there::highest(copies.uncut.as_deref()) + rise)), near.as_ref(), &all_in_it, warns);
     let feeds = super::feed_copies::judge(path, cx, bodies, (&copies.places, there, first), near.as_ref(), &all_in_it, warns);
     let there = There { places: &copies.places, unproved, uncut: copies.uncut.as_deref(), cuts: copies.cuts.as_ref(), plunges: copies.plunges, rise };
     let beside = stands_there::judge(path, cx, bodies, &there, warns);
     rapids.into_iter().chain(plunges).chain(feeds).chain(beside).collect()
 }
 
+/// The copies, what is cut at each, the first place, and the highest uncut block for the note (`None`: the uncut blocks are read).
+type Read<'a> = (&'a [(u32, V)], Option<CutAt<'a>>, &'a [Triangle], Option<f64>);
+
 /// Each rapid of the whole tool at each copy, against the solids `near`; `None` where they cannot be read.
-pub(super) fn rapids(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Range<usize>], (places, cuts, first, high): (&[(u32, V)], Option<CutAt<'_>>, &[Triangle], Option<f64>), near: Option<&AtCopies>, all_in_it: &dyn Fn(&[usize]) -> bool, warns: &mut Vec<Warning>) -> Option<String> {
+pub(super) fn rapids(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Range<usize>], (places, cuts, first, high): Read<'_>, near: Option<&AtCopies>, all_in_it: &dyn Fn(&[usize]) -> bool, warns: &mut Vec<Warning>) -> Option<String> {
     let low = verify::rapid_suspects(path, cx, None, Reads::Whole);
     if low.is_empty() {
         return None;
@@ -375,11 +378,6 @@ pub(super) fn rapids(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ra
         }
     }
     said
-}
-
-/// The top of the highest uncut block beside a copy: no note of a rapid names a lower one.
-fn highest(uncut: Result<&[Uncut], &String>) -> f64 {
-    uncut.unwrap_or_default().iter().flat_map(|u| &u.solid).flat_map(|t| [t.a.z, t.b.z, t.c.z]).fold(f64::NEG_INFINITY, f64::max)
 }
 
 /// How a note starts for a path that is read at its own place only, beside a block of another folder.

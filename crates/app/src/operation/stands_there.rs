@@ -81,6 +81,11 @@ pub(super) struct There<'a> {
     pub(super) rise: f64,
 }
 
+/// The top of the highest uncut block beside a copy: no note of a rapid names a lower one.
+pub(super) fn highest(uncut: Result<&[Uncut], &String>) -> f64 {
+    uncut.unwrap_or_default().iter().flat_map(|u| &u.solid).flat_map(|t| [t.a.z, t.b.z, t.c.z]).fold(f64::NEG_INFINITY, f64::max)
+}
+
 /// The rapids, the plunges and the feeds of `path` at each copy, against the uncut blocks there, also the one at the place of the copy
 /// itself: the laws of the first place read the lower stock. What the program cuts from one block says nothing of another one, so of the blocks
 /// near a copy each one is read by itself.
