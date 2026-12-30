@@ -54,3 +54,56 @@ pub(super) fn judge(path: &Toolpath, over: &Over<'_>, warns: &mut Vec<Warning>) 
         warns.push(w);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cl::{Cycle, CycleKind, MoveKind, PathBuilder};
+    use crate::fixture::FixtureBox;
+    use crate::geo2d::Point2;
+    use crate::geometry::Point3;
+
+    /// The verdict of a hole with R at Z20 under one clamp with its top at
+    /// `clamp_top`. The first move is a plunge from Z30 to Z10: neither of its
+    /// ends stands at R, so only the cycle record gives the right height.
+    fn verdict(clamp_top: f64) -> Vec<Warning> {
+        let mut b = PathBuilder::new(Point3::new(0.0, 0.0, 30.0));
+        b.push(MoveKind::Plunge, Point3::new(0.0, 0.0, 10.0), Some(100.0));
+        let mut path = b.finish();
+        path.cycles.push(Cycle {
+            kind: CycleKind::Drill,
+            xy: Point2::new(0.0, 0.0),
+            r_z: 20.0,
+            bottom_z: 10.0,
+            entry_z: 20.0,
+            peck: 0.0,
+            dwell: 0.0,
+            first_move: 0,
+            deep: None,
+        });
+        let clamp = [FixtureBox { min: Point3::new(40.0, 40.0, 0.0), max: Point3::new(50.0, 50.0, clamp_top) }];
+        let over = Over {
+            stock_top: f64::NEG_INFINITY,
+            fixtures: &clamp,
+            names: &[],
+            rotaries: None,
+            z_stroke: None,
+            turned: None,
+            clearance: 30.0,
+        };
+        let mut warns = Vec::new();
+        judge(&path, &over, &mut warns);
+        warns
+    }
+
+    #[test]
+    fn the_height_is_r_of_the_cycle_record_and_no_end_of_the_first_move() {
+        // The end of the move (Z10) would hold this one.
+        assert_eq!(verdict(15.0), Vec::new());
+        // The start of the move (Z30) would let this one pass.
+        assert_eq!(
+            verdict(25.0),
+            vec![Warning::FirstTraverseLow { at: 0, height_mm: 20.0, top_mm: 25.0, fixture: true, tilted: false, lathe: true }]
+        );
+    }
+}
