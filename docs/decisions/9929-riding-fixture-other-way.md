@@ -29,6 +29,15 @@ not end a hold of another law: a line such as `[0, 0.7, 0.7]` is also refused by
 the index swing law. The lines are read only when a turn has another way, so a
 job that holds one tilt gets no new hold for a line that stands a little off.
 
+**With #9846 and #9954 (merge of `main`).** The posted way is now read on the
+joints that the post writes, and also by the letters of the path. This change
+adds the other ways to it. A jaw at A45 in a turn from A120 to A-120 is found
+on the posted way. A B table with `rollover: false` and no travel goes on from
+B120 to B240, through B180: a jaw there is a strike of the posted way. Two tests
+of this change expected a clear verdict for it, and were corrected. With a
+travel of -360 to 360 the post writes B-120, the table goes back through B0,
+and the jaw at B180 is clear.
+
 **Considered and dropped.**
 
 - A path with an axis at the end of each short piece, for the fixture laws to
@@ -39,9 +48,8 @@ job that holds one tilt gets no new hold for a line that stands a little off.
 
 **Limits that stay.**
 
-- The posted way of an A table under a B head is still read by the letters of
-  the path. For a turn from A120 to A-120 they do not go where the table goes,
-  and a jaw at A30 to A90 is not found. This was so before this change: #9934.
+- #9934 (an A table under a B head, the posted way between two leans) stays open.
+  Of its places, only a jaw at A45 was tried with the reading by the joints.
 - A feed on the other way is read wider than the tool. The law of a leaning feed
   puts the tool in a vertical column, and here each piece gets one. A jaw
   beside the tool can be held with some mm of air. It never passes one that is
