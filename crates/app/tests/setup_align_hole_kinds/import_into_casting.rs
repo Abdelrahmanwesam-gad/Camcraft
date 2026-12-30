@@ -149,13 +149,16 @@ fn tag_for(world: &World, h: &mut History, setup: &str) {
     h.execute(world, TagFixture::new(world, JAW, Some(setup)).expect("the tag"));
 }
 
+/// One step of a row: it gets the X of the jaw.
+type TagStep = fn(&World, &mut History, f64);
+
 /// #10060: the jaw stands in the casting already, and gets only the tag. The gouge check of
 /// Setup1 does not read a fixture of Setup2, so the refusal went away with no word, or
 /// another program posted. A jaw of Setup1 that becomes one of Setup2 leaves the strike
 /// check of Setup1 in the same way.
 fn asks_at_a_tag_in_the_casting(kind: OpType) {
     // What the jaw is before, the step, and whether the step gives it another tag.
-    let rows: [(&str, Option<&str>, fn(&World, &mut History, f64), bool); 7] = [
+    let rows: [(&str, Option<&str>, TagStep, bool); 7] = [
         ("the tag of Setup2", None, |w, h, _| tag_for(w, h, "Setup2"), true),
         ("the tag of its own setup", None, |w, h, _| tag_for(w, h, "Setup1"), true),
         ("an import of the same shape", None, |w, h, x| import_over(w, h, JAW, jaw(x)), true),
