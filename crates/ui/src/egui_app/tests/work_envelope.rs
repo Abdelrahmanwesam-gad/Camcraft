@@ -25,10 +25,10 @@ fn mill(travel: bool) -> Machine {
 }
 
 fn click_box(harness: &mut Harness<'static, ShellUi>) {
-    if super::try_view_row(&harness, LABEL).is_none() {
+    if super::try_view_row(harness, LABEL).is_none() {
         open_view_menu(harness);
     }
-    super::view_row(&harness, LABEL).click();
+    super::view_row(harness, LABEL).click();
     // The open menu keeps repainting: fixed frames, not `run`.
     harness.run_steps(3);
 }

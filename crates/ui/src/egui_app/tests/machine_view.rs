@@ -80,17 +80,17 @@ fn near(a: [f64; 3], b: [f64; 3], why: &str) {
 }
 
 fn click_box(harness: &mut Harness<'static, ShellUi>) {
-    if super::try_view_row(&harness, LABEL).is_none() {
+    if super::try_view_row(harness, LABEL).is_none() {
         open_view_menu(harness);
     }
-    super::view_row(&harness, LABEL).click();
+    super::view_row(harness, LABEL).click();
     harness.run();
 }
 
 /// The box as the Browser shows it: disabled, with `reason` in its tooltip.
 fn assert_disabled(h: &mut Harness<'static, ShellUi>, reason: &str) -> String {
     open_view_menu(h);
-    assert!(super::view_row(&h, LABEL).accesskit_node().is_disabled(), "the box is disabled ({reason})");
+    assert!(super::view_row(h, LABEL).accesskit_node().is_disabled(), "the box is disabled ({reason})");
     let st = &mut h.state_mut().state;
     let (enabled, tip) = machine_view::switch(st);
     assert!(!enabled);
