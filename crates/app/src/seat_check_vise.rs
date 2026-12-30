@@ -148,18 +148,6 @@ pub(super) fn touches(g: (f64, f64), tol: f64) -> bool {
     g.0.abs() <= tol && g.1.abs() <= tol
 }
 
-/// #9489 review 2, BLOCKER 4: the length of the stock that is still between the
-/// jaws, as the least of the two jaw faces. Each face reads one thin strip
-/// against it, the depth of the film plus one TOL, so a wide body cannot mask
-/// the small contact of a tab at a face; the judge takes the minimum of the two.
-fn jaw_left(s: &Scene, plan: &Plan, z: Range, wide: Range, jaws: Range) -> Option<f64> {
-    let deep = s.held.tol + TOL;
-    [(jaws.0, jaws.0 + deep), (jaws.1 - deep, jaws.1)]
-        .into_iter()
-        .filter_map(|strip| super::grip::jaw_span(s, plan, z, wide, strip))
-        .reduce(f64::min)
-}
-
 fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let seen = |finding, spare| Seen { steel: v, finding, spare };
     let mut f = s.hold(&v.name);
@@ -247,9 +235,13 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
         // #8587: the length of the stock that is still between the jaws: the
         // least of the two jaw faces, each read as the sum of the runs of the
         // material in one thin strip against it, never the outermost faces of
-        // the section (#9489 review 2, BLOCKER 2 and BLOCKER 4).
-        if let Some(left) = jaw_left(s, &plan, (to, to + reach), wide, jaws) {
-            found.extend(super::grip::small(s, &v.name, left, "between its jaws"));
+        // the section (#9489 review 2, BLOCKER 2 and BLOCKER 4). A face that
+        // reads no run says the word that it cannot be read, and runs that are
+        // chords of a round surface say nothing (#9489 pre-read).
+        match super::grip::jaw_grip(s, &plan, (to, to + reach), wide, jaws) {
+            super::grip::JawGrip::Length(left) => found.extend(super::grip::small(s, &v.name, left, "between its jaws")),
+            super::grip::JawGrip::Line => {}
+            super::grip::JawGrip::Unread => found.push(super::grip::unread(s, &v.name)),
         }
         return seen(found, false);
     }
@@ -326,9 +318,12 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let said = s.unless_said(f, v);
     let quiet = said.is_none();
     let mut out: Vec<Finding> = said.into_iter().collect();
-    if quiet && now.is_some_and(|n| touches(gaps(jaws, n), tol))
-        && let Some(left) = jaw_left(s, &plan, (floor, floor + reach), wide, jaws) {
-        out.extend(super::grip::small(s, &v.name, left, "between its jaws"));
+    if quiet && now.is_some_and(|n| touches(gaps(jaws, n), tol)) {
+        match super::grip::jaw_grip(s, &plan, (floor, floor + reach), wide, jaws) {
+            super::grip::JawGrip::Length(left) => out.extend(super::grip::small(s, &v.name, left, "between its jaws")),
+            super::grip::JawGrip::Line => {}
+            super::grip::JawGrip::Unread => out.push(super::grip::unread(s, &v.name)),
+        }
     }
     seen(out, false)
 }

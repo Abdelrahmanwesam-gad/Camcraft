@@ -24,7 +24,10 @@
   bisected to its exact end.
 - The limit is an absolute 1.0 mm, the same for all fixtures. The lower bound
   is any positive length that reaches the warning, and no positive grip
-  length falls into a silent dead band (#9489 review, Class B). At a chuck a
+  length falls into a silent dead band (#9489 review, Class B): a jaw face
+  that touches reads a length, or says the length cannot be read, or follows
+  the chord rule of the pre-read section below (#9489 pre-read of comment
+  8214851773). At a chuck a
   rest below one film is not read at all: the film law of the section
   (`held_stock` shrinks its Z band by one TOL per side) lets the sliver drop
   out, and the document then refuses it visibly ("no stock stands in its
@@ -58,7 +61,12 @@
   at post time. Where an exact point
   ray cannot be read, a chuck falls back to the older heights read, and the
   scans of a vise and a top read no material. Each of these states nothing
-  rather than a wrong length.
+  rather than a wrong length. The vise jaw faces differ since the pre-read
+  of comment 8214851773: a face that touches and reads nothing is read
+  again at the fine lattice, and what still reads nothing says it cannot be
+  read (the pre-read section below). The fine re-read and the word stand on
+  an exact stock body alone; a body the world reads from its grid states
+  nothing rather than a wrong length, as before.
 - A plate that stands on its edge, fully under the stock, can report its own
   thickness as the length that is still on its top (the NIT of #9489 review
   2): the number is then a dimension of the plate, not a rest of the stock.
@@ -96,18 +104,88 @@
   decision of 2026-12-28 on the rework. Where the review states no
   dimension, the number of a pin is ours and is marked in its comment.
 - The lattice of 0.25 mm is wider than the gaps of a comb: six ribs of
-  0.15 mm with 0.1 mm air between them stand on every sample of the
-  lattice, and the merge of the runs read one run of 1.400 mm for a
-  contact of 0.900 mm (#9489 pre-read, comment 8148629951). Every
-  merged run is read again at the film scale (`verified` in
-  `seat_check_grip.rs`): the interval is tiled with cells of one half
-  film (TOL/2), every cell centre is one exact point ray, and every
-  transition is bisected as before. A gap wider than the cell always
-  holds a centre of one of its cells, so no air is merged into a run;
-  the pieces narrower than the cell are below the resolution of the
+  0.15 mm with 0.1 mm air between them, and the merge of the runs read
+  one run of 1.400 mm for a contact of 0.900 mm (#9489 pre-read, comment
+  8148629951). Every merged run is read again at the film scale
+  (`verified` in `seat_check_grip.rs`): the interval is tiled with cells
+  of one half film (TOL/2), every cell centre is one exact point ray, and
+  every transition is bisected as before. A gap wider than the cell
+  always holds a centre of one of its cells, so no air is merged into a
+  run; the pieces narrower than the cell are below the resolution of the
   film and drop out, as TOL drops a column no taller than the film.
   Reading exact above half the film closes the class: a gap that wide
-  is never film.
+  is never film. The ribs stand on the lattice only at some phases: a
+  comb moved 0.125 mm along the jaws holds no sample of the 0.25 mm
+  lattice at all, and the face then reads nothing (#9489 pre-read of
+  comment 8214851773, falsifying the first form of this claim). The fine
+  re-read below resolves the comb at every phase (pin
+  `a_comb_says_the_sum_of_its_ribs_at_every_phase`).
+
+**The pre-read of comment 8214851773 (rows of tank-tbacon at the head
+1f99898aa4), answered.** Three classes of the pre-read, three answers:
+
+- **A touching jaw that reads no run is not silent and does not yield to
+  the other jaw.** A run narrower than the 0.25 mm lattice holds no
+  sample: the T-shaped stock with its 0.20 mm stem at x 0.02..0.22, the
+  0.20 mm leg at x 10.02..10.22 under a cap, and the comb shifted
+  0.125 mm all read nothing at the face, and the judge silently took the
+  other jaw (or said nothing). The face that touches and reads nothing is
+  read again at the fine lattice of 0.03125 mm (one eighth of the coarse
+  step, exact in binary): a run at least that wide resolves and says its
+  length (pins `a_stem_between_two_lattice_samples_says_its_length`,
+  `a_leg_under_a_cap_says_its_length_wherever_it_stands`,
+  `a_comb_says_the_sum_of_its_ribs_at_every_phase`). What still reads
+  nothing is narrower than the fine step: the face says the length
+  **cannot be read** (kind `fixture_grip_small`, `Level::Unchecked`, no
+  length claimed, pin
+  `a_contact_narrower_than_the_fine_step_says_it_cannot_be_read`), and
+  the other jaw's length never stands in its place. The fine re-read
+  costs about 36k rays per missed face and runs only on the miss path.
+  **Named limit.** A contact narrower than 0.03125 mm cannot be measured
+  by this lattice; it gets the word, not a number. A narrow run beside a
+  wider flat run on the same face is not re-read: the face says its flat
+  sum, and the narrow run below the coarse step is missed (the class of
+  the pre-read rows is the all-miss face; the mixed face is recorded
+  here). **The fine re-read and the word stand on an exact stock body
+  alone** (`Held::exact`: a declared box or bar, a closed model mesh). An
+  open model stock - a missing facet, or seams whose facets share no
+  corners - has no exact body: the world reads it from its grid, and the
+  read is partial. The vertical ray passes through the open top across
+  the strip on the open side, so the face that touches reads no run; and
+  a fine re-read of the partial mesh can resolve a sliver that is not the
+  contact (measured: a 0.063 mm piece of an open top face, claimed as the
+  grip of a real 64 mm wall). Such a body states nothing rather than a
+  wrong length: a face that reads nothing drops, as it did before this
+  PR, and no word fires (pin
+  `an_open_model_stock_is_judged_too_and_its_own_fit_is_not_held` keeps
+  its original assertion: silent at the seat, the fit still not held, the
+  gap below saying its own hold).
+- **A chord of a round surface is not a grip.** Upright round stock,
+  6 mm diameter and 29 mm high, in the closed vise read `only 0.914 mm`:
+  the 0.04 mm strip against each jaw measures the chord of the surface,
+  and the number is a result of the strip depth, not of the grip. The
+  plate rule above (a line contact says its own word) now reaches the
+  vise: each run of a jaw strip is probed - the sample nearest the face
+  that stands at the middle of the run must stand near the ends too. A
+  flat face stands at every along position of the run; a chord stands
+  only near its tangent and recedes toward its ends. A run that recedes
+  at both end probes is a chord and says nothing; a face whose runs are
+  all chords says nothing (pin
+  `a_round_bar_in_the_vise_says_no_grip_for_its_chord`, 6, 8, 20 and
+  50 mm). The probe is conservative: any hit at an end reads as flat and
+  the word speaks - a false warning is the safe direction, the silent
+  miss is the failure the pre-read removes. **Named limit.** A tilted
+  face that recedes past the sample spacing at both ends reads as a
+  chord; the vise judge takes axis-aligned stock, and the limit is
+  recorded here.
+- **The chuck reads one exact ray per jaw, by intent.** `chuck_span`
+  probes each jaw at one point at the inner acceptance bound (the B1/B2
+  repair of review 2): a 20 mm shaft with a ~4 mm keyway at the first
+  jaw reads `only 0.500 mm` at that ray. This is the settled design, not
+  a defect: the ray is the grip at the wall of the bore where the jaw
+  closes. A narrow local feature at a jaw reads as the grip at that ray;
+  the warning is `Level::Unchecked` and holds nothing. **Named limit**,
+  per the pre-read's request to name it.
 
 **Dropped.** A relative limit (a share of the jaw width or the hold length):
 a 125 mm vise and a 30 mm chuck differ fourfold, and one share would flag a
@@ -118,7 +196,10 @@ that run today. Naming the grip unresolved instead (a run that holds air
 the lattice cannot see reports nothing): reducing the fixed step only moves
 the failure to smaller gaps, as the pre-read says, and a silent word is the
 failure this issue removes; the film-scale read keeps the word exact at the
-system's own resolution.
+system's own resolution. (The pre-read of comment 8214851773 reopened the
+unresolved name for the miss face only: the fine re-read and the
+"cannot be read" word above claim no length and are never silent, so the
+dropped form - a face that reports nothing - stays dropped.)
 
 **Cost to change later.** Small: `SMALL_GRIP`, the `small` warning and the
 three measurement laws are in `crates/app/src/seat_check_grip.rs`; the call

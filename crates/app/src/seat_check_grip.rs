@@ -16,9 +16,17 @@ use crate::vise_grip::around;
 pub(super) const SMALL_GRIP: f64 = 1.0;
 /// The kind of a grip too small to hold the part.
 pub(super) const GRIP_SMALL: &str = "fixture_grip_small";
-/// The step of the scan, mm: a run of covered material at least this wide holds a
-/// sample of the lattice, so no run is missed (#9489 review 2).
+/// The step of the coarse scan, mm (#9489 review 2). A run narrower than this
+/// step holds no sample of the lattice and reads 0 (#9489 pre-read); a face
+/// that touches anyway is read again at [`FINE_STEP`], and a contact that still
+/// reads nothing gets the word of [`unread`].
 const STEP: f64 = 0.25;
+/// The step of the fine re-read, mm: one eighth of [`STEP`]. A run at least
+/// this wide holds a sample of the fine lattice, so the 0.2 mm stem of a
+/// T-shaped stock and the 0.15 mm ribs of a comb resolve when the coarse
+/// lattice misses them (#9489 pre-read of comment 8214851773). A run narrower
+/// than this step reads nothing and gets the word of [`unread`].
+const FINE_STEP: f64 = STEP / 8.0;
 /// The cell of the verification scan, mm: half the film of [`TOL`]. A gap of air
 /// wider than this cell always holds the centre of one of its cells, so no gap of
 /// real air passes unseen between two covered samples (#9489 pre-read: the lattice
@@ -26,8 +34,10 @@ const STEP: f64 = 0.25;
 const CELL: f64 = TOL / 2.0;
 
 /// #8587: the warning for a small grip. `left` mm of the stock is still `in_the`
-/// it; it is said when `left` is positive and at most [`SMALL_GRIP`], so that no
-/// positive grip length falls into a silent dead band (#9489 review, Class B).
+/// it; it is said when `left` is positive and at most [`SMALL_GRIP`] (#9489
+/// review, Class B). A face that reads no run never falls into silence: it gets
+/// the word of [`unread`], and runs that are chords of a round surface follow
+/// the plate rule of the decision file of this PR.
 pub(super) fn small(s: &Scene, fixture: &str, left: f64, in_the: &str) -> Option<Finding> {
     (left > 0.0 && left <= SMALL_GRIP).then(|| {
         finding(fixture, &s.setup, &s.held.from, Level::Unchecked, GRIP_SMALL, format!("only {left:.3} mm of the stock is still {in_the}: the grip is too small to hold the part"))
@@ -84,14 +94,14 @@ fn across_samples(across: Range) -> Vec<f64> {
     vs
 }
 
-/// The along positions a scan reads: the lattice of [`STEP`] from the low end,
+/// The along positions a scan reads: the lattice of `step` from the low end,
 /// and the two ends within one film of the range.
-fn along_samples(range: Range) -> Vec<f64> {
+fn along_samples(range: Range, step: f64) -> Vec<f64> {
     let mut us = vec![range.0 + TOL / 2.0];
     let mut u = range.0;
     while u < range.1 - TOL / 2.0 {
         us.push(u);
-        u += STEP;
+        u += step;
     }
     us.push(range.1 - TOL / 2.0);
     us.sort_by(f64::total_cmp);
@@ -179,7 +189,7 @@ fn verified(s: &Scene, plan: &Plan, band: Range, bottom: Option<f64>, vs: &[f64]
 /// pieces of the material, each with its exact ends.
 fn runs(s: &Scene, plan: &Plan, band: Range, bottom: Option<f64>, range: Range, across: Range) -> Vec<(f64, f64)> {
     let vs = across_samples(across);
-    runs_at(s, plan, band, bottom, range, &vs)
+    runs_at(s, plan, band, bottom, range, &vs, STEP)
 }
 
 /// #9489 point C: the same scan with the across samples at the lattice step of
@@ -187,12 +197,15 @@ fn runs(s: &Scene, plan: &Plan, band: Range, bottom: Option<f64>, range: Range, 
 /// can fall between two across samples and read 0; the lattice hits any slice
 /// at least [`STEP`] wide. The miss path of [`on_feet`] reads with it.
 fn runs_dense(s: &Scene, plan: &Plan, band: Range, bottom: Option<f64>, range: Range, across: Range) -> Vec<(f64, f64)> {
-    let vs = along_samples(across);
-    runs_at(s, plan, band, bottom, range, &vs)
+    let vs = along_samples(across, STEP);
+    runs_at(s, plan, band, bottom, range, &vs, STEP)
 }
 
-fn runs_at(s: &Scene, plan: &Plan, band: Range, bottom: Option<f64>, range: Range, vs: &[f64]) -> Vec<(f64, f64)> {
-    let us = along_samples(range);
+/// The scan along `range` at the lattice step `step`: [`STEP`] for the coarse
+/// reads, [`FINE_STEP`] for the fine re-read of a face that touches and reads
+/// nothing (#9489 pre-read).
+fn runs_at(s: &Scene, plan: &Plan, band: Range, bottom: Option<f64>, range: Range, vs: &[f64], step: f64) -> Vec<(f64, f64)> {
+    let us = along_samples(range, step);
     // #9489 review 2, SHOULD-FIX 2: one pass flags every along sample and every
     // across sample; the film-scale verification reads only the across samples
     // that stood, and the bisections keep the full list.
@@ -237,23 +250,148 @@ fn runs_at(s: &Scene, plan: &Plan, band: Range, bottom: Option<f64>, range: Rang
 }
 
 /// The sum of the runs: the length of the material, the air between the runs
-/// left out (#9489 point A, the class of review 2 BLOCKER 2, as [`jaw_span`]):
+/// left out (#9489 point A, the class of review 2 BLOCKER 2, as [`jaw_grip`]):
 /// the extent from the first start to the last end counts the air between two
 /// runs on one foot as held stock.
 fn summed(runs: &[(f64, f64)]) -> f64 {
     runs.iter().map(|r| r.1 - r.0).sum()
 }
 
-/// The length of the stock between the jaws of the frame `plan`: the sum of the
-/// runs of the stock that stands within the jaws' across band `across`, along the
-/// range `along` of the frame, in the Z band `z` (#9489 review 2, BLOCKER 2): a
-/// gap between the runs is no hold, so the runs are summed, not taken from the
-/// outermost faces of the section. The vise judge calls it once per jaw face with
-/// a thin strip against that face, and takes the least of the jaws (#9489 review
-/// 2, BLOCKER 4).
-pub(super) fn jaw_span(s: &Scene, plan: &Plan, z: Range, along: Range, across: Range) -> Option<f64> {
-    let runs = runs(s, plan, z, None, along, across);
-    (!runs.is_empty()).then(|| summed(&runs))
+/// What one jaw face reads from its thin strip (#9489 pre-read): a flat contact
+/// of a length, a line contact that says no length, or a contact that cannot be
+/// read at all.
+enum FaceGrip {
+    /// A flat contact of this many mm stands against the face.
+    Read(f64),
+    /// Every run of the strip is the chord of a round surface: a line contact
+    /// says no length (the plate rule of the decision file, as the carriers say
+    /// it for a bar on a plate).
+    Line,
+    /// The face touches and no run can be read: the contact is narrower than
+    /// [`FINE_STEP`], or the read fails. The word says it cannot be read; it
+    /// never yields to the other jaw.
+    Miss,
+}
+
+/// What the two jaws say together (#9489 pre-read): the least flat contact, a
+/// line contact on every face, or an unreadable contact on a jaw that touches.
+pub(super) enum JawGrip {
+    /// The least flat contact of the jaws, in mm: the word of [`small`].
+    Length(f64),
+    /// Every run of both faces is a chord of a round surface: no word, the
+    /// stock is held in a line (the decision file names the rule).
+    Line,
+    /// A jaw that touches has no readable contact: the word of [`unread`].
+    Unread,
+}
+
+/// The length of the stock between the jaws of the frame `plan`: each face reads
+/// one thin strip against it (the depth of the film plus one TOL, so a wide body
+/// cannot mask the small contact of a tab at a face), and the judge takes the
+/// least of the jaws (#9489 review 2, BLOCKER 2 and BLOCKER 4). A face that
+/// touches and reads no run is read again at the fine lattice, and a contact
+/// that still reads nothing gets the word of [`unread`]; it never silently
+/// yields to the other jaw (#9489 pre-read). A run whose material recedes from
+/// the face toward its ends is the chord of a round surface, and the plate rule
+/// of the decision file suppresses it.
+///
+/// The fine re-read and the word of [`unread`] stand on an exact stock body
+/// alone (`Held::exact`: a declared box or bar, a closed model mesh). An open
+/// model mesh - facets that do not pair up - has no exact body: the world reads
+/// it from its grid, and that read is partial. A face that reads no run may
+/// still touch, and a fine re-read of the partial mesh can resolve a sliver
+/// that is not the contact. Such a body states nothing rather than a wrong
+/// length, as the decision file names: a face that reads nothing drops, as it
+/// did before #9489.
+pub(super) fn jaw_grip(s: &Scene, plan: &Plan, band: Range, along: Range, jaws: Range) -> JawGrip {
+    let deep = s.held.tol + TOL;
+    let exact = s.held.exact();
+    let mut reads = Vec::new();
+    for (face, face_at_lo) in [(jaws.0, true), (jaws.1, false)] {
+        let across = if face_at_lo { (face, face + deep) } else { (face - deep, face) };
+        reads.push(face_grip(s, plan, band, along, across, face_at_lo, exact));
+    }
+    if exact && reads.iter().any(|r| matches!(r, FaceGrip::Miss)) {
+        return JawGrip::Unread;
+    }
+    let flats = reads
+        .iter()
+        .filter_map(|r| match r {
+            FaceGrip::Read(x) => Some(*x),
+            FaceGrip::Line | FaceGrip::Miss => None,
+        })
+        .collect::<Vec<f64>>();
+    match flats.into_iter().reduce(f64::min) {
+        Some(left) => JawGrip::Length(left),
+        None => JawGrip::Line,
+    }
+}
+
+/// One face and its thin strip: the coarse read at [`STEP`], the fine re-read
+/// at [`FINE_STEP`] when the coarse read is empty and the body is exact (see
+/// [`jaw_grip`]), and the chord rule on the runs that stand.
+fn face_grip(s: &Scene, plan: &Plan, band: Range, along: Range, across: Range, face_at_lo: bool, exact: bool) -> FaceGrip {
+    let vs = across_samples(across);
+    let mut runs = runs_at(s, plan, band, None, along, &vs, STEP);
+    if runs.is_empty() && exact {
+        // #9489 pre-read: the face touches and the coarse lattice read nothing.
+        // A run narrower than the lattice step holds no sample; the fine lattice
+        // resolves a run at least [`FINE_STEP`] wide (a 0.2 mm stem, a 0.15 mm
+        // rib). What still reads nothing is unreadable, not zero.
+        runs = runs_at(s, plan, band, None, along, &vs, FINE_STEP);
+    }
+    if runs.is_empty() {
+        return FaceGrip::Miss;
+    }
+    let flat: f64 = runs
+        .iter()
+        .filter(|&&(lo, hi)| !is_a_chord(s, plan, band, &vs, face_at_lo, lo, hi))
+        .map(|&(lo, hi)| hi - lo)
+        .sum();
+    if flat > 0.0 {
+        FaceGrip::Read(flat)
+    } else {
+        FaceGrip::Line
+    }
+}
+
+/// Is this run the chord of a round surface rather than a flat grip against the
+/// jaw face? The sample nearest the face that stands at the middle of the run
+/// must stand near the ends too: a flat face stands at every along position of
+/// the run, and the chord of a round surface stands only near its tangent and
+/// recedes from the face toward its ends (a 6 mm bar in the strip reads a chord
+/// near 0.9 mm, and the number is a result of the strip depth, not of the grip -
+/// #9489 pre-read). The probe is conservative: any hit at an end reads as flat
+/// and the word speaks; a false warning is the safe direction, the silent miss
+/// is the failure this removes. A run narrower than two cells is taken as flat:
+/// its end probes would cross the run. A tilted face can read as a chord when
+/// it recedes past the sample spacing at both ends; that is a named limit of
+/// the decision file.
+fn is_a_chord(s: &Scene, plan: &Plan, band: Range, vs: &[f64], face_at_lo: bool, lo: f64, hi: f64) -> bool {
+    if hi - lo <= 2.0 * CELL {
+        return false;
+    }
+    let (u0, u1, mid) = (lo + CELL, hi - CELL, 0.5 * (lo + hi));
+    let stands = |u: f64, v: f64| stands_at(s, plan, u, v, band, None);
+    let mut face_first: Box<dyn Iterator<Item = f64> + '_> = if face_at_lo {
+        Box::new(vs.iter().copied())
+    } else {
+        Box::new(vs.iter().copied().rev())
+    };
+    let Some(v_near) = face_first.find(|&v| stands(mid, v)) else {
+        // Nothing stands at the middle of the run: not a chord read. Treat it
+        // as flat; the word speaks, and it is never silent.
+        return false;
+    };
+    !stands(u0, v_near) && !stands(u1, v_near)
+}
+
+/// #9489 pre-read: the word for a jaw that touches the stock and reads no
+/// contact. It claims no length, and the length of the other jaw never stands
+/// in its place. The kind is [`GRIP_SMALL`] so the own-stock path keeps it, as
+/// it keeps the word of [`small`].
+pub(super) fn unread(s: &Scene, fixture: &str) -> Finding {
+    finding(fixture, &s.setup, &s.held.from, Level::Unchecked, GRIP_SMALL, "a jaw touches the stock, and the length of the grip cannot be read: the contact may be too small to hold the part".into())
 }
 
 /// The stock's extent along and across `plan` at the contact band around `z`,
@@ -281,7 +419,7 @@ fn meet(a: Range, b: Range) -> Option<Range> {
 /// reports the overlap along; a foot that lies wholly within the stock along
 /// reports the overlap across; else the smaller of the two (#9489 review,
 /// SHOULD-FIX 1; both branches weigh the foot's own extent, 5b). The air
-/// between two runs on one foot is no hold (#9489 point A, as [`jaw_span`]), and
+/// between two runs on one foot is no hold (#9489 point A, as [`jaw_grip`]), and
 /// a scan that reads 0 is read again at the lattice step, alone or with its twin
 /// (#9489 points C and D), unless the heights read says no material stands under
 /// the foot (#9489 review 2, SHOULD-FIX 2).
