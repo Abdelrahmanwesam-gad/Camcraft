@@ -179,6 +179,16 @@ fn a_chain_posts_only_where_the_metal_says_so() {
     assert!(judge(0..400) > 200);
 }
 
+/// Two right jobs with a lower block in the setup between. A scan of the real body alone spends its whole budget
+/// there, and the post was held as "not judged". The block of the rest chain is clear, and it holds that body.
+#[test]
+fn a_fixture_that_is_clear_of_the_larger_body_needs_no_second_scan() {
+    for seed in [5473, 4925] {
+        let said = ask(seed).expect("a job");
+        assert!(said.right == Some(true) && said.posts, "{}", said.line);
+    }
+}
+
 #[test]
 #[ignore = "minutes of processor time: run it by hand after a change of the walk"]
 fn many_chains_post_only_where_the_metal_says_so() {
