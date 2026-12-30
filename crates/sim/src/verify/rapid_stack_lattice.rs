@@ -7,7 +7,6 @@ use super::Placed;
 
 use crate::geo2d::Point2;
 use crate::geometry::Triangle;
-use crate::stock_sim::Columns;
 
 /// The most lattice points one rapid is read at; past it the rapid is named.
 const MAX_POINTS: f64 = 4_000_000.0;
@@ -70,14 +69,15 @@ pub(super) struct Tops<'s> {
     /// The raw solid's, without a program ahead.
     raw: Option<Vec<f64>>,
     cap: f64,
-    /// Read what surely stands (#10002): the grid of the program ahead bounds its cells from
-    /// above, so a line where two cuts meet stands there one cell wide.
+    /// Read what surely stands (#10002): each cell has the highest of its stock. So a line where
+    /// two cuts meet stands there one cell wide, and the slope of a round stock stands too high.
     least: bool,
 }
 
 impl<'s> Tops<'s> {
     pub(super) fn new(stock: &'s StandingStock<'s>, l: &'s Lattice, cap: f64, least: bool) -> Self {
-        Self { stock, l, raw: stock.solid.map(|s| cell_tops(s, l)), cap, least }
+        let raw = stock.solid.map(|s| if least { least_tops(s, l) } else { cell_tops(s, l) });
+        Self { stock, l, raw, cap, least }
     }
 
     /// Over cell `(ix, iy)`: `-inf` beside the lattice, and no number is not read.
@@ -87,7 +87,7 @@ impl<'s> Tops<'s> {
             return f64::NEG_INFINITY;
         }
         match (self.stock.prior, &self.raw) {
-            (Some(p), _) if self.least => least_round(p, l.ix + ix, l.iy + iy),
+            (Some(p), _) if self.least => least_round((p.nx(), p.ny()), (l.ix + ix, l.iy + iy), |x, y| p.top_at(x, y)),
             (Some(p), _) => p.top_at(l.ix + ix, l.iy + iy),
             (None, Some(tops)) => tops.get(iy * l.nx + ix).copied().unwrap_or(f64::NAN),
             (None, None) => self.cap,
@@ -102,14 +102,28 @@ impl<'s> Tops<'s> {
     }
 }
 
-/// The lowest top of the cell `(ix, iy)` of `p` and the eight round it; past the grid is air.
-fn least_round(p: &Columns<'_>, ix: usize, iy: usize) -> f64 {
+/// The lowest `top` of the cell `(ix, iy)` of `nx` by `ny` cells and of the eight round it; past
+/// the grid is air. A cell with no number stays one: it is stock to the cap.
+fn least_round((nx, ny): (usize, usize), (ix, iy): (usize, usize), top: impl Fn(usize, usize) -> f64) -> f64 {
+    let own = top(ix, iy);
+    if own.is_nan() {
+        return own;
+    }
     let near = |v: usize| [v.checked_sub(1), Some(v), v.checked_add(1)];
-    let top = |x: Option<usize>, y: Option<usize>| match (x, y) {
-        (Some(x), Some(y)) if x < p.nx() && y < p.ny() => p.top_at(x, y),
+    let at = |x: Option<usize>, y: Option<usize>| match (x, y) {
+        (Some(x), Some(y)) if x < nx && y < ny => top(x, y),
         _ => f64::NEG_INFINITY,
     };
-    near(ix).into_iter().flat_map(|x| near(iy).map(|y| top(x, y))).fold(p.top_at(ix, iy), f64::min)
+    near(ix).into_iter().flat_map(|x| near(iy).map(|y| at(x, y))).fold(own, f64::min)
+}
+
+/// [`cell_tops`], each the lowest of its cell and the eight round it. The lattice is that of the
+/// rapid and the stock goes on past it, so the cells round its edge are read too.
+fn least_tops(solid: &[Triangle], l: &Lattice) -> Vec<f64> {
+    let wide = Lattice { x0: l.x0 - l.cell, y0: l.y0 - l.cell, nx: l.nx + 2, ny: l.ny + 2, ..*l };
+    let tops = cell_tops(solid, &wide);
+    let top = |x: usize, y: usize| tops.get(y * wide.nx + x).copied().unwrap_or(f64::NAN);
+    (0..l.ny).flat_map(|iy| (0..l.nx).map(move |ix| (ix + 1, iy + 1))).map(|at| least_round((wide.nx, wide.ny), at, top)).collect()
 }
 
 /// The points of a lattice, `shift` cells in from its corner: the corners of

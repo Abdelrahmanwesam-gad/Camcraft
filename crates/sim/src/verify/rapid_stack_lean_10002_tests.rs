@@ -8,18 +8,18 @@ use crate::geo2d::{Loop, Point2, Region};
 use crate::geometry::{Mesh, Point3, cube};
 use crate::tools::ToolGeom;
 
-const TOP: f64 = 50.0;
+pub(super) const TOP: f64 = 50.0;
 
-fn tool(radius: f64) -> ToolGeom {
+pub(super) fn tool(radius: f64) -> ToolGeom {
     ToolGeom { radius, nose_radius: 0.0, flute_len: 60.0, shank_radius: radius, shank_len: 20.0, holder_radius: radius, holder_len: 20.0 }
 }
 
 /// The lean toward +Y, in degrees.
-fn lean(deg: f64) -> [f64; 3] {
+pub(super) fn lean(deg: f64) -> [f64; 3] {
     angles_to_axis([-deg, 0.0, 0.0]).expect("axis")
 }
 
-fn go(kind: MoveKind, from: (f64, f64, f64), to: (f64, f64, f64), axis: Option<[f64; 3]>) -> Move {
+pub(super) fn go(kind: MoveKind, from: (f64, f64, f64), to: (f64, f64, f64), axis: Option<[f64; 3]>) -> Move {
     let p = |(x, y, z): (f64, f64, f64)| Point3::new(x, y, z);
     Move { rotary: None, kind, from: p(from), to: p(to), feed: None, arc: None, axis }
 }
@@ -30,8 +30,13 @@ fn block() -> (Mesh, Region) {
 }
 
 /// The rapids that the law names, for a cutter of `radius` with the corner `corner_r`.
-fn named_by(moves: Vec<Move>, t: &ToolGeom, cutter: Option<Cutter>) -> Vec<usize> {
-    let (path, (solid, outline)) = (Toolpath::new(moves), block());
+pub(super) fn named_by(moves: Vec<Move>, t: &ToolGeom, cutter: Option<Cutter>) -> Vec<usize> {
+    named_in(moves, t, cutter, block())
+}
+
+/// The same in the raw stock `solid` with its outline.
+pub(super) fn named_in(moves: Vec<Move>, t: &ToolGeom, cutter: Option<Cutter>, (solid, outline): (Mesh, Region)) -> Vec<usize> {
+    let path = Toolpath::new(moves);
     let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: t, cutter, mode: Mode::Boundary, stock_top_z: TOP, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
     let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
     let mut w = Vec::new();

@@ -159,3 +159,7 @@ pub fn leaning_cut_rapid_hits(
 #[cfg(test)]
 #[path = "rapid_stack_lean_10002_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "rapid_stack_lean_round_tests.rs"]
+mod round_tests;

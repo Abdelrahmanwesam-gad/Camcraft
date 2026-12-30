@@ -186,7 +186,10 @@ fn pieces_of(at: usize, m: &Move, (p0, p1): (Pose, Pose), whole: CutShape, round
         (Some(_), true) => tol,
         (Some(_), false) => 2.0 * tol,
     };
-    let ivs = midpose::even_intervals(m, a0, a1, whole.s1, tol);
+    // A piece that grows by its swing grows by the radius of its slice too, however low the
+    // slice is: so the steps are those of its farthest corner.
+    let reach = if whole.outer { whole.s1.hypot(whole.r) } else { whole.s1 };
+    let ivs = midpose::even_intervals(m, a0, a1, reach, tol);
     let last = ivs.len().saturating_sub(1);
     let side = if whole.outer { -1.0 } else { 1.0 };
     for (k, iv) in ivs.iter().enumerate() {

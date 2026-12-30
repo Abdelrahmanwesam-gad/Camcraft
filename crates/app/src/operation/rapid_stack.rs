@@ -380,5 +380,7 @@ pub(super) fn judge(
     let standing = StandingStock { solid, outline: outline.as_ref(), facets: stock, prior: columns.as_ref() };
     verify::rapid_stack_hits(path, cx, bodies, &suspects, &standing, warns);
     verify::leaning_stack_hits(path, cx, bodies, &leaning, &standing, warns);
-    verify::leaning_cut_rapid_hits(path, cx, bodies, &after_lean, &standing, warns);
+    // It names what is sure to be metal: the mesh in a round, and not the cover of it.
+    let sure = StandingStock { solid: raw.solid.filter(|_| raw.known), facets: raw.solid, ..standing };
+    verify::leaning_cut_rapid_hits(path, cx, bodies, &after_lean, &sure, warns);
 }

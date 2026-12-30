@@ -10,8 +10,10 @@
 2. **It names only what is sure to be metal.** The cutter goes back through its own cuts all the time, and a correct program must post. Thus each doubt about a cut makes the cut larger, the other way round from the shank and the holder:
    - the tip is a stack of 8 slices. The rapid has the slices inside the tip, less the tolerance that law (d) grants a leaning rapid. The cut has the slices round the tip. A ball that cuts is exact;
    - a piece of an arc or of a turn is larger by the most that the real tool stands off it;
+   - the steps of a turning cut are those of the farthest corner of each slice, its radius included. The first version took the height of the slice alone. A thin slice at the tip was then one piece for the whole turn, millimetres too large, and it hid 1.44 mm of metal (bull nose of radius 6 with the corner 1, a turn from -40 to 40 degrees in place);
    - each cut is larger by the gouge tolerance. A cusp that is thinner is no metal.
 3. **The grid of the program ahead is read as the lowest of a cell and the eight round it.** The grid bounds each cell from above, so a line where two cuts meet stands there as a wall one cell wide. The first version read the cell alone, and it refused the correct program of `leaning_leave_9418::an_edge_after_two_cuts_that_only_meet_posts`.
+   The raw stock is read in the same way: the highest of each cell stands too high on the slope of a round bar, and a rapid 0.05 mm over that slope was named. For the same reason the law gets the mesh of a round stock, which is in the round, and not the cover round it.
 4. **A turn that a machine can make either way round clears the tool at its two ends alone,** as in #9769. This is the one doubt that makes a cut smaller. A rapid through the middle of such a turn can be named when it is clear. *Dropped:* the two ways as cut, which hides metal that stands.
 5. **A rapid that can not be read is named.** A long rapid is read in parts of 40 places, so that its length alone is no reason.
 6. **Stale stamp `leaning-cut-rapid-cutter-10002`,** with the scope of #9056. Saved leaning operations are checked again one time.
