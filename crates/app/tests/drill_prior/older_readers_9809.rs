@@ -10,6 +10,8 @@ use super::*;
 
 #[path = "behind_at_a_copy_9809.rs"]
 mod behind;
+#[path = "stands_at_a_copy_9809.rs"]
+mod stands;
 
 /// The warnings of `op`, and what the post says of all files.
 fn answer(d: &Doc, op: &str, what: &str) -> (Vec<Warning>, Result<(), String>) {

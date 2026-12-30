@@ -15,7 +15,7 @@ use flecs_ecs::prelude::World;
 
 use super::across::{Chain, Segment, carried_body, chain_of};
 use super::ahead::{Ahead, digest_of};
-use super::copies::{MOST_MOVES, Placing, V, all_places, moved, places};
+use super::copies::{MOST_MOVES, Placing, V, all_places, moved, near, places};
 use super::declared_past::{CLOSE_TOL, turned_facets};
 use super::plate::{Rect, in_one_block};
 use super::stock_state::load_moves;
@@ -150,6 +150,11 @@ pub(crate) fn write_ahead(world: &World, name: &str, setup: Option<&str>, h: &mu
         let cut = super::cut_before(world, name, setup) || super::cuts_behind(world, name, setup);
         behind.write(world, places(world, name).into_iter().chain(super::places_of_others(world, name, setup).unwrap_or_default()), cut, h);
     }
+    // Each such path was judged with a lower block there, or with another proof (#9809).
+    let all = || places(world, name).into_iter().chain(super::places_of_others(world, name, setup).unwrap_or_default());
+    if !block_salt_skipped() && (super::cut_before(world, name, setup) || super::cuts_behind(world, name, setup)) && all().any(|v| !near(v, [0.0; 3])) {
+        h.write(b"the-uncut-block-at-a-copy-9809");
+    }
     super::on_the_table::write(world, name, setup, h);
     let Ok(chain) = chain_of(world, name, setup, false) else { return h.write(b"the program ahead is refused") };
     let placing = Placing::of_each(world, name);
@@ -180,6 +185,18 @@ pub(super) fn write_step(world: &World, p: &Placing, name: &str, setup: Option<&
 thread_local! {
     /// Test seam: digest as a document saved before #9402 did.
     static SKIP_STEP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The same for the word of #9809.
+    static SKIP_BLOCK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn block_salt_skipped() -> bool {
+    SKIP_BLOCK.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+const fn block_salt_skipped() -> bool {
+    false
 }
 
 #[cfg(test)]
@@ -263,6 +280,45 @@ mod tests {
                 h.execute(&world, CreatePatternFolder::new(&world, &kind, Default::default(), &[member.to_owned()]).expect("folder"));
                 assert_eq!(moves_the_digest(&world, Some("Setup2")), stale, "{member}, {pitch}");
             }
+        }
+    }
+
+    /// #9809: Setup2 carries what Setup1 left. A path with a second place after a cut was judged with a lower block there, so it reads Stale one
+    /// time. With no cut before, or with no second place, each stamp stays.
+    #[test]
+    fn a_path_with_a_second_place_after_a_cut_reads_stale_once() {
+        use crate::commands::{ActivateSetup, CreateSetup, SetSetupStockSource};
+        use crate::setup_stock::{StockSource, effective};
+        for (cut, member, stale) in [(true, Some("Op"), true), (true, Some("Later"), true), (true, None, false), (false, Some("Op"), false), (false, Some("Later"), false)] {
+            let world = crate::world::new_world();
+            let mut h = History::default();
+            let mill = crate::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0800-4FL").map(|(_, t)| t).expect("end mill");
+            h.execute(&world, AddTool::new(&world, "EM8", mill).expect("tool"));
+            let face = |name: &str| CreateOperation::new(&world, name, "EM8", SrcRef::Stock, seed_params(OpType::Face.ordinal())).expect("operation");
+            h.execute(&world, CreateSetup::new(&world, Some("Setup1"), None).expect("Setup1"));
+            h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("activate"));
+            h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 100.0, dy: 40.0, dz: 30.0 }, Location::default()).expect("stock"));
+            if cut {
+                h.execute(&world, face("Ahead"));
+            }
+            h.execute(&world, CreateSetup::new(&world, Some("Setup2"), Some("Setup1")).expect("Setup2"));
+            h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+            if effective(&world, "Setup2") != Some(StockSource::FromPrevious) {
+                h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("carried"));
+            }
+            ["Op", "Later"].into_iter().for_each(|name| h.execute(&world, face(name)));
+            if let Some(member) = member {
+                let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 2, spacing: 45.0 };
+                h.execute(&world, CreatePatternFolder::new(&world, &kind, Default::default(), &[member.to_owned()]).expect("folder"));
+            }
+            let digest = |before: bool| {
+                SKIP_BLOCK.with(|c| c.set(before));
+                let mut d = std::hash::DefaultHasher::new();
+                write_ahead(&world, "Op", Some("Setup2"), &mut d);
+                SKIP_BLOCK.with(|c| c.set(false));
+                d.finish()
+            };
+            assert_eq!(digest(true) != digest(false), stale, "a cut before {cut}, {member:?} in a folder");
         }
     }
 

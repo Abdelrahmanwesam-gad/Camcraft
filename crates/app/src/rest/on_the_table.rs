@@ -22,7 +22,7 @@ use flecs_ecs::prelude::{EntityViewGet, World};
 
 use super::across::{Chain, Segment, chain_of};
 use super::ahead::{Ahead, all_ahead};
-use super::copies::{V, all_places, back, turns_after};
+use super::copies::{V, all_places, back, places, turns_after};
 use super::cut_reading::{Reading, by_columns, reading, taken, taken_in_chain};
 use super::one_part::OnePart;
 use super::others::{Proof, all_level, level, stays_on};
@@ -173,6 +173,25 @@ pub(super) fn write(world: &World, name: &str, setup: Option<&str>, h: &mut std:
         }
         h.write_u8(0xfe);
     }
+}
+
+/// The cuts of the earlier setups that a carried stock has, which count at a second place too (#9809): the ones that their own folder makes at
+/// each of its copies, all on, with a path that is not out of date. A turn between ends the way, and so does an own stock.
+pub(super) fn made_at_each_copy(world: &World, name: &str, setup: Option<&str>) -> Vec<Ahead> {
+    let mut segments = chain_into(world, name, setup, (false, true)).map(|(chain, _)| chain.segments).unwrap_or_default();
+    let mut out = Vec::new();
+    let mut stays = segments.pop().is_some_and(|s| s.turn.as_ref().is_some_and(moves_nothing));
+    while let Some(s) = segments.pop().filter(|_| stays) {
+        stays = s.turn.as_ref().is_some_and(moves_nothing);
+        out.extend(s.ops.into_iter().filter(|a| a.cut && !a.suppressed && reading(world, a) == Reading::Columns && at_each_copy(world, &a.name)));
+    }
+    out
+}
+
+fn at_each_copy(world: &World, name: &str) -> bool {
+    let all = all_places(world, name).len();
+    let fresh = |e| crate::operation::status_of(world, &e) == crate::operation::OpStatus::Ok;
+    all > 1 && places(world, name).len() == all && crate::model::find_by_name(world, name).is_some_and(fresh)
 }
 
 /// The part that `chain` leaves for its last setup.
