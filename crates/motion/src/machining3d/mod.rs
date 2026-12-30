@@ -104,6 +104,7 @@ mod coarse_cross;
 mod descent;
 mod ring_feed3d;
 mod descent_place;
+mod descent_ramp;
 mod descent_retry;
 mod developed_entry;
 mod empty_reason;

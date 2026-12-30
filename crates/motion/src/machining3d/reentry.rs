@@ -7,11 +7,13 @@
 //! crate's own geometry. No vendor material.
 
 use super::coarse_cross;
-use super::descent::{Ask, descend, fallback, feed_down, mat_top, push_zig3, zig_fallback};
+use super::descent::{Ask, descend, fallback, feed_down, mat_top, push_zig3};
+use super::descent_ramp::{no_angle, open_column, zig_fallback};
 use super::level_ctx::{LevelCtx, feed_leg};
 use super::params::Entry3D;
 use super::rest_standing::{deep_bite, rest_top};
 
+use crate::approach::RAMP_ENTRY_REFUSAL;
 use crate::cl::{Move, MoveKind, PathBuilder};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
@@ -88,7 +90,9 @@ fn open_side(moves: &[Move], lvl: &LevelCtx, s: Point2, tip: f64) -> Option<Poin
 /// plunge, named. On a ring level (no HSM plan, no shell) a tool that is
 /// not centre-cutting first takes its [`open_side`]: a plunge over the
 /// cleared disc, then a feed in. `None`: plunge as before; `Some(dive
-/// start)`: posted.
+/// start)`: posted. A Ramp with no angle of its own (#10184) never plunges
+/// into stock: the operation is refused by name. Only the closing leg of
+/// the own rest passes keeps the named plunge, through one stepdown at most.
 pub(super) fn reenter(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, entry: Entry3D, coarse: &[Move]) -> Option<Option<Point2>> {
     const WHY: &str = "a pass start inside the level";
     let (top, tip) = (mat_top(lvl, a), lvl.tip(a.entry, 0.0));
@@ -101,10 +105,11 @@ pub(super) fn reenter(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, entry: Entry
     // verifier's Crossing law, which a lifted shell's legs can meet), of
     // this leg or of the coarse leg that a rest leg follows (#7122), nor
     // refused for the stock that stands under a plunge (#8610).
+    let asked = Ask { arm: entry, ..*a };
     let n0 = b.moves().len();
     let clean = |t: &PathBuilder| {
         let mv = t.moves();
-        !t.notes().iter().any(|n| n.starts_with(crate::approach::DEEP_PLUNGE_REFUSAL))
+        !t.notes().iter().any(|n| n.starts_with(crate::approach::DEEP_PLUNGE_REFUSAL) || n.starts_with(RAMP_ENTRY_REFUSAL))
             && !crate::machining2d::moves_cross_prior(&mv[n0..], &mv[..n0])
             && !coarse_cross::crosses(&mv[n0..], coarse)
             && !(n0..mv.len()).any(|i| {
@@ -133,10 +138,10 @@ pub(super) fn reenter(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, entry: Entry
             }
         }
         if crate::plunge_law::into_solid(b, a.entry, tip, rest_top(lvl, a.entry, tip, top), lvl.p.tool_diameter * 0.5) {
-            return Some(fallback(b, lvl, a, WHY, false));
+            return Some(fallback(b, lvl, &asked, WHY, false));
         }
         let mut trial = b.clone();
-        let dove = fallback(&mut trial, lvl, a, WHY, false);
+        let dove = fallback(&mut trial, lvl, &asked, WHY, false);
         // #3885: the core law permits the plunge here, so the fallback's
         // refusal does not stand; only a posted, clean helix or ramp wins.
         let refused = trial.notes().iter().any(|n| n.starts_with(crate::approach::CENTER_CUT_REFUSAL));
@@ -151,18 +156,28 @@ pub(super) fn reenter(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, entry: Entry
         return None;
     }
     let mut trial = b.clone();
-    let dove = descend(&mut trial, lvl, &Ask { arm: entry, ..*a });
+    let dove = descend(&mut trial, lvl, &asked);
     if clean(&trial) {
         *b = trial;
         return Some(dove);
     }
-    if let Ok((pre, n, zf)) = zig_fallback(lvl, a) {
+    if let Ok((pre, n, zf)) = zig_fallback(lvl, &asked) {
         let mut trial = b.clone();
-        if push_zig3(&mut trial, lvl, a, &pre, n, zf) && clean(&trial) {
+        if push_zig3(&mut trial, lvl, &asked, &pre, n, zf) && clean(&trial) {
             *b = trial;
             b.note_once("entry: a pass start inside the level has no room for the entry - ramp along the pass instead");
             return Some(None);
         }
+    }
+    // The closing leg of the operation's own rest passes keeps its dive
+    // through at most one stepdown, as its level entries do (#8610).
+    let closing = lvl.rest.is_some() && !lvl.rest_whole && deep_bite(b, lvl, a.entry, tip).is_none();
+    if no_angle(lvl, &asked) && !closing && !open_column(b, lvl, n0, a.entry, tip) {
+        b.note_once(&format!(
+            "{RAMP_ENTRY_REFUSAL} - {WHY} at ({:.3}, {:.3}) is in material, onto Z {:.3}",
+            a.entry.x, a.entry.y, lvl.z
+        ));
+        return Some(None);
     }
     b.note_once("entry: a pass start inside the level has no room for the entry or a ramp - plunged there");
     None

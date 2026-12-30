@@ -352,6 +352,15 @@ fn adaptive_rough_then_rest_pocket_does_not_rapid_or_plunge_deep_into_corner() {
             helix_radius: 1.0,
             optimal_load: load,
         };
+        // #10184: a Ramp with no angle is refused by name where a pass start
+        // stands in the stock with no room for a ramp or a helix; the ramp
+        // that states its angle keeps the dive in its place, named.
+        let mut rest_p = rest_p;
+        if entry == Entry3D::Ramp {
+            let none = pocket3d_with_rest_prev(&facets, &stock_box, &rest_p, Some(&mask_cols)).expect_err("a dive into stock");
+            assert!(none.to_string().contains(camcraft_motion::approach::RAMP_ENTRY_REFUSAL), "{none}");
+            rest_p.links.approach.ramp_angle = 3.0;
+        }
         let (rest, _) = pocket3d_with_rest_prev(&facets, &stock_box, &rest_p, Some(&mask_cols)).expect("rest");
         let tool = ToolGeom {
             radius: 3.175,

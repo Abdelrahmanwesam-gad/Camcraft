@@ -28,6 +28,8 @@ mod pocket3d_troch;
 mod pocket_refusal;
 mod posed_subtract;
 mod predrilled;
+mod height_judge;
+mod ramp_default_3d;
 mod ramp_transition_margin;
 mod rest_ball_tip;
 mod ring_feed_optimized;

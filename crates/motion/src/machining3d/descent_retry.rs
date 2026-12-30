@@ -9,7 +9,8 @@
 //! geometry uses `entry_arc` and `links::push_zig` and crossing checks use
 //! `machining2d::moves_cross_prior`. No vendor material consulted.
 
-use super::descent::{Ask, STANDS, arc_from, zig};
+use super::descent::{Ask, STANDS, arc_from};
+use super::descent_ramp::zig;
 use super::level_ctx::{LevelCtx, dive_link, feed_leg, traverse};
 use super::rest_standing::standing;
 
@@ -229,4 +230,4 @@ pub(super) fn try_push_arc(
 
 #[cfg(test)]
 #[path = "descent_retry_tests.rs"]
-mod tests;
+pub(super) mod tests;

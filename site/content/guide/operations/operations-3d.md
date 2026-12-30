@@ -109,6 +109,21 @@ ladder at half the step for what the levels leave standing. **Feed
 optimization** slows heavier bites below the programmed feed (never
 above it).
 
+**Ramp with no ramp angle.** A **Ramp** entry with no ramp angle set goes
+down as in [2D Pocket](@/guide/operations/operations-2d.md): at 3 degrees or less, at the ramp
+feed, or at the cutting feed when no ramp feed is set. This applies to each
+level and to each pass that starts again inside a level, with each strategy,
+in 3D Pocket and in Multi-Axis Rough. One straight ramp from the position of
+the tool is used only where it is that shallow. Elsewhere the ramp goes back
+and forth along the first cut. Where that ramp does not fit, a helix replaces
+it, and the path note names the helix. Where a helix does not fit either, the
+operation is refused by name ("entry refused: no ramp at the default ramp
+angle and no helix fits"): try a smaller helix radius or another entry. With
+**Offset shells** on, a ramp along the cut is not available, so a helix or the
+refusal is the usual result. The closing levels of **Rest roughing** keep
+their own straight dive, through at most one stepdown of stock. When you set a
+ramp angle, the ramp uses it, also when it is steeper than 3 degrees.
+
 **The widest stepover.** A wider stepover than the tip of the tool clears
 leaves ridges between the rows of Zigzag and Auto, or a post in the middle of
 the rings of Waterline. Thus the limit depends on the tip, and rings take half
@@ -191,6 +206,10 @@ or **Arc**) from the cut plane above; a zig-zag ramp along the pass (note
 `entry: a pass start inside the level has no room for the entry - ramp along the pass instead`);
 or a straight plunge (note
 `entry: a pass start inside the level has no room for the entry or a ramp - plunged there`).
+A **Ramp** with no ramp angle does not take that last plunge into stock: the
+operation is refused by name (see **Ramp with no ramp angle** above). Only the
+closing levels of **Rest roughing** keep it, through at most one stepdown of
+stock.
 When **Entry** is **Plunge** with a centre-cutting tool, or when the full disc
 is proved clear, the restart plunges without a note.
 
