@@ -2110,7 +2110,7 @@ impl State {
                             Some(crate::egui_app::machine_editor::MachineEditor {
                                 path,
                                 machine: m,
-                                setup: setup::active(&self.world),
+                                setup: camcraft_app::setup::active(&self.world),
                             });
                     }
                     None => self.refuse(
