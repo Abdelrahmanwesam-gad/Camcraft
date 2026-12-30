@@ -511,3 +511,130 @@ rest is recorded here.
    carries the full per-step table of `cargo xtask gate quick --base
    origin/main` in its PR comment, as the pre-read's finding 4 asks of the
    next head.
+
+## Round-4 review (comment 8216280839): the findings, fixed and recorded
+
+The full review of head `8086e22083` (PR comment 8216280839) rates one
+BLOCKER, three SHOULD-FIXes and two NITs; the pre-read's two findings
+(agent id, stale cache) are already fixed by the Round-4 push section
+above, and its first-row misnomer NIT is that section's item 3. This
+push carries the rest.
+
+1. **The BLOCKER (contour_wall_ramp.rs:268, the two-boss job): fixed by
+   the way-round note, not by posting.** The review's job (plate 60 x 40
+   x 10, boss 14 x 16 up to Z25, stock box 90 x 90 x 25, 10 mm flat end
+   mill, 2D Contour Outside, A -30.9, Ramp entry, arc lead 4, plunge
+   height 0, stepdown 2, Top 25, Bottom 10, retract 60) is refused on
+   the head: the tilted entry's feeds cross at shared depth, the
+   crossing law reads them as `Crossing`, and the post refuses - while
+   `main` posts the job. The review gives two fix routes: post as main
+   where nothing stands, or name the Plunge entry from the tilted arm of
+   `generate.rs`. **Chosen: the note** (the sanctioned route, coordinator
+   comment 8212462995). Why: making the job post would loosen the
+   crossing law or the entry law on the tilted frame - the laws #9114
+   built and the review's own M3b mutation guards; the refusal itself
+   stays, and the dead end goes. The note is conditional on the refusal
+   (entry `Ramp` or `Helix` **and** a `Crossing` in `warns` - the
+   condition is the refusal, not the entry kind alone), it rides the
+   toolpath's notes so the Issues card and the refusal window carry it,
+   and it names the Plunge entry. **Dropped:** the post-as-main route.
+   **Pin:** `the_ramp_entry_refusal_names_the_plunge_way_round` rebuilds
+   the reviewer's job (`generate_blocker(entry)`), asserts the premise
+   (the job is refused with `Crossing`), the way-round note on the Ramp
+   row, and no way-round note on the Plunge control row. `entry_of`
+   becomes `pub(super)` for the arm.
+2. **SF-C (top_stock.rs:73): the note text changed; this supersedes the
+   Round-4 section's item 4** ("recorded, not changed" - the review now
+   orders the text change). The note named the reading "the stock box
+   top" while the figure is the highest box corner of **stock and part**
+   in the plane's frame (with the stock box wholly under Top and the
+   part over it, the corner is the part's). The text now says: "... the
+   operation's top Z{top} is below, **up to the box corner of stock and
+   part**, Z{remaining} along the tool axis - {bite}; the move-level
+   rapid law judges each entry; raise Top or face first". The figure
+   itself is unchanged (the same corner, now named as it is).
+   **Dropped:** the review's other option, reading the travel region
+   and the carried stock (a larger change to what is measured).
+   No pin asserts the old phrase (the `Top below stock` prefix is
+   unchanged; the only other "stock box top" in the tree is a comment at
+   `crates/sim/tests/reach_laws/leaning_holder.rs:271`).
+   **The example follows the text:** `examples/guide-multiaxis.camproj`
+   is rewritten with the same tool as the Round-4 section's item 2, so
+   the saved cache carries the current note text. The rewrite's own
+   measurements, taken in one run before the write and after the reload
+   (a temporary in-crate probe; the probe is removed before this
+   commit and is not part of this push, the builder is the ui demo
+   builder verbatim):
+   - the written file differs from the pre-rewrite file in **one line
+     only**: the note text ("... is below the stock box top Z11.114 ..."
+     becomes "... is below, up to the box corner of stock and part,
+     Z11.114 ..."); no stamp, move, warning or other field changes;
+   - the stamps are unchanged: the note text is not an input of the
+     stamp, so the Round-4 section's item 2 stamps stand (Swarf1
+     13410143575352607845, Indexed Face1 1082597276620123815);
+   - the rewritten file reloads with empty notes;
+   - `indexed_guide_preserves_legacy_basis_and_path` passes on the
+     rewritten file: the moves are identical (kind, feed, arc, rotary,
+     every coordinate and axis within 1e-6) and every warning matches.
+3. **SF-D (contour_wall_ramp.rs:270): the mutations now have kills, or
+   a record of why none can.** The review names M3b, M4a-c, M5 and N1:
+   - **M3b killed** (the fresh band's ramp reads `entry_top()` again):
+     `the_ramp_to_depth_of_a_fresh_top_stops_over_the_carried_stock`
+     (motion, `entry_links/contour_band_start_stock.rs`) - a Ramp entry
+     with `ramp_to_depth` on a fresh top, stock Z 35 and Z 30, the
+     deepest rapid before the first feed must stand over the carried
+     stock; the mutant ends 8 mm / 3 mm in stock and goes red. The
+     premise assert (no "cannot stand" note) keeps the row honest.
+   - **M4a killed** (the note guard loses `stock_aabb.is_some()`):
+     `the_tilted_frame_with_no_stock_carries_no_frame_note`
+     (app) - no stock declared at all: the tilted frame reads the
+     part's own corners over Top (Z 28.093 at B 10), and the mutant
+     would name that corner as the stock's; the row asserts no note,
+     with the upright stock-less control beside it.
+   - **M4b killed** (the guard loses `rapid_at_stock_cap`, i.e. the
+     tilted condition): `a_zero_angle_tilt_carries_no_frame_note`
+     (app) - a zero-angle `Tilt` states an upright frame (the
+     code-verified reading of `TiltedFrame::from_angles_versioned`:
+     `angles_to_axis([0,0,0])` is the world Z); the rapid law keeps the
+     entry's top and no frame note stands even though the stock box
+     (Z 30) stands over Top (Z 25); the upright control carries its
+     note.
+   - **M4c recorded, unreachable:** the section condition of the guard
+     distinguishes the note's kinds; every kind that carries a tilt is
+     Mill2D (VCarve confirmed at `kinds.rs:2299`; the Mill3D kinds
+     Finish3D, Deburr and Contour5D carry no tilt), so inside the
+     tilted arm no reachable input distinguishes the condition. A
+     mutation there turns no test red because no test can: recorded
+     like NIT-E below.
+   - **M5 recorded, unreachable:** the note filter's skip branch
+     (`*z > top + Z_TOL` false) never runs in a reachable row. The
+     measured refusal at Top Z 30 ("nothing to machine: no material at
+     z = 30.000 - the source spans Z-3.473 to Z26.357") caps Top at the
+     part's world span; the note's corner reading stands at or above
+     the part's own frame corner (Z 28.093 at B 10, the measured
+     reading on the stock-Z-20 row under Top Z 25) - above every Top
+     that generates. The mutant and the real code write the same notes
+     on every reachable input, so no test can kill it; the designed row
+     (Top Z 30, stock Z 20) does not generate at all. Recorded like
+     M4c and NIT-E.
+   - **N1 killed** (the note never says "above the stepdown"):
+     `the_tilted_first_level_names_its_engagement_over_the_stepdown`
+     (app) - the over-stepdown row pins the word "above" itself
+     (`named > STEP` and the note's "above the stepdown"), so a note
+     that never claims the relation goes red.
+4. **NIT-E (stamp_9114.rs:88): recorded, not changed.** A Drill has no
+   tilt, so the assertion holds with or without the section condition;
+   removing the condition turns no test red, and the Drill stamp path
+   never reaches the frame note. Recorded as the review asks.
+5. **NIT (contour_tilted_entry_stock.rs:307, the first-row misnomer):**
+   the same finding the pre-read raised; fixed by the Round-4 section's
+   item 3 (the pin names its own row, and the tilt helper's doc says
+   the same). No new work in this push.
+6. **The gate record (this push).** `cargo xtask gate quick --base origin/main`
+   on the final committed plan (origin/main `69dc748143`): 219 steps planned,
+   219 ok, 0 failed, 0 stalled, wall 65.9 min, EXIT=0 at 2026-12-30T15:05:02Z.
+   The step count is 219 because main moved: the diff now selects the suites
+   that main's new changes touch as well. Key rows: clippy `-D warnings` ok
+   (100 s); site tests `Ran 224 tests in 7.775s, OK` (9 s); `ui lib (named
+   readers)` ok (224 s); `xtask gate map pin` ok (2 s). The full per-step
+   table goes in the PR comment (the pre-read's finding 4).
