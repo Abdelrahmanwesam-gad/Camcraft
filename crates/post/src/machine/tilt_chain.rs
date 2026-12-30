@@ -36,8 +36,9 @@ pub fn posts_a_turn_short(m: &Machine) -> bool {
 
 /// The joint angles [A, B, C] that the machine's rotaries hold for the
 /// pose-law `letters` of a lone pose (no held angles): the first
-/// solution inside the travel. A machine without the pair, and a pose
-/// that turns at most one of the two, keep the letters.
+/// solution inside the travel. A machine without an A and a B, and a pose
+/// that turns at most one of the two, keep the letters. An A and a B that
+/// are no pair refuse a turn that cannot be read (#10196).
 ///
 /// # Errors
 /// The refusal text, shared word for word with the post prelude.
@@ -90,6 +91,11 @@ impl JointTrack {
         }
         let axis = mv.axis.filter(|a| !crate::cl::is_vertical(a))?;
         let letters = crate::cl::axis_to_angles(axis);
+        if self.chain.is_platter() {
+            // #10196: the post of that trunnion solves it by itself. The
+            // posts that write the solver's joints refuse the pose.
+            return Some(Ok(Step { joints: letters, letters: true, held: self.held, broken: None }));
+        }
         let step = self.chain.solve(letters, self.held, mv.kind != MoveKind::Rapid);
         if let Ok(s) = &step {
             self.held = s.held;
