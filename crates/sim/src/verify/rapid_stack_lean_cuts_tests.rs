@@ -236,22 +236,25 @@ fn a_diagonal_cut_is_in_the_cells_along_it_alone() {
     }
 }
 
-/// #9395 on the index of #9812: a bull nose reaches under its cylinder, and a reader can
-/// grow a cut by the model excess. No cell that it touches so is left out.
+/// #9395 on the index of #9812: a bull nose and a point reach under their cylinder, and a
+/// reader can grow a cut by the model excess. No cell that it touches so is left out.
 #[test]
 fn the_index_holds_the_tip_and_the_model_excess() {
-    let bull = Cutter { corner_r: 1.0, ..Cutter::flat(&TOOL) };
+    // The radius at the tip: a flat of 2 mm, and a point 8.2 mm under its cylinder.
+    let bull = (Cutter { corner_r: 1.0, ..Cutter::flat(&TOOL) }, 2.0);
+    let point = (Cutter { tip_angle: 40.0, ..Cutter::flat(&TOOL) }, 0.0);
     let excess = 1.5;
-    for axis in [[0.0, 45.0, 0.0], [40.0, 0.0, 0.0], [-30.0, 60.0, 0.0]].map(|abc| angles_to_axis(abc).expect("axis")) {
+    let axes = [[0.0, 45.0, 0.0], [40.0, 0.0, 0.0], [-30.0, 60.0, 0.0]].map(|abc| angles_to_axis(abc).expect("axis"));
+    for ((cutter, tip_r), axis) in [bull, point].into_iter().flat_map(|c| axes.map(|a| (c, a))) {
         for to in [(300.0, 300.0), (300.0, 40.0), (15.0, 300.0)] {
-            let cuts = cuts_with(vec![feed((0.0, 0.0, 10.0), (to.0, to.1, 10.0), axis)], Some(bull), 0.01, excess, 0.0);
+            let cuts = cuts_with(vec![feed((0.0, 0.0, 10.0), (to.0, to.1, 10.0), axis)], Some(cutter), 0.01, excess, 0.0);
+            assert!(!cuts.is_empty());
             let [ax, ay, az] = axis;
             let h = ax.hypot(ay);
             let (u, v) = ((-ay / h, ax / h), (-az * ax / h, -az * ay / h));
             for (t, k) in (0..=600).flat_map(|t| (0..24).map(move |k| (f64::from(t) / 600.0, k))) {
                 let (sin, cos) = (std::f64::consts::TAU * f64::from(k) / 24.0).sin_cos();
-                // The tip is a flat of 2 mm radius, the end of the flutes one of 3 mm.
-                for (s, r) in [(0.0, 2.0 + excess), (TOOL.flute_len, TOOL.radius + excess)] {
+                for (s, r) in [(0.0, tip_r + excess), (TOOL.flute_len, TOOL.radius + excess)] {
                     let r = r * (1.0 - 1e-9);
                     let q = Point2::new(t * to.0 + s * ax + r * (cos * u.0 + sin * v.0), t * to.1 + s * ay + r * (cos * u.1 + sin * v.1));
                     assert!(cuts.at(q).contains(&0), "{q:?} is under the cut to {to:?}, {axis:?}");
