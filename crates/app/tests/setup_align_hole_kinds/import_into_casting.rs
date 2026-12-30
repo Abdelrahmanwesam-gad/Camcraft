@@ -15,7 +15,7 @@ use camcraft_app::commands::{DeleteFixture, ImportFixture, MoveModel, SetStockSo
 
 /// The job of `casting` with Setup1 turned, and the middle of the casting as it holds it.
 /// The casting is away from the axis of the turn, so no two angles put it at one place.
-fn turned_casting(angle: f64) -> (World, History, Point3) {
+pub(super) fn turned_casting(angle: f64) -> (World, History, Point3) {
     let (world, mut h) = casting();
     floor(&world, 6.0);
     let away = Location { pos: Point3::new(0.0, 200.0, 0.0), ..Default::default() };
@@ -56,7 +56,7 @@ fn an_import_over_a_body_with_no_tag_asks_where_the_fixture_stands() {
 }
 
 /// The operation of `casting` as another kind, from Z10 down to a typed Z6.
-fn typed_heights(world: &World, kind: OpType) {
+pub(super) fn typed_heights(world: &World, kind: OpType) {
     let e = model::find_by_name(world, "Slot").expect("the operation");
     if kind == OpType::Slot {
         return floor(world, 6.0);
@@ -69,13 +69,13 @@ fn typed_heights(world: &World, kind: OpType) {
     e.entity_view(world).set(op);
 }
 
-const JAW: &str = "Jaw";
+pub(super) const JAW: &str = "Jaw";
 
-fn jaw(x: f64) -> Vec<Triangle> {
+pub(super) fn jaw(x: f64) -> Vec<Triangle> {
     at(x, 0.0, block(8.0, 8.0, 14.0))
 }
 
-fn jaw_of_setup2(world: &World, h: &mut History, x: f64) {
+pub(super) fn jaw_of_setup2(world: &World, h: &mut History, x: f64) {
     let import = ImportModel::from_mesh(JAW, Mesh::from_facets(jaw(x)));
     h.execute(world, ImportFixture::new(world, import, Some("Setup2")).expect("the jaw of Setup2"));
 }
@@ -141,11 +141,11 @@ fn a_contour_asks_when_the_solid_of_a_jaw_comes_into_the_casting() {
     asks_when_the_solid_of_a_jaw_comes_in(OpType::Contour);
 }
 
-fn plain_jaw(world: &World, h: &mut History, x: f64) {
+pub(super) fn plain_jaw(world: &World, h: &mut History, x: f64) {
     h.execute(world, ImportModel::from_mesh(JAW, Mesh::from_facets(jaw(x))));
 }
 
-fn tag_for(world: &World, h: &mut History, setup: &str) {
+pub(super) fn tag_for(world: &World, h: &mut History, setup: &str) {
     h.execute(world, TagFixture::new(world, JAW, Some(setup)).expect("the tag"));
 }
 
@@ -203,7 +203,7 @@ fn a_contour_asks_at_a_tag_of_a_jaw_in_the_casting() {
     asks_at_a_tag_in_the_casting(OpType::Contour);
 }
 
-fn source(world: &World, body: &str) {
+pub(super) fn source(world: &World, body: &str) {
     let e = model::find_by_name(world, "Slot").expect("the operation");
     let mut op = model::operation_of(world, &e).expect("params");
     op.src = SrcRef::Entity(body.to_owned());
