@@ -6,9 +6,11 @@
 # we setup a build test post merge using local gh runner?"; a push to main
 # only carries merged, reviewed code, so no fork can run code on the runner).
 # One run per commit (#3184): each push has its own concurrency group, runs on
-# a free camcraft-post-merge runner and always finishes. Nothing waits behind
-# another run and nothing is cancelled, so a red run names exactly its own
-# commit. Runs can finish out of order: the report jobs run one at a time and
+# a free camcraft-post-merge runner and always finishes. No run cancels
+# another, so a red run names exactly its own commit. A job waits only for a
+# free runner: the `verdict` of an older run can wait behind the lanes of newer
+# runs. That delay is accepted (#6112, docs/decisions/6112-*.md): the result is
+# late, never lost. Runs can finish out of order: the report jobs run one at a time and
 # each one waits its turn (#8045), and the script goes by the order of the
 # commits, not of the reports (post-merge-report.sh).
 # A cut does not stop this gate (#5684): main keeps merging and testing while
