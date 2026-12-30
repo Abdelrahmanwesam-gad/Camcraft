@@ -233,6 +233,27 @@ fn a_block_in_the_toe_half_of_a_strap_is_held() {
     }
 }
 
+/// Behind the stud only a step block and a block are let through: other steel in the tail is held.
+#[test]
+fn other_steel_in_the_tail_of_a_strap_is_held() {
+    let Accessory::StrapClamp { strap_length, stud_offset, heel_length, .. } = clamp() else { panic!("a clamp") };
+    // Between the stud and the heel, 5 mm in the side of the strap.
+    let x = 0.5 * (stud_offset + strap_length - heel_length);
+    let side = 15.875 - 5.0;
+    let bar = Accessory::soft_jaw(20.0, 60.0, 20.0);
+    let pair = Accessory::Parallels { height: 60.0, thickness: 6.0, length: 20.0, spacing: 40.0 };
+    for (what, y) in [(&bar, side), (&pair, side + 26.0), (&clamp(), side)] {
+        let mut j = job();
+        let strap = j.put(&clamp(), at(FAR, 0.0, 0.0, 0.0));
+        let turn = if matches!(what, Accessory::StrapClamp { .. }) { 90.0 } else { 0.0 };
+        let other = j.put(what, at(FAR + x, y, 0.0, turn));
+        let found = j.found();
+        let named = |n: &str| found.iter().all(|f| f.text().contains(&format!("'{n}'")));
+        assert!(found.len() == 1 && found[0].kind == KIND && found[0].level == Level::Hold && named(&strap) && named(&other), "{what:?}: {found:?}");
+        assert!(j.post().is_err(), "{what:?}: it posts");
+    }
+}
+
 /// A 1-2-3 block has holes, and it is drawn with none. The stud of a clamp goes through it.
 #[test]
 fn a_stud_goes_through_a_block() {
