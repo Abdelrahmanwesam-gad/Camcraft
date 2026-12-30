@@ -1,6 +1,6 @@
 //! What an operation could cut when it was copied, and where each body lay: the paste
 //! compares it with the document of then (#8877, #9754). A body can come under the
-//! operation by a move, by a tag or by a new version of its shape (#9881).
+//! operation by a move, by a tag or by a new version of its shape (#9842).
 //! Provenance: our own fixture and setup frame laws.
 
 use flecs_ecs::prelude::World;
@@ -34,7 +34,7 @@ pub(super) struct Lay {
     /// from the stock can be in it at the paste (#9754).
     all: Vec<((String, Option<Location>), bool)>,
     /// The shape of each body of the document: a new version can bring one into the stock,
-    /// or take one out of it, with no move (#9881).
+    /// or take one out of it, with no move (#9842).
     shapes: Vec<(String, Option<u64>)>,
     /// Those of `bodies` and `others` with a tag, and whether the setup held the
     /// part turned.
@@ -105,7 +105,7 @@ impl Lay {
     }
 
     /// Whether a body came into the stock of the copy since then (#9754), by a move, by
-    /// a tag or by a new version (#9881). A block of the same name or the same shape is
+    /// a tag or by a new version (#9842). A block of the same name or the same shape is
     /// the same one, also in another setup: a setup that holds the part turned has its own
     /// one at another place. It can have a second stock beside the carried one, so one of
     /// them is enough.
