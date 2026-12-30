@@ -71,6 +71,8 @@ pub struct ThreadWall {
     /// #10070: the lowest and the highest Z that the thread is cut at. The
     /// top is `+inf` for a tap: it cuts all that it goes through.
     pub thread: [f64; 2],
+    /// The Z of the mouth of the thread's own hole.
+    pub entry: f64,
 }
 
 impl ThreadWall {
@@ -81,7 +83,19 @@ impl ThreadWall {
     /// The same wall in a frame that stands `dz` lower.
     #[must_use]
     pub fn raised(self, dz: f64) -> Self {
-        Self { thread: self.thread.map(|z| z + dz), ..self }
+        Self { thread: self.thread.map(|z| z + dz), entry: self.entry + dz, ..self }
+    }
+
+    /// Whether `features[k]` (from the lowest up) is the hole that the thread
+    /// starts in, and the thread goes into it: the first one under the entry,
+    /// with its wall not more than one pitch (a chamfer) under it. A thread
+    /// that is less than one pitch deep is a thread of that hole too.
+    fn starts_in(&self, features: &[[f64; 2]], k: usize) -> bool {
+        let [lo, hi] = features[k];
+        lo < self.entry
+            && features.get(k + 1).is_none_or(|above| above[0] >= self.entry)
+            && hi + self.pitch + SAME_FEATURE >= self.entry
+            && self.thread[1].min(hi) - self.thread[0].max(lo) > SAME_FEATURE
     }
 
     /// Whether the thread goes at least one pitch into the feature from `lo`
@@ -125,7 +139,7 @@ impl TapBore {
     #[must_use]
     pub fn is_sane(&self) -> bool {
         let w = self.wall;
-        [self.x, self.y, w.r, w.fit, w.pitch, w.thread[0], self.drill, self.reach, self.cot, self.tip].iter().all(|v| v.is_finite())
+        [self.x, self.y, w.r, w.fit, w.pitch, w.thread[0], w.entry, self.drill, self.reach, self.cot, self.tip].iter().all(|v| v.is_finite())
             && w.thread[1] > w.thread[0]
             && w.r > 0.0
             && w.fit >= 0.0
@@ -140,9 +154,9 @@ impl TapBore {
     /// this drill cuts, or draws it at a feature that none of `threads` (the
     /// walls of the threads on this axis) goes into.
     fn drawn<'a>(&'a self, facets: &'a [Triangle], threads: &[ThreadWall], tol: f64) -> Option<Drawn<'a>> {
-        let at = [self.x, self.y];
-        if other_wall(facets, at, &[self.wall], [self.reach, self.drill - tol], self.tip)
-            || unthreaded_wall(facets, at, self.wall, threads, self.tip + self.wall.r * self.cot + tol)
+        let (at, ring) = ([self.x, self.y], [self.reach, self.drill - tol]);
+        if other_wall(facets, at, &[self.wall], ring, self.tip)
+            || unthreaded_wall(facets, at, self.wall, threads, ring, self.tip + self.wall.r * self.cot + tol)
         {
             return None;
         }
@@ -270,13 +284,74 @@ pub fn other_wall(facets: &[Triangle], at: [f64; 2], walls: &[ThreadWall], ring:
 /// are one feature, so a blind hole that is drilled deeper than its thread is
 /// one. A gap between two pieces makes two: the thread of the upper ear does
 /// not excuse the cut in the lower one.
+///
+/// A drafted wall can stand at no one radius: a facet that is only partly at
+/// the wall of a thread, and that the drill cuts (`ring`: what the credit
+/// starts at, and the drill), is a feature of its own. It needs no thread
+/// where it only gets wider from a feature that has one (a relief under the
+/// thread, a fillet at the mouth): the drill cuts less there than at D1.
 #[must_use]
-pub fn unthreaded_wall(facets: &[Triangle], at: [f64; 2], wall: ThreadWall, threads: &[ThreadWall], cut: f64) -> bool {
-    let mut pieces: Vec<[f64; 2]> = facets
-        .iter()
-        .filter(|t| steep_radii(t, at[0], at[1], WALL_LEAN).is_some_and(|r| r.iter().all(|r| wall.has(*r))))
-        .map(|t| [t.a.z.min(t.b.z).min(t.c.z), t.a.z.max(t.b.z).max(t.c.z)])
-        .collect();
+pub fn unthreaded_wall(facets: &[Triangle], at: [f64; 2], wall: ThreadWall, threads: &[ThreadWall], ring: [f64; 2], cut: f64) -> bool {
+    let own = |r: &[f64; 3]| threads.iter().any(|t| r.iter().all(|r| t.has(*r)));
+    let (mut pieces, mut drafted) = (Vec::<[f64; 2]>::new(), Vec::<([f64; 2], bool)>::new());
+    for t in facets {
+        let Some(r) = steep_radii(t, at[0], at[1], WALL_LEAN) else { continue };
+        let z = [t.a.z, t.b.z, t.c.z];
+        let least = r.iter().copied().fold(f64::INFINITY, f64::min);
+        if r.iter().all(|r| wall.has(*r)) {
+            pieces.push(extent(z));
+        } else if !own(&r) && least < ring[1] && r.iter().any(|r| *r > ring[0]) && extent(z)[1] > cut {
+            drafted.push((inside(r, z, ring[1]), least >= wall.r - wall.fit));
+        }
+    }
+    let features = merged(pieces);
+    let has_thread = |k: usize| threads.iter().any(|t| wall.has(t.r) && (t.threads(features[k]) || t.starts_in(&features, k)));
+    let (threaded, bare): (Vec<usize>, Vec<usize>) = (0..features.len()).partition(|k| has_thread(*k));
+    if bare.iter().any(|k| features[*k][1] > cut) {
+        return true;
+    }
+    // From each feature with the thread to the wider pieces that meet it.
+    let mut reached: Vec<[f64; 2]> = threaded.iter().map(|k| features[*k]).collect();
+    loop {
+        let before = drafted.len();
+        drafted.retain(|(z, wider)| {
+            let meets = *wider && reached.iter().any(|f| z[0] <= f[1] + SAME_FEATURE && z[1] >= f[0] - SAME_FEATURE);
+            if meets {
+                reached.push(*z);
+            }
+            !meets
+        });
+        if drafted.len() == before {
+            break;
+        }
+    }
+    let rest = merged(drafted.into_iter().map(|(z, _)| z).collect());
+    (0..rest.len()).any(|k| !threads.iter().any(|t| t.threads(rest[k]) || t.starts_in(&rest, k)))
+}
+
+/// The lowest and the highest of three heights.
+fn extent(z: [f64; 3]) -> [f64; 2] {
+    [z[0].min(z[1]).min(z[2]), z[0].max(z[1]).max(z[2])]
+}
+
+/// The heights at which a facet with the vertices (`r`, `z`) stands nearer to
+/// the axis than `out`. One vertex or more does.
+fn inside(r: [f64; 3], z: [f64; 3], out: f64) -> [f64; 2] {
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    let mut add = |z: f64| (lo, hi) = (lo.min(z), hi.max(z));
+    for (i, k) in [(0, 1), (1, 2), (2, 0)] {
+        if r[i] < out {
+            add(z[i]);
+        }
+        if (r[i] < out) != (r[k] < out) {
+            add(z[i] + (z[k] - z[i]) * (out - r[i]) / (r[k] - r[i]));
+        }
+    }
+    [lo, hi]
+}
+
+/// `pieces` with those that meet in Z made one, from the lowest up.
+fn merged(mut pieces: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     pieces.sort_by(|a, b| a[0].total_cmp(&b[0]));
     let mut features: Vec<[f64; 2]> = Vec::new();
     for p in pieces {
@@ -285,7 +360,7 @@ pub fn unthreaded_wall(facets: &[Triangle], at: [f64; 2], wall: ThreadWall, thre
             _ => features.push(p),
         }
     }
-    features.iter().any(|f| f[1] > cut && !threads.iter().any(|t| wall.has(t.r) && t.threads(*f)))
+    features
 }
 
 /// The least distance in plan from the axis at `(x, y)` to the edges of `t`.

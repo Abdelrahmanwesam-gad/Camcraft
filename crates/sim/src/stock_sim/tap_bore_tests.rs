@@ -13,7 +13,9 @@ const DRILL: f64 = 3.4;
 /// Half of TD1 (6H at 1.25 mm pitch: 0.265).
 const HALF_BAND: f64 = 0.1325;
 const TOL: f64 = 0.01;
-const WALL: ThreadWall = ThreadWall { r: D1, fit: 0.02, pitch: 1.25, thread: [FOOT, f64::INFINITY] };
+const WALL: ThreadWall = ThreadWall { r: D1, fit: 0.02, pitch: 1.25, thread: [FOOT, f64::INFINITY], entry: TOP };
+/// What the credit of [`DRILL`] starts at, and the drill.
+const RING: [f64; 2] = [DRILL - HALF_BAND, DRILL - TOL];
 
 /// A round part of radius 6 with a hole that follows `profile`, (r, z)
 /// pairs from the mouth down; `through` leaves it open at its last pair.
@@ -185,14 +187,14 @@ fn a_second_ear_that_the_thread_does_not_reach_refuses_the_credit() {
         assert_eq!(dev.gouge_cells, if held { before } else { 0 }, "the thread to {low}, the drill to {tip}: {:?}", dev.max_gouge_at);
     }
     // Each ear has its own thread: the two together answer for the drill.
-    let low = TapBore { wall: ThreadWall { thread: [2.0, 6.0], ..WALL }, ..bore(DRILL, 1.0) };
+    let low = TapBore { wall: ThreadWall { thread: [2.0, 6.0], entry: 6.0, ..WALL }, ..bore(DRILL, 1.0) };
     assert_eq!(judged(&facets, DRILL, 1.0, &[to(9.0, 1.0), low]).1.gouge_cells, 0);
     let (before, dev) = judged(&facets, DRILL, 1.0, &[low]);
     assert_eq!(dev.gouge_cells, before, "the thread of the lower ear does not answer for the upper one");
     // The point of the drill goes into the lower hole and does not cut it.
     let point = TapBore { cot: 0.6, ..to(9.0, 4.5) };
-    assert!(!unthreaded_wall(&facets, [0.0, 0.0], WALL, &[point.wall], 4.5 + D1 * 0.6));
-    assert!(unthreaded_wall(&facets, [0.0, 0.0], WALL, &[point.wall], 4.5));
+    assert!(!unthreaded_wall(&facets, [0.0, 0.0], WALL, &[point.wall], RING, 4.5 + D1 * 0.6));
+    assert!(unthreaded_wall(&facets, [0.0, 0.0], WALL, &[point.wall], RING, 4.5));
 }
 
 #[test]
@@ -202,6 +204,60 @@ fn a_blind_hole_that_is_deeper_than_its_thread_is_one_feature() {
     let (before, dev) = judged(&facets, DRILL, FOOT, &[short]);
     assert!(before > 0);
     assert_eq!(dev.gouge_cells, 0, "{:?}", dev.max_gouge_at);
+}
+
+/// Whether the wall `line`, (r, z) pairs, has a feature that the drill cuts
+/// and that a thread from 15 down to `low` does not go into.
+fn bare(line: &[(f64, f64)], low: f64) -> bool {
+    let p = |(r, z): (f64, f64), k: usize| {
+        let t = std::f64::consts::TAU * (k % 96) as f64 / 96.0;
+        Point3::new(r * t.cos(), r * t.sin(), z)
+    };
+    // A radius of 0 ends one wall: the next one stands alone.
+    let walls = line.windows(2).filter(|w| w[0].0 > 0.0 && w[1].0 > 0.0);
+    let facets: Vec<Triangle> = walls
+        .flat_map(|w| (0..96).flat_map(move |k| [Triangle::new(p(w[0], k), p(w[0], k + 1), p(w[1], k + 1)), Triangle::new(p(w[0], k), p(w[1], k + 1), p(w[1], k))]))
+        .collect();
+    let thread = ThreadWall { thread: [low, f64::INFINITY], ..WALL };
+    unthreaded_wall(&facets, [0.0, 0.0], WALL, &[thread], RING, -1.0)
+}
+
+const GAP: (f64, f64) = (0.0, 0.0);
+
+#[test]
+fn a_drafted_wall_is_a_feature_that_needs_a_thread() {
+    // A lower ear from 6 to 1, under an upper one from 15 to 10.
+    let ears = |mouth: f64, foot: f64, low: f64| bare(&[(D1, TOP), (D1, 10.0), GAP, (mouth, 6.0), (foot, 1.0)], low);
+    for (mouth, foot) in [(D1, D1 - 0.05), (D1, D1 + 0.03), (D1, D1 + 0.07), (D1 + 0.07, D1), (D1 + 0.08, D1 - 0.06), (D1 + 0.08, D1 + 0.05)] {
+        assert!(ears(mouth, foot, 10.0), "{mouth} to {foot}: no thread");
+        assert!(!ears(mouth, foot, 1.0), "{mouth} to {foot}: the thread goes through");
+    }
+    assert!(!ears(DRILL, DRILL, 10.0) && !ears(DRILL + 0.02, DRILL, 10.0), "drawn for the drill");
+    // The rows of one drafted wall are one feature: the thread goes 2 mm into it.
+    assert!(!bare(&[(D1, TOP), (D1, 10.0), GAP, (D1, 6.0), (D1 - 0.03, 3.5), (D1 - 0.06, 1.0)], 4.0));
+}
+
+#[test]
+fn a_wall_that_gets_wider_from_the_thread_needs_none() {
+    // A relief in one row and in three rows, under a thread down to 12.
+    assert!(!bare(&[(D1, TOP), (D1, 10.0), (D1 + 0.5, FOOT)], 12.0));
+    assert!(!bare(&[(D1, TOP), (D1, 10.0), (D1 + 0.03, 9.0), (D1 + 0.06, 8.0), (D1 + 0.4, 6.0)], 12.0));
+    // The hole gets narrower there: the drill cuts more than at D1.
+    assert!(bare(&[(D1, TOP), (D1, 10.0), (D1 - 0.06, FOOT)], 12.0));
+    // A steep room between two ears does not make them one.
+    assert!(bare(&[(D1, TOP), (D1, 12.0), (D1 + 0.4, 9.0), (D1, 6.0), (D1, 1.0)], 12.0));
+    assert!(bare(&[(D1, TOP), (D1, 12.0), (D1 + 0.4, 9.0), (D1, 6.0), (D1 - 0.05, 1.0)], 12.0));
+}
+
+#[test]
+fn a_thread_of_less_than_one_pitch_answers_for_its_own_hole_only() {
+    let chamfered = [(D1 + 0.7, TOP), (D1, TOP - 0.7), (D1, FOOT)];
+    let two = [(D1, TOP), (D1, 10.0), GAP, (D1, 6.0), (D1, 1.0)];
+    assert!(!bare(&[(D1, TOP), (D1, FOOT)], TOP - 0.3));
+    assert!(!bare(&chamfered, TOP - 1.0), "under a chamfer");
+    assert!(bare(&chamfered, TOP - 0.6), "the thread ends in the chamfer");
+    assert!(bare(&two, TOP - 0.3), "a second ear");
+    assert!(bare(&two, 5.5), "a touch of the second ear");
 }
 
 /// A closed box from `lo` to `hi`.

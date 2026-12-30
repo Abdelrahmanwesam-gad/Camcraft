@@ -68,6 +68,8 @@ struct Thread {
     /// #10070: the lowest and the highest Z of the thread that is asked for
     /// (the run-out past a through hole is no thread of the next feature).
     z: [f64; 2],
+    /// The mouth of its hole.
+    entry: f64,
 }
 
 impl Thread {
@@ -126,9 +128,9 @@ impl Thread {
             Ok(pilot) => half_step(pilot, d1),
             Err(_) => td1_6h(self.pitch).map_or(LEAST_FIT, |t| (0.125 * t).clamp(LEAST_FIT, WALL_FIT)),
         };
-        let mut walls = vec![ThreadWall { r: 0.5 * d1, fit, pitch: self.pitch, thread: self.z }];
+        let mut walls = vec![ThreadWall { r: 0.5 * d1, fit, pitch: self.pitch, thread: self.z, entry: self.entry }];
         if let Some(n) = self.insert {
-            walls.push(ThreadWall { r: 0.5 * n, fit: half_step(d1.max(n), d1.min(n)), pitch: self.pitch, thread: self.z });
+            walls.push(ThreadWall { r: 0.5 * n, fit: half_step(d1.max(n), d1.min(n)), pitch: self.pitch, thread: self.z, entry: self.entry });
         }
         walls
     }
@@ -191,7 +193,7 @@ fn threads_of(tool: &Tool, params: &OpParams, low: Option<f64>) -> Vec<Thread> {
     match params {
         OpParams::Drill { holes, .. } if taps(tool, params) => {
             let z = |h: &crate::drilling::Hole| [low.unwrap_or(h.floor_z), f64::INFINITY];
-            holes.iter().map(|h| Thread { xy: h.xy, major: tool.diameter, pitch: tool.pitch, insert: None, from_hole: false, z: z(h) }).collect()
+            holes.iter().map(|h| Thread { xy: h.xy, major: tool.diameter, pitch: tool.pitch, insert: None, from_hole: false, z: z(h), entry: h.entry_z }).collect()
         }
         OpParams::Thread { holes, pitch, external: false, insert, .. } if form::is_thread_mill(tool.kind) => match form::resolve_pitch(tool, *pitch) {
             // A declared insert the door refuses (`ThreadInsert::refusal`)
@@ -202,7 +204,7 @@ fn threads_of(tool: &Tool, params: &OpParams, low: Option<f64>) -> Vec<Thread> {
                     .map(|i| i.nominal_diameter);
                 holes
                     .iter()
-                    .map(|h| Thread { xy: h.xy, major: 2.0 * (h.radius + crate::machining2d::THREAD_DEPTH_PER_PITCH * p), pitch: p, insert, from_hole: true, z: [low.unwrap_or(h.floor_z), h.entry_z] })
+                    .map(|h| Thread { xy: h.xy, major: 2.0 * (h.radius + crate::machining2d::THREAD_DEPTH_PER_PITCH * p), pitch: p, insert, from_hole: true, z: [low.unwrap_or(h.floor_z), h.entry_z], entry: h.entry_z })
                     .collect()
             }
             Err(_) => Vec::new(),
@@ -354,7 +356,7 @@ pub(super) fn stamp_into(h: &mut impl std::hash::Hasher, world: &World, op_name:
             h.write(b"camcraft-tap-drill-drawn-wall-9909");
             for (xy, walls) in &holes {
                 h.write_usize(walls.len());
-                let values = [xy.x, xy.y].into_iter().chain(walls.iter().flat_map(|w| [w.r, w.fit, w.pitch, w.thread[0], w.thread[1]]));
+                let values = [xy.x, xy.y].into_iter().chain(walls.iter().flat_map(|w| [w.r, w.fit, w.pitch, w.thread[0], w.thread[1], w.entry]));
                 values.for_each(|v| h.write_u64(v.to_bits()));
             }
             copies.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
@@ -391,7 +393,7 @@ pub(super) fn on_path<'a>(
         own.iter().chain(copies).any(|s| {
             let (at, tip) = ([xy.x + s[0], xy.y + s[1]], tip + s[2]);
             let walls: Vec<ThreadWall> = walls.iter().map(|w| w.raised(s[2])).collect();
-            let bare = |f: &[_]| walls.iter().any(|w| unthreaded_wall(f, at, *w, &walls, tip + w.r * cot + crate::stock_sim::DEV_TOL));
+            let bare = |f: &[_]| walls.iter().any(|w| unthreaded_wall(f, at, *w, &walls, ring, tip + w.r * cot + crate::stock_sim::DEV_TOL));
             parts.iter().any(|f| other_wall(f, at, &walls, ring, tip) || bare(f))
         })
     });

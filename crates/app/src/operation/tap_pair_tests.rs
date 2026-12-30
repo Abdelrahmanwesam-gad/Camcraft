@@ -7,16 +7,16 @@ const Z: [f64; 2] = [0.0, 10.0];
 
 /// A synthetic M3 x 0.5 STI thread: declared minor r 1.5648.
 fn sti(insert: Option<f64>) -> Thread {
-    Thread { xy: Point2::new(0.0, 0.0), major: 2.0 * (1.5648 + crate::machining2d::THREAD_DEPTH_PER_PITCH * 0.5), pitch: 0.5, insert, from_hole: true, z: Z }
+    Thread { xy: Point2::new(0.0, 0.0), major: 2.0 * (1.5648 + crate::machining2d::THREAD_DEPTH_PER_PITCH * 0.5), pitch: 0.5, insert, from_hole: true, z: Z, entry: Z[1] }
 }
 
 /// A thread mill in a hole of diameter `d`.
 fn mill(d: f64, pitch: f64) -> Thread {
-    Thread { xy: Point2::new(0.0, 0.0), major: d + 2.0 * crate::machining2d::THREAD_DEPTH_PER_PITCH * pitch, pitch, insert: None, from_hole: true, z: Z }
+    Thread { xy: Point2::new(0.0, 0.0), major: d + 2.0 * crate::machining2d::THREAD_DEPTH_PER_PITCH * pitch, pitch, insert: None, from_hole: true, z: Z, entry: Z[1] }
 }
 
 fn tap(major: f64, pitch: f64) -> Thread {
-    Thread { xy: Point2::new(0.0, 0.0), major, pitch, insert: None, from_hole: false, z: Z }
+    Thread { xy: Point2::new(0.0, 0.0), major, pitch, insert: None, from_hole: false, z: Z, entry: Z[1] }
 }
 
 #[test]

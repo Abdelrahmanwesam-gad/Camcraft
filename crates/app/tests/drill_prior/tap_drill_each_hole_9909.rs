@@ -20,6 +20,9 @@ use camcraft_app::tools::{Tool, ToolKind};
 
 use crate::thread_support::*;
 
+#[path = "tap_drill_ears_10070.rs"]
+mod ears_10070;
+
 /// A round block about `at` with a blind hole that follows `profile`, (r, z)
 /// pairs from the mouth down, drawn with `sides` flats.
 fn block(at: [f64; 2], outer: f64, profile: &[(f64, f64)], sides: usize) -> Vec<Triangle> {
