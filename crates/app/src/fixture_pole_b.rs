@@ -14,7 +14,7 @@ use camcraft_tools::holder_profile::HolderStack;
 use crate::cl::Toolpath;
 use crate::fixture::MeshedFixture;
 use crate::fixture_struck::padded_hits;
-use crate::fixture_table_head::{machine_path_of, riding_hits, same_move, standing_hits};
+use crate::fixture_table_head::{machine_path_of, posted_turn_read, riding_hits, same_move, standing_hits};
 use crate::machine;
 use crate::operation;
 use crate::schema::Operation;
@@ -33,7 +33,8 @@ use crate::verify::{Warning, Workholding};
 /// steel that rides the part is read on the other way too (#9929).
 ///
 /// # Errors
-/// By name, when the pose of the machine cannot be read.
+/// By name, when the pose of the machine cannot be read, or the turn that takes the riding steel
+/// round (#9934).
 pub(crate) fn swept_hits(
     world: &World,
     op: &Operation,
@@ -57,7 +58,11 @@ pub(crate) fn swept_hits(
         }
     }
     let m = machine::of_setup(world, op.setup.as_deref()).1;
-    if let Some((m, swings)) = m.and_then(|m| crate::pole_swing::of(&m, path, joints).map(|s| (m, s))) {
+    let swings = m.as_ref().and_then(|m| crate::pole_swing::of(m, path, joints));
+    if let Some(m) = m.as_ref().filter(|_| !wh.turning.is_empty()) {
+        posted_turn_read(m, path, swings.is_some())?;
+    }
+    if let Some((m, swings)) = m.zip(swings) {
         // The track of stacked rotaries has the joints of each move of the
         // whole path, not of the pieces: its steel is read above.
         let stacked = wh.chain.is_some_and(crate::verify::TurningChain::stacked);

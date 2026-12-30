@@ -11,6 +11,8 @@
 //! the other way to the same pose (#9841). Its path is then read on each way.
 //! Steel that rides the part is read on the other ways too, in the frame of
 //! the part (#9929): there the tool goes round the part on the other side.
+//! The posted way of an A table under a B head is read by the joints
+//! ([`crate::pole_swing`]), and a turn that they cannot say is refused (#9934).
 //!
 //! Provenance: rotation about a fixed line (J. J. Craig, "Introduction to
 //! Robotics", ch. 2-4) and RS-274 rotary letters, through our own joint
@@ -210,6 +212,41 @@ pub(crate) fn up_at_end(m: &Machine, path: &Toolpath) -> Result<[f64; 3], (InThe
 /// field. It is read as a head, and the first repair is the machine file.
 pub(crate) fn unstated(m: &Machine) -> bool {
     m.axes.iter().any(|a| a.rotary && a.turns_part.is_none() && index_swing::rotary_line(a) != RotaryLine::Vertical)
+}
+
+/// #9934: the steel that rides the part, on an A table under a B head. The letters of the path have B
+/// outside and this table is outside of its head, so a move that turns the two is read by the joints of
+/// the solver, about the exact X and Y. `own_way` says that a move of `path` has such a reading.
+///
+/// # Errors
+/// By name, when a move needs that reading and the lines of the two rotaries do not permit it. A turn of
+/// one letter alone, and a tilt that is held, need none.
+pub(crate) fn posted_turn_read(m: &Machine, path: &Toolpath, own_way: bool) -> Result<(), String> {
+    let Some((HeadTilt::B, table)) = table_and_head(m) else { return Ok(()) };
+    let read = if tilt_chain::JointTrack::new(m).has_pair() {
+        if own_way { level(m, HeadTilt::B, table) } else { Ok(()) }
+    } else if turns_two_letters(path) {
+        // The solver has no pair, and the post writes the letters as they come.
+        let unstated = pair(m).and_then(|(a, b)| [a, b].into_iter().find(|r| r.axis.is_none()));
+        Err(unstated.map_or_else(|| "its A and B rotaries do not turn about X and Y".to_owned(), |r| format!("its {} rotary states no axis", r.name)))
+    } else {
+        Ok(())
+    };
+    read.map_err(|why| format!("a fixture that rides the part is not judged: {why} ({} turns the table on {} and tilts the head)", m.model, table.name))
+}
+
+/// True when a move of `path` turns the tool and no letter of the pair stays at zero on it: the order of
+/// the two rotaries then counts. The first move starts on its own pose (`verify::midpose`).
+fn turns_two_letters(path: &Toolpath) -> bool {
+    /// The step of an angle in a program, degrees.
+    const STEP: f64 = 1e-3;
+    let mut held: Option<[f64; 3]> = None;
+    path.moves.iter().any(|mv| {
+        let Some(to) = mv.axis.map(crate::cl::axis_to_angles) else { return false };
+        let from = held.replace(to).unwrap_or(to);
+        let stays = |k: usize| from[k].abs() < STEP && to[k].abs() < STEP;
+        from != to && !stays(0) && !stays(1)
+    })
 }
 
 /// A control that wraps an axis can show it one step short of a whole turn
