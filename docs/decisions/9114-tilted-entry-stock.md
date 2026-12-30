@@ -346,8 +346,10 @@ the four this PR owns are fixed in one push, the fifth is recorded.
    true relation: "above" only over the stepdown (beyond `Z_TOL`), else
    "at or below". The new pin
    `the_note_names_the_true_relation_when_the_engagement_is_under_the_stepdown`
-   reads the issue's own first row (box stock Z 20 under Top Z 25 on the
-   B 10 fixture) and names the relation the numbers have.
+   reads the pin's own row - a box stock under Top, Z 20 under Top Z 25 on
+   the B 10 fixture (the round-4 pre-read corrects the round-3 wording:
+   this is not the issue's first row, which stands over Top at Z 27) - and
+   names the relation the numbers have.
 3. The note's rapid claim (finding 2b): "the rapids stop over it" was false
    for every tilted kind whose emitter does not read the cap - the frame
    flag marks the frame as tilted (`generate.rs`), and `contour_bore.rs`
@@ -362,11 +364,20 @@ the four this PR owns are fixed in one push, the fifth is recorded.
    silent remains.
 4. The guide example's stamp (finding 3): `examples/guide-multiaxis.camproj`
    carries one tilted operation ("Indexed Face1", B 20) whose saved stamp
-   the salt moves. It is renewed to the probe-computed value, as the other
-   two fixtures were: the salt moves a stamp that does not move the output,
-   and the renewal keeps the shipped example fresh. The refusal test
-   regenerates the operation in memory, so its collisions and its refusal
-   are unchanged.
+   the salt moves. Round 3 renewed the stamp by hand to the probe-computed
+   value. The round-4 pre-read (PR comment 8215619050) shows that renewal
+   was wrong: the file's saved cache is the one saved at e8882e18c3
+   (2026-12-19, #7770), and #9114's own note ("Top below stock", measured
+   over the frame's cap along the tool axis) belongs to this operation's
+   output - the stale cache holds 49 gouge warnings and no note at all. A
+   renewed stamp over that cache stamps the operation Ok (#3704's hazard):
+   the example would open fresh and show the old output. Round 4 rewrites
+   the project with the tool instead of the stamp by hand: the demo
+   builder `build_multiaxis_world()` plus `project::save`, so the moves,
+   the warnings, the note and the stamp are one fresh state, verified by a
+   reload (`status_of` Ok, the note present). The refusal test regenerates
+   the operation in memory, so its collisions and its refusal are
+   unchanged.
 5. The quick-gate record and the two nits (finding 5): the three steps the
    last head had not re-run (`catalog_edge_work`, `center_cut_multiaxis`,
    `xtask gate map pin`) run with this round; the salt test names the
@@ -391,12 +402,15 @@ stands.
 law is the truth, and the motion rows pin the switched sites); fixing the
 traverse in this round (dropped: a behaviour change of a kind this PR does
 not touch, with its own review); leaving the guide example stale (dropped:
-the salt moves the stamp anyway, and a shipped example should open fresh;
-the renewal moves no output).
+the salt moves the stamp anyway, and a shipped example should open fresh).
+The round-4 pre-read corrects the reason as round 3 recorded it: the
+renewal does move the output (#9114's note belongs to this operation), and
+"open fresh" needs the whole project rewritten with the tool, not the stamp
+by hand - what round 4 does (item 4 above).
 
 ## Round-3 push: SHOULD-FIX 1 (the Ramp/Helix refusal) recorded, not changed here
 
-The counted review of head `c0e631b0db` (flaming-rev-9972, review 8209567934)
+The counted review of head `c0e631b0db` (PR comment 8209567934)
 rates the Ramp/Helix regression SHOULD-FIX 1: a tilted Ramp or Helix job that
 `main` posts is refused on the head (260 `Crossing`), and the refusal names no
 way round. The coordinator's answer of 2026-12-30 (PR comment 8212462995) sets
@@ -430,3 +444,67 @@ the diagnosis. The clean route is for the app to append the way-round sentence
 to the toolpath when a tilted frame generates a Ramp or Helix entry, so the
 issues card carries it without a sim-crate change. That is a follow-up with its
 own pin and gate; it is recorded here so the record does not lose it.
+
+## Round-4 push: the pre-read's findings, fixed and recorded
+
+The round-4 pre-read of head `8086e22083` (PR comment 8215619050) reads the
+head against `main` (merge-tree clean, `diff --check` clean) and rates two
+findings, one gate-record gap and one nit. This push carries the fixes; the
+rest is recorded here.
+
+1. **The agent id (fixed).** This file's round-3 section named a real agent
+   id, against **No agent ids in documents**; it now names the record link
+   (PR comment 8209567934) alone. The file carries no other agent id.
+2. **The stale cache stamped fresh (fixed).** Item 4 above: the guide
+   example is rewritten with the tool (`build_multiaxis_world()` +
+   `project::save`), so the moves, the warnings, the #9114 note and the
+   stamp are one fresh state. The pre-read's other fix option - reverting
+   the renewed stamp and leaving the example as stale as on `main` - is
+   dropped: the coordinator's order of 2026-12-30 names the tool route, and
+   a shipped example should open fresh.
+   The rewrite's own measurements, taken in one run before the write and
+   after the reload (a temporary in-crate probe; the probe is not part of
+   this push, the builder is the ui demo builder verbatim):
+   - the old file read `Swarf1` **Stale** (stamp 3817980713533905830) and
+     `Indexed Face1` **Ok** (stamp 1082597276620123815, the hand renewal of
+     round 3) - the finding itself: a hand stamp over the 2026-12-19 cache
+     (saved at `e8882e18c3`, #7770) made the stale op read Ok;
+   - both operations regenerate with identical moves (Swarf1 1684, Indexed
+     Face1 315; every kind, feed, arc, rotary, coordinate and axis within
+     1e-6): the toolpath is the example's toolpath, untouched;
+   - the new stamps are the computed ones: Swarf1 13410143575352607845
+     (the old file's was the stale one), Indexed Face1
+     1082597276620123815 (round 3's computed value was correct);
+   - the warnings move only where the code since the save moves: Swarf1
+     `ShankHit` 1197 -> 1221 (+24) - the same identical moves under the
+     current verify laws; the old cache predates them and already read
+     Stale, so this is the staleness correcting itself, not a path change;
+     Indexed Face1 keeps its 51 warnings and gains the #9114 note;
+   - the written file reloads with both operations `Ok` and the note
+     present ("Top below stock: ...").
+3. **The first-row misnomer (fixed).** The round-3 pin's doc comment and
+   item 2 above called the pin's own row (box stock Z 20 under Top Z 25,
+   B 10) "the issue's own first row". The issue's first row is A ±90 with
+   stock top Z 27 over Top Z 25, and it posts; the issue records a tilt
+   about B as not measured. The texts now name the pin's own row as the
+   pin's own, and the tilt helper's doc comment says the same.
+4. **The note's "stock box top" label (recorded, not changed).** The
+   pre-read's algebra: on the pin's row the figure the note reports as the
+   stock box top (Z 28.093 = 20·sin 10° + 25·cos 10°) comes from the part's
+   AABB corner, not from the declared stock box (45·sin 10° + 20·cos 10° =
+   Z 27.510). Whether the label the note carries ("... is below the stock
+   box top Z...", `crates/app/src/operation/top_stock.rs`) names the right
+   body is a production note-text question: the text is output, several
+   pins assert its words (`stock box top Z`), and a change is an output
+   change with its own pin and review. It is recorded here as a follow-up,
+   with the pre-read's numbers, and nothing in this push changes it.
+5. **The round-3 deferrals stand.** SHOULD-FIX 1 (the Ramp/Helix refusal,
+   above) and the ring traverse under the cap (finding 4 above) stay
+   recorded follow-ups; neither is in this push, and the pre-read frames
+   their acceptance or opening as the coordinator's and the counted
+   reviewer's decision, not the author's.
+6. **The gate record (this push).** The round-3 quick record named its
+   steps in prose and omitted some of the plan's steps. This push's head
+   carries the full per-step table of `cargo xtask gate quick --base
+   origin/main` in its PR comment, as the pre-read's finding 4 asks of the
+   next head.

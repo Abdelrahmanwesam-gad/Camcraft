@@ -118,7 +118,9 @@ fn generate(stock: f64, plunge_height: f64, tilt: Option<Tilt>) -> (camcraft_app
     (tp, world)
 }
 
-/// The tilted frame of the issue's rows: B 10 degrees.
+/// The tilted frame of this pin's own rows: B 10 degrees. The issue
+/// measured A tilts (its A 10 row) and records a tilt about B as not
+/// measured, so this frame is the pin's own.
 fn tilt() -> Tilt {
     Tilt { basis_version: 1, a_deg: 0.0, b_deg: 10.0, origin: [0.0; 3] }
 }
@@ -304,10 +306,12 @@ fn the_tilted_first_level_names_its_engagement_over_the_stepdown() {
     }
 }
 
-/// The pre-read of round 3 (its finding 2a): the issue's own first row is a
-/// stock box whose top stands under one stepdown over Top, so the frame's
-/// engagement is at or below the stepdown. The note then names the true
-/// relation, and never claims the engagement stands above the stepdown.
+/// The pre-read of round 3 (its finding 2a): a stock box whose top stands
+/// under Top by one stepdown - this pin's own row, box stock Z 20 under
+/// Top Z 25 (the issue's own first row stands over Top, at Z 27, and posts)
+/// - so the frame's engagement is at or below the stepdown. The note then
+/// names the true relation, and never claims the engagement stands above
+/// the stepdown.
 #[test]
 fn the_note_names_the_true_relation_when_the_engagement_is_under_the_stepdown() {
     // The box stock to Z 20 stands under the part's Top Z 25; the tilted
