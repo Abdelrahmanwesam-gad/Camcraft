@@ -19,7 +19,7 @@
 - Behind a carried stock the four had that block, and only the first traverse had its height too. The other three took the stock top of the first part. After a face from Z30 to Z10 a rapid at Z12 was thus over the stock, and nothing read it.
 - Only a cut that the program made at that place makes the block lower: one of an operation ahead in the same setup, and, in a carried stock, one of an earlier setup whose own folder made it at that same place. For the last one all copies of that folder are on, its path is not out of date, its tool is one that the columns follow, and no turn is between. So a row of parts that Setup1 faces and Setup2 drills posts as before.
 - The size of that block goes into the stamp if an earlier setup cut the part. A path with a second place after such a cut has one more word in its stamp, so each path that was judged with a lower block, or with another proof, reads Stale one time.
-- The stamp of such a path has what the proof reads: the cuts of the setups before, their places, how each one is read, and the size of its tool with the holder. A project with no such setup, and with only cuts that the columns follow, keeps each stamp.
+- The stamp of such a path has what the proof reads: the cuts of the setups before, their places, how each one is read, and the size of its tool with the holder. A path with no second place, or with no cut in an earlier setup, keeps its stamp.
 
 **Why:** the Prime Directive. The job needs no turned bar and no rare tool: two flats by an end mill are enough. With the same stock carried, the program was held.
 
@@ -27,7 +27,6 @@
 
 - Only the list, as the title of the issue says. It does not close the job: the chain does not have the cuts at all.
 - To give no copy a proof behind an own stock when the part was cut. That holds each plate with one hole and a row of copies.
-
 - One more case for a carried stock in each reader. Three reviews found the same strike by three ways to a lower stock.
 
 **Replaces:** the limit in the decision of #9377 that these two readings have a proof of their own.
@@ -35,7 +34,7 @@
 **Limits:**
 
 - After a turning operation, a jet, a torch, a wire, an electrode or a cut that turns the work, each copy counts as a block of its own. A clear low rapid can be refused there. The way out is a rapid over the stock, or the places without a pattern folder.
-- A path beside an own stock with a cut before it reads Stale one time.
+- A path beside a second place, with a cut in an earlier setup, reads Stale one time.
 - Behind an own stock, what an earlier setup cut from the second block counts as standing, also where its folder has a copy there. Those jobs were held before, and to free them needs a change of its own. The same holds in a carried stock for a copy that is off, another pitch, a turn between, and for an operation in no folder.
 - The way out is an R plane or a Retract over the uncut block, or a cut of it ahead at each copy. The refusal names them.
 - A stock for one copy alone cannot be stated today: a stock belongs to a setup.
