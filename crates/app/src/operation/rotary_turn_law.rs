@@ -31,10 +31,11 @@ use super::stock_top_law;
 pub(crate) type Named = (Vec<String>, Vec<(usize, Vec<String>)>);
 
 /// Each operation of the program with a rapid that strikes the work on
-/// the turn that its mounted post writes.
+/// the turn that its mounted post writes. The turn to the first pose
+/// comes first (#9914, `rotary_first_law`).
 #[must_use]
 pub(crate) fn problems(world: &World) -> Named {
-    judge(world, None)
+    both(world, None)
 }
 
 /// The same for a post script that is given at the post (`script`, by the
@@ -42,7 +43,16 @@ pub(crate) fn problems(world: &World) -> Named {
 /// solves the joints is judged by [`problems`] already.
 #[must_use]
 pub(crate) fn script_problems(world: &World, script: &ScriptOf<'_>) -> Vec<String> {
-    judge(world, Some(script)).0
+    both(world, Some(script)).0
+}
+
+fn both(world: &World, script: Option<&ScriptOf<'_>>) -> Named {
+    let mut out = super::rotary_first_law::judge(world, script);
+    let (whys, ops) = judge(world, script);
+    let before = out.0.len();
+    out.0.extend(whys);
+    out.1.extend(ops.into_iter().map(|(at, names)| (at + before, names)));
+    out
 }
 
 fn judge(world: &World, script: Option<&ScriptOf<'_>>) -> Named {
