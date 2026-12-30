@@ -28,6 +28,10 @@ use crate::verify::{Warning, Workholding};
 /// too, and a strike on either one counts. `joints` says that the post writes
 /// the joints of the solver ([`crate::pole_swing::JointsOf`]).
 ///
+/// The second list has those of the hits that only the other way round of the
+/// table has (#9841): no strike on the posted way, and none on the steel that
+/// rides the part, is known for the move.
+///
 /// # Errors
 /// By name, when the pose of the machine cannot be read.
 pub(crate) fn swept_hits(
@@ -38,38 +42,42 @@ pub(crate) fn swept_hits(
     wh: &Workholding<'_>,
     (spindle, meshes, swell): (Option<(f64, f64)>, &[MeshedFixture], f64),
     joints: bool,
-) -> Result<Vec<Warning>, String> {
+) -> Result<(Vec<Warning>, Vec<Warning>), String> {
     let laws = |path: &Toolpath, wh: &Workholding<'_>| padded_hits(path, tool, wh, spindle, meshes, (operation::GOUGE_TOL, swell));
     // A table that turns under a tilting head carries the part away from the
-    // steel that stands still: that steel is read on its own path, which
-    // takes the joints of the post at each move.
-    let run = if wh.fixed.is_empty() { None } else { machine_path_of(world, op, path)? };
-    let in_part_frame = Workholding { fixed: if run.is_some() { &[] } else { wh.fixed }, ..*wh };
-    let mut hits = laws(path, &in_part_frame);
-    if let Some(run) = &run {
-        add_new(&mut hits, standing_hits(run, tool, wh.fixed, spindle, meshes, swell));
+    // steel that stands still: that steel is read on its own paths, which
+    // take the joints of the post at each move.
+    let runs = if wh.fixed.is_empty() { None } else { machine_path_of(world, op, path)? };
+    let in_part_frame = Workholding { fixed: if runs.is_some() { &[] } else { wh.fixed }, ..*wh };
+    // Each hit, and if only the other way round has it.
+    let mut hits: Vec<(Warning, bool)> = laws(path, &in_part_frame).into_iter().map(|w| (w, false)).collect();
+    for (w, other) in runs.iter().flat_map(|runs| standing_hits(runs, tool, wh.fixed, spindle, meshes, swell)) {
+        if !hits.iter().any(|(h, _)| same_move(h, &w)) {
+            hits.push((w, other));
+        }
     }
     if let Some(swings) = machine::of_setup(world, op.setup.as_deref()).1.and_then(|m| crate::pole_swing::of(&m, path, joints)) {
         // The track of stacked rotaries has the joints of each move of the
         // whole path, not of the pieces: its steel is read above.
         let stacked = wh.chain.is_some_and(crate::verify::TurningChain::stacked);
         let on_swing = Workholding { fixed: if stacked { &[] } else { in_part_frame.fixed }, chain: wh.chain.filter(|_| !stacked), ..in_part_frame };
-        let struck = laws(&swings.posted.path, &on_swing).into_iter().filter_map(|w| match w {
-            Warning::FixtureHit { at, fixture_part } => swings.posted.source(at).map(|at| Warning::FixtureHit { at, fixture_part }),
-            _ => None,
-        });
-        add_new(&mut hits, struck);
-    }
-    Ok(hits)
-}
-
-/// `more` onto `hits`, one report for each move.
-fn add_new(hits: &mut Vec<Warning>, more: impl IntoIterator<Item = Warning>) {
-    for w in more {
-        if !hits.iter().any(|h| same_move(h, &w)) {
-            hits.push(w);
+        for w in laws(&swings.posted.path, &on_swing) {
+            // A piece of a turn reports the move of the path that it is from.
+            let Warning::FixtureHit { at, fixture_part } = w else { continue };
+            let Some(at) = swings.posted.source(at) else { continue };
+            let w = Warning::FixtureHit { at, fixture_part };
+            let mut known = false;
+            for (_, other) in hits.iter_mut().filter(|(h, _)| same_move(h, &w)) {
+                // The posted program strikes on this move too.
+                (*other, known) = (false, true);
+            }
+            if !known {
+                hits.push((w, false));
+            }
         }
     }
+    let other_way = hits.iter().filter(|(_, other)| *other).map(|(w, _)| *w).collect();
+    Ok((hits.into_iter().map(|(w, _)| w).collect(), other_way))
 }
 
 #[cfg(test)]

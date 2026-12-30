@@ -39,16 +39,26 @@ fn struck_by(m: &Machine, path: &Toolpath, steel: FixtureBox, stands_still: bool
 
 /// [`struck_by`] for a post that writes the joints of the solver, or A alone.
 fn struck_as(m: &Machine, path: &Toolpath, steel: FixtureBox, (stands_still, holder): (bool, f64), joints: bool) -> Vec<usize> {
+    let steel = [steel];
+    let (turning, fixed) = if stands_still { (&[][..], &steel[..]) } else { (&steel[..], &[][..]) };
+    struck_on_by(m, path, (turning, fixed), holder, joints).0
+}
+
+/// The moves of `path` that strike the steel that rides the part or the steel that stands still, and
+/// those of them that only the other way round of the table has.
+fn struck_on(m: &Machine, path: &Toolpath, steel: (&[FixtureBox], &[FixtureBox]), holder: f64) -> (Vec<usize>, Vec<usize>) {
+    struck_on_by(m, path, steel, holder, true)
+}
+
+fn struck_on_by(m: &Machine, path: &Toolpath, (turning, fixed): (&[FixtureBox], &[FixtureBox]), holder: f64, joints: bool) -> (Vec<usize>, Vec<usize>) {
     let (world, _h, _) = seam_world();
     machine::set(&world, "m.mch", Some(m));
     let e = crate::model::find_by_name(&world, "OP").expect("op");
     let op = crate::model::operation_of(&world, &e).expect("operation");
     let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 10.0, shank_radius: 3.0, shank_len: 10.0, holder_radius: holder, holder_len: 20.0 };
-    let steel = [steel];
-    let (turning, fixed) = if stands_still { (&[][..], &steel[..]) } else { (&steel[..], &[][..]) };
     let wh = Workholding { a_turn_short: false, turning, fixed, axis: None, chain: None };
-    let hits = swept_hits(&world, &op, path, (&tool, &HolderStack::cylinder(&tool)), &wh, (None, &[], 0.0), joints).expect("judged");
-    crate::fixture_struck::warned_moves(&hits)
+    let (hits, other) = swept_hits(&world, &op, path, (&tool, &HolderStack::cylinder(&tool)), &wh, (None, &[], 0.0), joints).expect("judged");
+    (crate::fixture_struck::warned_moves(&hits), crate::fixture_struck::warned_moves(&other))
 }
 
 /// The row of the issue: the strike is 1.8 mm deep with B held at 0, for each stated B.
@@ -157,8 +167,89 @@ fn a_chain_with_a_outside_is_read_at_b_zero() {
     }
 }
 
-/// The travel of A leaves only A -90 B 180 (the pre-check of #9845): the tool goes round by +X. A cube
-/// on the shank there is struck, and the stated way and the one at B 0 pass it 15 mm beside.
+/// An A table under a B head, with the `rollover` of its A as given.
+fn a_table_b_head(rollover: Option<bool>) -> Machine {
+    let mut m = a_table_with(Some("b_head"));
+    m.axes.iter_mut().find(|a| a.rotary && a.name == "A").expect("the A").rollover = rollover;
+    m
+}
+
+/// A 1 mm box where the tip of [`swing`] stands when the A table is at 180 (about X, the pivot at the origin).
+fn at_a180() -> FixtureBox {
+    let tip = swing(MoveKind::Rapid, &[[0.0, 0.0]]).moves[0].to;
+    let at = |d: f64| Point3::new(tip.x + d, d - tip.y, d - tip.z);
+    FixtureBox { min: at(-0.5), max: at(0.5) }
+}
+
+/// The last move of `path`, and a clamp for it, 100 mm along X: away from the steel at the first tip.
+fn turned_aside(mut path: Toolpath, mut clamp: FixtureBox) -> (Toolpath, FixtureBox) {
+    let [.., before, last] = &mut path.moves[..] else { panic!("two moves") };
+    for p in [&mut before.to, &mut last.from, &mut last.to, &mut clamp.min, &mut clamp.max] {
+        p.x += 100.0;
+    }
+    (path, clamp)
+}
+
+/// One job that needs the two laws. The swing to the pole strikes the steel that rides the part at the
+/// posted B 0 only (#9840). The turn from A 120 to A -120 goes through A 0 as posted, and a control that
+/// wraps the table goes through A 180, where a clamp stands still (#9841). That turn is 100 mm beside the steel
+/// on the part: at the tip of the swing, the posted turn through A 45 strikes this steel too (#9846).
+#[test]
+fn the_posted_b_and_the_other_way_round_are_both_judged() {
+    let rides = [on_the_tool(15.0, 45.0, 0.0)];
+    for kind in KINDS {
+        let at_one_tip = swing(kind, &[[0.0, 0.0], [90.0, 60.0], [120.0, 0.0], [-120.0, 0.0]]);
+        let one_way = a_table_b_head(Some(false));
+        assert_eq!(struck_on(&one_way, &at_one_tip, (&rides, &[]), 3.0), (vec![1, 3], vec![]), "{kind:?}: through A 45");
+        let (path, clamp) = turned_aside(at_one_tip, at_a180());
+        let clamp = [clamp];
+        for rollover in [Some(true), None] {
+            let m = a_table_b_head(rollover);
+            assert_eq!(struck_on(&m, &path, (&rides, &clamp), 3.0), (vec![1, 3], vec![3]), "{kind:?} {rollover:?}");
+            assert_eq!(struck_on(&m, &path, (&rides, &[]), 3.0), (vec![1], vec![]), "{kind:?} {rollover:?}: no clamp");
+            assert_eq!(struck_on(&m, &path, (&[], &clamp), 3.0), (vec![3], vec![3]), "{kind:?} {rollover:?}: the clamp alone");
+        }
+        assert_eq!(struck_on(&a_table_b_head(Some(false)), &path, (&rides, &clamp), 3.0), (vec![1], vec![]), "{kind:?}: one way");
+    }
+}
+
+/// One move has the two strikes: at the posted B on the steel that rides the part, and on the other way
+/// round on the clamp. The posted program strikes, so the move is not one of the other way only.
+#[test]
+fn a_strike_at_the_posted_b_is_not_called_one_of_the_other_way() {
+    let rides = [on_the_tool(15.0, 45.0, 0.0)];
+    let clamp = [at_a180()];
+    for kind in KINDS {
+        let path = swing(kind, &[[-90.0, 0.0], [90.0, 60.0]]);
+        let m = a_table_b_head(None);
+        assert_eq!(struck_on(&m, &path, (&[], &clamp), 3.0), (vec![1], vec![1]), "{kind:?}: the clamp alone");
+        assert_eq!(struck_on(&m, &path, (&rides, &[]), 3.0), (vec![1], vec![]), "{kind:?}: the steel on the part alone");
+        assert_eq!(struck_on(&m, &path, (&rides, &clamp), 3.0), (vec![1], vec![]), "{kind:?}: the two");
+    }
+}
+
+/// The same moves on a lone A table and on an A table under a B head. The first turns about X, in pieces that
+/// each report their own move (#9863). The second goes to B 0, and can wrap (#9841). No machine has the two
+/// laws: a table with no head beside it is not read on the other way round.
+#[test]
+fn a_lone_table_and_a_table_that_can_wrap_each_keep_their_law() {
+    let rides = [on_the_tool(15.0, 45.0, 0.0)];
+    for (kind, rollover) in KINDS.into_iter().flat_map(|k| [Some(true), None].map(|r| (k, r))) {
+        let path = swing(kind, &[[0.0, 0.0], [0.0, 0.0], [90.0, 60.0], [120.0, 0.0], [-120.0, 0.0]]);
+        let (path, clamp) = turned_aside(path, at_a180());
+        let clamp = [clamp];
+        let mut lone = a_table_with(None);
+        lone.axes.iter_mut().find(|a| a.rotary).expect("the A").rollover = rollover;
+        assert!(crate::swing_pieces::about_x(&lone, &path).is_some(), "the turns of a lone table");
+        assert_eq!(struck_on(&lone, &path, (&rides, &[]), 3.0), (vec![2], vec![]), "{kind:?} {rollover:?}: a lone table");
+        let pair = a_table_b_head(rollover);
+        assert!(crate::swing_pieces::about_x(&pair, &path).is_none(), "the pair turns by its joints");
+        assert_eq!(struck_on(&pair, &path, (&rides, &clamp), 3.0), (vec![2, 4], vec![4]), "{kind:?} {rollover:?}: a table and a head");
+    }
+}
+
+/// The travel of A leaves only A -90 B 180 (the pre-check of #9845): the tool goes round by +X. A cube on the
+/// shank there is struck, and the stated way and the one at B 0 pass it 15 mm beside.
 #[test]
 fn a_chain_that_goes_to_a_minus_90_b_180_is_read_on_that_way() {
     let open = a_table_with(Some("b_head"));
@@ -338,7 +429,7 @@ fn a_post_that_writes_a_alone_is_read_on_its_own_way() {
 }
 
 /// The fixture clause of the gate, with the mounted post and with a script that is given at the post. The refusal
-/// names the fixture. The clearance report reads the mounted post too.
+/// names the fixture.
 #[test]
 fn the_fixture_clause_reads_the_script_that_writes_the_program() {
     use crate::commands::{GenerateOperation, ImportModel, SelectPost, TagFixture};
@@ -368,23 +459,13 @@ fn the_fixture_clause_reads_the_script_that_writes_the_program() {
         assert_eq!(given("Haas"), Vec::<String>::new(), "Haas is given, {post} is mounted");
         assert!(matches!(&given("Fanuc")[..], [one] if one.contains("(jaw")), "Fanuc is given, {post} is mounted: {:?}", given("Fanuc"));
     }
-    // A turn across B 180: the Haas post refuses it by name and turns nothing.
-    machine::set(&world, "m.mch", Some(&endless_b_table()));
-    h.execute(&world, GenerateOperation::new(&world, "OP").expect("generate"));
-    e.entity_view(&world).set(crate::schema::Toolpath::new(swing(MoveKind::Feed, &[[20.0, 170.0], [20.0, -170.0]]), Vec::new()));
-    for (post, own) in [("Haas", false), ("Fanuc", true)] {
-        h.execute(&world, SelectPost::new(&world, crate::schema::PostRef::Named(post.into())).expect("post"));
-        let report = crate::fixture_clearance::for_setup(&world, None);
-        let said = report.operations.iter().find(|o| o.key == "OP").and_then(|o| o.not_checked_reason.clone()).unwrap_or_default();
-        assert_eq!(said.contains("on its own way"), own, "{post}: {said}");
-    }
 }
 
 /// The clearance report measures the stated way only, so it does not pass a turn that the machine makes on its own way.
-/// A strike on the stated way is still named.
+/// A strike on the stated way is still named. The reason follows the mounted post.
 #[test]
 fn the_clearance_report_says_that_a_way_of_the_machine_is_not_checked() {
-    use crate::commands::{GenerateOperation, ImportModel, TagFixture};
+    use crate::commands::{GenerateOperation, ImportModel, SelectPost, TagFixture};
     let (world, mut h, _) = seam_world();
     let far = on_the_tool(400.0, 90.0, 0.0);
     h.execute(&world, ImportModel::from_mesh("jaw", crate::geometry::cube(far.min, far.max)));
@@ -394,6 +475,7 @@ fn the_clearance_report_says_that_a_way_of_the_machine_is_not_checked() {
         machine::set(&world, "m.mch", Some(&endless_b_table()));
         h.execute(&world, GenerateOperation::new(&world, "OP").expect("generate"));
         e.entity_view(&world).set(crate::schema::Toolpath::new(swing(MoveKind::Feed, &[[0.0, 0.0], to]), Vec::new()));
+        let report = crate::fixture_clearance::for_setup(&world, None);
         let op = report.operations.iter().find(|o| o.key == "OP").expect("the row of the operation");
         assert!(!op.entries.is_empty(), "the distances of the stated way stay: {op:?}");
         (op.not_checked_reason.clone().unwrap_or_default(), report.status)
@@ -403,4 +485,13 @@ fn the_clearance_report_says_that_a_way_of_the_machine_is_not_checked() {
     assert!(said.starts_with("OP: ") && said.contains("on its own way is not computed"), "{said}");
     let (said, _) = why([45.0, 0.0]);
     assert!(!said.contains("on its own way") && !said.contains("not current"), "the table turns as stated: {said}");
+    // Off the YZ plane a post that writes A alone refuses the poses by name, so there is no way of its own.
+    machine::set(&world, "m.mch", Some(&endless_b_table()));
+    let op = crate::model::operation_of(&world, &e).expect("operation");
+    let across = swing(MoveKind::Feed, &[[20.0, 170.0], [20.0, -170.0]]);
+    for (post, own) in [("Haas", false), ("Fanuc", true)] {
+        h.execute(&world, SelectPost::new(&world, crate::schema::PostRef::Named(post.into())).expect("post"));
+        let said = crate::fixture_clearance::own_way_not_checked(&world, &op, &across, "OP");
+        assert_eq!(said.is_some(), own, "{post}: {said:?}");
+    }
 }

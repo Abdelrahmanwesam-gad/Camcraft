@@ -23,6 +23,21 @@ gives only the swings whose way differs from the way that the path states.
 - A machine with two rotaries whose B has a travel writes the letters as they
   come. It has no second way, and its verdicts stay as they were.
 
+**The post decides which joints.** The Fanuc and the Doosan post write the joints
+of the solver. The Haas and the Tormach post write A alone, also on a machine
+that has a B: A takes the short way about X and counts on through 180, and the
+post refuses a pose off the YZ plane by name. So the gate asks the script that
+writes the program (`post::dialect::solves_joints`: the text of the script calls
+the solver), and reads the joints or A alone. A script that the user gives at the
+post is read as itself, not as the mounted post. A script that cannot be loaded
+gets the reading by the joints, and the post refuses it.
+
+**A cut with no continuous branch is still read.** The post refuses such a cut
+by name. The gate reads the turn too, because the refusal says nothing about what
+is on the way: the user gets the two findings at one time. The cost is a second
+finding on a program that is held already. Dropped: to skip such a move, which
+makes the gate say less.
+
 The post gate reads these swings against each part, for a feed and a rapid,
 and a rapid against the raw stock too. The 'Do not touch' law and the fixture
 laws (#9840) read the same swings. A finding holds the program. The clearance
@@ -79,6 +94,14 @@ stock or the part. No new kind.
 - A rapid is read against the raw stock as it was before the first operation.
   Metal that an operation ahead cut away still counts, so a correct job can
   be held. The message tells the user to move the tool away before the turn.
+- Steel that stands still under a turning table with a tilting head is read at the
+  joints of the solver, also for a post that writes A alone. The other way round
+  of the table (#9841) is read for the fixtures only, not for the parts.
+- A script of the user that does not call the solver is read as one that writes A
+  alone, and the stated way is read as always. If it writes other letters, that
+  way is not read.
+- A machine with an A and a B whose nest is not stated is read as the letters
+  come, as the post writes them.
 - Copies of a pattern after the first one are not read for this.
 - On a chain with A outside the clearance report passes almost no operation that
   leans in A and B: it gives the distances of the stated way only.
