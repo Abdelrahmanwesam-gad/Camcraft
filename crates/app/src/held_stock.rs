@@ -241,8 +241,13 @@ fn tol_of(body: &Body) -> f64 {
 #[must_use]
 pub fn signature(world: &World, name: &str) -> Option<[f64; 2]> {
     let key = if taken(world, Some(name)).is_some() {
-        let first = begins::of(world, name)?.setup;
-        memo::sum(world, &first, name, &ahead(world, Some(&first), name))?
+        let first = begins::of(world, name)?;
+        // The sum has no machine in it, and projects keep it. Where another machine refuses the way there is no stock
+        // that a word can stand for. With the way it is there again.
+        if first.refusal(world, &begins::cut_in(world), name).is_some() {
+            return None;
+        }
+        memo::sum(world, &first.setup, name, &ahead(world, Some(&first.setup), name))?
     } else {
         memo::sum(world, name, name, &crate::active_program::OpList::default())?
     };

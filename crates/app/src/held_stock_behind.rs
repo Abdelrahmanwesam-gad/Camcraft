@@ -62,6 +62,21 @@ impl<'w> Program<'w> {
         Self { world, cuts: OnceCell::new(), finest: OnceCell::new() }
     }
 
+    /// The same for the seat check: the grid is sized by the tools alone, so an operation with no path yet, in this
+    /// setup or in a later one, takes no body away. The post reads the paths, and names such an operation itself.
+    pub(crate) fn by_the_tools(world: &'w World) -> Self {
+        Self { finest: OnceCell::from(Ok(finest_by_the_tools(world))), ..Self::new(world) }
+    }
+
+    /// The body that the simulation brings into `setup`, by the operations before it.
+    ///
+    /// # Errors
+    /// Those of [`Self::body`].
+    pub(crate) fn incoming(&self, setup: &str) -> Result<Option<Arc<Body>>, String> {
+        let first = setup::first(self.world).ok_or("there is no setup")?;
+        self.body(setup, &Start { setup: first, whole: false })
+    }
+
     /// The way that the simulation brings the stock into `setup`, where the rest chain starts in `chain`. With no
     /// `chain` it starts at `setup` itself: the part can come back into the hold where it was cut, and that is a
     /// clip too.

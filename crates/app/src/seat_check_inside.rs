@@ -59,6 +59,8 @@ pub(super) fn steel_inside(world: &World, s: &Scene, out: &mut Vec<Finding>) {
 /// Steel that a fit seats stands at the real stock, which can reach less far down, so it can be in the uncut block
 /// by right. Its hold ends only where the real stock was read and is clear of it, by the judge of the gate
 /// ([`crate::fixture_carried::clear_of_the_real_stock`]). That it can have a seat is not enough.
+/// While a cut before it has no path the seat is not known: the note says so, alone, as it does for a cut in the
+/// setup before, and no program is written until that path is there.
 pub(super) fn before_the_cuts(world: &World, name: &str, from: &str, out: &mut Vec<Finding>) {
     let tagged = super::steel_of(world, Some(name));
     if tagged.is_empty() {
@@ -75,7 +77,8 @@ pub(super) fn before_the_cuts(world: &World, name: &str, from: &str, out: &mut V
             finding(&t.name, name, from, Level::Hold, IN_THE_STOCK, what)
         })),
     }
-    held_by_it.retain(|f| !seated.contains(&f.fixture) || !crate::fixture_carried::clear_of_the_real_stock(world, name, &f.fixture));
+    let right = |f: &Finding| held_stock::waits(world, name).is_some() || crate::fixture_carried::clear_of_the_real_stock(world, name, &f.fixture);
+    held_by_it.retain(|f| !seated.contains(&f.fixture) || !right(f));
     out.extend(held_by_it);
 }
 
