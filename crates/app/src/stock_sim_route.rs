@@ -43,6 +43,28 @@ fn kind(world: &World, from: &str, to: &str) -> Kind {
     }
 }
 
+/// The setup whose block comes into `names[to]` in the place of the body that was last cut in `names[from]`
+/// (#9854): the last one on the way that takes a new block. `None` when the way has only clips and carries:
+/// then that body comes in, also past a setup with an own stock that somebody picked.
+pub(crate) fn new_block_on_the_way(world: &World, names: &[String], from: usize, to: usize) -> Option<usize> {
+    let mut frame = from;
+    way(world, names, from, to).unwrap_or_else(|| vec![to]).into_iter().fold(None, |new, i| {
+        let is_new = kind(world, &names[frame], &names[i]) == Kind::NewBlock;
+        frame = i;
+        if is_new { Some(i) } else { new }
+    })
+}
+
+/// The last setup after `from` up to `to` whose own stock somebody picked, and the setup before it (#9854).
+/// Another part lies there then, also where the simulation brings the body of before past it.
+pub(crate) fn picked_on_the_way(world: &World, from: Option<&str>, to: &str) -> Option<(String, String)> {
+    let names = crate::setup::names(world);
+    let at = |name: &str| names.iter().position(|n| n == name);
+    let (first, last) = (from.map_or(Some(0), at)?, at(to)?);
+    let picked = (first + 1..=last).rev().find(|i| setup_stock::stored(world, &names[*i]) == Some(StockSource::Own))?;
+    setup_stock::same_hold(world, &names[picked - 1], &names[picked]).then(|| (names[picked - 1].clone(), names[picked].clone()))
+}
+
 /// The setups that the stock enters after `frame`, in order; the last one is
 /// `to`. With no `frame` the program starts: the first one is the setup whose
 /// block it starts on.
@@ -101,24 +123,35 @@ pub(crate) fn carried_copy_is_old(
 /// Each setup after `from`, when the one step from `from` to `name` gives a
 /// different stock; `None` when it gives the same.
 fn between(world: &World, from: &str, name: &str) -> Option<Vec<String>> {
-    let names = setup_stock::way(world, from, name)?;
-    let b = names.len() - 1;
-    if b < 2 {
+    let names = crate::setup::names(world);
+    let at = |name: &str| names.iter().position(|n| n == name);
+    let way = way(world, &names, at(from)?, at(name)?)?;
+    Some(way.into_iter().map(|i| names[i].clone()).collect())
+}
+
+/// [`between`] by the places in `names`, the setups in their order. The way can
+/// have gaps: a setup on another machine that cuts nothing is not on it (#9181,
+/// `setup_stock::way`). The tests run on the way itself, `1..last`.
+fn way(world: &World, names: &[String], a: usize, b: usize) -> Option<Vec<usize>> {
+    let full = setup_stock::way(world, &names[a], &names[b])?;
+    let last = full.len().saturating_sub(1);
+    if last < 2 {
         return None;
     }
-    let other = |i: usize| old_copy::own_other_block(world, &names[i - 1], &names[i]);
-    let own_stock_between = (1..b).any(|i| match kind(world, &names[i - 1], &names[i]) {
+    let (from, name) = (names[a].as_str(), names[b].as_str());
+    let other = |i: usize| old_copy::own_other_block(world, &full[i - 1], &full[i]);
+    let own_stock_between = (1..last).any(|i| match kind(world, &full[i - 1], &full[i]) {
         Kind::NewBlock => true,
         Kind::Clip => other(i),
         Kind::Carry => false,
     });
-    let last_differs = || match (kind(world, &names[b - 1], name), kind(world, from, name)) {
+    let last_differs = || match (kind(world, &full[last - 1], name), kind(world, from, name)) {
         (Kind::NewBlock, Kind::NewBlock) | (Kind::Clip, Kind::Clip) | (Kind::Carry, Kind::Carry) => false,
-        (Kind::Clip, Kind::Carry) => other(b),
+        (Kind::Clip, Kind::Carry) => other(last),
         // The own block of `name` is not read by a carry. While it is a right
         // copy, the clip to it gives the same stock.
         (Kind::Carry, Kind::Clip) => old_copy::is_old(world, Some(name)),
         _ => true,
     };
-    (own_stock_between || last_differs()).then(|| names[1..].to_vec())
+    (own_stock_between || last_differs()).then(|| full[1..].iter().filter_map(|n| names.iter().position(|m| m == n)).collect())
 }

@@ -225,6 +225,51 @@ fn a_suppressed_cutter_with_a_path_stops_the_chain_behind_an_empty_setup() {
     }
 }
 
+/// The way tests run on the way itself, `1..last` (#9817). Setup2 holds a picked
+/// new block, so the step into Setup2 is a new block; but Setup2 is the frame the
+/// stock stands on, and the single step from it into Setup4 gives the same stock
+/// (both carries), so the way is that one step. A way that reads the setups before
+/// the frame tests Setup1 into Setup2, finds the new block there, and puts Setup3
+/// on the way: the carry into Setup4 then starts at Setup3, and the note names it
+/// instead of Setup2. A test with three setups does not find that wrong way.
+#[test]
+fn the_way_tests_run_on_the_way_itself() {
+    let case = "holds [0.0, 90.0, 90.0, 120.0], picked own block in Setup2";
+    let (world, mut h) = job(&[0.0, 90.0, 90.0, 120.0], false);
+    set_stock(&world, &mut h, "Setup2", square(40.0), 0.0);
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::Own).expect("own"));
+    assert_eq!(setup_stock::effective(&world, "Setup2"), Some(StockSource::Own), "{case}");
+    face_from(&world, &mut h, "Setup2", "Mid", 39.0, 80.0);
+    generate(&world, &mut h, "Mid").expect(case);
+    generate(&world, &mut h, "Last").expect(case);
+    let posted = posting::post_setup_unwritten(&world).expect(case);
+    let line = posted.not_judged.unwrap_or_default();
+    assert!(line.starts_with("note: the stock carried from setup 'Setup2' into"), "{case}: {line}");
+}
+
+/// A setup with an own stock that somebody picked is never passed (#9982, the
+/// question for #9817): the way passes only a setup that takes its stock over and
+/// cuts nothing on another machine. Setup2 goes to Tormach and its Face is
+/// suppressed with no path: the stock passes it. Setup3 holds a picked own block
+/// in another hold: the stock enters it as its own new block, the raw 40 of it and
+/// not the faced body of Setup1, and the generation of Last is not refused across
+/// the passed machine.
+#[test]
+fn an_own_stock_setup_is_never_passed() {
+    let case = "holds [0.0, 90.0, 180.0], passed Setup2, picked own block in Setup3";
+    let (world, mut h) = job(&[0.0, 90.0, 180.0], false);
+    middle(&world, &mut h, false, false);
+    set_stock(&world, &mut h, "Setup3", square(40.0), 0.0);
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup3", StockSource::Own).expect("own"));
+    generate(&world, &mut h, "Last").expect(case);
+    assert_eq!(setup_stock::carry_refusal(&world, "Setup3"), None, "{case}");
+    let incoming = setup_stock::incoming(&world, "Setup3").expect(case).max[2];
+    assert!((incoming - 40.0).abs() < 1e-6, "{case}: the incoming top {incoming}");
+    if let Err(why) = simulate_document(&world) {
+        panic!("{case}: {why}");
+    }
+}
+
 /// On one machine a cutter with no credit for a cut is no step of the chain, live
 /// or suppressed: a torch, and a waterjet or laser with no path. Setup2 has an old
 /// copy of 20 in the hold of Setup1. A chain that starts there judges `Last` on the
