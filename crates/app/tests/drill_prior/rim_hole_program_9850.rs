@@ -165,17 +165,17 @@ fn program_on(
         &world,
         AddTool::new(&world, "Mill", catalog_tool("EM-1000-4FL")).expect("mill"),
     );
-    let surface = match ahead {
-        Ahead::Raw => STOCK_TOP,
+    let (surface, ahead_name) = match ahead {
+        Ahead::Raw => (STOCK_TOP, None),
         Ahead::Face(z) => {
             add(&world, &mut h, "Face1", "Mill", face_params(z))
                 .map_err(|e| format!("Face1: {e}"))?;
-            z
+            (z, Some("Face1"))
         }
         Ahead::Pocket(z) => {
             add(&world, &mut h, "Pocket1", "Mill", pocket_params(z))
                 .map_err(|e| format!("Pocket1: {e}"))?;
-            z
+            (z, Some("Pocket1"))
         }
     };
     if let Some((dia, at, floor)) = pilot {
@@ -235,6 +235,22 @@ fn program_on(
         );
     }
     super::generate(&world, &mut h, "Second")?;
+    // #9850 review 6564841833: creating the folder re-pins the program
+    // rows, and a stamp digests the order and the recorded paths of the
+    // program ahead, so the ops generated before the folder read Stale at
+    // the post gate ("inputs moved since generation"). The product flow
+    // regenerates after a folder change (the block_of_later rows do the
+    // same); a folder row regenerates its earlier ops and the cycle, in
+    // program order, so the row posts as `main` posts it.
+    if second.places > 1 {
+        if let Some(name) = ahead_name {
+            super::generate(&world, &mut h, name).map_err(|e| format!("{name} regenerated: {e}"))?;
+        }
+        if pilot.is_some() {
+            super::generate(&world, &mut h, "Hole1").map_err(|e| format!("Hole1 regenerated: {e}"))?;
+        }
+        super::generate(&world, &mut h, "Second").map_err(|e| format!("Second regenerated: {e}"))?;
+    }
     Ok(world)
 }
 

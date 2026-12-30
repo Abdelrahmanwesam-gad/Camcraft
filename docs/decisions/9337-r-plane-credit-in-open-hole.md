@@ -303,7 +303,7 @@ cross holes' holder sweep (`band_r`, `cross_holder`,
 `cross_holder_excess`, `Swept`, `band_clear`) to `drill_holder.rs` -
 pure code motion, the same law, the same readings, the same words,
 re-exported so callers and tests are unchanged. `drill_reach.rs` is
-360 lines, under the 400-line law. The test file's growth (the review's
+373 lines, under the 400-line law. The test file's growth (the review's
 soft note on its 632 lines) was kept in one file: the helpers stay
 compact and the rows are data; a split would move fixtures without
 shortening the law.
@@ -390,3 +390,57 @@ the evidence path for these measurements; off by default, they changed
 no reading. The #9850 rework removes all three - `5885450a9c` took
 `generate.rs`'s, the rework takes the other two - and the proofs stand
 on the pinning tests alone.
+
+## The per-place rule - the folder asks each place, not the folder (2026-12-30)
+
+**The BLOCKER of review 6564841833.** A 6 mm drill in a linear folder
+along X, a 6 mm hole ahead that no place of the folder uses: the
+folder-level rule refused the whole row, while `main` posts it. The
+review's table (rows 1 to 5) pins the class: a place in air, and a
+place over faced metal at or under R, must not drag the row down.
+
+**The rule chosen.** `r_plane_open` asks each place its own question,
+as the review ordered: a place needs no hole when its own disc stands
+wholly outside the round (its copy's rapid travels in air), or its own
+disc-local padded read stands at or under R (its copy's rapid stops
+over proved ground). A place on uncut metal with no hole still refuses
+the row (the SHOULD-FIX's opposite row stays refused). The offsets come
+from `Placing::own`, kept beside `copies` in `DrillsAhead` (`places`,
+turned in `WcsYaw::enter` with the copies), and the air test reads the
+round with its centre less the place's offset (`RoundCyl::centre_less`
+in `drill_r_plane.rs`), so each place judges its own disc where the
+rapid travels.
+
+**Why the second branch (the padded read) is not optional.** The
+review's literal air-only exemption does not cover row 1's place at
+X30: it stands inside the round, on faced metal at Z20 under R 21, with
+no hole of its own - and `main` posts the row. The padded read is
+sound by the same over-estimate argument as the P1g proof: it reads at
+or under R only when the grid shows proved ground under the disc.
+
+**Why an exempt place still blocks the credit.** The exemption skips
+the refusals; it does not grant the credit. An exempt place sets
+`all_covered = false`, so the grid's read stands (`out = pb`). The
+non-conservative variant was measured and dropped: with the credit
+open at row P3b's place (X0, faced Z10 under R 10, no hole), the
+credit fires, `top` reads 0 and the R-plane-on-hole-top note never
+fires, breaking the note's pin (`the note fires`). With the credit
+blocked, the note names the grid's true floor (Z 10.000) as pinned.
+
+**What was dropped.** The air-only exemption alone (above). Removing
+the `!drills.folded()` gate at the call site in `drill_reach.rs` (kept;
+its comment now names the per-place rule - the folder does not keep
+the grid's read, and each place asks its own question beside the
+copies). Reshaping any existing row: the six limits rows, the dive
+folder refusal, the rim sliver and the yaw rows pass unchanged (a
+single-place folder carries one zero offset, so `centre_less` reads
+the round itself).
+
+**Pins.** `a_folder_with_a_place_in_air_posts_what_main_posts` (rows
+1 to 4), `a_folder_wholly_in_air_posts_under_a_low_r` (row 5 at five
+X), `a_folder_place_on_uncut_metal_still_refuses` (the SHOULD-FIX's
+opposite row) in `rim_hole_rows_9850.rs`; the unit pin
+`the_outside_round_proof_needs_the_own_place` in `drill_reach_tests.rs`
+(the proof needs the place's own offset);
+`place_offsets_sit_beside_the_copies_and_turn` in `pilots.rs` (the
+offsets ride the copies through a quarter turn).

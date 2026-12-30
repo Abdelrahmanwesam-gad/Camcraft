@@ -175,9 +175,9 @@ fn the_pre_read_rows_credit_a_cut_ahead() {
 /// The review's upright rim rows (#9850, P1a P1f P1g P4c2): jobs `main`
 /// posts or generates that the first rework head refused. Each clears the
 /// crossing by an exact proof of the upright round (`r_plane`): the grid's
-/// peak at or under R after the Face (P1a P1g), the disc wholly inside the
-/// cylinder with the grid's read at or under R (P1f), or the disc wholly
-/// outside the cylinder, in air (P4c2).
+/// peak at or under R after the Face (P1a P1g), the disc-local padded read
+/// at or under R (P1f), or the disc wholly outside the cylinder, in air
+/// (P4c2).
 #[test]
 fn the_upright_rim_holes_post_what_main_posts() {
     let o = Point2::new(0.0, 0.0);
@@ -376,4 +376,248 @@ fn the_folder_note_names_the_true_floor_for_every_place() {
         note.contains("top Z 20.000"),
         "the note must tell the grid's true floor (Z20.000), not one place's hole floor (Z10.000): {note}"
     );
+}
+
+/// The BLOCKER of review 6564841833, rows 1 to 4: a 6 mm drill in a linear
+/// folder along X, a 6 mm hole ahead that no place of the folder uses. The
+/// old folder-level rule refused the whole row; each place asks its own
+/// question now (its own disc in air, or its own padded read at or under R),
+/// so the row posts as `main` posts it. Row 4 is the control: the same
+/// folder without the hole ahead.
+#[test]
+fn a_folder_with_a_place_in_air_posts_what_main_posts() {
+    let o = Point2::new(0.0, 0.0);
+    let rows: Vec<(&str, Result<World, String>, &str)> = vec![
+        (
+            "row 1: Face to Z20, 6 mm hole at X0, folder X60 and X30 at R Z21",
+            program(
+                Ahead::Face(20.0),
+                Some((6.0, o, 0.0)),
+                Second {
+                    dia: 6.0,
+                    at: Point2::new(60.0, 0.0),
+                    entry: 20.0,
+                    floor: FLOOR,
+                    r: 21.0,
+                    tap: None,
+                    places: 2,
+                    spacing: 30.0,
+                    dir: [-1.0, 0.0, 0.0],
+                },
+            ),
+            "posts",
+        ),
+        (
+            "row 2: the same with a third place at X0",
+            program(
+                Ahead::Face(20.0),
+                Some((6.0, o, 0.0)),
+                Second {
+                    dia: 6.0,
+                    at: Point2::new(60.0, 0.0),
+                    entry: 20.0,
+                    floor: FLOOR,
+                    r: 21.0,
+                    tap: None,
+                    places: 3,
+                    spacing: 30.0,
+                    dir: [-1.0, 0.0, 0.0],
+                },
+            ),
+            "posts",
+        ),
+        (
+            "row 3: Face to Z20, 6 mm hole at X0, folder X54 and X34 at R Z21",
+            program(
+                Ahead::Face(20.0),
+                Some((6.0, o, 0.0)),
+                Second {
+                    dia: 6.0,
+                    at: Point2::new(54.0, 0.0),
+                    entry: 20.0,
+                    floor: FLOOR,
+                    r: 21.0,
+                    tap: None,
+                    places: 2,
+                    spacing: 20.0,
+                    dir: [-1.0, 0.0, 0.0],
+                },
+            ),
+            "posts",
+        ),
+        (
+            "row 4 control: the row 1 folder without the hole ahead",
+            program(
+                Ahead::Face(20.0),
+                None,
+                Second {
+                    dia: 6.0,
+                    at: Point2::new(60.0, 0.0),
+                    entry: 20.0,
+                    floor: FLOOR,
+                    r: 21.0,
+                    tap: None,
+                    places: 2,
+                    spacing: 30.0,
+                    dir: [-1.0, 0.0, 0.0],
+                },
+            ),
+            "posts",
+        ),
+    ];
+    let wrong: Vec<String> = rows
+        .into_iter()
+        .filter_map(|(name, res, kind)| expect_row(name, res, kind))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "the BLOCKER rows of review 6564841833:\n{}",
+        wrong.join("\n")
+    );
+}
+
+/// The BLOCKER of review 6564841833, row 5: no Face, R Z12, and every place
+/// of the folder stands in air ahead of the 6 mm hole. The old rule refused
+/// the whole row; each place's own disc is outside the round now, so the row
+/// posts under the low R.
+#[test]
+fn a_folder_wholly_in_air_posts_under_a_low_r() {
+    let o = Point2::new(0.0, 0.0);
+    let rows: Vec<(&str, Result<World, String>, &str)> = vec![
+        (
+            "row 5 at X53.05: no Face, 6 mm hole at X0, folder X53.05 and X63.05 at R Z12",
+            program(
+                Ahead::Raw,
+                Some((6.0, o, 0.0)),
+                Second {
+                    dia: 6.0,
+                    at: Point2::new(53.05, 0.0),
+                    entry: R_PLANE,
+                    floor: FLOOR,
+                    r: R_PLANE,
+                    tap: None,
+                    places: 2,
+                    spacing: 10.0,
+                    dir: [1.0, 0.0, 0.0],
+                },
+            ),
+            "posts",
+        ),
+        (
+            "row 5 at X53.2",
+            program(
+                Ahead::Raw,
+                Some((6.0, o, 0.0)),
+                Second {
+                    dia: 6.0,
+                    at: Point2::new(53.2, 0.0),
+                    entry: R_PLANE,
+                    floor: FLOOR,
+                    r: R_PLANE,
+                    tap: None,
+                    places: 2,
+                    spacing: 10.0,
+                    dir: [1.0, 0.0, 0.0],
+                },
+            ),
+            "posts",
+        ),
+        (
+            "row 5 at X53.5",
+            program(
+                Ahead::Raw,
+                Some((6.0, o, 0.0)),
+                Second {
+                    dia: 6.0,
+                    at: Point2::new(53.5, 0.0),
+                    entry: R_PLANE,
+                    floor: FLOOR,
+                    r: R_PLANE,
+                    tap: None,
+                    places: 2,
+                    spacing: 10.0,
+                    dir: [1.0, 0.0, 0.0],
+                },
+            ),
+            "posts",
+        ),
+        (
+            "row 5 at X54",
+            program(
+                Ahead::Raw,
+                Some((6.0, o, 0.0)),
+                Second {
+                    dia: 6.0,
+                    at: Point2::new(54.0, 0.0),
+                    entry: R_PLANE,
+                    floor: FLOOR,
+                    r: R_PLANE,
+                    tap: None,
+                    places: 2,
+                    spacing: 10.0,
+                    dir: [1.0, 0.0, 0.0],
+                },
+            ),
+            "posts",
+        ),
+        (
+            "row 5 at X60",
+            program(
+                Ahead::Raw,
+                Some((6.0, o, 0.0)),
+                Second {
+                    dia: 6.0,
+                    at: Point2::new(60.0, 0.0),
+                    entry: R_PLANE,
+                    floor: FLOOR,
+                    r: R_PLANE,
+                    tap: None,
+                    places: 2,
+                    spacing: 10.0,
+                    dir: [1.0, 0.0, 0.0],
+                },
+            ),
+            "posts",
+        ),
+    ];
+    let wrong: Vec<String> = rows
+        .into_iter()
+        .filter_map(|(name, res, kind)| expect_row(name, res, kind))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "the row 5 of review 6564841833:\n{}",
+        wrong.join("\n")
+    );
+}
+
+/// The opposite row of the SHOULD-FIX of review 6564841833 (the comment on
+/// `disc_clears_round`): a place on uncut metal with no hole still refuses
+/// the row. The folder at X60 and X52.95 on raw stock at R Z12: place 1
+/// stands in air, place 2 stands on uncut metal (its padded read is over R)
+/// and the 6 mm hole at X0 covers no disc of it.
+#[test]
+fn a_folder_place_on_uncut_metal_still_refuses() {
+    let o = Point2::new(0.0, 0.0);
+    let res = program(
+        Ahead::Raw,
+        Some((6.0, o, 0.0)),
+        Second {
+            dia: 6.0,
+            at: Point2::new(60.0, 0.0),
+            entry: R_PLANE,
+            floor: FLOOR,
+            r: R_PLANE,
+            tap: None,
+            places: 2,
+            spacing: 7.05,
+            dir: [-1.0, 0.0, 0.0],
+        },
+    );
+    let wrong = expect_row(
+        "SHOULD-FIX opposite: raw stock, folder X60 and X52.95 at R Z12",
+        res,
+        "refused",
+    );
+    assert!(wrong.is_none(), "{}", wrong.unwrap_or_default());
 }

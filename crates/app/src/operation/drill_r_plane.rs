@@ -63,6 +63,19 @@ impl RoundCyl {
     pub(in crate::operation) fn rotate_xy(&mut self, rot: &super::super::wcs_yaw::Rot2) {
         self.center = rot.p2(self.center);
     }
+
+    /// The same round with its centre less the offset `o` (#9850 review
+    /// 6564841833): the per-place test of `r_plane_open` asks each place
+    /// of a pattern folder against its own disc. The cycle's rapid
+    /// travels at the operation's own position, and place i stands `o`
+    /// from it, so place i's disc is outside this round exactly when the
+    /// round's centre less that offset puts the rapid's place outside.
+    pub(in crate::operation) fn centre_less(&self, o: [f64; 3]) -> RoundCyl {
+        RoundCyl {
+            center: Point2::new(self.center.x - o[0], self.center.y - o[1]),
+            radius: self.radius,
+        }
+    }
 }
 
 /// Nothing of `part` or `stock` stands over `r_z`. An empty mesh is no
@@ -129,8 +142,9 @@ pub(super) fn disc_outside_round(cyl: RoundCyl, q: Point2, body: f64) -> bool {
 /// The grid's read `pb` stands at or under `r_z` (#9850 review, NIT: the
 /// `cut_by` convention - the #9103 air sentinel `NEG_INFINITY` is "no
 /// material here", which stands under every R; a NaN or +inf reads
-/// unknown and blocks).
-fn read_at_or_under(pb: Option<f64>, r_z: f64) -> bool {
+/// unknown and blocks). The per-place test of `r_plane_open` reads each
+/// place's material with it (#9850 review 6564841833).
+pub(super) fn read_at_or_under(pb: Option<f64>, r_z: f64) -> bool {
     match pb {
         Some(z) => (z.is_finite() && r_z >= z - TOL) || (z.is_infinite() && z.is_sign_negative()),
         None => false,

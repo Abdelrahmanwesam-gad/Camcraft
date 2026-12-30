@@ -115,6 +115,12 @@ pub struct DrillsAhead {
     pub(crate) common: Vec<DrillAhead>,
     /// The drills as each copy sees them, the first place first: that one has the list of an operation in no folder.
     copies: Vec<Vec<DrillAhead>>,
+    /// The offset of each place from the operation's own position, beside
+    /// `copies` in the same order (#9850 review 6564841833): the R plane
+    /// law asks each place its own question, so each question reads its
+    /// own place's offset. Empty for an operation in no folder: its one
+    /// list has no offset.
+    places: Vec<V>,
 }
 
 impl std::ops::Deref for DrillsAhead {
@@ -126,11 +132,17 @@ impl std::ops::Deref for DrillsAhead {
 
 impl DrillsAhead {
     pub(crate) fn of(world: &World, name: &str, setup: Option<&str>) -> Self {
-        Self { common: drills_ahead(world, name, setup), copies: Placing::of(world, name).map_or_else(Vec::new, |p| at_places(&p, &ahead_in(world, name, setup), true)) }
+        let placing = Placing::of(world, name);
+        // The offsets of the places, in the same order as `copies`
+        // (#9850 review 6564841833): `at_places` maps `placing.own` one
+        // list per place, so the offsets are the same `own` shifts.
+        let places = placing.as_ref().map_or_else(Vec::new, |p| p.own.iter().map(|(_, c)| *c).collect());
+        let copies = placing.map_or_else(Vec::new, |p| at_places(&p, &ahead_in(world, name, setup), true));
+        Self { common: drills_ahead(world, name, setup), copies, places }
     }
 
     pub(crate) fn none() -> Self {
-        Self { common: Vec::new(), copies: Vec::new() }
+        Self { common: Vec::new(), copies: Vec::new(), places: Vec::new() }
     }
 
     /// One list for each place that a hole must be right at.
@@ -159,6 +171,23 @@ impl DrillsAhead {
                     f(m);
                 }
             }
+        }
+    }
+
+    /// The offset of each place from the operation's own position, beside
+    /// the lists of [`each`](Self::each) in the same order (#9850 review
+    /// 6564841833). An operation in no folder has none: its one list has
+    /// no offset, and the caller reads `[0.0; 3]` for it.
+    pub(crate) fn place_offsets(&self) -> &[V] {
+        &self.places
+    }
+
+    /// Every place's offset, turned into the generation frame with the
+    /// copies' moves (#9850): the per-place tests of the R plane law
+    /// judge each place where the rapid travels.
+    pub(crate) fn each_place_offset_mut(&mut self, mut f: impl FnMut(&mut V)) {
+        for o in &mut self.places {
+            f(o);
         }
     }
 }
@@ -275,6 +304,7 @@ mod tests {
         let mut drills = DrillsAhead {
             common: vec![DrillAhead { radius: 1.0, cone: None, moves: vec![mv(1.0)] }],
             copies: vec![vec![DrillAhead { radius: 2.0, cone: None, moves: vec![mv(2.0)] }], vec![DrillAhead { radius: 3.0, cone: None, moves: vec![mv(3.0)] }]],
+            places: vec![[0.0; 3], [30.0, 0.0, 0.0]],
         };
         let mut seen = Vec::new();
         drills.each_move_mut(|m| {
@@ -282,5 +312,27 @@ mod tests {
             seen.push(m.from.x);
         });
         assert_eq!(seen, [11.0, 12.0, 13.0]);
+    }
+
+    /// #9850 review 6564841833: the place offsets sit beside the copies in
+    /// the same order, and the frame carry turns them with the copies'
+    /// moves, so the per-place tests judge each place where the rapid
+    /// travels.
+    #[test]
+    fn place_offsets_sit_beside_the_copies_and_turn() {
+        let mut drills = DrillsAhead {
+            common: vec![],
+            copies: vec![vec![], vec![]],
+            places: vec![[0.0; 3], [-30.0, 0.0, 0.0]],
+        };
+        assert_eq!(drills.place_offsets().len(), 2);
+        // A quarter turn about Z, the way `WcsYaw::enter` turns them.
+        drills.each_place_offset_mut(|o| {
+            let (x, y) = (o[0], o[1]);
+            o[0] = -y;
+            o[1] = x;
+        });
+        assert_eq!(drills.place_offsets()[0], [0.0, 0.0, 0.0]);
+        assert_eq!(drills.place_offsets()[1], [0.0, -30.0, 0.0]);
     }
 }

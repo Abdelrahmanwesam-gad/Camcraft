@@ -8,8 +8,10 @@
 //! Each frame carries the review's two reproductions: a drill in pure air
 //! must generate (the false refusal of the untransformed round is gone), and
 //! a drill on the true rim must stay refused (the bypass is closed: the
-//! round's own place is proved, never another frame's). A rotated WCS makes
-//! the post gate refuse (#315), so the yaw rows pin generation, not the post.
+//! round's own place is proved, never another frame's). The air rows pin the
+//! post as well: with the WCS turned, these single-place rows post with the
+//! gate open (review 6564841833 measured 37, 90, -120 and 180 degrees);
+//! only a pattern folder is held under a turned WCS (#315).
 //!
 //! Provenance: the review's reproductions; our own synthetic fixtures (a
 //! 100 x 30 round); no vendor material.
@@ -25,6 +27,7 @@ use camcraft_app::commands::{
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{cube, Point3, IDENTITY_Q, quat_from_euler};
 use camcraft_app::operation::SrcRef;
+use camcraft_app::posting;
 use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
 use flecs_ecs::prelude::World;
@@ -40,9 +43,9 @@ fn yaw90() -> [f64; 4] {
 
 /// The round at `at` in the one setup, the WCS turned 90 deg about Z at the
 /// origin, the 5.9 mm pilot and the 6 mm dive at `q`, the dive at its R
-/// plane under the stock top. The result: the dive's generation, or the text
-/// of the refusal.
-fn yaw_row(at: Point3, q: Point2) -> Result<(), String> {
+/// plane under the stock top. The result: the world after the dive's
+/// generation, or the text of the refusal.
+fn yaw_row(at: Point3, q: Point2) -> Result<World, String> {
     let world = camcraft_app::world::new_world();
     let mut h = History::default();
     h.execute(
@@ -58,7 +61,8 @@ fn yaw_row(at: Point3, q: Point2) -> Result<(), String> {
         &world,
         SetWcsOrigin::new(&world, Location { pos: Point3::new(0.0, 0.0, STOCK_TOP), rot: yaw90() }).expect("wcs"),
     );
-    pilot_and_dive(&world, &mut h, q)
+    pilot_and_dive(&world, &mut h, q)?;
+    Ok(world)
 }
 
 /// Setup1 holds the round at `at`; Setup2 links it at [0, 0, 180] and takes
@@ -67,9 +71,9 @@ fn yaw_row(at: Point3, q: Point2) -> Result<(), String> {
 /// at the mirrored place in Setup2's frame. The part stands at the origin -
 /// the link turns about the part's bounds centre, so the round at (80, 0)
 /// mirrors to (-80, 0) - and the part never reaches the drills' places. The
-/// pilot and the dive stand at `q` in Setup2. The result: the dive's
-/// generation, or the text of the refusal.
-fn carried_row(at: Point3, q: Point2) -> Result<(), String> {
+/// pilot and the dive stand at `q` in Setup2. The result: the world after
+/// the dive's generation, or the text of the refusal.
+fn carried_row(at: Point3, q: Point2) -> Result<World, String> {
     let world = camcraft_app::world::new_world();
     let mut h = History::default();
     h.execute(
@@ -89,7 +93,8 @@ fn carried_row(at: Point3, q: Point2) -> Result<(), String> {
     h.execute(&world, CreateSetup::new(&world, Some("Setup2"), Some("Setup1")).expect("Setup2"));
     h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [0.0, 0.0, 180.0]).expect("link"));
     h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
-    pilot_and_dive(&world, &mut h, q)
+    pilot_and_dive(&world, &mut h, q)?;
+    Ok(world)
 }
 
 /// The pilot and the dive of both fixtures: the 5.9 mm hole from the stock
@@ -112,8 +117,12 @@ fn pilot_and_dive(world: &World, h: &mut History, q: Point2) -> Result<(), Strin
 /// at (80, 0) met the disc and refused it (the review's first reproduction).
 #[test]
 fn a_pure_air_drill_under_a_turned_wcs_generates() {
-    yaw_row(Point3::new(80.0, 0.0, 0.0), Point2::new(0.0, 80.0))
+    let world = yaw_row(Point3::new(80.0, 0.0, 0.0), Point2::new(0.0, 80.0))
         .expect("the drill stands in pure air: the round's centre turns with the stock facets");
+    assert!(
+        posting::post_setup_unwritten(&world).is_ok(),
+        "the air row posts with an open gate under a turned WCS: only a pattern folder is held (#315)"
+    );
 }
 
 /// The rim refusal survives the turn: the dive's disc straddles the turned
@@ -133,8 +142,12 @@ fn a_rim_drill_under_a_turned_wcs_stays_refused() {
 /// carried reproduction).
 #[test]
 fn a_pure_air_drill_on_a_carried_round_generates() {
-    carried_row(Point3::new(80.0, 0.0, 0.0), Point2::new(80.0, 0.0))
+    let world = carried_row(Point3::new(80.0, 0.0, 0.0), Point2::new(80.0, 0.0))
         .expect("the drill stands in pure air 110 mm outside the carried round");
+    assert!(
+        posting::post_setup_unwritten(&world).is_ok(),
+        "the air row posts with an open gate on a carried round: only a pattern folder is held"
+    );
 }
 
 /// The carried rim refusal: the 180 deg link mirrors (80, 0) to (-80, 0), and

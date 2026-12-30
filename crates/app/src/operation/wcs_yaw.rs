@@ -332,6 +332,14 @@ impl WcsYaw {
         }
         // #9850: rotate the moves of every pattern copy too, not the common list alone.
         drills_ahead.each_move_mut(|m| *m = r.mv_xy(m));
+        // #9850 review 6564841833: each place's offset turns with the
+        // copies, so the per-place tests of the R plane law judge each
+        // place where the rapid travels.
+        drills_ahead.each_place_offset_mut(|o| {
+            let p = r.p2(Point2::new(o[0], o[1]));
+            o[0] = p.x;
+            o[1] = p.y;
+        });
         if let Some(Ok(ctx)) = area {
             if let Some(s) = &mut ctx.stock {
                 *s = r.region(s)?;

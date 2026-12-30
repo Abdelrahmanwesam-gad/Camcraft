@@ -11,7 +11,9 @@
 //! consulted.
 
 use super::{TOL, seg_dist};
+use super::r_plane::{self, RoundCyl};
 use super::super::bore_ahead::{drilled_floor, hole_ahead};
+use super::super::drill_prior::PriorRead;
 use crate::cl::Cycle;
 use crate::geo2d::Point2;
 use crate::geometry::{Point3, Triangle};
@@ -194,12 +196,15 @@ pub(super) fn r_plane_clear(
 /// narrower than the tool, one that stops over the R plane, a pointed
 /// drill whose full width does not reach it, a centre 0.01 mm away)
 /// refuses the row, because there the grid's read cannot be trusted and
-/// the rapid down to R would cross the uncut ring the hole leaves. In a
-/// pattern folder every place must show its own carrying hole (#9212):
-/// a place with no hole refuses the row too, for its copy rapids down
-/// onto unproved ground. Where no hole stands anywhere in the program
-/// ahead nothing is invented and the grid's read stands; a drill far
-/// from the disc says nothing about it.
+/// the rapid down to R would cross the uncut ring the hole leaves. A
+/// pattern folder asks each place, not the folder (#9212, #9850 review
+/// 6564841833): a place needs no hole when its own disc stands wholly
+/// outside the round - its copy's rapid travels in air - or its own
+/// material stands at or under R - its copy's rapid stops over proved
+/// ground. A place on uncut metal with no hole refuses the row, for its
+/// copy rapids down onto unproved ground. Where no hole stands anywhere
+/// in the program ahead nothing is invented and the grid's read stands;
+/// a drill far from the disc says nothing about it.
 ///
 /// A refusal fires only where the rapid truly crosses material
 /// (`crosses`, proved at the call site). The raw top over the disc
@@ -231,15 +236,18 @@ pub(super) fn r_plane_clear(
 #[allow(clippy::too_many_arguments)] // the law's inputs + the crossing proof (#9337 review)
 pub(super) fn r_plane_open(
     drills: &DrillsAhead,
-    round: bool,
-    revolved: bool,
+    round: Option<RoundCyl>,
+    grid: Option<PriorRead<'_>>,
     at: Point2,
     r_z: f64,
     body: f64,
     prior: Option<f64>,
     crosses: bool,
 ) -> Result<Option<f64>, GenError> {
-    if !round || revolved {
+    let Some(cyl) = round else {
+        return Ok(prior);
+    };
+    if grid.is_some_and(|p| p.revolved) {
         return Ok(prior);
     }
     if !drills.each().any(|list| !list.is_empty()) {
@@ -251,42 +259,63 @@ pub(super) fn r_plane_open(
     // the credit for the whole row - the grid's read stands and the note
     // names the true floor - instead of one covered place's floor being
     // credited for the whole folder (#9212's folder law judges the row).
+    // A place that needs no hole (#9850 review 6564841833, below) shows
+    // no hole either: it blocks no refusal, but it still blocks the
+    // credit, and the note names the grid's read (P3b).
+    let offsets = drills.place_offsets();
     let mut floor = f64::NEG_INFINITY;
     let mut all_covered = true;
     for (i, list) in drills.each().enumerate() {
         match drilled_floor(list, at, r_z, body) {
             Some(f) => floor = floor.max(f),
             None => {
+                // One rule for the class: ask each place, not the folder
+                // (#9850 review 6564841833). A place needs no hole when
+                // its own disc stands wholly outside the round - its copy
+                // rapids in air - or its own material stands at or under
+                // R - its copy's rapid stops over proved ground. Both are
+                // read with the place's own offset, beside the copies; the
+                // grid's read over-estimates the material, so "at or under
+                // R" is the safe direction. A place in air blocks nothing;
+                // a place on uncut metal still refuses the row.
+                let off = offsets.get(i).copied().unwrap_or([0.0; 3]);
+                let at_place = Point2::new(at.x + off[0], at.y + off[1]);
+                let needs_a_hole = !r_plane::disc_outside_round(cyl.centre_less(off), at, body)
+                    && !grid.is_some_and(|p| {
+                        r_plane::read_at_or_under(p.surface(at_place, body), r_z)
+                    });
+                if needs_a_hole {
+                    // The crossing proof gates both refusals: where the rapid
+                    // stops on the surface (`crosses` false) the cycle's own
+                    // laws judge the hole, and this law stays out of it.
+                    if crosses && hole_ahead(list, at, body) {
+                        return Err(GenError::invalid_at(
+                            format!(
+                                "R plane Z {r_z:.3} is below the material over the hole at ({:.3}, {:.3}) - the hole \
+                                 the program ahead opened does not carry the tool's whole disc, so the rapid down to R \
+                                 would cross uncut stock (a collision); widen the first hole to the tool's width, or \
+                                 raise Top of Part Z (the R plane) above the material",
+                                at.x, at.y
+                            ),
+                            Point3::new(at.x, at.y, r_z),
+                        ));
+                    }
+                    if crosses && drills.folded() {
+                        return Err(GenError::invalid_at(
+                            format!(
+                                "R plane Z {r_z:.3} stands over place {} of the pattern folder, which shows no hole - \
+                                 the copy at that place rapids down onto uncut stock (a collision); drill the first \
+                                 hole at every place of the folder, or raise Top of Part Z (the R plane) above the \
+                                 stock top",
+                                i + 1
+                            ),
+                            Point3::new(at.x, at.y, r_z),
+                        ));
+                    }
+                    // Not in a folder: a drill far from this disc says nothing
+                    // about it, and the grid's read stands.
+                }
                 all_covered = false;
-                // The crossing proof gates both refusals: where the rapid
-                // stops on the surface (`crosses` false) the cycle's own
-                // laws judge the hole, and this law stays out of it.
-                if crosses && hole_ahead(list, at, body) {
-                    return Err(GenError::invalid_at(
-                        format!(
-                            "R plane Z {r_z:.3} is below the material over the hole at ({:.3}, {:.3}) - the hole \
-                             the program ahead opened does not carry the tool's whole disc, so the rapid down to R \
-                             would cross uncut stock (a collision); widen the first hole to the tool's width, or \
-                             raise Top of Part Z (the R plane) above the material",
-                            at.x, at.y
-                        ),
-                        Point3::new(at.x, at.y, r_z),
-                    ));
-                }
-                if crosses && drills.folded() {
-                    return Err(GenError::invalid_at(
-                        format!(
-                            "R plane Z {r_z:.3} stands over place {} of the pattern folder, which shows no hole - \
-                             the copy at that place rapids down onto uncut stock (a collision); drill the first \
-                             hole at every place of the folder, or raise Top of Part Z (the R plane) above the \
-                             stock top",
-                            i + 1
-                        ),
-                        Point3::new(at.x, at.y, r_z),
-                    ));
-                }
-                // Not in a folder: a drill far from this disc says nothing
-                // about it, and the grid's read stands.
             }
         }
     }

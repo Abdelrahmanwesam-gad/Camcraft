@@ -265,11 +265,14 @@ pub(super) fn axial_reach(
                 // #9850 review: proof (b) is the operation's own place's -
                 // in a pattern folder every copy posts its own rapid, so
                 // Place 1 standing outside the round proves nothing of a
-                // copy at another place; the folder keeps the grid's read.
+                // copy at another place. The folder's cycle keeps the
+                // crossing (#9850 review 6564841833: the folder does not
+                // keep the grid's read), and `r_plane_open` asks each
+                // place its own question beside the copies.
                 && r_plane::disc_clears_round(cyl, prior.map(|p| p.dex), q, body, c.r_z, pb, !drills.folded())
         });
         let crosses = !(on_raw || over_all || on_grid);
-        let pr = r_plane_open(drills, round.is_some(), prior.is_some_and(|p| p.revolved), q, c.r_z, body, pb, crosses)?;
+        let pr = r_plane_open(drills, round, prior, q, c.r_z, body, pb, crosses)?;
         r_tops.push(r_plane_clear(part, stock, c, body, pr)?);
         let entry = top::cut_by(Some(c.entry_z), pb).unwrap_or(c.entry_z);
         let top = top_over(part, stock, xy.x, xy.y, body, pb).unwrap_or(entry).max(entry.min(r_z));
