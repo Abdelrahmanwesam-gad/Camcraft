@@ -33,6 +33,7 @@ pub mod finish;
 pub mod fit;
 pub mod frame;
 pub mod hairpin;
+pub mod host;
 pub mod guide;
 pub mod link;
 pub mod load;
