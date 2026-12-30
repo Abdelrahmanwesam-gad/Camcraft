@@ -73,6 +73,29 @@ impl Swept {
         })
     }
 
+    /// The part of `lo..hi` that has all contact of [`Self::meets`] within `reach` of `p`, to a hundredth of it.
+    fn contact(&mut self, p: Point2, (mut lo, mut hi): (f64, f64), reach: f64) -> (f64, f64) {
+        let fine = 0.01 * (hi - lo);
+        let (mut miss, mut step) = (lo, 0.5 * (hi - lo));
+        // Up from the bottom, and then down from the top, while there is no contact in what is left out.
+        while step > fine {
+            if !self.meets(p, (lo, miss + step), reach) {
+                miss += step;
+            }
+            step *= 0.5;
+        }
+        lo = miss;
+        let (mut miss, mut step) = (hi, 0.5 * (hi - lo));
+        while step > fine {
+            if !self.meets(p, (miss - step, hi), reach) {
+                miss -= step;
+            }
+            step *= 0.5;
+        }
+        hi = miss;
+        (lo, hi)
+    }
+
     /// Whether the cutter meets metal of the column over `p` from `lo` to `hi` that
     /// no cut of `cuts` took.
     fn stands(&mut self, cuts: &mut PosedCuts, p: Point2, (lo, hi): (f64, f64)) -> bool {
@@ -80,7 +103,9 @@ impl Swept {
             return false;
         }
         let at = |z: f64| Point3::new(p.x, p.y, z);
-        if cuts.took(&[at(lo), at(hi)]) {
+        // The cuts are asked only about a piece that the rapid meets at its two ends. One that goes on past the
+        // contact is most often in no single cut, and to find that out all of them are read.
+        if self.meets(p, (lo, lo), 0.0) && self.meets(p, (hi, hi), 0.0) && cuts.took(&[at(lo), at(hi)]) {
             return false;
         }
         let mid = 0.5 * (lo + hi);
@@ -220,9 +245,10 @@ pub(super) fn in_bar(
             continue;
         }
         let posed = posed.get_or_insert_with(|| PosedCuts::near(rest, (path, poses), cutter, (a, b, d), i, slack));
+        let (from, to) = tool.contact(p, (foot, high), hd);
         let corner = |k: u8| {
             let side = |bit: u8| if k & bit == 0 { -half } else { half };
-            Point3::new(p.x + side(1), p.y + side(2), if k & 4 == 0 { foot } else { high })
+            Point3::new(p.x + side(1), p.y + side(2), if k & 4 == 0 { from } else { to })
         };
         if posed.took(&[0, 1, 2, 3, 4, 5, 6, 7].map(corner)) {
             continue;
