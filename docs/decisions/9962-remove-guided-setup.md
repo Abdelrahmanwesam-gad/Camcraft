@@ -113,7 +113,9 @@ lost silently.
 - "New setup with this stock and work zero" of another setup is one command (`AddSetupFrom`), one
   undo step, rolled back whole on refusal.
 - The group Setup: in a narrow window its button goes to the » menu, which listed no row for it; it lists the action now. No width draws the group collapsed as one button (tried every 38 points from 1366 to 300), so no code for that case.
-- A window, the machine editor or a Save/Insert fixture dialog opened for the unnamed setup belongs to the setup that takes its name (`State::adopt_unnamed_owners`, in the Setup step); an undo that takes it away closes the window with a word. The type question already asks again. Other fixture dialogs: not checked.
-- The command search is dark for a library where its menu row is, with the row's reason (`library_menu::refusal`), and a pick of a dark hit says why and does not say it ran.
+- One accessor reads and writes the setup of all six fixture dialogs (`FixtureLibDialog::setup`, `setup_mut`); the sweep of each frame, `open_in` and the Setup step use it. A dialog of a gone setup closes with a word that says its draft is dropped, and the next Library row opens it for the active setup.
+- The unnamed owner (`""`, `None`) counts only while the document names no setup. When a first setup appears (Setup click, redo, an agent), the Setup step and the sweep give the open windows, the machine editor and the dialogs to the first setup (`State::adopt_unnamed_owners`); `owner_stays("")` and `mount_edited` are a second guard, and an undo that takes the setup away closes the window with a word.
+- A New or Open document and a tab switch end the Machines window and the fixture dialog of the old document (a same name there is not the same setup); a dialog says so on the status line. The editor and the Post window go with the document.
+- The command search is dark for a library where its menu row is, with the row's reason (`library_menu::refusal`); a pick of an open library brings its window to the front and says so, Cut recipes too.
 - Not changed, said in the limits: a view under 260 points has no bar; the pointer-down resize
   case; the first Setup click that names the implicit setup (what the owner ordered).

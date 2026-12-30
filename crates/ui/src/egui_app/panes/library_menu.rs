@@ -114,8 +114,9 @@ fn fixtures_refusal(state: &State, setup: &str) -> Option<&'static str> {
 fn owner_stays(state: &mut State, owner: Option<String>, what: &str) -> bool {
     let Some(owner) = owner else { return false };
     let names = camcraft_app::setup::names(&state.world);
-    // The unnamed setup is the owner only while the document names no setup (a second guard: the
-    // sweep and `open_in` rewrite it to the first setup before this is asked).
+    // The unnamed setup is the owner only while the document names no setup. This is a second
+    // guard, as it stands: the sweep and `open_in` rewrite the owner to the first setup before this
+    // is asked, so no test can reach it alone; it is kept so that no later caller falls through.
     if owner.is_empty() && names.is_empty() || names.contains(&owner) {
         return true;
     }

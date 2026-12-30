@@ -112,6 +112,10 @@ impl State {
         self.geo_row_marked.clear();
         self.layout_request = None;
         // A window or dialog of a setup belongs to its document: a same name in another is not it.
+        // A Machines window has no draft; a fixture dialog has, and says so.
+        if let Some(note) = self.dialog_dropped_note() {
+            *self.status = note;
+        }
         self.machines_pane.window = None;
         self.fixture_lib = None;
     }

@@ -23,6 +23,7 @@ impl State {
         match project::load_document_path(&path) {
             Ok(loaded) => {
                 let notes = loaded.notes().to_vec();
+                let dropped = self.dialog_dropped_note();
                 if !self.adopt_loaded_document(loaded) {
                     return false;
                 }
@@ -36,6 +37,7 @@ impl State {
                 } else {
                     format!("opened {} - {}", path.display(), notes.join("; "))
                 };
+                self.add_dropped_note(dropped);
                 true
             }
             Err(err) => {

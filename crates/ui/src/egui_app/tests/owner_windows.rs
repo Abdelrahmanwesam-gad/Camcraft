@@ -201,6 +201,64 @@ fn a_search_pick_of_an_open_library_says_that_the_window_is_open() {
     }
 }
 
+/// A pick in the command search of a library that is open brings its window to the front, as the
+/// menu row does (the layer order is read, not the status).
+#[test]
+fn a_search_pick_of_an_open_library_brings_its_window_to_the_front() {
+    use crate::egui_app::kit_window::is_top;
+    let mut h = shell();
+    let ctx = h.ctx.clone();
+    let st = &mut h.state_mut().state;
+    st.open_machines_window("");
+    h.run_steps(3);
+    h.state_mut().state.open_post_window("");
+    h.run_steps(3);
+    assert!(is_top(&ctx, library_menu::window_id(Library::Posts)), "the input state: the Post window is in front");
+    assert!(!is_top(&ctx, library_menu::window_id(Library::Machines)), "the input state: Machines is behind");
+    let st = &mut h.state_mut().state;
+    let hit = panes::search_hits(st, "machines").into_iter().find(|h| h.library == Some(Library::Machines)).expect("the hit");
+    assert!(panes::search_run_in(&ctx, st, &hit));
+    h.run_steps(3);
+    assert!(is_top(&ctx, library_menu::window_id(Library::Machines)), "the pick brought Machines to the front");
+}
+
+/// A fixture dialog that a New document or a tab switch ends says so: its draft is dropped, never
+/// silently. A Machines window has no draft: no word.
+#[test]
+fn a_document_change_says_that_it_dropped_a_fixture_dialog() {
+    // New document.
+    let mut h = shell();
+    let st = &mut h.state_mut().state;
+    st.run(CommandKind::AddSetup { carry: false });
+    st.open_fixture_library_insert("Setup1".into());
+    st.open_machines_window("Setup1");
+    st.new_document();
+    st.drain_actions();
+    assert!(st.fixture_lib.is_none(), "the dialog is gone");
+    assert!(st.status.contains("Setup1 closed") && st.status.contains("its draft is dropped"), "{}", *st.status);
+    assert!(st.status.starts_with("new document"), "and the status of the step stays: {}", *st.status);
+    // Tab switch.
+    let mut h = shell();
+    let st = &mut h.state_mut().state;
+    st.run(CommandKind::AddSetup { carry: false });
+    let first = st.document_id();
+    st.new_document();
+    st.drain_actions();
+    st.open_fixture_library_insert("Setup1".into());
+    assert!(st.activate_document(first), "the input state: back to the first tab");
+    assert!(st.fixture_lib.is_none(), "the dialog is gone");
+    assert!(st.status.contains("its draft is dropped"), "{}", *st.status);
+    // Machines window alone: no word.
+    let mut h = shell();
+    let st = &mut h.state_mut().state;
+    st.run(CommandKind::AddSetup { carry: false });
+    st.open_machines_window("Setup1");
+    *st.status = String::new();
+    st.new_document();
+    st.drain_actions();
+    assert!(!st.status.contains("draft"), "{}", *st.status);
+}
+
 /// #3: an idle Apply Cut Recipe window follows the pick of now.
 #[test]
 fn the_apply_cut_recipe_window_follows_the_pick_of_now() {
@@ -237,6 +295,8 @@ fn setup_and_new_setup_keep_a_text_that_is_typed_and_not_placed() {
         assert_eq!(setup::names(&st.world), names, "{door}: no setup was made");
         assert_eq!(st.history.done_len(), steps, "{door}: no step");
         assert!(st.status.contains("text on this page"), "{door}: {}", *st.status);
+        // Through `refuse`: the Setup scope holds the word too (an Issues row, not only the status).
+        assert_eq!(st.feedback.as_ref().map(|f| f.0), Some(crate::state::ErrorScope::Setup), "{door}: the refusal has its scope");
         assert_eq!(st.sketch_ui.text.as_ref().map(|d| d.options.text.as_str()), Some("SN-7"), "{door}: the draft stays");
     }
 }

@@ -127,6 +127,23 @@ impl State {
         }
     }
 
+    /// The word for a fixture dialog that a change of document ends (the same words as the sweep
+    /// of `library_menu::close_gone_owners`): its draft is dropped, never silently. `None`: no dialog.
+    pub(crate) fn dialog_dropped_note(&self) -> Option<String> {
+        let d = self.fixture_lib.as_ref()?;
+        let of = if d.setup().is_empty() { "the unnamed setup" } else { d.setup() };
+        Some(format!("Fixtures: the window of {of} closed, the document changed - its draft is dropped"))
+    }
+
+    /// Add `note` (of [`Self::dialog_dropped_note`], taken before the change) to the status that
+    /// the step wrote.
+    pub(crate) fn add_dropped_note(&mut self, note: Option<String>) {
+        if let Some(note) = note {
+            let said = self.status.to_string();
+            *self.status = format!("{said}; {note}");
+        }
+    }
+
     /// A document that names setups has no unnamed one: what stood open for the unnamed setup
     /// (`""`, `None`) belongs to `first` from now on, never to the setup that is active (the owner
     /// rule, #9962). Run by the Setup step and, for each other way that a first setup appears
