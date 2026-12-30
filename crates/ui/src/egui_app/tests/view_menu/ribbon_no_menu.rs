@@ -148,7 +148,8 @@ fn a_collapsed_setup_group_still_acts_down_to_the_smallest_width() {
                 assert!(row.more, "{width}: the group is in the » menu");
                 h.get_by_label("\u{bb}").click();
                 h.run_steps(3);
-                h.get_by_label("Setup").click();
+                let first = h.query_all_by_label("Setup").map(|n| n.rect()).max_by(|a, b| a.min.x.total_cmp(&b.min.x)).expect("the group in the » menu");
+                super::click_viewport(&mut h, first.center());
                 h.run_steps(3);
                 let at = h.query_all_by_label("Setup").map(|n| n.rect()).max_by(|a, b| a.min.x.total_cmp(&b.min.x)).expect("the row of Setup");
                 super::click_viewport(&mut h, at.center());
