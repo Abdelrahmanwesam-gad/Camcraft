@@ -1,7 +1,8 @@
 //! Parallels with a bar that is drawn in a jaw of a vise with no stock in it hold the post
 //! (#10057). On the machine that bar stands against the jaw, nearer to the cut than it is
 //! drawn, and the cutter goes into it. Each bar is read on its own: a bar that touches the jaw,
-//! or that stands clear of its steel, gives no hold.
+//! or that stands clear of its steel, gives no hold. Here too: a pair in the bed under the
+//! floor of a vise (#10061). It stands on the floor there, higher than it is drawn.
 //! Provenance: our own fixtures over plain vise practice; the job is that of the review of
 //! #10053.
 //! Gate map: covers app::seat_check, app::accessory, app::vise_grip, app::posting.
@@ -10,7 +11,7 @@ use flecs_ecs::prelude::World;
 
 use camcraft_app::accessory::Accessory;
 use camcraft_app::accessory::jaw::JawSpec;
-use camcraft_app::commands::{AccessoryPlacement, AddTool, CreateOperation, GenerateOperation, History, InsertAccessory, InsertVise, SetStock, VisePlacement};
+use camcraft_app::commands::{AccessoryPlacement, AddTool, CreateOperation, GenerateOperation, History, InsertAccessory, InsertVise, SeatFixture, SetStock, VisePlacement};
 use camcraft_app::drilling::{CycleChoice, Hole};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Point3, quat_from_axis_angle, transform_point};
@@ -26,8 +27,12 @@ use camcraft_app::world::new_world;
 
 const CENTRED: &str = "125 mm self-centering";
 const ADVICE: &str = "stand the parallels between the jaws, along them";
+const BED: &str = "the bed of the vise";
+const BED_ADVICE: &str = "lift the parallels out of the bed of the vise";
 /// Two bars of 20 x 10 x 20 with 24 between them: 44 over both, as the opening of the vise.
 const PAIR: Accessory = Accessory::Parallels { height: 20.0, thickness: 10.0, length: 20.0, spacing: 24.0 };
+/// The same pair, 7 high: the drill at `NEAR` goes into it on the floor and not in the bed.
+const LOW: Accessory = Accessory::Parallels { height: 7.0, thickness: 10.0, length: 20.0, spacing: 24.0 };
 /// Over a bar where it can stand, clear of it where the pair is drawn 11 mm in the jaw; and far
 /// from it.
 const NEAR: (f64, f64) = (63.5, 17.0);
@@ -121,7 +126,7 @@ impl Job {
         assert!(holds.len() == 1 && holds[0].fixture == self.empty && holds[0].what.contains(&words), "{case}: {words}: {holds:?}");
         let f = holds.remove(0);
         assert_eq!(f.what.matches(&format!("'{name}'")).count(), 1, "{case}: {f:?}");
-        assert_eq!(f.refusal.as_deref(), Some(ADVICE), "{case}");
+        assert_eq!(f.refusal.as_deref(), Some(if whose == BED { BED_ADVICE } else { ADVICE }), "{case}");
         assert!(!f.seats() && f.hang.is_none(), "{case}: {f:?}");
         f
     }
@@ -239,19 +244,21 @@ fn a_pair_that_is_clear_of_the_jaws_posts() {
 fn a_turned_or_a_tilted_vise_has_the_same_rule_for_a_pair() {
     for (axis, deg) in [(2, 0.0), (2, 30.0), (2, 90.0), (0, 0.5), (0, 20.0), (1, 35.0), (0, 180.0_f64)] {
         for soft in [false, true] {
-            for into in [0.0, 0.5, 11.0] {
-                let case = format!("{deg} about {axis}, soft jaws {soft}, {into} in the jaw");
+            for (into, under) in [(0.0, 0.0), (0.5, 0.0), (11.0, 0.0), (0.0, 5.0)] {
+                let case = format!("{deg} about {axis}, soft jaws {soft}, {into} in the jaw, {under} in the bed");
                 let mut j = Job::new(60.0);
                 let at = Location { pos: Point3::new(500.0, 40.0, 10.0), rot: quat_from_axis_angle(axis, deg.to_radians()) };
-                // `x` along the jaws and `y` across them from the middle of that vise.
-                let on = |x: f64, y: f64| Location { pos: transform_point(Point3::new(x, y, 0.0), at.pos, at.rot), rot: at.rot };
+                // `x` along the jaws and `y` across them from the middle of that vise, `z` over its floor.
+                let on = |x: f64, y: f64, z: f64| Location { pos: transform_point(Point3::new(x, y, z), at.pos, at.rot), rot: at.rot };
                 j.empty = j.vise(&sized(if soft { 84.0 } else { 44.0 }), at);
                 if soft {
                     let jaw = Accessory::SoftJaw { width: 125.0, height: 20.0, thickness: 20.0, spec: JawSpec::default() };
-                    j.insert(&jaw, on(0.0, 22.0));
+                    j.insert(&jaw, on(0.0, 22.0, 0.0));
                 }
-                let name = j.insert(&PAIR, on(-53.0, into));
-                if into == 0.0 {
+                let name = j.insert(&PAIR, on(-53.0, into, -under));
+                if under > 0.0 {
+                    j.held(&name, under, BED, &case);
+                } else if into == 0.0 {
                     assert!(j.holds().is_empty(), "{case}: {:?}", j.holds());
                 } else {
                     j.held(&name, into, jaw_word(soft), &case);
@@ -311,5 +318,78 @@ fn the_vise_that_holds_the_stock_names_the_pair_one_time() {
         let words = format!("the parallels '{name}' stand 3.000 mm in a jaw");
         assert!(holds.len() == 1 && holds[0].what.contains(&words) && holds[0].seats(), "{holds:?}");
         assert_eq!(holds[0].what.matches(&format!("'{name}'")).count(), 1, "{holds:?}");
+    }
+}
+
+/// The job of #10061. On the floor the drill strikes a bar. Drawn in the bed the same pair is
+/// under the drill in the model only; one that is wholly in the bed is held by its height.
+#[test]
+fn a_pair_in_the_bed_of_the_empty_vise_does_not_post() {
+    for soft in [false, true] {
+        two_vises_with(soft, &LOW, spot(75.5, 0.0, 0.0, 0.0)).0.strikes(NEAR, "on the floor");
+        for (z, deep) in [(-0.5, 0.5), (-5.0, 5.0), (-10.0, 7.0)] {
+            let (mut j, name) = two_vises_with(soft, &LOW, spot(75.5, 0.0, z, 0.0));
+            j.does_not_post(&name, deep, BED, NEAR, &format!("soft jaws {soft}, at Z{z}"));
+        }
+    }
+}
+
+fn two_vises_with(soft: bool, what: &Accessory, at: Location) -> (Job, String) {
+    let mut j = two_vises(soft);
+    let name = j.insert(what, at);
+    (j, name)
+}
+
+/// Each bar is read at its own place, over the bed of X66 to X191: one bar in it is a hold, and
+/// a pair with a bar at each end of the vise is clear, as is a touch of the floor or the underside.
+#[test]
+fn each_bar_is_read_at_its_own_place_over_the_bed() {
+    let base = sized(44.0).base_height;
+    for (case, what, at, deep) in [
+        ("on the floor", LOW, spot(75.5, 0.0, 0.0, 0.0), None),
+        ("a touch", LOW, spot(75.5, 0.0, -0.01, 0.0), None),
+        ("under the vise", LOW, spot(110.0, 0.0, -base - 7.0, 0.0), None),
+        ("a bar at each end", pair(0.5, 125.6), spot(128.5, 0.0, -5.0, 90.0), None),
+        ("beside the bed", LOW, spot(214.0, 0.0, -5.0, 90.0), None),
+        ("one bar over the end", LOW, spot(205.0, 0.0, -5.0, 90.0), Some(5.0)),
+        ("the other bar over the end", LOW, spot(205.0, 0.0, -5.0, 270.0), Some(5.0)),
+        ("into the underside", LOW, spot(110.0, 0.0, -base - 4.0, 0.0), Some(3.0)),
+    ] {
+        let (mut j, name) = two_vises_with(false, &what, at);
+        match deep {
+            Some(deep) => j.does_not_post(&name, deep, BED, AWAY, case),
+            None => j.posts(AWAY, case),
+        }
+    }
+}
+
+/// In a jaw and in the bed at one time: one hold has the two words.
+#[test]
+fn a_pair_in_the_jaw_and_in_the_bed_is_named_for_the_two() {
+    for soft in [false, true] {
+        let (mut j, name) = two_vises_with(soft, &PAIR, spot(75.5, 3.0, -5.0, 0.0));
+        let holds = j.holds();
+        assert!(holds.len() == 1 && holds[0].fixture == j.empty && !holds[0].seats(), "{holds:?}");
+        for words in [format!("the parallels '{name}' stand 3.000 mm in {}", jaw_word(soft)), format!("the parallels '{name}' stand 5.000 mm in {BED}")] {
+            assert_eq!(holds[0].what.matches(&words).count(), 1, "{words}: {holds:?}");
+        }
+        assert!(j.hole(NEAR).is_err());
+    }
+}
+
+/// The pair that carries the stock is drawn under the floor: it is named, and the seat that
+/// lifts it is still offered and ends the hold, also where it makes the pair narrower.
+#[test]
+fn the_seat_that_lifts_the_pair_out_of_the_bed_is_still_offered() {
+    for (case, spacing, y) in [("as it fits", 24.0, 0.0), ("in a jaw too", 24.0, 3.0), ("too wide", 30.0, 0.0)] {
+        let mut j = Job::bare(60.0, 10.0);
+        j.empty = j.vise(&sized(44.0), Location::default());
+        let name = j.insert(&Accessory::Parallels { height: 10.0, thickness: 10.0, length: 20.0, spacing }, spot(0.0, y, -5.0, 0.0));
+        let holds = j.holds();
+        let words = format!("the parallels '{name}' stand 5.000 mm in {BED}");
+        assert!(holds.len() == 1 && holds[0].what.contains(&words) && holds[0].seats(), "{case}: {holds:?}");
+        let seat = SeatFixture::new(&j.world, &j.empty).unwrap_or_else(|e| panic!("{case}: {e}"));
+        j.h.execute(&j.world, seat);
+        assert!(j.holds().is_empty(), "{case}, seated: {:?}", j.holds());
     }
 }
