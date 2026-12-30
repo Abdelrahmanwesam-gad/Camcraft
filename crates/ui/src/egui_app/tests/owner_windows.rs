@@ -54,7 +54,8 @@ fn the_machine_editor_of_a_gone_setup_refuses_apply_and_keeps_its_draft() {
     let editor = st.machine_editor.as_mut().expect("open");
     editor.machine.model = "Edited 9962".into();
     let (path, edited) = (editor.path.clone(), editor.machine.clone());
-    assert!(st.history.undo(&st.world), "Setup2 is gone");
+    assert!(st.history.undo(&st.world) && st.history.undo(&st.world), "Setup2 is gone");
+    assert!(!setup::names(&st.world).contains(&"Setup2".to_owned()), "the input state");
     st.doc_version += 1;
     let steps = st.history.done_len();
     st.run(CommandKind::EditMachineApply { path, machine: Box::new(edited) });
@@ -174,7 +175,7 @@ fn new_setup_from_another_setup_is_one_step_and_a_refusal_changes_nothing() {
     st.drain_actions();
     assert_eq!(setup::names(&st.world).len(), names.len() + 1);
     assert_eq!(st.history.done_len(), steps + 1, "one step");
-    crate::actions::undo(st);
+    assert!(st.history.undo(&st.world));
     assert_eq!(setup::names(&st.world), names, "one undo takes the copy back");
     assert_eq!(setup::active(&st.world).as_deref(), Some("Setup1"), "and the activation");
     // A refusal.
@@ -213,7 +214,7 @@ fn a_confirmed_machine_switch_asks_again_when_the_setup_is_another() {
     st.drain_actions();
     assert!(machine::of_setup(&st.world, Some("Setup2")).1.is_none_or(|m| machine::kind(Some(&m)) != Kind::Lathe), "Setup2 was not switched");
     let again = st.mode_prompt.as_ref().map(|p| p.facts.target.clone());
-    assert!(again.is_none() || again == Some(Some("Setup2".into())), "no switch, or a new question that names Setup2: {again:?}");
+    assert_eq!(again, Some(Some("Setup2".into())), "a new question that names Setup2: {again:?}");
 }
 
 /// #18: Setup brings Properties to the front when another tab of its card was in front.

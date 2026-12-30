@@ -88,12 +88,8 @@ pub(crate) fn resolve_machine_mode(state: &mut State, switch: bool) {
             && let Some(kind) = MACHINE_MODES.iter().find(|(_, _, name)| *name == held.machine).map(|(kind, _, _)| *kind)
         {
             let facts = switch_findings(&state.world, kind, target.as_deref());
-            if facts.affected == 0 {
-                mount(state, held.caption, held.machine);
-            } else {
-                *state.status = format!("machine mode: {}? - the setup changed, asking again", held.caption);
-                state.mode_prompt = Some(ModeSwitch { caption: held.caption, machine: held.machine, facts });
-            }
+            *state.status = format!("machine mode: {}? - the setup changed, asking again", held.caption);
+            state.mode_prompt = Some(ModeSwitch { caption: held.caption, machine: held.machine, facts });
             return;
         }
         mount(state, held.caption, held.machine);

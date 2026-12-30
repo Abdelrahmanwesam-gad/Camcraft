@@ -134,10 +134,11 @@ fn a_saved_setup_holds_what_the_user_gave() {
 fn a_folded_free_card_gets_its_size_and_place_back_at_the_unfold() {
     let mut h = with_card();
     resize(&mut h, Vec2::new(900.0, 480.0));
-    assert!(h.state_mut().dock.fold(&Tab::Browser), "the input state: it folds");
+    h.state_mut().dock.collapse_float(&Tab::Browser, true);
     h.run_steps(4);
+    assert!(h.state().dock.arrangement().iter().any(|p| p.tab == "Browser" && p.folded), "the input state: it is folded");
     resize(&mut h, LARGE);
-    h.state_mut().dock.unfold(&Tab::Browser);
+    h.state_mut().dock.collapse_float(&Tab::Browser, false);
     h.run_steps(5);
     near(&h, card(), "folded while small, unfolded when large");
     is_free(&h, "unfolded");
