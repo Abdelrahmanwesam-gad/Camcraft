@@ -22,6 +22,12 @@
   nothing is read as a head (as in #9702). With a table and a head together, up
   is turned by the last posted angle of the table
   (`fixture_table_head::up_at_end`).
+- **With #9841.** A table that can wrap comes to the last pose of an operation on two
+  ways, and the pose is the same. So up at the end is one direction, read from the
+  posted angles. The turn itself is judged on each way by the fixture law, as #9841
+  says. The way up against a fixture goes through the same reading, on each way.
+  `the_other_way_round_and_the_way_up_are_each_judged` has a job for each of the two
+  laws alone and one job where the two speak.
 - **The stock is first the uncut stock.** If the way up meets it, the stock grid
   of the program ahead can clear it. A grid that cannot be read clears nothing.
 - **A cut that is not in the program clears nothing.** `rest::prior_plan` keeps the
@@ -99,7 +105,7 @@ the job of the issue the tool goes 4.7 mm into the part, and `verify` said ok.
 
 **Limits**
 
-- The spindle nose is read against the fixtures only, not against the part.
+- The spindle nose is read against the fixtures only, not against the part (#10026).
 - A mill-turn machine is not read.
 - The cut of the operation itself does not clear its stock, and a member of a
   pattern folder is read against the uncut stock. The two can hold a job that is
