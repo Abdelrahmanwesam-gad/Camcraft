@@ -65,6 +65,25 @@ fn a_turn_that_crosses_x_and_y_under_the_top_is_held() {
     }
 }
 
+/// The start is 0.0001 mm under the clearance height. The post reads the records in whole
+/// micrometres, so for it the start is on that height, and it writes one block that crosses
+/// X and Y and turns the head. A review of #9905 measured this job 4.28 mm deep.
+#[test]
+fn a_start_that_rounds_to_the_clearance_is_read_as_the_post_writes_it() {
+    let job = Job { slot: Some((0.0, 4.142)), ..under((45.0, 50.0, 63.0)) };
+    let world = world_of(&job);
+    let op = model::find_by_name(&world, "P").expect("op");
+    let start = model::toolpath_of(&world, &op).expect("path").path.moves[0].to.z;
+    assert!(start < 50.0 && start > 50.0 - 0.0005, "{start}");
+    for post in ["Fanuc", "Doosan DNM"] {
+        select(&world, post);
+        let held = held_in(&world);
+        assert!(matches!(held[..], [ref w] if is_turn(w, false)), "{post}: {held:?}");
+        posting::post_setup_unwritten(&world).expect_err("the program must not post");
+    }
+    cleared(&job, &held_in(&world));
+}
+
 /// The lowest point of a small cutter stays over the top, and the program is as before:
 /// one block has X, Y, Z and the turn, and no block before it has X or Y.
 #[test]

@@ -188,8 +188,10 @@ impl First<'_> {
         // `traverseZ`: X and Y at the higher of the clearance and the start.
         let over = Point3::new(start.x, start.y, z.max(start.z));
         let mut hits = (false, false);
-        // `xyFirst`: a start at or over the clearance gets no X/Y block of its own.
-        if start.z >= z - 1e-6 {
+        // `xyFirst`: a start at or over the clearance gets no X/Y block of its own. The
+        // post compares the two numbers after each is rounded, so a start that is under
+        // the clearance by less than the two roundings is read as one that is on it.
+        if start.z >= z - 2.0 * POSTED_ROUNDING {
             let low = start.z - POSTED_ROUNDING + self.lowest;
             hits = (low < self.top - TOUCH, self.fixtures.iter().any(|b| low < b.max.z + self.swell));
         }

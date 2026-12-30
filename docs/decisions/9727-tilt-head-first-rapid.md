@@ -22,6 +22,10 @@
      leaning tool on the way must thus be over the stock and the fixtures, at each X and
      Y. The finding is `HeadTurnHit` again. The two reviews of #9905 at `c8d11c4484`
      measured such a job 1.5 mm deep in the block with no finding.
+- A start that is less than 0.004 mm under the clearance height is read as one that is on
+  it. The post compares the two numbers after each is rounded, so it can write the second
+  form for such a start. The law compared the numbers that are not rounded, and a job with
+  its start 0.0001 mm under the clearance posted 4.28 mm deep (a review of #9905).
 - There is a third order of the first blocks since #9963. At the first section in a new
   work offset, the two posts cross X and Y at the lift height, and then go down to the
   clearance and turn the head. X and Y are then known. The law still takes them as not
