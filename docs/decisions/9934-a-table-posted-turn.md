@@ -15,19 +15,42 @@ was still read as clear when the machine file states no axis for the A or the B,
 or a line that is far from X or Y, with `rollover: false`.
 
 **When the job is refused.** Only for a fixture that rides the part, on an A
-table under a B head, and only when a move needs the reading by the joints:
+table under a B head, and only when a pose or a move needs the reading by the
+joints:
 
-- The solver has the pair, a move turns on a way of its own, and the line of the
-  table or the head is not exactly along X or Y. The solver takes a line up to
-  about 2.6 degrees off, and the reading turns about the exact one. The steel
-  that stands still has this refusal already.
-- The solver has no pair (a line further off, or no axis stated), and a move
-  turns while the two letters are in use. The post then writes the letters as
-  they come, and on this chain they are a different pose.
+- The solver has the pair, a move turns on a way of its own, and the line of a
+  rotary that this move uses is not exactly along X (the A) or Y (the B). The
+  solver takes a line up to about 2.6 degrees off, and the reading turns about the
+  exact one. A line that the move does not use is not read: the head at zero, or
+  held at B180. For a post that writes A alone (Haas, Tormach), the line of the head
+  is never read, and a table line along -X is good: it changes the sign of the word
+  only.
+- The solver has no pair (a line further off, or no axis stated), and the A and the
+  B letter are both off zero at the ends of one move. The post then writes the
+  letters as they come, and on this chain they are a different pose. This is so for
+  a turn and for a held tilt. For a post that writes A alone, the job is refused
+  where A goes a different way than the letters, or a pose is off the YZ plane.
 
-A turn of the table alone, a turn of the head alone and a held tilt need no such
-reading. They get no new refusal. An earlier form of this change refused them
-too, when the solver had no pair.
+A turn of the table alone, a turn of the head alone and a held tilt of one letter
+need no such reading. They get no new refusal.
+
+**The start of a path.** The first move starts on its own pose, and no axis is the
+upright, as in `verify::midpose`. The letters are read at the 0.001 degrees of the
+program. The two reviews each gave a text for this start. The one with the step of
+the program was taken: a letter that the program writes as zero is then zero here,
+and one that it writes as 0.001 is not. A letter that is no number is off zero.
+
+**A held tilt of two letters with no pair** (A60 B20: the machine holds an axis 10
+degrees away) was clear in the first form of this refusal. It is refused now for a
+fixture that rides the part. The program itself is wrong there, with a fixture or
+without one. #10196 owns that part.
+
+**How it was checked.** Random paths of 2 to 4 moves, with starts that state no
+axis, held tilts, noise in the last digits, poles and B180, against a calculation of
+the machine from a rotation about each line. 200,000 paths for each of five cases: no
+path that passes is held in a different way than it is read, and no refused path is
+right. A test keeps 2,000 paths of each case. "Right" there means the pose of the
+steel on the part; other laws can still refuse the job.
 
 **The second reading was dropped.** The first form of this change
 (`verify::posted_turns` in sim) was made before #9880 was merged. It read the
@@ -57,12 +80,14 @@ would remove a hold of a safety law, so it is not done here.
 
 **Limits that stay.**
 
-- A turn of one rotary about a line that is not X or Y is not refused here. The
-  index swing law refuses a table line that leans.
-- With `rollover` not stated and no pair, #9929 refuses each job that leans. This
-  did not change.
+- A turn or a tilt of one rotary about a line that is not X or Y is not refused
+  here. The index swing law refuses a table line that leans, and #10196 has the
+  program.
+- With `rollover` not stated and no pair, #9929 refuses each job that leans. With a
+  pair it reads the two lines, also one that the turn does not use. This did not
+  change.
 - The warnings at generation read the letters only. The post gate decides.
 - A machine with an A table that carries a B table is not read here.
 
-**Cost to change later.** Low: `posted_turn_read` in `fixture_table_head` (app),
-and one call in `fixture_pole_b`.
+**Cost to change later.** Low: `fixture_posted_turn` (app), and one call in
+`fixture_pole_b`.

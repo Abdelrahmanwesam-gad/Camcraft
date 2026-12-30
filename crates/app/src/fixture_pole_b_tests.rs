@@ -2,7 +2,7 @@
 //! Provenance: the numbers of the issue; the machines of the tests of #9778 and #8085.
 
 use super::*;
-use crate::cl::{Move, MoveKind, angles_to_axis, axis_to_angles};
+use crate::cl::{Move, MoveKind, angles_to_axis};
 use crate::fixture::FixtureBox;
 use crate::fixture_table_head::tests::endless_b_table;
 use crate::fixture::a_turn_tests::{machine as a_table_with, seam_world};
@@ -355,111 +355,6 @@ fn a_jaw_is_found_in_a_turn_that_tilts_and_in_a_short_one() {
     }
 }
 
-/// #9934: the posted turn of an A table under a B head, from A 120 to A -120 through A 0. The letters of the
-/// two ends are A 60 B 180 and A -60 B 180, and they do not go that way: they swing over +X while A is
-/// positive and over -X while it is negative. That older reading still holds a jaw there, so the control
-/// stands on the other side.
-#[test]
-fn a_jaw_on_the_posted_turn_of_an_a_table_is_found() {
-    for kind in KINDS {
-        let path = swing(kind, &[[120.0, 0.0], [-120.0, 0.0]]);
-        for rollover in [Some(false), Some(true), None] {
-            let m = a_table_b_head(rollover);
-            for at in [-90.0, -60.0, -30.0, 0.0, 30.0, 60.0, 90.0] {
-                let mut jaw = on_the_tool(15.0, at, 0.0);
-                assert_eq!(struck_on(&m, &path, (&[jaw], &[]), 3.0), (vec![1], vec![]), "{kind:?} {rollover:?} at A{at}");
-                if at == 0.0 {
-                    continue;
-                }
-                let side = -10.0 * f64::signum(at);
-                (jaw.min.x, jaw.max.x) = (jaw.min.x + side, jaw.max.x + side);
-                assert_eq!(struck_on(&m, &path, (&[jaw], &[]), 3.0), (vec![], vec![]), "{kind:?} {rollover:?} beside A{at}");
-            }
-        }
-        let far = on_the_tool(15.0, 180.0, 0.0);
-        assert_eq!(struck_on(&a_table_b_head(Some(false)), &path, (&[far], &[]), 3.0), (vec![], vec![]), "{kind:?} at A180");
-    }
-}
-
-/// #9934: at A 120 the X of the tool axis is a zero, and its sign decides if the letters say B 180 or B -180.
-/// The jaw on the posted turn is found for each sign. The older reading by the letters holds a place where this
-/// machine never goes, and that place moves with the sign: with equal signs it is A 180.
-#[test]
-fn a_jaw_on_the_posted_turn_is_found_for_each_sign_of_a_zero() {
-    let m = a_table_b_head(Some(false));
-    let jaw_at = |a: f64, dx: f64| {
-        let mut jaw = on_the_tool(15.0, a, 0.0);
-        (jaw.min.x, jaw.max.x) = (jaw.min.x + dx, jaw.max.x + dx);
-        jaw
-    };
-    for (kind, from, to) in KINDS.into_iter().flat_map(|k| [(0.0, -0.0), (-0.0, 0.0), (0.0, 0.0), (-0.0, -0.0)].map(|(f, t)| (k, f, t))) {
-        let mut path = swing(kind, &[[120.0, 0.0], [-120.0, 0.0]]);
-        for (mv, x) in path.moves.iter_mut().zip([from, to]) {
-            mv.axis.as_mut().expect("stated")[0] = x;
-        }
-        let held = |jaw: FixtureBox| struck_on(&m, &path, (&[jaw], &[]), 3.0).0 == vec![1];
-        for at in [-60.0, 30.0, 90.0] {
-            assert!(held(jaw_at(at, 0.0)), "{kind:?} {from:?} {to:?} at A{at}");
-        }
-        let same = f64::is_sign_positive(from) == f64::is_sign_positive(to);
-        let plus = !same && f64::is_sign_positive(from);
-        let old = [jaw_at(180.0, 0.0), jaw_at(30.0, 10.0), jaw_at(30.0, -10.0)].map(held);
-        assert_eq!(old, [same, plus, !same && !plus], "{kind:?} {from:?} {to:?}: the letters");
-    }
-}
-
-/// #9934: the table and the head turn together, from the upright to A 60 B 60. Halfway the tool is at A 30 B 30
-/// of the joints, and the letters are on another way there. A pair whose lines do not permit that reading is
-/// refused by name, with one way round too. A turn of the table alone, one of the head alone and a held tilt
-/// need no such reading, and the job posts as before.
-#[test]
-fn a_turn_of_an_a_table_and_its_head_is_read_by_the_joints_or_refused() {
-    let axis = |a: f64, b: f64| {
-        let ((sa, ca), (sb, cb)) = (a.to_radians().sin_cos(), b.to_radians().sin_cos());
-        [sb, -sa * cb, ca * cb]
-    };
-    let turn = |from: [f64; 2], to: [f64; 2]| {
-        let mut path = swing(MoveKind::Rapid, &[[0.0, 0.0], [0.0, 0.0]]);
-        (path.moves[0].axis, path.moves[1].axis) = (Some(axis(from[0], from[1])), Some(axis(to[0], to[1])));
-        path
-    };
-    let both = turn([0.0, 0.0], [60.0, 60.0]);
-    let [a, b, _] = axis_to_angles(axis(30.0, 30.0));
-    let jaw = on_the_tool(28.0, a, b);
-    assert_eq!(struck_on(&a_table_b_head(Some(false)), &both, (&[jaw], &[]), 3.0), (vec![1], vec![]));
-
-    let (world, _h, _) = seam_world();
-    let e = crate::model::find_by_name(&world, "OP").expect("op");
-    let op = crate::model::operation_of(&world, &e).expect("operation");
-    let h = std::f64::consts::FRAC_1_SQRT_2;
-    let no_pair = "do not turn about X and Y";
-    for (name, line, says) in [
-        ("A", Some([0.9992, 0.04, 0.0]), "table rotary is not along"),
-        ("B", Some([0.04, 0.9992, 0.0]), "head rotary is not along"),
-        ("A", Some([h, h, 0.0]), no_pair),
-        ("B", Some([0.0, h, h]), no_pair),
-        ("A", None, "its A rotary states no axis"),
-        ("B", None, "its B rotary states no axis"),
-    ] {
-        let mut m = a_table_b_head(Some(false));
-        m.axes.iter_mut().find(|x| x.rotary && x.name == name).expect("a rotary").axis = line;
-        machine::set(&world, "m.mch", Some(&m));
-        let said = |path: &Toolpath| crate::fixture_struck::op_hits(&world, &op, path, &[jaw], &[], &[]);
-        for path in [&both, &turn([120.0, 0.0], [-120.0, 0.0]), &turn([60.0, 20.0], [40.0, 20.0])] {
-            let why = said(path).expect_err("a pair that cannot be read");
-            assert!(why.starts_with("a fixture that rides the part is not judged") && why.contains(says), "{name} {line:?}: {why}");
-        }
-        for (what, path) in [
-            ("the table alone", turn([0.0, 0.0], [60.0, 0.0])),
-            ("the head alone", turn([0.0, 0.0], [0.0, 60.0])),
-            ("a held tilt", turn([60.0, 0.0], [60.0, 0.0])),
-            ("a held tilt of the two", turn([60.0, 20.0], [60.0, 20.0])),
-        ] {
-            assert!(said(&path).is_ok(), "{name} {line:?}: {what}, as before: {:?}", said(&path));
-        }
-    }
-}
-
 /// The same moves on a lone A table and on an A table under a B head. The first turns about X, in pieces that
 /// each report their own move (#9863). The second goes to B 0, and can wrap (#9841). No machine has the two
 /// laws: a table with no head beside it is not read on the other way round.
@@ -482,6 +377,8 @@ fn a_lone_table_and_a_table_that_can_wrap_each_keep_their_law() {
 
 #[path = "fixture_pole_b_joints_tests.rs"]
 mod joints;
+#[path = "fixture_pole_b_posted_tests.rs"]
+mod posted;
 #[path = "fixture_pole_b_posts_tests.rs"]
 mod posts;
 #[path = "fixture_pole_b_standing_tests.rs"]
