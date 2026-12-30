@@ -108,37 +108,6 @@ pub(super) fn answers(params: &OpParams, mill: bool) -> bool {
 /// comes from the turret's index position, not from an upright tool over
 /// an unknown X/Y; the mill premise refuses every such program. That law
 /// is #3077's live-tool reading, in `rotary_traverse` (#3096).
-/// #9950: an axial drill on a lathe.
-pub(super) fn lathe_axial(kind: crate::machine::Kind, lathe_tool: bool, params: &OpParams) -> bool {
-    kind == crate::machine::Kind::Lathe
-        && !lathe_tool
-        && matches!(params, OpParams::Drill { cross, .. } if cross.is_empty())
-}
-
-/// #9950: a lathe axial drill opens with `G00 X0. Z<R>` from the standing tool
-/// position, ignoring `clearance_z`; judge `moves[0].to.z` against fixtures.
-pub(super) fn judge_lathe_axial(
-    path: &Toolpath,
-    kind: crate::machine::Kind,
-    lathe_tool: bool,
-    params: &OpParams,
-    frame: Option<&TiltedFrame>,
-    over: &Over<'_>,
-    warns: &mut Vec<Warning>,
-) {
-    let Some(mut m) = (frame.is_none() && lathe_axial(kind, lathe_tool, params))
-        .then(|| path.moves.first().copied())
-        .flatten()
-        .filter(|m| m.to.z.is_finite())
-    else { return };
-    m.from.z = m.to.z;
-    let moved = Toolpath::new(vec![m]);
-    if let Some(mut w) = verify::first_traverse_low(&moved, f64::NEG_INFINITY, over.fixtures, |p| p.z, Z_TOL) {
-        if let Warning::FirstTraverseLow { lathe, .. } = &mut w { *lathe = true; }
-        warns.push(w);
-    }
-}
-
 pub(super) fn mill_order(kind: crate::machine::Kind, lathe_tool: bool, params: &OpParams) -> bool {
     use crate::machine::Kind;
     !lathe_tool

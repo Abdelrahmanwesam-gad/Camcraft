@@ -59,8 +59,11 @@ fn live_over(
     let opframe = OpFrame::of(op);
     let frame = opframe.checked_frame().ok()?;
     let mill = if frame.is_some() { mill_order } else { mill_order || mill_post_cross };
-    let lathe_axial = frame.is_none() && super::first_traverse::lathe_axial(machine_kind, lathe_tool, &op.params);
-    if !answers(&op.params, mill) && !lathe_axial {
+    let (_, wcs_origin) = crate::posting::wcs_context(world, setup);
+    // #9950: the section that a turning post opens with a rapid to R.
+    let turning = frame.is_none()
+        && super::first_traverse_turning::answers(crate::machine::kind_of_setup(world, setup), lathe_tool, &op.params, path, wcs_origin);
+    if !answers(&op.params, mill) && !turning {
         return Some(Live::default());
     }
     let hs = super::resolve_params_folded(world, setup, Some(&op.src), &op.params, frame.as_ref()).ok()?;
@@ -105,7 +108,6 @@ fn live_over(
         .and_then(AxisLimits::program_travel)
         .map(|(lo, hi)| (hi - lo).abs())
         .filter(|s| s.is_finite());
-    let (_, wcs_origin) = crate::posting::wcs_context(world, setup);
     let turned_axis = turned_axis(&op.params, mill_order, rotary_axis, &material.facets).ok()?;
     let post_order = match script {
         Some(text) => super::first_traverse_posed::post_order_through(world, setup, &op.params, text),
@@ -171,7 +173,9 @@ fn live_over(
     // The note says that the mounted machine gives no table to judge: the
     // live read then has no table verdict, safe or unsafe.
     let table_unjudged = judge(judged_path, &op.params, mill, frame.as_ref(), &over, &mut warns);
-    super::first_traverse::judge_lathe_axial(judged_path, machine_kind, lathe_tool, &op.params, frame.as_ref(), &over, &mut warns);
+    if turning {
+        super::first_traverse_turning::judge(judged_path, &over, &mut warns);
+    }
     let posed = super::first_traverse_posed::Posed {
         turn: posed_turn,
         rides: &rides,

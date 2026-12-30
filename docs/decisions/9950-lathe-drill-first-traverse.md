@@ -1,25 +1,35 @@
-# Decision: First traverse check for lathe axial drilling (#9950)
+## #9950 - First traverse of a drill that a turning post writes
 
-Date: 2026-12-29
-Agent: m3-agy · mkinney
+Agents: m3-agy · mkinney (first version), tank-tbob · mkinney (rework after the decision https://github.com/NeoTech/Camcraft/pull/10113#issuecomment-8214287736)
 
-## Context
+A turning post opens an on-centre Drill (no cross holes) with one diagonal rapid `G00 X0. Z<R>` from the place where the tool stands. `clearance_z` is not in the program. The first-traverse law read mill orders only, thus no law read this move.
 
-On a lathe setup (`Kind::Lathe`), an axial drill (`OpParams::Drill` with empty `cross`) opens with one diagonal rapid `G00 X0. Z<R>` directly from the standing tool position to the R plane (`moves[0].to.z`), ignoring `clearance_z`. Previously `first_traverse` checked only mill orders (`mill_order`), so this opening rapid was never judged against stated fixtures.
+### What was decided
 
-## Chosen option
+1. The law is in its own module, `first_traverse_turning`. `generate` and the live read of the post (`first_traverse_live`) use the same two functions.
+2. The height is the R plane of the first cycle record. It is not the end of the first move: with the clearance not over R, the path has no rapid to R, and its first move ends in the hole.
+3. The law asks which post writes the section, not the kind of the work. It reads a Drill on a lathe, and an on-centre Drill on a mill-turn (`lathe_voice::voice`), because only a turning post can write that one. It does not read a Drill in a setup that holds the part in the spindle of a mill: that post goes to the clearance height first.
+4. The height is judged against the fixtures only (`stock_top` is `-inf`).
+5. `Warning::FirstTraverseLow` has a field `lathe` (`#[serde(default)]`, so old files load). The text names the R plane as the remedy. On the issues card it is a cause of its own, because a finding of the mill law has a different remedy.
+6. A stamp salt (`first-traverse-lathe-drill-9950`) makes the cached axial drills of a lathe and a mill-turn read Stale one time.
 
-1. Add `first_traverse::judge_lathe_axial` (and `lathe_axial`) shared by `generate` and `first_traverse_live` to judge `moves[0].to.z` against `over.fixtures` via `verify::first_traverse_low` with `stock_top = f64::NEG_INFINITY`.
-2. Add `#[serde(default)] lathe: bool` on `Warning::FirstTraverseLow` so persisted `.camproj` caches stay compatible while `warning_text` and UI `causes_words` state the lathe R-plane move and instruct raising the R plane (rather than `clearance_z`, which the lathe posts ignore on that block).
-3. Add a scoped #3704 stamp salt (`first-traverse-lathe-drill-9950`) in `stamp_traverse` so pre-fix cached lathe drill toolpaths read Stale once and re-judge cleanly.
+### Why
 
-## Why
+- A fixed `stock_top` would refuse correct programs that face the raw bar and then drill (`setup_align_lathe`, `drill_prior`): the raw bar is taller than R before the facing.
+- The field on the present finding keeps the check class, the live read, the refusal and the NC simulation the same as for a mill.
 
-- Using `moves[0].to.z` judges the actual height emitted in `G00 X0. Z<R>` (even when `clearance_z` is higher than the fixture).
-- Passing `f64::NEG_INFINITY` for `stock_top` avoids false positives against unfaced raw setup stock when a prior lathe `Facing` pass already lowered the bar end to `R`; `drill_reach` already judges prior/raw stock down to `R`.
-- Reusing `Warning::FirstTraverseLow` keeps `CheckClass::Fixture`, live fixture re-checking in `first_traverse_live`, refusal folding, and `nc_sim` uniform with milling and cross-drilling.
+### Dropped
 
-## Dropped options
+- To read the raw stock top: see "Why".
+- A new `Warning` variant: it repeats the class, the merge and the refusal of `FirstTraverseLow`.
+- To read the end of the first move: wrong height with the clearance at R (point 2).
+- To read the clearance height in a part-in-spindle setup: a new law for a different post. This PR adds none.
 
-- **Judging against raw `over.stock_top`**: breaks valid face-then-drill lathe setups (`setup_align_lathe`, `drill_prior`) where raw bar stock starts taller than `R` before facing.
-- **Adding a separate `Warning` variant**: duplicates `FirstTraverseLow` classification, merging, and refusal-folding logic across `sim`, `app`, and `ui`.
+### Limits
+
+- The stock that the diagonal crosses is not read, for example the wall of a cup when R is under its rim. This has an issue of its own.
+- On a mill-turn the mill law also reads an on-centre Drill at its clearance height, as before. With the clearance at R, a fixture over R gives the two findings, each with its remedy.
+
+### Cost to change later
+
+Small: one module, one field and one salt. A law that reads the stock along the diagonal can go into the same module.

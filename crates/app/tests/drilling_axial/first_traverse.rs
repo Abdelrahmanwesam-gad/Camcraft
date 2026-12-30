@@ -2,14 +2,15 @@
 //! `G00 X0. Z<R>` from wherever the tool stands, ignoring `clearance_z`.
 //! The first-traverse law must judge that rapid at `R` against fixtures
 //! at generation and live at posting across Fanuc Lathe, Haas Lathe and
-//! Centroid Lathe.
+//! Centroid CNC12 Lathe. R comes from the cycle record, also where the clearance
+//! is not over it, and a mill-turn's on-centre drill answers as a lathe's.
 
 use super::*;
 use camcraft_app::commands::{MoveFixture, SelectPost, TagFixture};
 use camcraft_app::schema::PostRef;
 use camcraft_app::verify::Warning;
 
-const LATHE_POSTS: [&str; 3] = ["Fanuc Lathe", "Haas Lathe", "Centroid Lathe"];
+const LATHE_POSTS: [&str; 3] = ["Fanuc Lathe", "Haas Lathe", "Centroid CNC12 Lathe"];
 const IDENTITY_Q: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
 
 fn box_mesh(min: Point3, max: Point3) -> Mesh {
@@ -35,9 +36,12 @@ fn box_mesh(min: Point3, max: Point3) -> Mesh {
 }
 
 fn select_post(world: &World, h: &mut History, post_name: &str) {
-    if let Ok(cmd) = SelectPost::new(world, PostRef::Named(post_name.into())) {
-        h.execute(world, cmd);
+    let want = PostRef::Named(post_name.into());
+    // The post that the document has already is refused as a no-op.
+    if posting::post_of(world) != want {
+        h.execute(world, SelectPost::new(world, want.clone()).unwrap_or_else(|e| panic!("{post_name}: {e}")));
     }
+    assert_eq!(posting::post_of(world), want, "{post_name} is the post of the document");
 }
 
 fn tag_fixture(world: &World, h: &mut History, name: &str, top_z: f64) {
@@ -128,5 +132,84 @@ fn live_fixture_move_and_r_raise_update_verdict_across_all_three_lathe_posts() {
         let text = std::fs::read_to_string(&nc).expect("read nc");
         let _ = std::fs::remove_file(&nc);
         assert!(text.contains("Z26"), "{post_name} wrote raised Z26:\n{text}");
+    }
+}
+
+fn post_as(world: &World, h: &mut History, post_name: &str, tag: &str) -> Result<String, String> {
+    select_post(world, h, post_name);
+    let nc = tmp_nc(&format!("9950-{tag}-{}", post_name.replace(' ', "_")));
+    let posted = posting::post_setup(world, &nc).map(|_| std::fs::read_to_string(&nc).expect("read nc"));
+    let _ = std::fs::remove_file(&nc);
+    posted
+}
+
+/// The lathe law's verdicts of `name`: the height and the top.
+fn to_r(world: &World, name: &str) -> Vec<(f64, f64)> {
+    let c = cache(world, name).expect("cached");
+    c.warnings
+        .iter()
+        .filter_map(|w| match *w {
+            Warning::FirstTraverseLow { height_mm, top_mm, fixture: true, lathe: true, .. } => Some((height_mm, top_mm)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// With the clearance at R the path has no rapid to R, so its first move ends
+/// in the hole. The law reads R, not that end: a clamp between the two is no
+/// finding, and a clamp over R is one that names R.
+#[test]
+fn a_clearance_at_r_reads_the_r_plane_and_not_the_bottom_of_the_hole() {
+    for cycle in [CycleChoice::Drill, CycleChoice::Peck] {
+        for (clamp, held) in [(15.0, false), (25.0, true)] {
+            let (world, mut h) = lathe_world();
+            tag_fixture(&world, &mut h, "Clamp1", clamp);
+            let mut params = axial_params(vec![hole(0.0, 0.0, BORE)], None);
+            if let OpParams::Drill { clearance_z, cycle: c, peck, .. } = &mut params {
+                *clearance_z = Height::fixed(TOP);
+                *c = cycle;
+                *peck = if cycle == CycleChoice::Peck { 2.0 } else { 0.0 };
+            }
+            create(&world, &mut h, "AX1", params);
+            let first = cache(&world, "AX1").expect("cached").path.moves[0];
+            assert!(first.to.z < TOP - 1.0, "the premise: the first move is the plunge: {first:?}");
+            let want = if held { vec![(TOP, clamp)] } else { vec![] };
+            assert_eq!(to_r(&world, "AX1"), want, "{cycle:?}, clamp top {clamp}");
+            for post_name in LATHE_POSTS {
+                let posted = post_as(&world, &mut h, post_name, "at-r");
+                if held {
+                    let why = posted.expect_err("the clamp stands over R");
+                    assert!(why.contains("X0 Z20.000") && why.contains("Z25.000") && why.contains("raise the R plane"), "{post_name}: {why}");
+                } else if let Err(why) = posted {
+                    // Fanuc and Haas refuse a cycle as the first motion themselves.
+                    assert!(post_name != "Centroid CNC12 Lathe" && !why.contains("the first rapid"), "{post_name} {cycle:?}: {why}");
+                }
+            }
+        }
+    }
+}
+
+/// A mill-turn drills on centre with the work turning, through a turning post
+/// only, and that post writes the same first block. The mill's law reads the
+/// clearance height, which is over the clamp here.
+#[test]
+fn an_on_centre_drill_on_a_mill_turn_answers_at_the_r_plane() {
+    for (clamp, held) in [(15.0, false), (25.0, true)] {
+        let (world, mut h) = lathe_world();
+        h.execute(&world, LoadMachine::new(&world, "millturn.mch".into(), Some(machine("mill-turn"))).expect("mill-turn"));
+        select_post(&world, &mut h, "Fanuc Lathe");
+        tag_fixture(&world, &mut h, "Clamp1", clamp);
+        create(&world, &mut h, "AX1", axial_params(vec![hole(0.0, 0.0, BORE)], None));
+        let want = if held { vec![(TOP, clamp)] } else { vec![] };
+        assert_eq!(to_r(&world, "AX1"), want, "clamp top {clamp}");
+        match post_as(&world, &mut h, "Fanuc Lathe", "mill-turn") {
+            Err(why) => assert!(held && why.contains("AX1") && why.contains("X0 Z20.000") && why.contains("raise the R plane"), "{why}"),
+            Ok(text) => assert!(!held && text.contains("G00 X0. Z20."), "clamp top {clamp}:\n{text}"),
+        }
+        // The live read alone, without a new generation: the clamp moves 10 mm.
+        let dz = if held { -10.0 } else { 10.0 };
+        let moved = Location { pos: Point3::new(0.0, 0.0, dz), rot: IDENTITY_Q };
+        h.execute(&world, MoveFixture::new(&world, "Clamp1", moved).expect("move clamp"));
+        assert_eq!(post_as(&world, &mut h, "Fanuc Lathe", "mill-turn-live").is_ok(), held, "clamp moved by {dz}");
     }
 }

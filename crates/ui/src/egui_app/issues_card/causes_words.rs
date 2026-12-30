@@ -264,9 +264,10 @@ pub(super) fn said(w: &Warning, tool: &Named, depth: Option<f64>, u: Unit, more:
             let on = verify::is_on_top(*height_mm, *top_mm);
             let (place, clear) = if on { ("on", *top_mm + verify::STEP_OVER_TOP) } else { ("under", *top_mm) };
             if *lathe {
+                // A cause of its own: its remedy is the R plane, not the clearance.
                 say(
-                    if *fixture { "first fixture" } else { "first stock" },
-                    format!("the first rapid moves to X0 Z{:.3}, {place} the {what} top at {}", *height_mm, length(*top_mm, u)),
+                    if *fixture { "first r fixture" } else { "first r stock" },
+                    format!("the first rapid goes straight to X0 with Z at {}, {place} the {what} top at {}", length(*height_mm, u), length(*top_mm, u)),
                     format!("raise the R plane to {} or over", at_least(clear, u)),
                     None,
                 )
