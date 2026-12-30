@@ -459,9 +459,13 @@ fn a_rotary_pass_that_ends_in_a_wide_block_is_held_by_the_laws_of_the_path() {
     });
     c.ok("edit_operation", json!({ "name": "R1", "params": params }));
     c.ok("generate", json!({ "name": "R1" }));
-    assert_eq!(holds(&mut c), ["rapid_in_stock"]);
+    // The turn to the first pose goes through the block too (#9914).
+    assert_eq!(holds(&mut c), ["post_gate", "rapid_in_stock"]);
+    let v = c.ok("verify", json!({}));
+    let gate: Vec<_> = v["findings"].as_array().expect("findings").iter().filter(|f| f["kind"] == json!("post_gate")).collect();
+    assert!(gate.len() == 1 && gate[0]["gate_kind"] == json!("rotary_turn"), "{gate:?}");
     let nc = dir.join("out.nc");
     let why = c.refused("post", json!({ "output": nc.display().to_string(), "post": "Fanuc" }));
-    assert!(why.contains("travels through stock") && !nc.exists(), "{why}");
+    assert!(why.contains("goes through the stock on that turn") && !nc.exists(), "{why}");
     let _ = std::fs::remove_dir_all(&dir);
 }
