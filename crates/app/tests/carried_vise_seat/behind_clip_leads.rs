@@ -340,8 +340,8 @@ pub(super) fn a_vise_over_a_suppressed_cut_with_a_path() -> String {
     new_vise_in_3(&over_a_suppressed_cut("Setup2b", true).0)
 }
 
-/// A suppressed cut is on the way to the block where the carry starts, and its path is in the key of the kept body:
-/// nothing else tells the two documents apart.
+/// A suppressed cut is on the way to the block where the carry starts, and its path is in the keys of the kept body and
+/// of the seat check: nothing else tells the two documents apart.
 #[test]
 fn a_path_of_a_suppressed_cut_is_judged_again() {
     let mut j = chain(6, slab([24.0, 24.0], 0.0, 20.0), RAW);
@@ -350,12 +350,17 @@ fn a_path_of_a_suppressed_cut_is_judged_again() {
     for s in ["Setup3", "Setup4", "Setup6"] {
         takes(&mut j, s);
     }
+    let cmd = InsertVise::new(&j.0, &low_vise(12.0), Some("Setup6"), VisePlacement::FitStockTurned(0.0)).expect("fits");
+    j.1.execute(&j.0, cmd);
     let held = |j: &Job| held_stock::rough(&j.0, Some("Setup6")).map(|h| h.is_some());
     let steps = j.1.done_len();
     for (path, ok) in [(false, true), (true, false), (false, true)] {
         off_in(&mut j, "Setup3", path);
         let said = held(&j);
         assert!(if ok { said == Ok(true) } else { said.as_ref().is_err_and(|why| why.contains("different machines")) }, "path {path}: {said:?}");
+        // The kept answer of the seat check too.
+        let found = seat_check::findings(&j.0);
+        assert_eq!(found.iter().any(|f| f.level == Level::Hold), !ok, "path {path}: {found:?}");
         while j.1.done_len() > steps {
             assert!(j.1.undo(&j.0));
         }
