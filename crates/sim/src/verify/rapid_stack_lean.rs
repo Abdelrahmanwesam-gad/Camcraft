@@ -43,7 +43,11 @@
 //! the points of the lattice. An upright cut of this path is a vertical disc of
 //! the cutter's radius about its tip, as law (c) reads it. A cut that leaned
 //! clears the place of its flutes alone ([`super::rapid_stack_lean_cuts`],
-//! #9769), and never more than that. Raw stock under
+//! #9769), and never more than that. A thin wall that they left can pass between the
+//! points too. So for the shank and the holder they take a finding away only where the
+//! half cell round each point is cut as well; else a rapid that the upright disc of
+//! each cut names stays named ([`sure`]). The flutes are as wide as their own slot and
+//! have no half cell to spare, so they are read at the points alone. Raw stock under
 //! an overhang of the part is read as air also where nothing cut it: a column
 //! can not tell the two apart. Law (d) has the same limit.
 
@@ -72,6 +76,8 @@ use flutes::Flutes;
 #[path = "rapid_stack_meets.rs"]
 mod meets;
 use meets::{meets, Rapid};
+#[path = "rapid_stack_lean_sure.rs"]
+mod sure;
 
 /// The most travel at the stack's far end between two poses, mm:
 /// [`midpose`]'s own interval. A wider one is a walk at its count cap.
@@ -344,9 +350,14 @@ pub fn leaning_stack_hits_under(
     // #9769: the rest model reads the upright cuts alone, and `lean_cuts` the others.
     let upright_path = upright_only_path(path, &poses, cx.mode);
     let rest = Rest::new(upright_path.as_ref().unwrap_or(path), cx, cx.gouge_tol, bodies);
-    let lean_cuts = if upright_path.is_some() { LeaningCuts::new(path, &poses, cx) } else { LeaningCuts::empty() };
+    let lean_cuts = if upright_path.is_some() { LeaningCuts::new(path, &poses, cx, 0.0) } else { LeaningCuts::empty() };
     // An open shell bounds nothing: the raw stock then stands to its cap.
     let stock = &StandingStock { solid: stock.solid.filter(|s| stock.prior.is_none() && closed_shell(s)), ..*stock };
+    // What the law names with each cut as an upright disc stays named, but where the
+    // leaning cuts are sure to have the metal.
+    let before = sure::Upright::new(path, &poses, cx, bodies, &tool.stack, stock);
+    let stack = Tool { flutes: None, scraped: None, stack: tool.stack.clone() };
+    let cut_by = |i: usize| lean_cuts.first().is_some_and(|k| k < i);
     for i in open {
         let (Some(m), Some(&pose)) = (path.moves.get(i), poses.get(i)) else { continue };
         let rapid = Rapid { path, poses: &poses, at: i };
@@ -355,8 +366,12 @@ pub fn leaning_stack_hits_under(
             Reading::Unread => true,
             Reading::Low(placed) => meets(&rest, &lean_cuts, (stock, ahead), &rapid, &placed, scrape),
         };
+        let doubt = || match read(m, pose, &stack, Part::Stack, cx) {
+            Reading::Low(placed) => before.names((stock, ahead), &rapid, &placed) && !before.sure(&rest, stock, i),
+            _ => false,
+        };
         let out = leaves_cut(path, i, pose);
-        if hit(Part::Stack, false) {
+        if hit(Part::Stack, false) || cut_by(i) && doubt() {
             warns.push(Warning::ShankHit { at: i, part: false, point: None, short_mm: 0.0 });
         } else if (out && hit(Part::Scraped, false)) || hit(Part::Flutes, out) {
             warns.push(Warning::RapidInStock { at: i });

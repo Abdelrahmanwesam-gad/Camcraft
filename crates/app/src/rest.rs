@@ -79,7 +79,7 @@ mod on_the_table;
 pub(crate) use on_the_table::OnTheTable;
 mod one_part; mod plan; mod plate; mod reach_box; mod cut_reading;
 pub(crate) use plan::{SharedCuts, cut_before};
-pub(crate) use one_part::{OnePart, write_ahead};
+pub(crate) use one_part::{OnePart, write_ahead}; pub(crate) use plate::pitch_stretch;
 mod cuts_there;
 pub(crate) use cuts_there::CutsThere;
 pub use plan::prior_plan;
@@ -98,7 +98,7 @@ pub(crate) use stock_state::reset as reset_stock_chain;
 pub(crate) use stock_state::tests as stock_chain_test_fixtures;
 pub use pilots::{drills_ahead, turned_ahead, turned_ahead_named, DrillAhead, DrillsAhead, TurnedAhead};
 pub use staged::{prior_simulations, stage as stage_prior, StagedPrior};
-pub(crate) use across::standing_start;
+pub(crate) use across::{standing_from, standing_start};
 pub use across::{REST_CARRY_REFUSAL, bounds_in, carried_digest, carried_placed_body, carried_placed_digest, carried_stock_block, carried_stock_body, carried_turns, clipped_digest, crosses_setup, cuts_ahead, entered_body, entered_upright_body, standing_stock, suppressed_cuts_ahead, suppressed_cuts_carried_in};
 pub use carried_cache::{CAP as CARRIED_CACHE_CAP, clear as clear_carried_cache, computes as carried_body_computes};
 use across::{carried_grid, chain_of};
@@ -165,7 +165,7 @@ pub fn prior_digest(world: &World, name: &str, setup: Option<&str>) -> Option<u6
             return Some(h.finish());
         }
     };
-    let copies = copies::term(world, name, &chain); // #9212
+    let copies = copies::term(world, name, setup, &chain); // #9212
     if !chain.crosses() && copies.is_none() {
         let ahead = chain.into_ops();
         return ahead.iter().any(|a| a.cut).then(|| digest_of(&ahead));

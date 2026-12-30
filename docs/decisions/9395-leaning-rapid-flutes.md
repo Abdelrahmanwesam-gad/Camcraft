@@ -59,6 +59,13 @@
 - The cuts before a rapid are asked from the latest one back, and the search stops
   when the column is covered. The heights of all bands on one line are asked as one
   column. A corner of the lattice is read one time.
+- #9812 keeps a finding of the upright disc where the half cell round a point is not
+  proved to be cut. That stays for the shank and the holder, and it reads them alone,
+  as before. The flutes do not get it: they are as wide as their own slot, so no
+  rapid back through a slot could be proved. The proof of the program ahead
+  (`cut_ahead`) is in that reading too, because it holds for the whole square about a
+  point. In the half cell proof a bull nose or a point gets no credit for its tip,
+  and the model excess stays on the bands alone.
 - A lift that scrapes more is refused. A Multi-Axis Contour that leans 60 degrees
   over an edge with 5 mm of raw stock over the part does that: 0.4 mm wide and
   6.8 mm high. The job that shows it was refused before for a different move.

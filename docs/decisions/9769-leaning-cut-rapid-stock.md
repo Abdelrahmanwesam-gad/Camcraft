@@ -26,6 +26,27 @@ Law (d7) (`sim::verify::rapid_stack_lean`) called `Rest::new(path, ...)` over th
    - *Chosen:* a point stops when its band is covered. Each cut is first read at three places, which gives a span inside the exact one, because the volume that a convex tool sweeps on a line is convex. Only a point that is still open reads the exact spans. The newest cuts come first, a box in Z drops the cuts that can not help, and each corner of the lattice is read one time, under the highest of its four cells.
    - *Reading:* 12,000 turning feeds of 1 mm on 60 x 60 mm, stepover 0.3 mm, optimized build: 0.22 ms for one point, and 0.035 ms at a held lean. The pre-read had 20.9 ms and 4.9 ms for that size of path, on a different host.
    - *Dropped:* a limit in seconds or in points after which the rapid is named. It would refuse a good program for its length.
+6. **The overhang is read over the whole band at the low rim** (the review of PR #9812, https://github.com/NeoTech/Camcraft/pull/9812#discussion_r5086247725):
+   - *Chosen:* the height for `part_over` is its own argument of `struck`. The low rim gives the top of its whole band, as before this change, and a point of the lattice gives the top of the bands on its line, also as before. The exact span at the rim is for the leaning cuts alone. The first version used that span for the two. The line through the corner leaves the band long before the top of the band, so a flange of the part between the two heights hid a strike in raw stock.
+   - *Dropped:* one height for the two readings. The leaning cuts need the heights that the band has on the line, and the overhang needs the top of the band.
+7. **A leaning cut is in the cells along it, not in each cell of its box** (the second review of PR #9812, https://github.com/NeoTech/Camcraft/pull/9812#discussion_r5087037945):
+   - *Chosen:* for each row of cells, the index takes the X range that the outline of the cut has there, grown by its radius. The range is never too small. A cell that is left out by mistake makes a cut clear less, never more.
+   - *Reading:* 1,500 lines of 300 mm at 45 degrees with a ball of radius 1 and 20 mm flutes: 1.7 million entries. The box gives 34.7 million (the measurement of the review). 10,000 such lines: 11.6 million entries (93 MB). The verdicts on 1,500 random rapids after leaning cuts are the same with the two indexes.
+   - *Dropped:* a long cut in short parts for the index. It gives more pieces for each point to read.
+8. **A leaning cut takes a finding of `main` away only where the half cell round a line is cut too** (the rule of https://github.com/NeoTech/Camcraft/pull/9812#issuecomment-8194976072, for the findings https://github.com/NeoTech/Camcraft/pull/9812#discussion_r5088660085 and https://github.com/NeoTech/Camcraft/pull/9812#discussion_r5089489167):
+   - *Why:* a line of the lattice stands for the metal round it, up to half a cell away. A leaning cut that covers the line says nothing of a thin wall beside it. A wall of 0.05 mm between two leaning slots, and the side of a slot that a shank a little wider than the cutter rubs on, were read as air.
+   - *Chosen:* the reading of the choices 1 to 7 names a rapid as before. When it names nothing, the law asks what it says with each cut as an upright disc, which is the reading of `main`. If that names the rapid, the rapid is clear only when a second reading proves it (`rapid_stack_lean_sure.rs`). There each flute is smaller by half a cell, at its side and at its two ends, and each band is larger by half a cell. The bands are the exact sweep of a held rapid. In a turn they also grow by half the travel between two poses. The upright cuts of the path are smaller by half a cell too, and raw stock under an overhang is stock. Else the rapid stays named.
+   - *What it costs:* a shank or a holder that is as wide as the cutter, in its own slot, is not proved clear, because the half cell at its edge goes past the wall of the slot. It gets the answer of `main`. A band that is narrower than what was cut by about one cell on each side is still freed.
+   - *Dropped:* the two widest lines of each band as more lines to read (the first proposal). It names 3,167 of 3,227 strikes, not all, and it does not see a wall inside the band.
+   - *Dropped:* a finer lattice. A thinner wall goes through each lattice.
+
+## What `main` names stays named
+
+| Law | Against `main` |
+|---|---|
+| (d7), no leaning cut before the rapid | The same verdict. 3,000 random rapids (holder, lean, place, part, upright cuts, grid of the program ahead): 2,593 named and 407 clear on the two, no difference |
+| (d7), a leaning cut before the rapid | Stricter over the tool, which is #9769. A rapid that `main` names is clear only where the leaning cuts took the metal at each line of the lattice and in the half cell round it (choice 8). 10,000 random rapids after leaning cuts (slots, thin walls between two slots, overlapping rows, turning rapids), each clear one tested against the exact sweep of the cuts at sample points of the shank and the holder: `main` names 8,458. Of these 963 are clear here, and none of them has metal more than 0.02 mm deep in the tool. Without choice 8, 1,799 were clear and 95 of them had such metal. 31 rapids that `main` does not name are named here; `main` calls 30 rapids with such metal clear, and this law none |
+| Each other law | No change: `Rest` is not changed, and `tilt_band::line_meets` gives the same values |
 
 ## Not covered
 

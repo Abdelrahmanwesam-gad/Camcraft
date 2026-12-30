@@ -7,7 +7,7 @@ use super::super::rest::Rest;
 use super::super::sliced_stock::SlicedStock;
 use super::super::types::VerifyContext;
 use super::flutes::Wall;
-use super::lattice::{cell_tops, Lattice, Placed, Points};
+use super::lattice::{cell_of, Lattice, Placed, Points, Tops};
 use super::{Pose, PLANE};
 
 use std::cell::OnceCell;
@@ -59,7 +59,8 @@ fn cut_away(cut: &CutAhead<'_>, foot: &dyn Fn(Point2) -> f64, c: Point2, half: f
 /// what the program ahead took from a cell that its grid still has.
 pub(super) fn meets(rest: &Rest, lean_cuts: &LeaningCuts, (stock, ahead): (&StandingStock<'_>, Option<&CutAhead<'_>>), rapid: &Rapid<'_>, placed: &[Placed], scrape: bool) -> bool {
     let cx = rest.cx();
-    let l = match Lattice::under(placed, stock) {
+    let narrowest = placed.iter().map(|p| p.band.1).fold(f64::INFINITY, f64::min);
+    let l = match Lattice::under(placed.iter(), stock, cell_of(stock, narrowest)) {
         Err(()) => return true,
         Ok(None) => return false, // beside the grid of the program ahead
         Ok(Some(l)) => l,
@@ -69,7 +70,7 @@ pub(super) fn meets(rest: &Rest, lean_cuts: &LeaningCuts, (stock, ahead): (&Stan
         corners.lay(p);
         centres.lay(p);
     }
-    let raw = stock.solid.map(|s| cell_tops(s, &l));
+    let tops = Tops::new(stock, &l, cx.stock_top_z);
     let excess = cx.model_excess.max(0.0);
     // An outline from slices can end inside the metal: the facets are read there, as law (d) does (#9360).
     let sliced = stock.facets.filter(|_| stock.prior.is_none()).and_then(|f| SlicedStock::of(&VerifyContext { stock_facets: Some(f), ..cx.clone() }));
@@ -107,8 +108,8 @@ pub(super) fn meets(rest: &Rest, lean_cuts: &LeaningCuts, (stock, ahead): (&Stan
         let spans = placed.iter().filter_map(|p| p.span(q)).chain(rim.map(|_| (stands, high)));
         if !lean_cuts.is_empty() {
             let mut bare = real.iter().filter_map(|p| p.span(q)).peekable();
-            let real_clear = bare.peek().is_none() || lean_cuts.covers_bands(q, rapid.at, bare, (stands, high), 0.0, cx.z_tol, left);
-            if real_clear && lean_cuts.covers_bands(q, rapid.at, spans, (stands, high), excess, cx.z_tol, left) {
+            let real_clear = bare.peek().is_none() || lean_cuts.covers_bands(q, rapid.at, bare, Some((stands, high)), 0.0, cx.z_tol, left);
+            if real_clear && lean_cuts.covers_bands(q, rapid.at, spans, Some((stands, high)), excess, cx.z_tol, left) {
                 return false;
             }
         }
@@ -122,22 +123,13 @@ pub(super) fn meets(rest: &Rest, lean_cuts: &LeaningCuts, (stock, ahead): (&Stan
         let metal = (stands, high.min(left).max(stands));
         !(scrape && wall.get_or_init(|| Wall::before(rapid, cx, l.plan())).as_ref().is_some_and(|w| w.scrapes(q, metal)))
     };
-    // NaN is stock up to the stock top.
-    let top_of = |ix: usize, iy: usize| {
-        let top = match (stock.prior, &raw) {
-            (Some(p), _) => p.top_at(l.ix + ix, l.iy + iy),
-            (None, Some(tops)) => tops.get(iy * l.nx + ix).copied().unwrap_or(f64::NAN),
-            (None, None) => cx.stock_top_z,
-        };
-        if top.is_nan() { f64::INFINITY } else { top }
-    };
     // The lowest point of each band, exactly.
     let rim = placed.iter().filter_map(|p| p.lowest().map(|low| (p, low))).any(|(p, low)| {
         let (ix, iy) = (((low.x - l.x0) / l.cell).floor(), ((low.y - l.y0) / l.cell).floor());
         if !(ix >= 0.0 && iy >= 0.0 && ix < l.nx as f64 && iy < l.ny as f64) {
             return false; // beside the grid of the program ahead
         }
-        struck(Point2::new(low.x, low.y), (low.z, p.high_over(low)), Some(p.top()), top_of(ix as usize, iy as usize))
+        struck(Point2::new(low.x, low.y), (low.z, p.high_over(low)), Some(p.top()), tops.cell(ix as usize, iy as usize))
     });
     let of = |p: &Points, ix: usize, iy: usize, top: f64| {
         if top == f64::NEG_INFINITY {
@@ -146,14 +138,9 @@ pub(super) fn meets(rest: &Rest, lean_cuts: &LeaningCuts, (stock, ahead): (&Stan
         let span = p.span.get(iy * p.nx + ix).copied().unwrap_or((f64::NAN, f64::NAN));
         struck(p.at(ix, iy), span, None, top)
     };
-    // A corner is read one time, under the highest of the cells about it.
-    let about = |ix: usize, iy: usize| {
-        let cells = [(ix, iy), (ix + 1, iy), (ix, iy + 1), (ix + 1, iy + 1)];
-        let on = cells.into_iter().filter(|&(x, y)| x >= 1 && y >= 1 && x <= l.nx && y <= l.ny);
-        on.map(|(x, y)| top_of(x - 1, y - 1)).fold(f64::NEG_INFINITY, f64::max)
-    };
-    rim || (0..l.ny).any(|iy| (0..l.nx).any(|ix| of(&centres, ix, iy, top_of(ix, iy))))
-        || (0..=l.ny).any(|iy| (0..=l.nx).any(|ix| of(&corners, ix, iy, about(ix, iy))))
+    // Each centre under its own cell, and each corner one time under the cells round it.
+    rim || (0..l.ny).any(|iy| (0..l.nx).any(|ix| of(&centres, ix, iy, tops.cell(ix, iy))))
+        || (0..=l.ny).any(|iy| (0..=l.nx).any(|ix| of(&corners, ix, iy, tops.round(ix, iy))))
 }
 
 #[cfg(test)]
