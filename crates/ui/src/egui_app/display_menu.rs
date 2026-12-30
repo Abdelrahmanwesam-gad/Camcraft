@@ -35,7 +35,7 @@ pub(crate) const ORTHOGRAPHIC: &str = "Orthographic view";
 pub(crate) const LOOK_AT_PLANE: &str = "Look at a work plane";
 /// #6941: the flyout row that holds the two projection choices.
 pub(crate) const GROUP_PROJECTION: &str = "Projection";
-/// #9962: the flyout of what the view shows: the toolpaths, the grid, the axes, the machine.
+/// #9962: the flyout of the toolpaths and the machine (its picture, envelope and operator side).
 pub(crate) const TOOLPATHS: &str = "Toolpaths";
 pub(crate) const GROUP_SHOW: &str = "Show";
 /// The three rows of the flyout keep the words that the Browser's drop-down had.
@@ -134,9 +134,11 @@ fn items(state: &State, compact: bool, nav: &[super::viewport_bar::Nav]) -> Vec<
     );
     rows.push(Item::sep());
     rows.push(Item::heading(GROUP_VIEW));
-    // #9962: what the view shows is one flyout, as the display mode and the projection are:
-    // the toolpaths, the grid, the axes, and the machine with its envelope and operator side.
-    // With the rows flat the menu no longer fits above the pill at 1366 x 768.
+    rows.push(switch(SHOW_GRID, SHOW_GRID, state.show_grid, "Show the ground grid below the model. The origin axes do not change it."));
+    rows.push(switch(SHOW_AXES, SHOW_AXES, state.show_world_axes, "Show the axes of the world origin. The ground grid stays as it is."));
+    // #9962: the toolpaths, and the machine with its envelope and operator side, are one flyout, as
+    // the display mode and the projection are: one more row, which the menu has room for at
+    // 1366 x 768 (two flat rows and a flyout made it scroll; a flyout of six rows scrolls too).
     rows.push(Item::submenu(SHOW_ID, GROUP_SHOW, "", show_rows(state)));
     // #6941: the projection pair is one flyout, as the display mode is, so
     // the Measure row costs the menu no height: every row still shows at
@@ -163,8 +165,6 @@ fn show_rows(state: &State) -> Vec<Item> {
             tip: Some(if state.show_all_paths { "Hide every toolpath" } else { "Show every cached toolpath" }.to_owned()),
             ..switch(TOOLPATHS_ID, TOOLPATHS, state.show_all_paths, "")
         },
-        switch(SHOW_GRID, SHOW_GRID, state.show_grid, "Show the ground grid below the model. The origin axes do not change it."),
-        switch(SHOW_AXES, SHOW_AXES, state.show_world_axes, "Show the axes of the world origin. The ground grid stays as it is."),
         switch(MACHINE_PICTURE_ID, crate::machine_view::LABEL, state.show_machine, &picture_tip).off_because((!can_picture).then_some(picture_tip.clone())),
         switch(ENVELOPE_ID, ENVELOPE, state.show_work_envelope, &envelope_tip).off_because((!mounted).then(|| NO_ENVELOPE.to_owned())),
         switch(SIDE_ID, crate::operator_side::SWITCH, state.show_operator_side, crate::operator_side::TIP).off_because((!side_on).then(|| crate::operator_side::TIP_OFF.to_owned())),
