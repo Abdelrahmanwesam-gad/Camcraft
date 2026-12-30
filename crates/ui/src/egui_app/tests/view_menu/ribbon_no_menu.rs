@@ -153,10 +153,10 @@ fn a_collapsed_setup_group_still_acts_down_to_the_smallest_width() {
         };
         h.run_steps(4);
         assert_eq!(camcraft_app::setup::names(&h.state().state.world).len(), before + 1, "{width}: {what} makes the next setup");
-        if let Some(g) = row.groups.iter().find(|g| g.title == "Setup") {
-            if let (Some(rect), Some(label)) = (g.rect, g.label) {
-                assert!(rect.expand(1.0).contains_rect(label), "{width}: the caption stays in the room of its group");
-            }
+        if let Some(g) = row.groups.iter().find(|g| g.title == "Setup")
+            && let (Some(rect), Some(label)) = (g.rect, g.label)
+        {
+            assert!(rect.expand(1.0).contains_rect(label), "{width}: the caption stays in the room of its group");
         }
     }
 }
