@@ -1,10 +1,11 @@
 //! #10046: adding a row for another material must not put a lowered
 //! general feed back. The Drill that was refused stays refused. Editing
 //! the row of the document material still moves the running numbers.
-//! Editing only the stepdown of that row does not.
+//! Editing only the stepdown of that row does not. The speed and the feed
+//! load apart, and a hold to the machine's maximum is no edit of the row.
 //!
 //! Gate map: covers app::commands::tool (ChangeTool), app::mcp::tool_edit
-//! (edit_tool), app::cutting_rows (seeded_for), app::operation::feed_rating
+//! (edit_tool), app::cutting_rows (loaded_by_edit), app::operation::feed_rating
 //! (the post clause), app::posting.
 //! Provenance: the issue's drill sequence on this file's synthetic plate;
 //! no vendor material.
@@ -16,6 +17,7 @@ use camcraft_app::commands::{
 use camcraft_app::drilling::{CycleChoice, Hole};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, Triangle};
+use camcraft_app::machine::Machine;
 use camcraft_app::operation::{Height, OpParams, SrcRef};
 use camcraft_app::project;
 use camcraft_app::schema::{Location, PostRef};
@@ -219,4 +221,94 @@ fn editing_the_document_material_row_still_moves_the_running_numbers() {
         "editing the mild-steel row left the running numbers at S{rpm} F{feed}"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Land `tool` on the drill as one undo step.
+fn change(world: &flecs_ecs::prelude::World, h: &mut History, tool: Tool) {
+    h.execute(world, ChangeTool::new(world, "DR-0600", tool).expect("a tool edit"));
+}
+
+/// Land the table `rows`, regenerate the Drill and post it: the running
+/// speed and feed, and the refusal (or the program that posted).
+fn table_edit(world: &flecs_ecs::prelude::World, h: &mut History, tag: &str, rows: Vec<CuttingRow>) -> (f64, f64, Result<String, String>) {
+    change(world, h, Tool { cutting: rows, ..tool_of(world) });
+    h.execute(world, GenerateOperation::new(world, "D").expect("regenerate"));
+    let now = tool_of(world);
+    (now.rpm, now.feed, refusal(world, tag))
+}
+
+/// The speed and the feed of the row load apart: an edit of the speed alone
+/// leaves the lowered feed, and the regenerated Drill stays refused.
+#[test]
+fn editing_only_the_speed_of_the_row_in_force_keeps_the_lowered_feed() {
+    let (world, mut h) = command_job();
+    let row = CuttingRow::plain(Some(WorkMaterial::MildSteel), 1800.0, 115.0);
+    let (rpm, feed, post) = table_edit(&world, &mut h, "speed", vec![row]);
+    assert!(
+        rpm == 1800.0 && feed == 80.0 && post.as_ref().is_ok_and(|e| e.contains("above the 80 mm/min")),
+        "a speed edit put the general feed back: S{rpm} F{feed}; post: {post:?}"
+    );
+    // Undo and redo land the same numbers.
+    assert!(h.undo(&world) && h.undo(&world));
+    assert_eq!((tool_of(&world).rpm, tool_of(&world).feed), (2000.0, 80.0));
+    assert!(h.redo(&world));
+    assert_eq!((tool_of(&world).rpm, tool_of(&world).feed), (1800.0, 80.0));
+}
+
+/// The other half: an edit of the feed alone leaves a lowered speed.
+#[test]
+fn editing_only_the_feed_of_the_row_in_force_keeps_the_lowered_speed() {
+    let (world, mut h) = command_job();
+    change(&world, &mut h, Tool { rpm: 1500.0, ..tool_of(&world) });
+    let row = CuttingRow::plain(Some(WorkMaterial::MildSteel), 2000.0, 90.0);
+    let (rpm, feed, _) = table_edit(&world, &mut h, "feed", vec![row]);
+    assert_eq!((rpm, feed), (1500.0, 90.0), "the edited feed loads, the speed stays");
+}
+
+/// The hold to the machine's maximum is no edit of the row. A row of S60000
+/// meets a machine of 12000 that was loaded later: the edit that adds a
+/// stainless row holds it to S12000, and the lowered S2000 F80 stay.
+#[test]
+fn a_row_held_to_the_machine_by_an_edit_of_another_row_keeps_the_lowered_numbers() {
+    let (world, mut h) = command_job();
+    let machine = |max: f64| {
+        let m = Machine { model: "HoldMill".into(), spindle_max: Some(max), ..Default::default() };
+        LoadMachine::new(&world, "hold.mch".into(), Some(m)).expect("machine")
+    };
+    h.execute(&world, machine(80_000.0));
+    let fast = CuttingRow::plain(Some(WorkMaterial::MildSteel), 60_000.0, 115.0);
+    change(&world, &mut h, Tool { cutting: vec![fast], ..tool_of(&world) });
+    change(&world, &mut h, Tool { rpm: 2000.0, feed: 80.0, ..tool_of(&world) });
+    h.execute(&world, machine(12_000.0));
+    let mut next = tool_of(&world);
+    assert_eq!((next.rpm, next.feed), (2000.0, 80.0), "the lowered numbers before the edit");
+    next.cutting.push(stainless());
+    let cmd = ChangeTool::new(&world, "DR-0600", next).expect("add the stainless row");
+    assert!(cmd.hold_note().is_some_and(|n| n.contains("held to the machine's maximum 12000")), "the hold is said");
+    h.execute(&world, cmd);
+    let now = tool_of(&world);
+    assert_eq!((now.rpm, now.feed), (2000.0, 80.0), "the hold put the running numbers back");
+    let steel = now.cutting.iter().find(|r| r.material == Some(WorkMaterial::MildSteel)).map(|r| (r.rpm, r.feed));
+    assert_eq!(steel, Some((12_000.0, 115.0)), "the row itself is held");
+}
+
+/// A deleted row puts the stored `Unknown` row in force. The user typed no
+/// feed, so a lowered feed does not go up. Numbers that nobody lowered
+/// follow the row in force, as before.
+#[test]
+fn deleting_the_row_in_force_does_not_raise_a_lowered_feed() {
+    let unknown = CuttingRow::plain(None, 3000.0, 200.0);
+    let (world, mut h) = command_job();
+    change(&world, &mut h, Tool { cutting: vec![unknown, steel()], ..tool_of(&world) });
+    assert_eq!(tool_of(&world).feed, 80.0, "the lowered feed before the edit");
+    let (rpm, feed, post) = table_edit(&world, &mut h, "deleted", vec![unknown]);
+    assert!(
+        feed == 80.0 && post.as_ref().is_ok_and(|e| e.contains("above the 80 mm/min")),
+        "the deleted row put the general feed up: S{rpm} F{feed}; post: {post:?}"
+    );
+
+    let (world, mut h) = command_job();
+    change(&world, &mut h, Tool { feed: 115.0, cutting: vec![unknown, steel()], ..tool_of(&world) });
+    let (rpm, feed, _) = table_edit(&world, &mut h, "deleted-plain", vec![unknown]);
+    assert_eq!((rpm, feed), (3000.0, 200.0), "numbers that nobody lowered follow the row in force");
 }
