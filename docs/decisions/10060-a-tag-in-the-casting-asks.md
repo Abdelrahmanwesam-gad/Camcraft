@@ -38,6 +38,13 @@ such an operation asks nothing, because the strike check reads the jaw there.
 **What stays silent.** A vise or a plate that CamCraft made is no part (#9881). An untag asks
 nothing new: the gouge check reads the body again.
 
+**Not in this change.** A jaw of the next setup that moves into the casting, or gets a new
+version there, still asks no operation with its places on the part (#10111).
+
+**The usual second setup asks more often.** Jaws of Setup2 often stand where Setup1 still
+has raw stock. Their tag asks the operations of Setup1 one time. Eleven tests of such jobs
+confirm the review first now, and each refusal that they assert stays.
+
 **Dropped.** To put the question into `Changes::tag`. `ImportFixture` refuses an import when
 that function has a result, because a turned setup moves the body. A question alone must not
 refuse the import.
