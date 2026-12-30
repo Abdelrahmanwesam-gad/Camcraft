@@ -186,3 +186,15 @@ fn a_new_document_ends_the_windows_of_the_old_one() {
     assert!(st.machines_pane.window.is_none(), "the Machines window is gone");
     assert!(st.fixture_lib.is_none(), "the fixture dialog is gone");
 }
+
+/// The same for the blank page that a New document reuses: its open sequence ends them too.
+#[test]
+fn a_new_document_on_a_blank_page_ends_the_windows_too() {
+    let mut h = shell();
+    let st = &mut h.state_mut().state;
+    st.open_machines_window("Setup1");
+    st.open_fixture_library_insert("Setup1".into());
+    st.new_document();
+    st.drain_actions();
+    assert!(st.machines_pane.window.is_none() && st.fixture_lib.is_none(), "both are gone");
+}
