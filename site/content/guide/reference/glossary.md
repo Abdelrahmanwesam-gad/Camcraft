@@ -143,7 +143,7 @@ the control under its tool number. See [Model to Machine](@/guide/model-to-machi
 work spindle that holds the chuck. A milling post's S drives it. See [Setups](@/guide/set-up/setups.md#machines).
 
 **Toolpath.** The cutter moves an operation generates and caches on the
-operation. **Paths** shows every cached toolpath at once. See [Operations](@/guide/operations/_index.md#generating).
+operation. **Toolpaths** shows every cached toolpath at once. See [Operations](@/guide/operations/_index.md#generating).
 
 **Turning on a mill.** A mill used as a lathe: the part turns in the
 mill spindle, the lathe tools stand on the table, and each tool has its

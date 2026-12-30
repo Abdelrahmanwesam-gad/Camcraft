@@ -195,7 +195,7 @@ pick a whole model instead". That is why this part uses typed slots.
 
 ## Check it
 
-Click {{ <icon name="act-show-paths" /> }} **Paths** and look at each toolpath: one pass along each of the
+Click {{ <icon name="act-show-paths" /> }} **Toolpaths** and look at each toolpath: one pass along each of the
 four faces, and one pass across the top.
 
 When you post, CamCraft runs these checks on the indexed program:
@@ -431,4 +431,4 @@ captured and checked:
 
 - The bar, the stock box and the work offset on the A centreline.
 - The Heights tab with **Tilted plane (3+2)** ticked for Flat A90.
-- The five toolpaths with **Paths** on.
+- The five toolpaths with **Toolpaths** on.
