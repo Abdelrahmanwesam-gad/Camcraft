@@ -58,8 +58,8 @@ mounted later. No stamp moves and no saved job gets stale.
 - Only the six orders of one axis after the other, for a rate that is not
   stated: they are the edges of what the axes can do. In a sweep of poses (17
   of A, 6 of B, two nests, three holders, two clearances) over a round bar no
-  strike was only between the orders. With a thin blade
-  as the work there is one (`a_strike_between_the_orders_is_read`).
+  strike was only between the orders. With a thin blade as the work there is
+  one (`a_strike_between_the_orders_is_read`).
 - A hold of each turn on a machine with a rate that is not stated: it holds
   right jobs (the near side of the bar).
 - A reading of the given script alone: the clause of #9876 reads the post of

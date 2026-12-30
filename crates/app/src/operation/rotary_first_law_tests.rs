@@ -105,6 +105,18 @@ fn a_first_pose_that_is_named_is_clear_and_in_the_travel() {
     assert!(held.is_none_or(|[a, _]| (a.abs() - 180.0..=180.0).contains(&a)), "{held:?}");
 }
 
+/// Only Rotary Flow has settings that move its first pose. A step that the
+/// kind does not have is not named.
+#[test]
+fn the_step_that_is_named_is_one_that_the_kind_has() {
+    let (read, m) = (read(), machine(None, 60000.0));
+    let words = Words { origin: [0.0; 3], sign: [1.0; 3], from: "" };
+    let cure = |flow: bool| start(&read, &m, 180.0).cure(&words, flow);
+    let (flow, other) = (cure(true), cure(false));
+    assert!(flow.contains("change Climb or the order of the two edges") && !flow.contains("no setting"), "{flow}");
+    assert!(other.contains("this operation has no setting for it: cut this side in a second setup") && !other.contains("Climb"), "{other}");
+}
+
 #[test]
 fn the_scripts_that_turn_on_the_way_down() {
     let shipped = crate::posting::shipped_posts().expect("the shipped posts read");
