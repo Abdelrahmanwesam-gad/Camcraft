@@ -239,6 +239,50 @@ fn an_operation_on_the_part_asks_at_a_tag_of_a_jaw_in_the_casting() {
     assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
 }
 
+/// The import of a jaw of Setup2 asks an operation on the part as the tag does: a jaw that was
+/// not there, and another shape over a body with no tag.
+#[test]
+fn an_operation_on_the_part_asks_when_an_import_brings_a_jaw_of_the_next_setup() {
+    let mut bad = Vec::new();
+    for kind in [OpType::Slot, OpType::Face, OpType::Pocket] {
+        for (over, note) in [(false, LOOSE), (true, VERSION)] {
+            for (x, asks) in [(-30.0, true), (-85.0, false)] {
+                let (world, mut h) = casting();
+                typed_heights(&world, kind);
+                source(&world, "part");
+                if over {
+                    plain_jaw(&world, &mut h, -80.0);
+                }
+                reviewed(&world, &mut h);
+                program(&world, &mut h).unwrap_or_else(|why| panic!("{kind:?}: posts before: {why}"));
+                if let Some(why) = wrong_after(&world, &mut h, |w, h| jaw_of_setup2(w, h, x), asks, &[note]) {
+                    bad.push(format!("{kind:?}, over a body={over}, X{x}: {why}"));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// A setup that holds the part turned turns a body with no tag, and a fixture stands still. So
+/// the tag reads the jaw at its place in the document, in the casting as the setup holds it.
+#[test]
+fn a_tag_in_a_turned_setup_reads_the_jaw_where_the_fixture_stands() {
+    let mut bad = Vec::new();
+    for angle in [0.0, 90.0, 180.0] {
+        for asks in [true, false] {
+            let (world, mut h, middle) = turned_casting(angle);
+            let (x, y) = if asks { (middle.x, middle.y) } else { (-600.0, -480.0) };
+            h.execute(&world, ImportModel::from_mesh(JAW, Mesh::from_facets(at(x, y, block(8.0, 8.0, 14.0)))));
+            reviewed(&world, &mut h);
+            if let Some(why) = wrong_after(&world, &mut h, |w, h| tag_for(w, h, "Setup2"), asks, &[LOOSE]) {
+                bad.push(format!("turned by {angle}, asks={asks}: {why}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} rows:\n{}", bad.len(), bad.join("\n"));
+}
+
 /// The only body in a box stock is what the setup cuts, as a soft jaw. Its tag for that setup
 /// asks nothing: the strike check reads it from then on. A tag for the next setup takes it
 /// away from each check of this one, so it asks. A second body in the box asks at each tag.

@@ -59,30 +59,34 @@ pub(crate) fn placed_at(world: &World, name: &str, new: &[Triangle], to: Locatio
 /// new one (#10111).
 pub(crate) fn tagged_on(world: &World, name: &str, new: &[Triangle], setup: Option<&str>) -> (Placed, &'static str) {
     let Some(e) = model::find_by_name(world, name) else {
-        let solid = [new.to_vec()];
-        return (rows(world, |op| castings::cuts_solid(world, op, name, &solid) || castings::cuts_unread(world, op, name, setup, &solid)), LOOSE);
+        return (rows(world, |op| meets(world, op, name, &[new.to_vec()], setup)), LOOSE);
     };
     if model::geometry_signature(world, &e) == Some(revision::signature(&model::features_of_local(new))) {
         return (tagged_in(world, name, setup), LOOSE);
     }
     let to = Moved::Shape(new, None);
-    let comes = comes_to(world, name, &e, to);
     if model::is_fixture(world, &e) {
+        let comes = comes_to(world, name, &e, to);
         return (rows(world, |op| castings::cuts_unread(world, op, name, setup, &comes)), VERSION);
     }
     let solids = solids_of(world, name, &e, to);
-    (rows(world, |op| castings::cuts_solid(world, op, name, &solids) || castings::cuts_unread(world, op, name, setup, &comes)), VERSION)
+    (rows(world, |op| meets(world, op, name, &solids, setup)), VERSION)
+}
+
+/// Whether the operation cuts a stock with one of the `solids` of the fixture `name` of `setup`
+/// in it. An operation with its places on the part cuts the stock too (#10060): it counts when
+/// the fixture is of another setup ([`castings::cuts_unread`]).
+fn meets(world: &World, op: &Operation, name: &str, solids: &[Vec<Triangle>], setup: Option<&str>) -> bool {
+    castings::cuts_solid(world, op, name, solids) || castings::cuts_unread(world, op, name, setup, solids)
 }
 
 /// The operations that ask because the body `name` gets the fixture tag of `setup` where it
 /// stands (#10060). The gouge check reads a body with no tag, and the strike check of a setup
 /// reads the fixtures of that setup only. So the tag, or a tag of another setup, can take the
 /// body away from the check that held the post. It asks each operation that cuts a stock with
-/// the solid in it, as a move of the fixture to that place does. An operation with its places
-/// on the part cuts the stock too: it asks when the tag is for another setup, because no check
-/// reads the body there. An operation of `setup` that has only this body in its stock cuts the
-/// body itself, and the strike check reads it from now on: it asks nothing. The tag that the
-/// body has already changes nothing.
+/// the solid in it ([`meets`]), as a move of the fixture to that place does. An operation of
+/// `setup` that has only this body in its stock cuts the body itself, and the strike check reads
+/// it from now on: it asks nothing. The tag that the body has already changes nothing.
 pub(crate) fn tagged_in(world: &World, name: &str, setup: Option<&str>) -> Placed {
     let Some(e) = model::find_by_name(world, name) else { return Placed::new() };
     let to = setup::effective(world, setup);
@@ -95,13 +99,7 @@ pub(crate) fn tagged_in(world: &World, name: &str, setup: Option<&str>) -> Place
         let from = bodies::sources(world, op, bodies::Stocks::All);
         from.iter().filter(|n| bodies::stock_at(world, n).is_some()).all(|n| bodies::part_in(world, n) == bodies::Part::One(name.to_owned()))
     };
-    rows(world, |op| {
-        if is_to(op.setup.as_deref()) {
-            !cuts_it(op) && castings::cuts_solid(world, op, name, &solids)
-        } else {
-            castings::cuts_solid(world, op, name, &solids) || castings::cuts_solid_round_part(world, op, name, &solids)
-        }
-    })
+    rows(world, |op| !(is_to(op.setup.as_deref()) && cuts_it(op)) && meets(world, op, name, &solids, setup))
 }
 
 /// A part with no tag asks each operation that stores a place: the others read the new
