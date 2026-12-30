@@ -5,6 +5,8 @@
 use super::steel::*;
 use super::*;
 use camcraft_app::commands::DeleteEntity;
+use camcraft_app::fixture_carried;
+use camcraft_app::stock_sim::{SCAN_WORK_BUDGET, ScanWork};
 
 /// The middle of the part in most rows: each block turns round it.
 const MIDDLE: f64 = 10.0;
@@ -129,6 +131,8 @@ fn a_strap_just_outside_the_block_is_judged_by_the_body_of_the_simulation() {
     let mut wrong = Vec::new();
     for row in rows() {
         let j = strapped(&row);
+        // No note asks for a look (#10163), so the line is of the stock.
+        assert!(camcraft_app::setup::operation_order(&j.0).iter().all(|(_, e)| model::operation_meta_of(&j.0, e).needs_review.is_empty()), "{}", row.name);
         let last = format!("Setup{}", row.setups.len());
         let body = setup_stock::incoming(&j.0, &last).map(|b| (b.min, b.max));
         let said = posting::post_setup_unwritten(&j.0).err().map(|e| e.to_string());
@@ -143,4 +147,17 @@ fn a_strap_just_outside_the_block_is_judged_by_the_body_of_the_simulation() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// The two readings of one strap, by the chain and by the simulation, pay from one budget. Where it is spent the strap is
+/// held by name, also a clear one.
+#[test]
+fn a_spent_budget_holds_a_clear_strap() {
+    let row = rows().into_iter().find(|r| r.name == "a box on the way").expect("the row");
+    let j = strapped(&row);
+    let lines = |budget| fixture_carried::carried_fixture_problems_with(&j.0, ScanWork::new(budget));
+    assert!(lines(SCAN_WORK_BUDGET).is_empty(), "{:?}", lines(SCAN_WORK_BUDGET));
+    let spent = lines(1);
+    println!("NEAR budget | {spent:?}");
+    assert!(spent.len() == 1 && spent[0].contains("fixture 'strap'") && spent[0].contains("spent its work budget"), "{spent:?}");
 }
