@@ -21,8 +21,26 @@ pub(super) struct Rapid<'a> {
     pub(super) poses: &'a [(Pose, Pose)],
     pub(super) at: usize,
     /// For an upright rapid (#10002): the height that each cut leaves as an upright disc.
-    /// Laws (d) and (d6) read the metal under it, so only the metal over it is read here.
+    /// Laws (d) and (d6) read the metal under it, so only the metal over it is read here
+    /// ([`Self::read_by_the_discs`]).
     pub(super) discs: Option<&'a dyn Fn(Point2) -> f64>,
+}
+
+impl Rapid<'_> {
+    /// Whether the laws that read each cut as an upright disc have the reading at `q`, where
+    /// a band stands at `stands` and the upright cuts alone leave `own`:
+    ///
+    /// - the discs leave metal over the band. Law (d) compares with no model excess, so the
+    ///   bare height counts here: less the excess, no law read a rapid in that range;
+    /// - or no leaning cut hides metal there, and the two readings are of the same metal.
+    ///
+    /// A height that is no number is read here.
+    fn read_by_the_discs(&self, q: Point2, stands: f64, own: f64, z_tol: f64) -> bool {
+        self.discs.is_some_and(|z| {
+            let z = z(q);
+            z > stands + z_tol || z >= own
+        })
+    }
 }
 
 /// The half side of the smallest square of [`cut_away`] (mm): the gouge tolerance.
@@ -100,7 +118,7 @@ pub(super) fn meets(rest: &Rest, lean_cuts: &LeaningCuts, (stock, ahead): (&Stan
         if !over(top) || !over(own) || (stock.prior.is_none() && !in_stock(q, low, left)) {
             return false;
         }
-        if rapid.discs.is_some_and(|z| z(q) > low) {
+        if rapid.read_by_the_discs(q, stands, own, cx.z_tol) {
             return false;
         }
         let plane = (rim.unwrap_or(high).min(cx.stock_top_z) / PLANE).ceil() * PLANE;

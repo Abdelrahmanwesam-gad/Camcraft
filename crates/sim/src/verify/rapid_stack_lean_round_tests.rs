@@ -55,7 +55,7 @@ fn a_short_cut_that_turns_far_hides_no_metal() {
 }
 
 /// A bar of radius 50 that lies along X, its axis at Z0.
-fn bar() -> (Mesh, Region) {
+pub(super) fn bar() -> (Mesh, Region) {
     const N: usize = 256;
     let at = |x: f64, k: usize| {
         let w = std::f64::consts::TAU * (k % N) as f64 / N as f64;
@@ -69,7 +69,7 @@ fn bar() -> (Mesh, Region) {
         })
         .collect();
     let ring = [(-40.0, -50.0), (40.0, -50.0), (40.0, 50.0), (-40.0, 50.0)].map(|(x, y)| Point2::new(x, y));
-    (Mesh { facets: facets.into(), ..Mesh::new() },Region::new(vec![Loop::new(ring.to_vec()).expect("loop")]).expect("region"))
+    (Mesh { facets: facets.into(), ..Mesh::new() }, Region::new(vec![Loop::new(ring.to_vec()).expect("loop")]).expect("region"))
 }
 
 /// An upright rapid close over the side of a lying bar is clear, and one in the metal over the

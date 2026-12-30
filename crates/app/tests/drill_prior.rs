@@ -165,6 +165,8 @@ mod leaning_leave_9418;
 // #10002: a leaning link through the metal beside a cut that leaned the other way.
 #[path = "drill_prior/leaning_cross_10002.rs"]
 mod leaning_cross_10002;
+#[path = "drill_prior/leaning_floor_10002.rs"]
+mod leaning_floor_10002;
 mod thread_support;
 
 use flecs_ecs::prelude::World;

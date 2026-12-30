@@ -9,6 +9,10 @@ use super::drill_prior::PriorCell;
 use super::material::FOOTPRINT_SAMPLES;
 use super::rapid_clip::ClippedBlocks;
 
+#[path = "rapid_stack_carried.rs"]
+mod carried;
+pub(super) use carried::Carried;
+
 /// The raw stock that [`judge`] reads, in the frame of the path.
 pub(super) struct RawStock<'a> {
     /// The solid of the raw stock (`stock_top_law::kerf_stock`). In a setup that
@@ -250,32 +254,6 @@ fn widest(cx: &VerifyContext) -> f64 {
     verify::wide_bands(cx.tool, cx.cutter, cx.model_excess).iter().map(|(_, r)| *r).fold(0.0, f64::max)
 }
 
-/// The solids that a carried stock is inside of, and the largest distance that
-/// a true stock stands past its mesh.
-pub(super) struct Carried {
-    pub(super) solids: Vec<Vec<Triangle>>,
-    pub(super) error: f64,
-}
-
-impl Carried {
-    /// For the setup of `op_name`; `None` when no stock is carried, or when the
-    /// shape or the mesh error of one of its stocks is not known. Then the box
-    /// round the stock stands.
-    pub(super) fn of(world: &flecs_ecs::prelude::World, op_name: &str, setup: Option<&str>) -> Option<Self> {
-        let stocks = crate::rest::carried_solids(world, op_name, setup).ok().flatten()?;
-        let mut error = 0.0_f64;
-        for (setup, _) in &stocks {
-            error = error.max(super::contour_stock::allowance(world, setup.as_deref())?);
-        }
-        Some(Self { solids: stocks.into_iter().map(|(_, facets)| facets).collect(), error })
-    }
-
-    /// The same in the frame of a 3+2 plane.
-    pub(super) fn in_plane(&self, frame: &crate::cl::TiltedFrame) -> Self {
-        Self { solids: self.solids.iter().map(|s| frame.local_facets(s)).collect(), error: self.error }
-    }
-}
-
 /// Name each lateral rapid whose shank or holder meets standing stock, in
 /// the frame that `cx` was judged in. An unknown chord of the raw stock gives
 /// an outline, never a proof of air.
@@ -400,11 +378,9 @@ pub(super) fn judge(
     // ahead still cut what they cut. Only the leaning law reads that.
     let upright = prior.and_then(PriorCell::upright_sure).map(Columns::of_grid);
     // #10002: with no grid, the one true solid of a carried stock stands and not the box round it.
-    let own = carried.as_ref().filter(|c| upright.is_none() && places.is_empty() && !too_many && c.solids.len() == 1 && verify::closed_solids(&c.solids));
-    let own = own.and_then(|c| c.solids.first().map(|s| (s.as_slice(), c.error))).and_then(|(s, error)| {
-        Some((s, slice::project(s, FOOTPRINT_SAMPLES).ok().filter(|r| !r.is_empty())?, VerifyContext { model_excess: cx.model_excess.max(0.0) + error, ..cx.clone() }))
-    });
-    if let Some((s, outline, cx)) = &own {
+    let own = carried.as_ref().filter(|_| upright.is_none() && places.is_empty() && !too_many).and_then(Carried::one_solid);
+    if let Some((s, outline, error)) = &own {
+        let cx = &VerifyContext { model_excess: cx.model_excess.max(0.0) + error, ..cx.clone() };
         let standing = StandingStock { solid: Some(s), outline: Some(outline), facets: Some(s), prior: None };
         return verify::leaning_stack_hits(path, cx, bodies, &leaning, &standing, warns);
     }

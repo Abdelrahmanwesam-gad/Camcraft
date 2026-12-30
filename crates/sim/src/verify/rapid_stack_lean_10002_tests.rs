@@ -24,7 +24,7 @@ pub(super) fn go(kind: MoveKind, from: (f64, f64, f64), to: (f64, f64, f64), axi
     Move { rotary: None, kind, from: p(from), to: p(to), feed: None, arc: None, axis }
 }
 
-fn block() -> (Mesh, Region) {
+pub(super) fn block() -> (Mesh, Region) {
     let ring = [(-40.0, -40.0), (40.0, -40.0), (40.0, 40.0), (-40.0, 40.0)].map(|(x, y)| Point2::new(x, y));
     (cube(Point3::new(-40.0, -40.0, 0.0), Point3::new(40.0, 40.0, TOP)), Region::new(vec![Loop::new(ring.to_vec()).expect("loop")]).expect("region"))
 }
@@ -56,7 +56,7 @@ fn named(moves: Vec<Move>, corner_r: f64) -> Vec<usize> {
     named_by(moves, &t, Some(Cutter { corner_r, ..Cutter::flat(&t) }))
 }
 
-fn cut(z: f64, deg: f64) -> Move {
+pub(super) fn cut(z: f64, deg: f64) -> Move {
     go(MoveKind::Feed, (-20.0, 0.0, z), (20.0, 0.0, z), Some(lean(deg)))
 }
 
@@ -175,7 +175,7 @@ fn an_upright_cut_takes_the_metal_over_the_leaning_one() {
 
 /// How far (mm) the point `p` is inside the cutter with its tip at `t` along `a`: negative
 /// outside. It reads no code of the laws.
-fn inside(p: [f64; 3], t: [f64; 3], a: [f64; 3], ball: bool) -> f64 {
+pub(super) fn inside(p: [f64; 3], t: [f64; 3], a: [f64; 3], ball: bool) -> f64 {
     let d = [p[0] - t[0], p[1] - t[1], p[2] - t[2]];
     let s = d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
     let out = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - s * s).max(0.0).sqrt();
@@ -249,3 +249,6 @@ fn a_named_rapid_has_metal_in_it_and_a_deep_strike_is_named() {
 
 #[path = "rapid_stack_lean_round_tests.rs"]
 mod round_tests;
+
+#[path = "rapid_stack_lean_excess_tests.rs"]
+mod excess_tests;
