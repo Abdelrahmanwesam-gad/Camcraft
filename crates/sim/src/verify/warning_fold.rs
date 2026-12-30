@@ -31,6 +31,7 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         | Warning::UndercutLift { at }
         | Warning::FirstTraverseLow { at, .. }
         | Warning::FirstTraverseUnderTable { at, .. }
+        | Warning::HeadTurnHit { at, .. }
         | Warning::FixtureHit { at, .. }
         | Warning::AvoidHit { at, .. }
         | Warning::HolderHit { at, .. }
@@ -103,6 +104,9 @@ fn fold_key(w: &Warning) -> (u8, bool) {
         Warning::Crossing { .. } => (0, false),
         Warning::Gouge { .. } => (1, false),
         Warning::StockChamferGouge { .. } | Warning::StockDeburrGouge { .. } => (1, true),
+        // #9727: the rapid that turns the head, stock and fixture apart,
+        // clear of the range of TiltedRetract (242..=247).
+        Warning::HeadTurnHit { fixture, .. } => (248, *fixture),
         // Clear of TiltedRetract (242..=247) and #9905 HeadTurnHit (248).
         Warning::ThreadBreakThroughGouge { .. } => (249, false),
         Warning::ShankHit { part, .. } => (2, *part),
@@ -226,6 +230,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::UndercutLift { at }
             | Warning::FirstTraverseLow { at, .. }
             | Warning::FirstTraverseUnderTable { at, .. }
+            | Warning::HeadTurnHit { at, .. }
             | Warning::FixtureHit { at, .. }
             | Warning::AvoidHit { at, .. }
             | Warning::NonFinite { at }
@@ -301,6 +306,17 @@ mod tests {
         assert!(line.contains("0.132 mm short of the standing stock") && line.contains("repeated on 2 more moves (to 6)"), "{line}");
     }
 
+    /// #9727: a turn of the head and each way up of #9847 are findings of their own.
+    #[test]
+    fn a_head_turn_shares_no_line_with_a_way_up() {
+        use crate::verify::InTheWay::{Fixture, LineNotRead, NotJudged, Part, PoseNotRead, Stock};
+        let turn = |fixture| Warning::HeadTurnHit { at: 1, height_mm: 5.0, fixture, clear_mm: None };
+        let mut w = vec![turn(false), turn(true)];
+        w.extend([Part, Stock, Fixture, NotJudged, PoseNotRead, LineNotRead].map(|what| Warning::TiltedRetract { at: 2, what, tilt_deg: 90.0, raise_clears: true }));
+        let located = fold_warnings_located(&w);
+        assert_eq!(located.len(), w.len(), "{located:?}");
+    }
+
     #[test]
     fn beyond_reach_keeps_its_own_display_group() {
         let w = [
@@ -335,6 +351,7 @@ mod tests {
             Warning::CenterCutPlunge { at: 0 },
             Warning::FirstTraverseLow { at: 0, height_mm: 0.0, top_mm: 0.0, fixture: false, tilted: false },
             Warning::FirstTraverseUnderTable { at: 0, height_mm: 0.0, limit_mm: 0.0 },
+            Warning::HeadTurnHit { at: 0, height_mm: 0.0, fixture: false, clear_mm: None },
             Warning::FixtureHit { at: 0, fixture_part: FixturePart::Holder },
             Warning::AvoidHit { at: 0, item: 0, part: FixturePart::Holder, short_mm: 0.0 },
             Warning::NonFinite { at: 0 },
@@ -368,7 +385,7 @@ mod tests {
         for w in &samples {
             let _ = super::super::warning_kind::kind_and_move(w);
         }
-        assert_eq!(samples.len(), 44);
+        assert_eq!(samples.len(), 45);
         // Legacy shared pairs already on main (leave untouched for minimal scope); no new pair may share a key.
         let allowed = [(1, true), (227, false), (233, false), (234, false), (237, false)];
         let mut seen: std::collections::HashMap<(u8, bool), &Warning> = std::collections::HashMap::new();
@@ -380,6 +397,9 @@ mod tests {
         }
         for what in [InTheWay::Part, InTheWay::Stock, InTheWay::Fixture, InTheWay::NotJudged, InTheWay::PoseNotRead, InTheWay::LineNotRead] {
             assert_ne!(fold_key(&Warning::ThreadBreakThroughGouge { at: 0 }), fold_key(&Warning::TiltedRetract { at: 0, what, tilt_deg: 0.0, raise_clears: false }));
+        }
+        for fixture in [false, true] {
+            assert_ne!(fold_key(&Warning::ThreadBreakThroughGouge { at: 0 }), fold_key(&Warning::HeadTurnHit { at: 0, height_mm: 0.0, fixture, clear_mm: None }));
         }
     }
 }
