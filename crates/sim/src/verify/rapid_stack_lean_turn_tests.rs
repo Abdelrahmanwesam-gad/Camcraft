@@ -2,6 +2,7 @@
 //! our own fixtures.
 
 use super::*;
+use crate::verify::rapid_stack_lean_turn::{half_turn_in_b, unit, ways_about_x};
 use crate::verify::turns_two_ways;
 
 /// A turn in place at `(0, 0, z)` from the axis `from` to the axis `to`.
