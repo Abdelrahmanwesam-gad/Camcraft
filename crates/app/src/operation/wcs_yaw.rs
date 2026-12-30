@@ -259,6 +259,7 @@ impl WcsYaw {
         material: &mut Material,
         stock_facets: &mut Option<Vec<Triangle>>,
         stock_aabb: &mut Option<(Point3, Point3)>,
+        round_stock: &mut Option<super::drill_reach::r_plane::RoundCyl>,
         picked_region: &mut Option<Result<Region, GenError>>,
         contour_sel: &mut Option<Result<SelectionGeometry, GenError>>,
         sketch_contour: &mut Option<Result<super::contour_sketch::SketchContourPlan, GenError>>,
@@ -289,6 +290,10 @@ impl WcsYaw {
         }
         if let Some(a) = stock_aabb {
             *a = r.aabb(*a);
+        }
+        // #9850 review: the round stock's centre turns with the stock facets.
+        if let Some(rs) = round_stock {
+            rs.rotate_xy(&r);
         }
         *keep_parts = r.facets(keep_parts);
         *neighbour_parts = r.facets(neighbour_parts);

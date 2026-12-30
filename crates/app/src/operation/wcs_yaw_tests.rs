@@ -98,6 +98,7 @@ fn wcs_yaw_rotates_avoid_spec_into_wgen_and_restores_saved_s() {
     };
     let mut sf = None;
     let mut sa = None;
+    let mut rs: Option<crate::operation::drill_reach::r_plane::RoundCyl> = None;
     let mut pr = None;
     let mut cs = None;
     let mut sc = None;
@@ -127,7 +128,7 @@ fn wcs_yaw_rotates_avoid_spec_into_wgen_and_restores_saved_s() {
     };
     let saved = yaw
         .enter(
-            &mut mat, &mut sf, &mut sa, &mut pr, &mut cs, &mut sc, &mut sm, &mut dc, &mut sb,
+            &mut mat, &mut sf, &mut sa, &mut rs, &mut pr, &mut cs, &mut sc, &mut sm, &mut dc, &mut sb,
             &mut prior, &mut drills, &mut keep, &mut neigh, &mut area, &mut avoid_spec, &mut params,
         )
         .expect("enter W_gen");

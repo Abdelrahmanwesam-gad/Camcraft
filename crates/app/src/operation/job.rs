@@ -563,15 +563,34 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         if turned || predrilled || bore { crate::rest::DrillsAhead::of(world, op_name, setup) } else { crate::rest::DrillsAhead::none() };
     // #9337: the credit and the exact proofs are the upright round
     // stock's - a lying bar, a box or a model stock keeps the grid's read.
-    let round_stock = crate::setup_stock::effective_stock_entity(world, setup).and_then(|e| {
-        let t = crate::model::transform_of(world, &e)?;
-        match crate::model::stock_def_of(world, &e) {
-            Some(crate::stock::StockShape::Cylinder { diameter, .. }) => {
-                super::drill_reach::r_plane::RoundCyl::of(diameter, &t)
+    // #9850 review: the cylinder is built in the operation's own generation
+    // frame - upright and uncut only; a carried stock is composed with the
+    // setup carry transform (a non-upright carry is None), and the WCS yaw
+    // turns its centre inside `WcsYaw::enter`.
+    let round_stock = if upright && uncut {
+        crate::setup_stock::effective_stock_entity(world, setup).and_then(|e| {
+            let loc = crate::model::transform_of(world, &e)?;
+            match crate::model::stock_def_of(world, &e) {
+                Some(crate::stock::StockShape::Cylinder { diameter, .. }) => {
+                    // FromPrevious: the entity stands in the origin setup's
+                    // frame; compose the carry transform the stock facets
+                    // take (setup_stock::effective_stock_facets), so a
+                    // non-upright carry returns None.
+                    let loc = match crate::setup_stock::carried_origin_stock(world, setup) {
+                        Some((_, _, t)) => crate::schema::Location {
+                            pos: crate::geometry::transform_point(loc.pos, t.pos, t.rot),
+                            rot: crate::geometry::quat_mul(t.rot, loc.rot),
+                        },
+                        None => loc,
+                    };
+                    super::drill_reach::r_plane::RoundCyl::of(diameter, &loc)
+                }
+                _ => None,
             }
-            _ => None,
-        }
-    });
+        })
+    } else {
+        None
+    };
     let turned_ahead = if turned { crate::rest::turned_ahead(world, op_name, setup) } else { Vec::new() };
     let area = area_ctx(world, op, tool.diameter * 0.5, &material, part_solid);
     // #5185: a picked 2D Pocket passes its open edges.

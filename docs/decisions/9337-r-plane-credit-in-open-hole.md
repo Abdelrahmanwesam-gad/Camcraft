@@ -385,6 +385,8 @@ NaN blocks (the safe side); the #9103 air sentinel reads "no material"
 
 **The diagnostics.** Three `RIM_DIAG` env-gated eprintln sites
 (`drill_r_plane.rs` the grid scan, `drill_reach.rs` the crossing state
-with `pb`, `generate.rs` the refusal with the `verify_prior` state) are
-the evidence path for these measurements; off by default, they change
-no reading.
+with `pb`, `generate.rs` the refusal with the `verify_prior` state) were
+the evidence path for these measurements; off by default, they changed
+no reading. The #9850 rework removes all three - `5885450a9c` took
+`generate.rs`'s, the rework takes the other two - and the proofs stand
+on the pinning tests alone.

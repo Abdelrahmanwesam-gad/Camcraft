@@ -151,6 +151,10 @@ mod lying_round_cutter_9335;
 // #9337: a dive into a hole that was drilled at the rim before.
 #[path = "drill_prior/rim_hole_dive_9337.rs"]
 mod rim_hole_dive_9337;
+// #9850: the generation-frame pins of the round stock (the review's
+// BLOCKER: the WCS yaw and the carried stock).
+#[path = "drill_prior/rim_hole_frame_9850.rs"]
+mod rim_hole_frame_9850;
 // #9850: the program harness of the rim hole review rows.
 #[path = "drill_prior/rim_hole_program_9850.rs"]
 mod rim_hole_program_9850;

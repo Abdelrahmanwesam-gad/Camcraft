@@ -210,7 +210,10 @@ pub(super) fn r_plane_clear(
 /// at the rim where no facet meets the disc. So do the exact round
 /// stock's own proofs (`drill_reach::r_plane`, #9850 review): the tool
 /// disc stands wholly outside the cylinder, so no stock stands under
-/// it; or the disc-local padded read stands at or under R - the grid
+/// it - the operation's own place's proof alone: in a pattern folder
+/// every copy posts its own rapid, and a copy at another place proves
+/// nothing from Place 1's disc, so the folder keeps the grid's read;
+/// or the disc-local padded read stands at or under R - the grid
 /// over the padded disc is the over-estimate of the material under it,
 /// and no insideness test gates this read; or every finite cell of the
 /// grid stands at or under R, so nothing stands over the rapid

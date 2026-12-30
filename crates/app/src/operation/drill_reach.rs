@@ -261,18 +261,14 @@ pub(super) fn axial_reach(
         let on_raw = raw_top.is_some_and(|t| c.r_z >= t - TOL);
         let over_all = r_plane::nothing_stands_over(part, stock, c.r_z);
         let on_grid = round.is_some_and(|cyl| {
-            prior.is_some() && r_plane::disc_clears_round(cyl, prior.map(|p| p.dex), q, body, c.r_z, pb)
+            prior.is_some()
+                // #9850 review: proof (b) is the operation's own place's -
+                // in a pattern folder every copy posts its own rapid, so
+                // Place 1 standing outside the round proves nothing of a
+                // copy at another place; the folder keeps the grid's read.
+                && r_plane::disc_clears_round(cyl, prior.map(|p| p.dex), q, body, c.r_z, pb, !drills.folded())
         });
         let crosses = !(on_raw || over_all || on_grid);
-        if std::env::var_os("RIM_DIAG").is_some() {
-            eprintln!(
-                "[RIM_DIAG] axial_reach q=({:.3},{:.3}) body={body} r_z={} prior={} pb={pb:?} on_raw={on_raw} over_all={over_all} on_grid={on_grid} crosses={crosses}",
-                q.x,
-                q.y,
-                c.r_z,
-                prior.is_some()
-            );
-        }
         let pr = r_plane_open(drills, round.is_some(), prior.is_some_and(|p| p.revolved), q, c.r_z, body, pb, crosses)?;
         r_tops.push(r_plane_clear(part, stock, c, body, pr)?);
         let entry = top::cut_by(Some(c.entry_z), pb).unwrap_or(c.entry_z);

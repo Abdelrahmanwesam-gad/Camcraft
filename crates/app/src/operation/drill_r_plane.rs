@@ -41,6 +41,10 @@ impl RoundCyl {
         if !radius.is_finite() || radius <= 0.0 {
             return None;
         }
+        // #9850 review: a non-finite centre is unknown, never a proof.
+        if !loc.pos.x.is_finite() || !loc.pos.y.is_finite() {
+            return None;
+        }
         Some(RoundCyl { center: Point2::new(loc.pos.x, loc.pos.y), radius })
     }
 
@@ -50,6 +54,14 @@ impl RoundCyl {
     /// disc, and the mesh's chords read inside the true circle).
     fn wall_dist(&self, q: Point2) -> f64 {
         (q.x - self.center.x).hypot(q.y - self.center.y) - self.radius
+    }
+
+    /// The centre carried into the generation frame the way the stock's
+    /// facets are (#9850 review): `WcsYaw::enter` turns the round with
+    /// them, so the exact proofs judge the cylinder where the rapid
+    /// travels.
+    pub(in crate::operation) fn rotate_xy(&mut self, rot: &super::super::wcs_yaw::Rot2) {
+        self.center = rot.p2(self.center);
     }
 }
 
@@ -79,23 +91,23 @@ pub(super) fn nothing_stands_over(part: &[Triangle], stock: &[Triangle], r_z: f6
 /// stands at or below `r_z`, so nothing stands over R anywhere - the rim
 /// included, where the disc meets no facet. The grid over-estimates the
 /// stock (drill_prior's own law), so a peak at or under R proves it. A
-/// NaN cell is unknown and blocks the proof; a grid with no finite cell
-/// is all air, which stands over nothing.
+/// NaN or +inf cell is unknown and blocks the proof (#9850 review: it is
+/// not silently skipped); the #9103 air sentinel is the minus infinity,
+/// which stands under every R. A grid with no finite cell is all air,
+/// which stands over nothing.
 pub(super) fn grid_peak_under(dex: &Dexel, r_z: f64) -> bool {
     if !r_z.is_finite() {
         return false;
     }
     let cols = Columns::of_grid(dex);
     let mut peak = f64::NEG_INFINITY;
-    let mut nan_count = 0usize;
-    let mut first_nan: Option<(usize, usize)> = None;
+    let mut unknown = 0usize;
     for iy in 0..cols.ny() {
         for ix in 0..cols.nx() {
             let z = cols.top_at(ix, iy);
-            if z.is_nan() {
+            if z.is_nan() || (z.is_infinite() && z.is_sign_positive()) {
                 // unknown cell: the safe side blocks
-                nan_count += 1;
-                first_nan.get_or_insert((ix, iy));
+                unknown += 1;
                 continue;
             }
             if z.is_finite() {
@@ -103,15 +115,7 @@ pub(super) fn grid_peak_under(dex: &Dexel, r_z: f64) -> bool {
             }
         }
     }
-    if std::env::var_os("RIM_DIAG").is_some() {
-        eprintln!(
-            "[RIM_DIAG] grid_peak_under r_z={r_z} peak={peak} nan_count={nan_count} first_nan={first_nan:?} nx={} ny={} -> {}",
-            cols.nx(),
-            cols.ny(),
-            nan_count == 0 && r_z >= peak - TOL
-        );
-    }
-    nan_count == 0 && r_z >= peak - TOL
+    unknown == 0 && r_z >= peak - TOL
 }
 
 /// Proof (b) of the #9850 review: the tool disc (`q`, `body`) does not
@@ -135,7 +139,11 @@ fn read_at_or_under(pb: Option<f64>, r_z: f64) -> bool {
 
 /// The prior grid clears the crossing for the disc (`q`, `body`) at the
 /// R plane `r_z`, under the review's proofs, cheapest first:
-/// (b) the disc stands wholly outside the exact cylinder; the disc-local
+/// (b) the disc stands wholly outside the exact cylinder - the
+/// operation's own place's proof alone: in a pattern folder every copy
+/// posts its own rapid, and a copy at another place proves nothing from
+/// Place 1's disc (#9850 review), so `outside` (the caller's
+/// `!drills.folded()`) gates it; the disc-local
 /// read `pb` stands at or under `r_z` (the grid over the padded disc is
 /// the over-estimate of the material under the disc, so a read at or
 /// under R proves the rapid's descent meets nothing over R there - this
@@ -151,8 +159,9 @@ pub(super) fn disc_clears_round(
     body: f64,
     r_z: f64,
     pb: Option<f64>,
+    outside: bool,
 ) -> bool {
-    if disc_outside_round(cyl, q, body) {
+    if outside && disc_outside_round(cyl, q, body) {
         return true;
     }
     if read_at_or_under(pb, r_z) {
