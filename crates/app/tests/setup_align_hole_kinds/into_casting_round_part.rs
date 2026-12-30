@@ -45,7 +45,7 @@ fn asks_when_a_jaw_comes_in_round_the_part(kind: OpType) {
     let plain: Step = |w, h| plain_jaw(w, h, -80.0);
     let of_setup1: Step = |w, h| { plain_jaw(w, h, -80.0); tag_for(w, h, "Setup1"); };
     let none: Step = |_, _| ();
-    let rows: [(&str, Step, Step, &[&str]); 14] = [
+    let rows: [(&str, Step, Step, &[&str]); 15] = [
         ("moves in", away, |w, h| move_to(w, h, JAW, 50.0, 0.0), &[LOOSE]),
         ("a new version comes in", away, |w, h| update(w, h, JAW, jaw(-30.0)), &[VERSION]),
         ("an import over it comes in", away, |w, h| import_over(w, h, JAW, jaw(-30.0)), &[VERSION]),
@@ -61,6 +61,7 @@ fn asks_when_a_jaw_comes_in_round_the_part(kind: OpType) {
         // What goes out of the casting is not cut any more, and the places are on the part.
         ("moves out", inside, |w, h| move_to(w, h, JAW, -50.0, 0.0), &[]),
         ("a new version goes out", inside, |w, h| update(w, h, JAW, jaw(-80.0)), &[]),
+        ("an import over it goes out", inside, |w, h| import_over(w, h, JAW, jaw(-80.0)), &[]),
     ];
     let mut bad = Vec::new();
     for (what, before, step, by) in rows {
