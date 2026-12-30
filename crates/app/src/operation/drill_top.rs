@@ -180,11 +180,11 @@ pub(super) fn r_plane_clear(
 /// at the rim where no facet meets the disc. So do the exact round
 /// stock's own proofs (`drill_reach::r_plane`, #9850 review): the tool
 /// disc stands wholly outside the cylinder, so no stock stands under
-/// it; or the disc lies wholly inside the cylinder, so every cell that
-/// covers a point of the disc is an in-stock cell and the grid's read
-/// bounds the material under it; or every finite cell of the grid stands
-/// at or under R, so nothing stands over the rapid anywhere. Where none
-/// of those proofs hold the refusal stands.
+/// it; or the disc-local padded read stands at or under R - the grid
+/// over the padded disc is the over-estimate of the material under it,
+/// and no insideness test gates this read; or every finite cell of the
+/// grid stands at or under R, so nothing stands over the rapid
+/// anywhere. Where none of those proofs hold the refusal stands.
 ///
 /// The credit is the round stock's job - the rim hole #9337 names: a box
 /// or model stock keeps the grid's read, and a lathe's meridian read is

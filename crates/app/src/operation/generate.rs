@@ -3933,12 +3933,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         Ok(tops) => (tops, false),
                         Err(raw) => {
                             let prior = verify_prior.get();
-                            if std::env::var_os("RIM_DIAG").is_some() {
-                                eprintln!(
-                                    "[RIM_DIAG] reach(None) refused; verify_prior.get() -> {}; raw: {raw}",
-                                    if prior.is_some() { "Some(grid)" } else { "None" }
-                                );
-                            }
                             match prior {
                                 Some(dex) => (reach(Some(super::drill_prior::PriorRead { dex, revolved: lathe_axial }))?, true),
                                 None => return Err(raw),

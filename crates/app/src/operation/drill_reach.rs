@@ -253,9 +253,10 @@ pub(super) fn axial_reach(
         // over the disc, before the prior, stands at or under R. Or the
         // mesh roof: nothing of part or stock stands over R, the rim
         // included. Or the exact round stock's own proofs (`r_plane`):
-        // the disc stands wholly outside the cylinder, or wholly inside
-        // it with the grid's read at or under R, or the grid's peak
-        // stands at or under R.
+        // the disc stands wholly outside the cylinder, or its disc-local
+        // padded read stands at or under R (the grid over the padded
+        // disc over-estimates the material under it; no insideness
+        // test), or the grid's peak stands at or under R.
         let raw_top = top_over(part, stock, xy.x, xy.y, body, None);
         let on_raw = raw_top.is_some_and(|t| c.r_z >= t - TOL);
         let over_all = r_plane::nothing_stands_over(part, stock, c.r_z);
