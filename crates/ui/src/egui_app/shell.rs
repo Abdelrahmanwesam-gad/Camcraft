@@ -52,8 +52,8 @@ pub(crate) enum Tab {
     /// #5503: the Issues card (revD slice 10), the bottom card under the
     /// view; folded, it is the Issues pill at the view's lower left.
     Issues,
-    /// #7534: the read-only Operation graph panel (View > Panels, listed
-    /// while the "DEBUG Operation graph" setting is on).
+    /// #7534: the read-only Operation graph panel (View > Debug; #9758: no
+    /// setting stands behind it).
     OperationGraph,
 }
 
