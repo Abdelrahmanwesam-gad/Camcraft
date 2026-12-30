@@ -306,7 +306,7 @@ pub(crate) use dxf_outline::unsure_role;
 mod plasma_sketch;
 pub(crate) mod area_sketch;
 mod finish_clip;
-pub(crate) mod copy_parts;
+pub(crate) mod copy_parts; pub(crate) mod part_pole_b; // #9846: the part laws on a swing at the posted joints
 pub(crate) mod finish_scope;
 mod finish_picks;
 mod finish_entry;
@@ -334,6 +334,9 @@ mod generate;
 pub mod body_judged;
 /// #339 slice 5: links routed over the setup's fixtures.
 pub mod fixture_route;
+mod lifted_links;
+mod way_down;
+pub use lifted_links::LIFTED_NOTE;
 mod cross_entry;
 mod cross_sag;
 mod cross_part;
@@ -383,6 +386,8 @@ mod rotary_gate;
 mod rotary_guided_arm; // #6462: the Rotary Guided generate arm.
 mod rotary_flow_lean; // #7342: Rotary Flow's lean or shift, one or the other.
 mod rotary_traverse;
+mod rotary_first_law; // #9914: the turn from the upright tool to the first pose.
+pub(crate) mod rotary_turn_law; // #9876: a rapid on the joints that the post writes.
 mod rotary_picks;
 mod air_law;
 // #1595: the depth law an Engrave or Trace on the part carries itself.
@@ -408,13 +413,13 @@ mod first_traverse_script_cache;
 // #7469: the words a post refusal gives.
 mod plunge_text;
 mod post_hold;
-pub use plunge_text::plunge_named;
+pub use plunge_text::{TWO_WAY_TURN, on_a_two_way_turn, plunge_named};
 pub use post_hold::{hold_inputs, post_hold, status_word, HoldInputs, PostHold};
 pub use first_traverse_live::{cache_revision as display_revision, effective_warnings as first_traverse_effective_warnings, entity_warnings as first_traverse_entity_warnings, entity_warnings_cached as first_traverse_entity_warnings_cached, post_warnings as first_traverse_post_warnings, post_warning, finding_of};
 pub use first_traverse_script_cache::script_digest_computes;
 mod first_traverse_posed;
 pub(crate) use first_traverse_posed::turns_work;
-mod first_traverse_table;
+mod first_traverse_table; mod tilted_retract; // #9847
 // #5798: the stock and part top in a tilted frame.
 mod tilted_top;
 mod top_stock; mod contour_exit; mod contour_first_plan; mod contour_travel;
@@ -422,7 +427,7 @@ mod top_stock; mod contour_exit; mod contour_first_plan; mod contour_travel;
 mod tab_stock; mod tab_lift_last;
 mod stock_top_law; mod round_top;
 // #9001: the shank and the holder on a lateral rapid.
-mod feed_copies; mod plunge_copies; mod prism_stock; mod rapid_clip; mod rapid_copies; mod rapid_stack; mod round_cover;
+mod blocks_beside; mod blocks_unread; mod feed_copies; mod plunge_copies; mod prism_stock; mod rapid_clip; mod rapid_copies; mod rapid_stack; mod round_cover;
 // #266: a tap judged at its thread's core.
 mod tap_core;
 pub mod tap_pair;

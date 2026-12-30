@@ -20,7 +20,7 @@ const R: f64 = 3.0;
 const MESH: f64 = 49.759;
 
 fn bar() -> RoundBar {
-    RoundBar { start: Point3::ZERO, axis: Point3::new(1.0, 0.0, 0.0), length: 120.0, radius: 50.0 }
+    RoundBar { start: Point3::ZERO, axis: Point3::new(1.0, 0.0, 0.0), length: 120.0, radius: 50.0, sides: 32 }
 }
 
 /// Whether the rapid after `cuts` is held in `bar`, with the outline of its mesh
@@ -272,7 +272,7 @@ fn the_bound_of_a_square_holds_the_metal_in_it() {
         for yaw in [0.0_f64, 33.0, 250.0] {
             let (up, flat) = lean.to_radians().sin_cos();
             let (s, c) = yaw.to_radians().sin_cos();
-            let bar = RoundBar { start: Point3::new(5.0, -3.0, 40.0), axis: Point3::new(flat * c, flat * s, up), length: 120.0, radius: 50.0 };
+            let bar = RoundBar { start: Point3::new(5.0, -3.0, 40.0), axis: Point3::new(flat * c, flat * s, up), length: 120.0, radius: 50.0, sides: 32 };
             let (lo, hi) = bar.shadow();
             for k in 0..1600 {
                 let q = Point2::new(5.0 + f64::from(k % 40) * 9.3 - 186.0, -3.0 + f64::from(k / 40) * 9.7 - 194.0);
