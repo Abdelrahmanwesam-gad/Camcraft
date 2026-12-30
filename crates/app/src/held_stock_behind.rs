@@ -29,8 +29,7 @@ const ROUNDING: f64 = 1e-6;
 pub(crate) struct Program<'w> {
     pub(crate) world: &'w World,
     cuts: OnceCell<Vec<String>>,
-    /// The simulation has one grid, and its smallest cutter sizes that. A clip ends on a line of the grid.
-    finest: OnceCell<f64>,
+    finest: OnceCell<Result<f64, String>>,
 }
 
 /// The way of the stock into a setup, beside the one of the rest chain.
@@ -72,37 +71,57 @@ impl<'w> Program<'w> {
         let Some((origin, _, _)) = setup_stock::carried_origin_stock(world, Some(&name)) else {
             return setup_stock::carry_refusal(world, &name).map_or(Way::InTheChain, Way::Unknown);
         };
-        let start = begins::from(world, self.cuts.get_or_init(|| begins::cut_in(world)), &origin, &name);
+        let cuts = self.cuts.get_or_init(|| begins::cut_in(world));
+        let start = begins::from(world, cuts, &origin, &name);
         if start.setup == chain.unwrap_or(&name) {
             return Way::InTheChain;
         }
         let names = setup::names(world);
         let earlier = |chain: &str| setup::rank(&names, Some(&start.setup)) < setup::rank(&names, Some(chain));
-        let inside = chain.is_some_and(|chain| earlier(chain) && fits(world, &start.setup, chain, false).unwrap_or(false));
+        // The clip takes the top off, so the top is not compared. That is so only where the clip is made: a way
+        // that the simulation refuses leaves the stock unknown.
+        let clipped = |chain: &str| start.refusal(world, cuts, chain).is_none();
+        let inside = chain.is_some_and(|chain| earlier(chain) && fits(world, &start.setup, chain, false).unwrap_or(false) && clipped(chain));
         let room = setup_stock::effective_stock_aabb(world, Some(&start.setup))
             .zip(setup_relative::transform_between(world, &start.setup, &name).ok())
             .map(|(b, turn)| turned_box(&b, &turn));
         Way::Real { start, inside, room }
     }
 
-    /// The body that comes into `setup` from `start`. `None`: nothing cut it, and the check of the uncut stock
-    /// reads it; or an operation has no current toolpath, and the post holds that itself.
+    /// The body that comes into `setup` from `start`. `None`: nothing cut or clips it, and the check of the uncut
+    /// stock reads it; or an operation has no current toolpath, and the post holds that itself.
     ///
     /// # Errors
-    /// Each refusal of the simulation.
+    /// Each refusal of the simulation, also of a cut in a later setup: it sizes the grid.
     pub(crate) fn body(&self, setup: &str, start: &Start) -> Result<Option<Arc<Body>>, String> {
         let world = self.world;
         let ops = ahead(world, Some(&start.setup), setup);
         if first_open(world, &ops).is_some() {
             return Ok(None);
         }
-        let finest = *self.finest.get_or_init(|| stock_sim::plan_program(world).map_or(f64::INFINITY, |all| all.iter().map(|p| p.radius).fold(f64::INFINITY, f64::min)));
+        let finest = self.finest.get_or_init(|| finest(world)).clone()?;
         let read = || {
             let planned = stock_sim::plan_ops(world, &ops)?;
-            if planned.is_empty() { Ok(None) } else { start.bring(world, &planned, setup, finest).map(|b| Some(Arc::new(b))) }
+            if planned.is_empty() && !start.whole { Ok(None) } else { start.bring(world, &planned, setup, finest).map(|b| Some(Arc::new(b))) }
         };
-        memo::body_or(memo::sum(world, &start.setup, setup, &ops).map(|sum| (sum, finest.to_bits())), read)
+        memo::body_or(memo::sum(world, &start.setup, setup, &ops).map(|sum| (sum ^ memo::machines(world, &start.setup, setup), finest.to_bits())), read)
     }
+}
+
+/// The radius that sizes the grid of the simulation: the smallest cutter of the whole program. A clip ends on a
+/// line of that grid, so a body on another grid has other metal beside the clip.
+fn finest(world: &World) -> Result<f64, String> {
+    stock_sim::plan_program(world).map(|all| all.iter().map(|p| p.radius).fold(f64::INFINITY, f64::min))
+}
+
+/// [`finest`], also while an operation has no toolpath: then by the tools. A fit is made before the last cut is.
+pub(super) fn finest_so_far(world: &World) -> f64 {
+    let of_tool = |e: &flecs_ecs::prelude::Entity| {
+        let op = model::operation_of(world, e).filter(|op| stock_sim::cut_of(world, op) == stock_sim::Cut::Counted)?;
+        let tool = model::tool_of(world, &model::find_by_name(world, &op.tool)?)?;
+        crate::operation::tool_law::cutting_radius(&tool).ok()
+    };
+    finest(world).unwrap_or_else(|_| crate::active_program::active(world).iter().filter_map(|(_, e)| of_tool(e)).fold(f64::INFINITY, f64::min))
 }
 
 fn corners(b: &Aabb, turn: &Location) -> [Point3; 8] {
@@ -139,9 +158,8 @@ pub(crate) fn fits(world: &World, first: &str, chain: &str, with_top: bool) -> O
     Some(corners(&block, &turn).iter().all(inside))
 }
 
-/// The uncut block where the carry into `declared` starts, when nothing cuts it from there on and a cut before
-/// it, or before a block that somebody picked, is in the stock. `None` in each other case: [`super::rough`]
-/// reads that block then, or its cuts.
+/// The uncut block where the carry into `declared` starts, when nothing cuts it from there on and the stock starts
+/// in a setup before it. `None` in each other case: [`super::rough`] reads that block then, or its cuts.
 ///
 /// # Errors
 /// It cannot be read.
@@ -149,7 +167,7 @@ pub(crate) fn block_before_the_cuts(world: &World, declared: &str) -> Result<Opt
     let Some((name, from)) = taken(world, Some(declared)) else { return Ok(None) };
     let Some((origin, raw, turn)) = setup_stock::carried_origin_stock(world, Some(&name)) else { return Ok(None) };
     let cut = |first: &str| ahead(world, Some(first), &name).iter().any(|(_, e)| begins::cuts(world, e));
-    if cut(&origin) || !cut(&begins::from(world, &begins::cut_in(world), &origin, &name).setup) {
+    if cut(&origin) || begins::from(world, &begins::cut_in(world), &origin, &name).setup == origin {
         return Ok(None);
     }
     let read = || uncut(world, Some(&origin), &turn).and_then(|(body, whole)| piece::keep(world, &name, &from, body, Some(whole)));

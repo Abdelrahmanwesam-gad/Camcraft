@@ -221,6 +221,7 @@ pub(crate) fn overlap(spans: &[(f64, f64)], lo: f64, hi: f64) -> f64 {
 mod gate;
 mod stock;
 mod words;
+pub(crate) use gate::clear_of_the_real_stock;
 pub use gate::{
     CarriedVerdicts, MeshJudged, carried_fixture_problems, carried_fixture_problems_with,
     carried_fixture_verdicts, carried_fixture_verdicts_with,

@@ -385,6 +385,15 @@ pub fn carried_fixture_verdicts_with(world: &World, mut work: ScanWork) -> Carri
     CarriedVerdicts { problems, mesh_judged }
 }
 
+/// Was the stock that comes into `setup` read, and is it clear of `fixture`, by the judge of this gate?
+pub(crate) fn clear_of_the_real_stock(world: &World, setup: &str, fixture: &str) -> bool {
+    let Some(e) = model::find_by_name(world, fixture) else { return false };
+    super::stock::is_clear(world, setup, |body| {
+        let mut work = ScanWork::new(SCAN_WORK_BUDGET);
+        matches!(fixture_judge(world, fixture, &e, body, &mut work).read, HoldRead::Clear) && !work.spent()
+    })
+}
+
 #[cfg(test)]
 #[path = "gate_tests.rs"]
 mod tests;

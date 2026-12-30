@@ -143,15 +143,17 @@ pub fn rough(world: &World, declared: Option<&str>) -> Result<Option<Held>, Stri
     if let Some(op) = first_open(world, &ops) {
         return Err(unknown(format!("{op} has no current toolpath - generate it first")));
     }
+    // Only a clip ends on the grid: a stock with none before it is the same on each.
+    let finest = if first.setup == origin { f64::INFINITY } else { behind::finest_so_far(world) };
     let read = || {
         let planned = stock_sim::plan_ops(world, &ops)?;
-        if planned.is_empty() {
+        if planned.is_empty() && (!first.whole || first.setup == origin) {
             let (body, whole) = uncut(world, Some(&origin), &turn)?;
             return piece::keep(world, &name, &from, body, Some(whole));
         }
-        piece::keep(world, &name, &from, first.bring(world, &planned, &name, f64::INFINITY)?, None)
+        piece::keep(world, &name, &from, first.bring(world, &planned, &name, finest)?, planned.is_empty().then_some(None))
     };
-    let kept = memo::or_read(memo::Key::of(world, &first.setup, &name, &ops), read).map_err(unknown)??;
+    let kept = memo::or_read(memo::Key::of(world, &first.setup, &name, &ops).map(|k| k.on(finest)), read).map_err(unknown)??;
     Ok(Some(Held { tol: tol_of(&kept.body), own: false, pieces: kept.pieces, kept, from, raw_low: raw.min.z }))
 }
 

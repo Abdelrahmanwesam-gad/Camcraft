@@ -1,8 +1,12 @@
 //! #10010: random chains of two to five setups, and a vise or other steel in the last one. The oracle is the
 //! metal: the body that the simulation of the whole program brings in (`stock_sim::incoming_body`), and the
 //! drawn height of the jaws over the vise floor. No number comes from `held_stock`, from the fit or from the
-//! check, and no rule of theirs is here: for a picked empty block the simulation and the check differ (#9854),
-//! and those jobs are counted by themselves.
+//! check, and no rule of theirs is here.
+//!
+//! One difference is intended (#9854). A picked own stock is another part, and the simulation steps over an empty
+//! one or keeps the metal beside it. A job is in that class when the steel is right for the picked block and for
+//! nothing else: the block is measured in a second document that starts there ([`Metal::of_the_pick`]). Each other
+//! job that posts against the metal is a fault, picked or not.
 //!
 //! A refused fit is a job too. The line of each job is compared with the one of the build before the change.
 //! Provenance: our own tests.
@@ -28,6 +32,10 @@ enum Way {
     Strap,
     /// The same place, a plain soft jaw.
     SoftJaw,
+    /// The same place, a block: a fit seats those.
+    Seated,
+    /// A vise that stands at the uncut block by hand, up to 3.72 mm tighter than the first block.
+    Tight,
 }
 
 /// By the metal.
@@ -46,7 +54,22 @@ struct Said {
     kind: String,
     is: Is,
     posts: bool,
-    picked: bool,
+    /// It posts, it is not right by the simulation, and it is right for the picked block.
+    for_the_pick: bool,
+}
+
+/// `floor`: of the vise. `steel`: its box. `bottom`: the lowest cut beside the jaws.
+fn compare(r: &Metal, floor: Option<f64>, steel: Option<([f64; 3], [f64; 3])>, bottom: f64) -> Option<(Is, String)> {
+    if let Some(z) = floor {
+        let low = r.z()?.0;
+        let is = if bottom < low + JAW - 0.01 || (z - low).abs() > r.known_to() { Is::Wrong } else { Is::Right };
+        return Some((is, format!("the vise is {:.3} mm off", (z - low).abs())));
+    }
+    let (low, high) = steel?;
+    let deep = r.depth(low, high);
+    let grown = |by: f64| r.depth([low[0] - by, low[1] - by, low[2] - by], [high[0] + by, high[1] + by, high[2] + by]);
+    let is = if deep > r.known_to() { Is::Wrong } else if r.known_to() > 0.01 && grown(r.known_to()) > 0.0 { Is::Near } else { Is::Right };
+    Some((is, format!("{deep:.3} mm deep in the metal")))
 }
 
 fn vise(m: &mut Made) -> Option<f64> {
@@ -80,38 +103,54 @@ fn ask(seed: u64) -> Option<Said> {
     let last = chain.last_mut()?;
     let turned = !d.one_in(4);
     *last = Link { does: Does::Nothing, picked: (!turned).then_some(false), turned, block: None, ..*last };
-    let way = [Way::After, Way::After, Way::Before, Way::Old, Way::Strap, Way::SoftJaw][usize::try_from(d.roll(6)).ok()?];
-    let into_jaws = d.one_in(2) && !matches!(way, Way::Strap | Way::SoftJaw);
+    let way = [Way::After, Way::After, Way::Before, Way::Old, Way::Strap, Way::SoftJaw, Way::Seated, Way::Tight][usize::try_from(d.roll(8)).ok()?];
+    let into_jaws = d.one_in(2) && matches!(way, Way::After | Way::Before | Way::Old);
     let place = [f64::from(u32::try_from(d.roll(11)).ok()?), f64::from(u32::try_from(d.roll(23)).ok()?)];
     let mut m = job(&chain)?;
     activate(&m.w, &mut m.h, LAST);
     let raw = setup_stock::carried_origin_stock(&m.w, Some(LAST)).map(|o| o.1);
     let kinds: Vec<String> = chain.iter().map(Link::kind).collect();
-    let said = |is: Is, posts: bool, what: String, why: String| {
+    let said = |is: Is, posts: bool, for_the_pick: bool, what: String, why: String| {
         let kind = format!("{way:?}{}", if into_jaws { " into the jaws" } else { "" });
         let why: String = why.chars().take(170).collect::<String>().replace('\n', " ");
-        let picked = chain.iter().any(|l| l.picked == Some(true));
-        Some(Said { line: format!("JOB {seed} | {kind} | {} | {is:?} | posts {posts} | {what} | {why}", kinds.join(" > ")), kind, is, posts, picked })
+        let what = if for_the_pick { format!("{what}, right for the picked block") } else { what };
+        Some(Said { line: format!("JOB {seed} | {kind} | {} | {is:?} | posts {posts} | {what} | {why}", kinds.join(" > ")), kind, is, posts, for_the_pick })
     };
     // The steel: the Z of the vise, or the box of the strap.
     let mut floor = None;
     let mut steel = None;
-    if matches!(way, Way::Strap | Way::SoftJaw) {
+    let mut bottom = f64::INFINITY;
+    let mut fit = String::new();
+    if way == Way::Tight {
+        let (open, z) = ([53.72, 53.0, 50.0][usize::try_from(place[0] as u64 % 3).ok()?], raw?.min.z);
+        let cmd = InsertVise::new(&m.w, &low_vise(JAW).with_opening(open), Some(LAST), VisePlacement::At(at(0.0, open * 0.5, z))).ok()?;
+        m.h.execute(&m.w, cmd);
+        // One jaw: the other one is the same, mirrored.
+        steel = Some(([-20.0, open * 0.5, z], [20.0, open * 0.5 + 8.0, z + JAW]));
+    } else if matches!(way, Way::Strap | Way::SoftJaw | Way::Seated) {
         let (x, z) = (24.5 + place[0], raw.map_or(0.0, |r| r.min.z) - 1.3 + place[1] * 1.5);
         let (low, high) = ([x, -5.0, z], [x + 30.0, 5.0, z + 0.6]);
         if way == Way::Strap {
             m.h.execute(&m.w, ImportModel::from_mesh("strap", cube(Point3::new(low[0], low[1], low[2]), Point3::new(high[0], high[1], high[2]))));
             m.h.execute(&m.w, TagFixture::new(&m.w, "strap", Some(LAST)).ok()?);
         } else {
-            let a = Accessory::SoftJaw { width: 30.0, height: 0.6, thickness: 10.0, spec: Default::default() };
-            m.h.execute(&m.w, InsertAccessory::new(&m.w, &a, Some(LAST), AccessoryPlacement::At(at(x + 15.0, -5.0, z))).ok()?);
+            // A block stands round its middle, and a soft jaw behind its face.
+            let (a, y) = if way == Way::SoftJaw {
+                (Accessory::SoftJaw { width: 30.0, height: 0.6, thickness: 10.0, spec: Default::default() }, -5.0)
+            } else {
+                (Accessory::Block { length: 30.0, width: 10.0, height: 0.6 }, 0.0)
+            };
+            m.h.execute(&m.w, InsertAccessory::new(&m.w, &a, Some(LAST), AccessoryPlacement::At(at(x + 15.0, y, z))).ok()?);
         }
         steel = Some((low, high));
     } else {
         floor = vise(&mut m);
         if floor.is_none() {
-            return said(Is::NoBody, false, "the fit is refused".into(), String::new());
+            return said(Is::NoBody, false, false, "the fit is refused".into(), String::new());
         }
+        let e = fixture::tagged(&m.w, Some(LAST)).first()?.1;
+        // All digits: a job that was right keeps them.
+        fit = format!(", fit {:?} {:?}", floor, fixture::def_of(&m.w, &e).and_then(|d| d.vise).map(|v| v.opening));
         if way == Way::Before {
             deeper(&mut m)?;
         }
@@ -130,7 +169,8 @@ fn ask(seed: u64) -> Option<Said> {
         CreateOperation::new(&m.w, "Cut", "DR-0400", SrcRef::Stock, hole)
     } else {
         let low = Metal::of(&m).and_then(|r| r.z()).map_or(floor.unwrap_or(0.0), |z| z.0);
-        let mut p = contour(HIGH, low + JAW + if into_jaws { -1.0 } else { 1.0 });
+        bottom = low + JAW + if into_jaws { -1.0 } else { 1.0 };
+        let mut p = contour(HIGH, bottom);
         if let OpParams::Contour { clearance_z, retract_z, .. } = &mut p {
             (*clearance_z, *retract_z) = (Height::fixed(80.0), Height::fixed(70.0));
         }
@@ -140,23 +180,13 @@ fn ask(seed: u64) -> Option<Said> {
     let path = GenerateOperation::new(&m.w, "Cut").map(|g| m.h.execute(&m.w, g)).err().map(|e| e.to_string());
     let post = posting::post_setup_unwritten(&m.w).err().map(|e| e.to_string());
     // The metal of the program as it is posted.
-    let real = Metal::of(&m);
-    let (is, what) = match (&real, floor, steel) {
-        (None, ..) => (Is::NoBody, "no body".into()),
-        (Some(r), Some(z), _) => {
-            let off = r.z().map_or(f64::INFINITY, |b| (z - b.0).abs());
-            let is = if into_jaws || off > r.known_to() { Is::Wrong } else { Is::Right };
-            (is, format!("the vise is {off:.3} mm off"))
-        }
-        (Some(r), None, Some((low, high))) => {
-            let deep = r.depth(low, high);
-            let grown = |by: f64| r.depth([low[0] - by, low[1] - by, low[2] - by], [high[0] + by, high[1] + by, high[2] + by]);
-            let is = if deep > r.known_to() { Is::Wrong } else if r.known_to() > 0.01 && grown(r.known_to()) > 0.0 { Is::Near } else { Is::Right };
-            (is, format!("{deep:.3} mm deep in the metal"))
-        }
-        (Some(_), None, None) => return None,
+    let (is, what) = match Metal::of(&m) {
+        Some(r) => compare(&r, floor, steel, bottom)?,
+        None => (Is::NoBody, "no body".into()),
     };
-    said(is, post.is_none(), what, path.or(post).unwrap_or_default())
+    let picked = chain.iter().rposition(|l| l.picked == Some(true)).filter(|_| post.is_none() && matches!(is, Is::Wrong | Is::NoBody));
+    let for_the_pick = picked.and_then(|p| Metal::of_the_pick(&m, p, n)).and_then(|r| compare(&r, floor, steel, bottom)).is_some_and(|c| c.0 == Is::Right);
+    said(is, post.is_none(), for_the_pick, what + &fit, path.or(post).unwrap_or_default())
 }
 
 fn run(seeds: std::ops::Range<u64>) -> Vec<Said> {
@@ -180,14 +210,13 @@ fn judge(seeds: std::ops::Range<u64>) -> usize {
     let mut count: BTreeMap<(bool, String, Is, bool), usize> = BTreeMap::new();
     for s in &all {
         println!("{}", s.line);
-        *count.entry((s.picked, s.kind.clone(), s.is, s.posts)).or_default() += 1;
+        *count.entry((s.for_the_pick, s.kind.clone(), s.is, s.posts)).or_default() += 1;
     }
-    for ((picked, kind, is, posts), n) in &count {
-        println!("COUNT {}{kind}: {is:?}, posts {posts}: {n}", if *picked { "own stock picked, " } else { "" });
+    for ((pick, kind, is, posts), n) in &count {
+        println!("COUNT {}{kind}: {is:?}, posts {posts}: {n}", if *pick { "right for the picked block, " } else { "" });
     }
-    // With no body there is nothing to compare: those jobs are in the count above.
-    let wrong: Vec<&str> = all.iter().filter(|s| s.posts && s.is == Is::Wrong && !s.picked).map(|s| s.line.as_str()).collect();
-    assert!(wrong.is_empty(), "{} of {} post and are wrong:\n{}", wrong.len(), all.len(), wrong.iter().take(12).copied().collect::<Vec<_>>().join("\n"));
+    let wrong: Vec<&str> = all.iter().filter(|s| s.posts && matches!(s.is, Is::Wrong | Is::NoBody) && !s.for_the_pick).map(|s| s.line.as_str()).collect();
+    assert!(wrong.is_empty(), "{} of {} post, and the metal says no:\n{}", wrong.len(), all.len(), wrong.iter().take(12).copied().collect::<Vec<_>>().join("\n"));
     let posted = all.iter().filter(|s| s.posts).count();
     let held = all.iter().filter(|s| !s.posts && s.is == Is::Wrong).count();
     assert!(posted * 10 > all.len() && held * 10 > all.len(), "{posted} posted and {held} held of {}", all.len());

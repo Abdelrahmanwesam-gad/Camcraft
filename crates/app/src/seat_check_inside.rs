@@ -53,23 +53,30 @@ pub(super) fn steel_inside(world: &World, s: &Scene, out: &mut Vec<Finding>) {
     out.extend(more);
 }
 
-/// #10010: a cut before the block where the carry starts is in the stock, and nothing cuts that block itself. The
-/// steel in it is held as before. Not the steel that a fit seats: it stands at the real stock, which reaches less
-/// far down, so it is in the uncut block by right. The gate of `fixture_carried` judges that against the real one.
+/// #10010: the stock starts before the block where the carry starts, and nothing cuts that block itself. The steel
+/// in it is held as before.
+///
+/// Steel that a fit seats stands at the real stock, which can reach less far down, so it can be in the uncut block
+/// by right. Its hold ends only where the real stock was read and is clear of it, by the judge of the gate
+/// ([`crate::fixture_carried::clear_of_the_real_stock`]). That it can have a seat is not enough.
 pub(super) fn before_the_cuts(world: &World, name: &str, from: &str, out: &mut Vec<Finding>) {
-    let tagged: Vec<Steel> = super::steel_of(world, Some(name)).into_iter().filter(|s| !super::has_seat(&s.def)).collect();
+    let tagged = super::steel_of(world, Some(name));
     if tagged.is_empty() {
         return;
     }
+    let seated: Vec<String> = tagged.iter().filter(|s| super::has_seat(&s.def)).map(|s| s.name.clone()).collect();
     let read = held_stock::block_before_the_cuts(world, name).and_then(|h| h.map(|h| h.whole().map(|all| (h, all))).transpose());
+    let mut held_by_it = Vec::new();
     match read {
-        Ok(None) => {}
-        Ok(Some((held, all))) => steel_inside(world, &Scene { world, held, all, tagged, setup: name.to_owned(), word: None }, out),
-        Err(why) => out.extend(tagged.iter().map(|t| {
+        Ok(None) => return,
+        Ok(Some((held, all))) => steel_inside(world, &Scene { world, held, all, tagged, setup: name.to_owned(), word: None }, &mut held_by_it),
+        Err(why) => held_by_it.extend(tagged.iter().map(|t| {
             let what = format!("whether it stands inside the stock that '{from}' leaves is not known: {why}");
             finding(&t.name, name, from, Level::Hold, IN_THE_STOCK, what)
         })),
     }
+    held_by_it.retain(|f| !seated.contains(&f.fixture) || !crate::fixture_carried::clear_of_the_real_stock(world, name, &f.fixture));
+    out.extend(held_by_it);
 }
 
 fn found_in(world: &World, s: &Scene, t: &Steel) -> Option<(Level, &'static str, String)> {

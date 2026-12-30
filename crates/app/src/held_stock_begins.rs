@@ -58,7 +58,7 @@ fn first_on_its_machine(world: &World, cuts: &[String], at: &str) -> bool {
 pub(crate) struct Start {
     pub(super) setup: String,
     /// The block of `setup` is what the stock is made of, also when its first cut is in a later setup.
-    whole: bool,
+    pub(crate) whole: bool,
 }
 
 /// The setup whose cuts are the first ones in the stock that `name` takes over from `origin`, where the carry
@@ -102,7 +102,30 @@ pub(super) fn of(world: &World, name: &str) -> Option<Start> {
 }
 
 impl Start {
-    /// The body that `planned` leaves for `name`, by the walk of the simulation. `finest`: a radius that the
+    /// Why the simulation does not bring the stock from here into `to`, over the setups of `cuts` between them. It is
+    /// the walk of the simulation without its cuts, so it costs no body.
+    pub(super) fn refusal(&self, world: &World, cuts: &[String], to: &str) -> Option<String> {
+        let names = setup::names(world);
+        let rank = |s: &str| setup::rank(&names, Some(s));
+        let mut frame = self.setup.clone();
+        for stop in cuts.iter().map(String::as_str).filter(|c| rank(c) > rank(&self.setup) && rank(c) < rank(to)).chain([to]) {
+            for at in route::route(world, Some(&frame), Some(stop)).into_iter().flatten() {
+                let step = match carry::entry(world, Some(&frame), Some(&at)) {
+                    Ok(Entry::Clip) => carry::one_machine(world, &frame, &at).err(),
+                    Ok(Entry::Carry(_) | Entry::NewBlock) => None,
+                    Err(why) => Some(why),
+                };
+                if step.is_some() {
+                    return step;
+                }
+                frame = at;
+            }
+        }
+        None
+    }
+
+    /// The body that `planned` leaves for `name`, by the walk of the simulation. With no cut it is the block of
+    /// `setup`, as the setups after it clip it. `finest`: a radius that the
     /// grid resolves beside the cutters, or infinity.
     ///
     /// # Errors
@@ -111,9 +134,9 @@ impl Start {
         stock_sim::refuse_unjudged(planned)?;
         // A block with no cut in it is still the block (#8911): the walk starts there, and not in the first
         // setup that cuts.
-        let cut = planned.first().and_then(|p| setup::effective(world, p.setup.as_deref()));
-        let lead = if self.whole && cut.as_deref() != Some(self.setup.as_str()) {
-            let way = route::route(world, Some(&self.setup), cut.as_deref());
+        let to = planned.first().and_then(|p| setup::effective(world, p.setup.as_deref())).unwrap_or_else(|| name.to_owned());
+        let lead = if self.whole && to != self.setup {
+            let way = route::route(world, Some(&self.setup), Some(&to));
             std::iter::once(Some(self.setup.clone())).chain(way).collect()
         } else {
             Vec::new()

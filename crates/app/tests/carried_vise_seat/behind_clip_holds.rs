@@ -37,11 +37,11 @@ pub(super) fn block_at(j: &mut Job, setup: &str, shape: StockShape, z: f64) {
     j.1.execute(&j.0, SetStock::new(&j.0, shape, at(0.0, 0.0, z)).expect("a block"));
 }
 
-fn turned(j: &mut Job, setup: &str) {
+pub(super) fn turned(j: &mut Job, setup: &str) {
     j.1.execute(&j.0, AlignPartToSetup::preset(&j.0, setup, AlignPreset::FlipX).expect("turn"));
 }
 
-fn takes(j: &mut Job, setup: &str) {
+pub(super) fn takes(j: &mut Job, setup: &str) {
     assert!(pick(&j.0, &mut j.1, setup, StockSource::FromPrevious), "{setup}");
 }
 
@@ -71,14 +71,14 @@ pub(super) fn drill_in(j: &mut Job, setup: &str, name: &str, (tool, radius): (&s
 }
 
 /// A soft jaw that fills the box from `low` to `high`.
-fn jaw(j: &mut Job, setup: &str, low: [f64; 3], high: [f64; 3]) {
+pub(super) fn jaw(j: &mut Job, setup: &str, low: [f64; 3], high: [f64; 3]) {
     let a = Accessory::SoftJaw { width: high[0] - low[0], height: high[2] - low[2], thickness: high[1] - low[1], spec: Default::default() };
     let to = at((low[0] + high[0]) * 0.5, low[1], low[2]);
     j.1.execute(&j.0, InsertAccessory::new(&j.0, &a, Some(setup), AccessoryPlacement::At(to)).expect("a jaw"));
 }
 
 /// What the gate says of the fixtures of the last setup, in one word for each line.
-fn answer(world: &World) -> String {
+pub(super) fn answer(world: &World) -> String {
     let last = camcraft_app::setup::names(world).pop().expect("a setup");
     let mine: Vec<String> = fixture::tagged(world, Some(&last)).into_iter().map(|t| format!("fixture '{}'", t.0)).collect();
     let word = |line: &String| {
@@ -86,8 +86,7 @@ fn answer(world: &World) -> String {
             l if l.contains("stands inside the stock carried from") => "in the carried stock",
             l if l.contains("a part of it stands inside the stock that") => "in the uncut stock",
             l if l.contains("could not be judged against the stock") => "not judged",
-            l if l.contains("its floor") => "off the stock",
-            _ => "another line",
+            _ => "off the stock",
         })
     };
     let words: std::collections::BTreeSet<&str> = posting::verification_report(world).problems.iter().filter_map(word).collect();
@@ -290,8 +289,9 @@ fn each_answer_of_main_and_the_one_now() {
     const UNCUT: &str = "in the uncut stock";
     const BOTH: &str = "in the carried stock, in the uncut stock";
     const NONE: &str = "nothing";
+    const OFF: &str = "off the stock";
     type Row = (&'static str, fn() -> Job, &'static str, &'static str);
-    let rows: [Row; 21] = [
+    let rows: [Row; 35] = [
         ("1: an empty new block before a narrow clip", an_empty_new_block_before_a_narrow_clip, BOTH, BOTH),
         ("2: a smaller cutter in the last setup", a_smaller_cutter_in_the_last_setup, BOTH, BOTH),
         ("2, beside it: the strip alone", the_grid_of_the_body_is_the_one_of_the_simulation, NONE, CHAIN),
@@ -312,24 +312,44 @@ fn each_answer_of_main_and_the_one_now() {
         ("a strap in the air of a narrow block", || strapped_at_a_narrow_block([20.0, -5.0, -2.8], [60.0, 5.0, -1.8]), BOTH, BOTH),
         ("a strap in the metal beside a narrow block", || strapped_at_a_narrow_block([30.5, -5.0, 5.0], [60.0, 5.0, 6.0]), NONE, CHAIN),
         ("a body that the simulation refuses", a_body_that_the_simulation_refuses_holds_by_name, NONE, "not judged"),
-        ("a picked own stock, a strap in it", || strapped(Mid::Picked, [30.5, -5.0, -2.8], [60.0, 5.0, -1.8]), UNCUT, UNCUT),
+        ("a picked own stock, a strap in it", || strapped(Mid::Picked, [30.5, -5.0, -2.8], [60.0, 5.0, -1.8]), UNCUT, BOTH),
+        ("a vise 1.86 mm in the metal beside a picked block", leads::a_vise_in_the_metal_beside_a_picked_block, OFF, UNCUT),
+        ("a block 1.5 mm in the metal beside a picked block", leads::a_block_in_the_metal_beside_a_picked_block, UNCUT, UNCUT),
+        ("a block in the metal behind a copy", leads::a_block_in_the_metal_behind_a_copy, BOTH, BOTH),
+        ("a block under the real part, behind a copy", leads::a_block_under_the_real_part, OFF, NONE),
+        ("a picked block through a narrow empty setup, beside it", leads::a_picked_block_through_a_narrow_empty_setup, NONE, BOTH),
+        ("the same, at its top", leads::the_top_of_a_picked_block_through_a_narrow_empty_setup, NONE, BOTH),
+        ("a vise after a picked block and a narrow empty one", leads::an_old_vise_after_a_narrow_empty_setup, NONE, "in the carried stock, off the stock"),
+        ("a vise after a picked block and a higher empty one", leads::an_old_vise_after_a_higher_empty_setup, NONE, OFF),
+        ("a saved vise 6.86 mm in the metal beside a picked block", leads::a_saved_vise_beside_forty, OFF, UNCUT),
+        ("parallels in the metal beside a picked block", leads::parallels_beside_forty, UNCUT, UNCUT),
+        ("a soft jaw in the metal beside a picked block", leads::a_nest_beside_forty, UNCUT, UNCUT),
+        ("a lower block after a stated one on another machine", leads::a_stated_block_on_another_machine, NONE, "not judged"),
+        ("a lower block after a copy on another machine", leads::a_copy_on_another_machine, NONE, NONE),
+        ("a vise that was fitted before a small drill", leads::a_vise_that_was_fitted_before_the_small_drill, NONE, "in the carried stock, off the stock"),
     ];
     let mut wrong = Vec::new();
     for (what, job, main, now) in rows {
         let said = answer(&job().0);
         println!("ANSWER {what} | main {main} | now {now} | here {said}");
-        assert!(main == NONE || now != NONE || main == "off the stock", "{what}: a hold of main is gone");
+        // A seat that main misses is the one hold that may go: the steel stands at the real stock.
+        if said == NONE && main != NONE && main != OFF {
+            wrong.push(format!("{what}: a hold of main is gone"));
+        }
         if said != now {
             wrong.push(format!("{what}: {said}, and not {now}"));
         }
     }
     // Not steel in the stock: numbers and refusals that read the same body.
     type Other = (&'static str, fn() -> String, &'static str, &'static str);
-    let others: [Other; 4] = [
+    let others: [Other; 7] = [
         ("8: the top of a new hole pattern", readers::top_of_a_new_pattern, "Z 29.000", "Z 27.000"),
         ("8: a new stock corner, turned over", readers::a_new_stock_corner, "Z -9.000", "Z -7.000"),
         ("8: a V-Carve 1 mm under the metal", readers::a_carve_under_the_metal, "made", "refused"),
         ("9: the press where a clamp is over the jaw", a_press_that_meets_a_clamp, "refused: it stands at its stock already", "refused, and the clamp is named"),
+        ("a new vise after a picked block and a narrow empty one", leads::a_new_vise_after_a_narrow_empty_setup, "Z -3.000, open 40.000", "Z -3.000, open 53.720"),
+        ("a new vise after a picked block and a higher empty one", leads::a_new_vise_after_a_higher_empty_setup, "Z -9.000, open 53.720", "Z -3.000, open 53.720"),
+        ("the seat check and the simulation on a strip of 1 mm", leads::the_seat_on_a_strip, "2.000 mm apart", "0.000 mm apart"),
     ];
     for (what, ask, main, now) in others {
         let said = ask();

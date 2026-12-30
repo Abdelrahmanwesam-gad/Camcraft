@@ -18,8 +18,15 @@
   hold stands. Where the chain is clear, the body of the simulation is asked too, unless the block of the chain
   holds all of it. A body that cannot be read holds the post by name. The check of the uncut block stays for each
   fixture that no fit seats.
-- A vise, a plate, a block and a chuck are not judged against the uncut block when a cut before it is in the
-  part. The seat check puts them at the real stock, and that is inside the uncut block.
+- **Steel that a fit seats** (a vise, a plate, a block, parallels, a jaw with a nest, a chuck) stands at the real
+  stock, and that can be inside the uncut block. Its hold there ends only where the body of the simulation was read
+  and is clear of it, by the judge of the gate. The kind of the steel is not enough.
+- **A picked own stock with no cut, and an empty setup with another block after it:** the fit, the seat check and the
+  gate walk from the picked block. Before, they read the last empty block.
+- The fit and the seat check read a clip on the grid of the simulation, which the smallest cutter of the program
+  sizes. A stock with no clip before it keeps its numbers.
+- A way that the simulation refuses leaves the stock unknown, and the post is held by name, also where a lower block
+  after it would hide that.
 - A right vise can be held by the chain, where Setup2 cuts or states another block. The line names the way
   out: let Setup2 take what Setup1 leaves behind, and set its stock to the one of Setup1 where it is larger.
 - A new hole pattern, a stock corner and the floor of a V-Carve read the same body. What is saved does not move.

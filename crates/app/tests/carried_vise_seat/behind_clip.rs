@@ -13,6 +13,8 @@ use camcraft_app::setup_stock::{self, StockSource};
 mod chains;
 #[path = "behind_clip_holds.rs"]
 mod steel;
+#[path = "behind_clip_leads.rs"]
+mod leads;
 #[path = "behind_clip_readers.rs"]
 mod readers;
 

@@ -14,6 +14,8 @@
 use std::cell::OnceCell;
 use std::sync::Arc;
 
+use flecs_ecs::prelude::World;
+
 use super::FIXTURE_HOLD_NOT_JUDGED;
 use crate::geometry::Aabb;
 use crate::held_stock::{Program, Way, fits};
@@ -35,13 +37,14 @@ impl<'a> Stock<'a> {
     /// operation of the setup refuses then.
     pub(super) fn of(program: &'a Program<'a>, name: &str, setup: Option<&str>, tool_r: f64) -> Option<Self> {
         let chain = crate::rest::entered_body(program.world, name, setup, tool_r).ok()?;
-        let setup = setup?.to_owned();
+        // With no declared setup there is one hold: no chain crosses, and no stock is taken over.
+        let setup = setup.unwrap_or_default().to_owned();
         let from = setup_stock::previous(program.world, &setup).unwrap_or_default();
         Some(Self { program, setup, chain, from, way: OnceCell::new(), real: OnceCell::new() })
     }
 
     fn way(&self) -> &Way {
-        self.way.get_or_init(|| self.program.way(&self.setup, self.chain.as_ref().map(|c| c.0.as_str())))
+        self.way.get_or_init(|| if self.setup.is_empty() { Way::InTheChain } else { self.program.way(&self.setup, self.chain.as_ref().map(|c| c.0.as_str())) })
     }
 
     /// The real body, where the chain does not have it. `always`: also where the block of the chain holds it.
@@ -95,4 +98,13 @@ impl<'a> Stock<'a> {
         };
         way().unwrap_or_default()
     }
+}
+
+/// Is `clear` true of the stock that comes into `setup`, as far as it can be read? Where somebody picked a block on
+/// the way, the simulation can have another body than the check (#9854). Then it is asked of both.
+pub(super) fn is_clear(world: &World, setup: &str, clear: impl Fn(&Body) -> bool) -> bool {
+    let program = Program::new(world);
+    let Way::Real { start, .. } = program.way(setup, None) else { return false };
+    program.body(setup, &start).ok().flatten().is_some_and(|b| clear(&b))
+        && (!start.whole || crate::stock_sim::incoming_body(world, setup).is_ok_and(|b| clear(&b)))
 }

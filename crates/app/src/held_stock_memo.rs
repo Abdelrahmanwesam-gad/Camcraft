@@ -75,6 +75,7 @@ impl Key {
     pub(super) fn of(world: &World, origin: &str, name: &str, ops: &OpList) -> Option<Self> {
         let mut h = std::hash::DefaultHasher::new();
         h.write_u64(sum(world, origin, name, ops)?);
+        h.write_u64(machines(world, origin, name));
         // The parts only: a vise that moves leaves the stock as it is.
         let part = |e: &Entity| crate::setup_align::is_part(world, e);
         for (n, e) in model::model_entities(world).into_iter().filter(|(_, e)| part(e)) {
@@ -82,6 +83,23 @@ impl Key {
         }
         Some(Self(h.finish(), Meshes::those(world, part)))
     }
+
+    /// The same on a grid for the radius `finest`.
+    pub(super) fn on(self, finest: f64) -> Self {
+        Self(self.0 ^ finest.to_bits().rotate_left(17), self.1)
+    }
+}
+
+/// The machines of the setups from `origin` to `name`. A setup with none of its own has the one of the document,
+/// and the stock does not go from one machine to another. Not in [`sum`]: projects keep that number.
+pub(super) fn machines(world: &World, origin: &str, name: &str) -> u64 {
+    let mut h = std::hash::DefaultHasher::new();
+    let order = setup::names(world);
+    let span = setup::rank(&order, Some(origin))..=setup::rank(&order, Some(name));
+    for s in order.get(span).into_iter().flatten() {
+        h.write(format!("{:?}", crate::setup_mount::machine_of(world, Some(s))).as_bytes());
+    }
+    h.finish()
 }
 
 /// The sum of the stock that `ops` leave for `name`, from setup `origin` on.

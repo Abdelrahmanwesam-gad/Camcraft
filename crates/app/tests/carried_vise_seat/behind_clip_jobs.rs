@@ -228,6 +228,34 @@ impl Metal {
         camcraft_app::stock_sim::incoming_body(&m.w, LAST).ok().map(Self)
     }
 
+    /// The metal by the rule of #9854: the own stock of setup `at` is picked, so another part starts there. It is the
+    /// simulation of a second document without the setups before `at`, where a Face over the block, in the air, makes
+    /// that setup a step. `None`: that document cannot be made.
+    pub(super) fn of_the_pick(m: &Made, at: usize, setups: usize) -> Option<Self> {
+        use camcraft_app::commands::{DeleteEntity, DeleteSetup};
+        let mut other = Made { w: new_world(), h: History::default(), cuts: Vec::new() };
+        project::open(&other.w, &project::save_text(&m.w).ok()?).ok()?;
+        for i in 0..at {
+            let op_name = format!("Op{}", i + 1);
+            if model::find_by_name(&other.w, &op_name).is_some() {
+                other.h.execute(&other.w, DeleteEntity::new(&other.w, &op_name).ok()?);
+            }
+            other.h.execute(&other.w, DeleteSetup::new(&other.w, &setup_name(i, setups)).ok()?);
+        }
+        if m.cuts.iter().all(|(i, _)| *i != at) {
+            let name = setup_name(at, setups);
+            activate(&other.w, &mut other.h, &name);
+            let z = setup_stock::effective_stock_aabb(&other.w, Some(&name))?.max.z;
+            face_op(&mut other, "Air", z).then_some(())?;
+        }
+        for (op_name, _) in camcraft_app::setup::operation_order(&other.w) {
+            if let Ok(path) = GenerateOperation::new(&other.w, &op_name) {
+                other.h.execute(&other.w, path);
+            }
+        }
+        Self::of(&other)
+    }
+
     /// The lowest and the highest Z.
     pub(super) fn z(&self) -> Option<(f64, f64)> {
         self.0.holding_bounds().map(|(lo, hi)| (lo.z, hi.z))
