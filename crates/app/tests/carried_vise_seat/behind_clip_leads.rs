@@ -34,6 +34,7 @@ pub(super) fn a_vise_in_the_metal_beside_a_picked_block() -> Job {
 
 fn put(j: &mut Job, setup: &str, a: &Accessory, to: Location) {
     j.1.execute(&j.0, InsertAccessory::new(&j.0, a, Some(setup), AccessoryPlacement::At(to)).expect("steel"));
+    super::steel::reviewed(&j.0, &mut j.1);
 }
 
 /// A block 10 wide, 1.5 mm in the metal beside the picked block.

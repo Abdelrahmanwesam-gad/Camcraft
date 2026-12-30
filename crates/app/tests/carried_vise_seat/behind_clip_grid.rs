@@ -26,7 +26,7 @@ fn strip(wide: f64, clip: Option<StockShape>) -> Job {
     activate(&j.0, &mut j.1, "Setup1");
     let mut p = face(27.0);
     if let OpParams::Face { clearance_z, stepover, .. } = &mut p {
-        (*clearance_z, *stepover) = (Height::fixed(80.0), 20.0);
+        (*clearance_z, *stepover) = (Height::fixed(80.0), 6.0);
     }
     j.1.execute(&j.0, CreateOperation::new(&j.0, "Top", "MILL", SrcRef::Stock, p).expect("a Face"));
     j.1.execute(&j.0, GenerateOperation::new(&j.0, "Top").expect("its path"));
@@ -45,7 +45,7 @@ fn floor_of_a_fit(w: &World) -> Option<f64> {
 #[test]
 fn the_pilot_of_a_counterbore_sizes_the_grid_too() {
     let mut finer = 0;
-    for wide in [0.3, 0.5, 0.7, 0.9, 1.1] {
+    for wide in (3..=20).map(|k| f64::from(k) * 0.1) {
         let mut j = strip(wide, Some(boxed(60.0, 50.0, 25.0)));
         drill_in(&mut j, "Setup3", "Hole", ("DRILL", 7.0), 0.0, (30.0, 21.5));
         let before = low(&j.0);
