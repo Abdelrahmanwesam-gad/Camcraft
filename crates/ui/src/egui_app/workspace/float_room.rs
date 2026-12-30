@@ -108,14 +108,25 @@ fn stored_rect(engine: &Engine, id: &SectionId) -> Option<Rect> {
 /// Keep each free float stored where it is drawn, and the wish of the user apart.
 /// Gives whether it changed the layout (the cards are then prepared again).
 pub(super) fn keep_drawn(engine: &mut Engine, wish: &mut Wish, ctx: &egui::Context, area: Rect, gap: f32) -> Result<bool, String> {
+    // The window size that was last answered: a window that grows one point in a frame adds up.
     let resized = wish.window.is_none_or(|w| (w - area.size()).length() > SAME);
-    wish.window = Some(area.size());
+    if resized {
+        wish.window = Some(area.size());
+    }
     let mut changed = false;
     if resized {
         // The window changed: the wish is stored again, and what the host draws of it is stored below.
-        let again: Vec<(SectionId, Rect)> = drawn_floats(engine)
+        // Also a folded float: it is not drawn, but its stored rect is what it unfolds to.
+        let floats: Vec<SectionId> = engine
+            .layout()
+            .sections
             .iter()
-            .filter_map(|(id, _)| {
+            .filter(|s| stored_of(s).is_some() && s.id.0 != below_view::SECTION_ID)
+            .map(|s| s.id.clone())
+            .collect();
+        let again: Vec<(SectionId, Rect)> = floats
+            .iter()
+            .filter_map(|id| {
                 let (stored, user) = (stored_rect(engine, id)?, Wish::at(&wish.user, id)?);
                 (Wish::at(&wish.ours, id).is_some_and(|o| same(o, stored)) && !same(user, stored)).then(|| (id.clone(), user))
             })

@@ -147,10 +147,7 @@ pub(crate) const OPENERS: [Opener; 12] = [
     ("Tool shape", |s| s.tool_shape_editor = Some("Block".into())),
     ("Fixture library", |s| s.open_profile_fixture_dialog("Setup1".into())),
     ("Machine editor", |s| {
-        s.machine_editor = Some(crate::egui_app::machine_editor::MachineEditor {
-            path: String::new(),
-            machine: Default::default(),
-        })
+        s.machine_editor = Some(crate::egui_app::machine_editor::MachineEditor { path: String::new(), machine: Default::default(), setup: None })
     }),
     ("Machines", |s| s.machines_pane.window = Some("Setup1".into())),
     ("Post", |s| s.post_dialog = Some(crate::egui_app::post_dialog::PostDialogState::open(s))),

@@ -20,6 +20,7 @@ use super::gates::{enabled, follow_gate, icon_of, toggled};
 use super::ribbon_ids::id_of;
 use super::ribbon_layout::Cell;
 use super::ribbon_menus::{MenuKey, act, generate_menu, open_fixed, overflow_item};
+use super::run::run_cmd;
 
 /// The kit's icon side, and its centre below a button's top.
 pub(in crate::egui_app) const ICON_PX: f32 = 26.0;
@@ -225,8 +226,9 @@ pub(in crate::egui_app) fn row(ui: &mut Ui, state: &mut State, pal: &Tokens, ico
                 cells: Vec::new(),
                 commands: strings[gi].iter().map(|(id, ..)| id.as_ref()).collect(),
                 icon: None,
-                // A group with no menu has nothing for its label to open.
-                enabled: !g.menu.is_empty(),
+                // A group with no menu has nothing for its label to open; collapsed, its one
+                // button runs the action of the group (below).
+                enabled: true,
                 open,
                 running: None,
                 more: Vec::new(),
@@ -244,13 +246,40 @@ pub(in crate::egui_app) fn row(ui: &mut Ui, state: &mut State, pal: &Tokens, ico
         handles: KIT_HANDLES,
     };
     // The kit asks for a group's rows only when the overflow menu is open.
-    let out = kit::show(ui, &row, rect, &mut |gi| Some(plan.get(gi)?.menu.iter().map(|c| overflow_item(*c, state)).collect()));
+    let out = kit::show(ui, &row, rect, &mut |gi| {
+        // A group with no menu lists its action in the » menu.
+        let g = plan.get(gi)?;
+        Some(if g.menu.is_empty() { &g.cells } else { &g.menu }.iter().map(|c| overflow_item(*c, state)).collect())
+    });
     drop(row);
     for (gi, _) in plan.iter().enumerate().filter(|(_, g)| g.menu.is_empty()) {
-        if let Some(o) = out.groups.iter().find(|o| o.group == gi) {
+        if let Some(o) = out.groups.iter().find(|o| o.group == gi && !o.collapsed) {
             plain_label(ui, pal, o.label, &captions[gi]);
         }
     }
+    // A group with no menu opens nothing; drawn collapsed (a narrow window) its one button is
+    // the action of the group (a click on the label of the open group does nothing).
+    let collapsed_acts: Vec<Cmd> = out
+        .actions
+        .iter()
+        .filter_map(|a| match a {
+            kit::Action::Open { group } | kit::Action::Section { group } => Some(*group),
+            _ => None,
+        })
+        .filter(|gi| out.groups.iter().any(|o| o.group == *gi && o.collapsed))
+        .filter_map(|gi| plan.get(gi).filter(|g| g.menu.is_empty()).and_then(|g| g.cells.first().copied()))
+        .collect();
+    for c in collapsed_acts {
+        if enabled(c, state) {
+            run_cmd(c, state);
+        }
+    }
+    let no_menu = |gi: usize| plan.get(gi).is_some_and(|g| g.menu.is_empty());
+    let actions: Vec<kit::Action> = out
+        .actions
+        .into_iter()
+        .filter(|a| !matches!(a, kit::Action::Open { group } | kit::Action::Section { group } if no_menu(*group)))
+        .collect();
     let mut drawn = RowDrawn::default();
     let mut deferred = Vec::new();
     for b in out.buttons {
@@ -317,7 +346,7 @@ pub(in crate::egui_app) fn row(ui: &mut Ui, state: &mut State, pal: &Tokens, ico
             shown: placed.map_or(0, |o| o.buttons),
         });
     }
-    act(ui, state, base, plan, &drawn, out.actions);
+    act(ui, state, base, plan, &drawn, actions);
     drawn
 }
 
@@ -335,7 +364,8 @@ pub(in crate::egui_app) fn cover_fill(pal: &Tokens) -> egui::Color32 {
 /// switch): the card's own colour covers it, and the word is painted again in the middle.
 fn plain_label(ui: &Ui, pal: &Tokens, label: Rect, text: &str) {
     let kt = solidcraft_theme::Tokens::get();
-    let p = ui.painter();
+    // The caption is cut at its own room: a long setup name does not paint over the next group.
+    let p = ui.painter().with_clip_rect(label);
     p.rect_filled(label, 0.0, cover_fill(pal));
     p.text(label.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(kt.font_caption), kt.text_dim);
 }

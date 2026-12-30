@@ -29,26 +29,90 @@ pub(in crate::egui_app) enum Library {
     Recipes,
 }
 
-/// Open `library` for the active setup (the implicit one when the document has none).
+/// Open `library` for the active setup (the implicit one when the document has none): the
+/// Library menu row. The search goes through the same function (`open_in`).
 pub(in crate::egui_app) fn open(ctx: &egui::Context, state: &mut State, library: Library) {
-    // A window of this library is open already, maybe with a draft in it: the row only brings
-    // that one to the front and changes nothing in it.
-    if raise_if_open(ctx, state, library) {
-        return;
+    use crate::egui_app::browser_pane::cut_recipe_dialog;
+    // A cut recipes window is open already, maybe with a draft in it: it is only brought to the
+    // front (its own open keeps what it has).
+    let stays = if library == Library::Recipes { cut_recipe_dialog::prompts::is_open(ctx) } else { open_in(state, library) };
+    if stays {
+        ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, window_id(library)));
     }
-    open_in(state, library);
+    if library == Library::Recipes {
+        open_in(state, library);
+    }
 }
 
-/// The way in that has no window to raise (the command search): open `library` for the active
-/// setup. Cut recipes asks through the state, as the Browser's menu does.
-pub(in crate::egui_app) fn open_in(state: &mut State, library: Library) {
+/// The one way into a library window (the menu row and the command search): a window that is
+/// open stays as it is, with the setup that it was opened for (its buttons act on that setup), and
+/// `true` says so (the caller may bring it to the front). A window whose setup is gone is closed
+/// with a word, and the library opens for the active setup. Cut recipes asks through the state,
+/// as the Browser's menu does; its window keeps its own draft.
+pub(in crate::egui_app) fn open_in(state: &mut State, library: Library) -> bool {
     let setup = camcraft_app::setup::active(&state.world).unwrap_or_default();
     match library {
-        Library::Tools => super::run::run_cmd(super::cmd::Cmd::Tools, state),
-        Library::Machines => state.open_machines_window(&setup),
-        Library::Posts => state.open_post_window(&setup),
-        Library::Fixtures => state.open_fixture_library_insert(setup),
+        Library::Tools => {
+            if state.tool_library.is_some() {
+                return true;
+            }
+            super::run::run_cmd(super::cmd::Cmd::Tools, state);
+        }
+        Library::Machines => {
+            if owner_stays(state, state.machines_pane.window.clone(), "Machines") {
+                return true;
+            }
+            state.machines_pane.window = None;
+            state.open_machines_window(&setup);
+        }
+        Library::Posts => {
+            if owner_stays(state, state.post_window.clone(), "Post processors") {
+                return true;
+            }
+            state.post_window = None;
+            state.open_post_window(&setup);
+        }
+        Library::Fixtures => {
+            if let Some(why) = fixtures_refusal(state, &setup) {
+                *state.status = format!("{FIXTURES}: {why}");
+                return false;
+            }
+            if state.fixture_lib.is_some() {
+                return true;
+            }
+            state.open_fixture_library_insert(setup);
+        }
         Library::Recipes => state.cut_recipe_apply = true,
+    }
+    false
+}
+
+/// The fixture library lives on disk: in the browser build the row is dark with the reason that
+/// the command has.
+fn fixtures_refusal(state: &State, setup: &str) -> Option<&'static str> {
+    state.browser_build.then(|| crate::browser_files::refusal(&crate::state::CommandKind::FixtureLibraryInsertDialog(setup.to_owned()), false)).flatten()
+}
+
+/// Whether a window opened for `owner` still has its setup. When not, a word on the status line.
+fn owner_stays(state: &mut State, owner: Option<String>, what: &str) -> bool {
+    let Some(owner) = owner else { return false };
+    let names = camcraft_app::setup::names(&state.world);
+    if owner.is_empty() || names.contains(&owner) {
+        return true;
+    }
+    *state.status = format!("{what}: the window of {owner} closed, the setup is gone");
+    false
+}
+
+/// Each frame: a library window whose setup is gone closes with a word, so that no button of it
+/// acts on another setup or on none. (The machine editor keeps its draft: its Apply refuses by
+/// name.)
+pub(in crate::egui_app) fn close_gone_owners(state: &mut State) {
+    if state.machines_pane.window.is_some() && !owner_stays(state, state.machines_pane.window.clone(), "Machines") {
+        state.machines_pane.window = None;
+    }
+    if state.post_window.is_some() && !owner_stays(state, state.post_window.clone(), "Post processors") {
+        state.post_window = None;
     }
 }
 
@@ -78,23 +142,23 @@ pub(in crate::egui_app) fn window_id(library: Library) -> egui::Id {
     egui::Id::unique(WINDOWS.iter().find(|w| w.library == library).map_or("", |w| w.id))
 }
 
-/// Bring the open window of `library` to the front. Returns whether one is open.
-fn raise_if_open(ctx: &egui::Context, state: &State, library: Library) -> bool {
-    use crate::egui_app::browser_pane::cut_recipe_dialog;
-    let open = match library {
-        Library::Tools => state.tool_library.is_some(),
-        Library::Machines => state.machines_pane.window.is_some(),
-        Library::Posts => state.post_window.is_some(),
-        Library::Fixtures => state.fixture_lib.is_some(),
-        Library::Recipes => cut_recipe_dialog::prompts::is_open(ctx),
-    };
-    if open {
-        ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, window_id(library)));
-    }
-    open
+/// The rows of the Library menu, for the tests that read what it draws.
+#[cfg(test)]
+pub(in crate::egui_app) fn items_for_tests(state: &State) -> Vec<Item> {
+    items(&mut Rows::default(), state)
 }
 
 /// The rows of the Library menu.
-pub(super) fn items(rows: &mut Rows, _state: &State) -> Vec<Item> {
-    WINDOWS.iter().map(|w| rows.item(w.row, Act::Library(w.library))).collect()
+pub(super) fn items(rows: &mut Rows, state: &State) -> Vec<Item> {
+    let setup = camcraft_app::setup::active(&state.world).unwrap_or_default();
+    WINDOWS
+        .iter()
+        .map(|w| {
+            let item = rows.item(w.row, Act::Library(w.library));
+            match w.library {
+                Library::Fixtures => item.off_because(fixtures_refusal(state, &setup).map(str::to_owned)),
+                _ => item,
+            }
+        })
+        .collect()
 }

@@ -42,12 +42,13 @@ fn the_three_names_and_the_place_of_the_switch_agree() {
         let hits = panes::search_hits(&State::new(), word);
         assert!(hits.iter().any(|h| h.cmd == Cmd::Paths && h.path == "Display › Show › All toolpaths"), "{word:?} finds it and the place is the Display menu: {hits:?}");
     }
-    // The hover of the button says on or off and that the selected path always shows.
+    // The hover of the button says on or off, and that it is every operation (the switch off
+    // hides the selected one too: `hidden_paths`, as on main).
     for on in [false, true] {
         let mut state = State::new();
         state.show_all_paths = on;
         let tip = crate::egui_app::viewport_bar::tooltip(Nav::Paths, &state);
-        assert!(tip.starts_with(if on { "All toolpaths: on" } else { "All toolpaths: off" }) && tip.contains("selected operation always shows"), "{tip}");
+        assert!(tip.starts_with(if on { "All toolpaths: on" } else { "All toolpaths: off" }) && tip.contains("path of every operation"), "{tip}");
     }
 }
 

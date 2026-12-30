@@ -153,8 +153,7 @@ view. A fold is a view state: it is not a command and adds nothing to Undo.
   menu, under **Display mode**. It also has **Grid**, **Origin axes** and the
   flyout **Show** (**All toolpaths**, **Machine**, **Work envelope**,
   **Operator side**).
-  **All toolpaths** shows every operation's path; the selected operation's
-  path always shows. The compass gives all six standard views: click a tip
+  **All toolpaths** shows or hides the path of every operation. The compass gives all six standard views: click a tip
   of an axis, and again to turn to the opposite side. Right-click the toolbar, or open
   **Settings > Viewport toolbar**, to add a button (other views,
   projection, toolpaths, wireframe, Generate, Simulate, Post), remove one,
@@ -221,7 +220,7 @@ Hover any ribbon button to read what it does. An operation that has no tool yet
 is not grey: its tooltip says what it needs, for example "Chamfer needs a chamfer
 mill or spot drill; add one in Tools", and a click opens the tool library.
 A greyed-out operation says why, for example "No stock yet - set up stock first
-(Setup > Stock)".
+(the Stock row of the setup, in the Browser)".
 
 Every keyboard shortcut and mouse gesture, for Windows, Linux and macOS, is
 on the [Keyboard and mouse](@/guide/getting-started/keyboard-and-mouse.md) page.

@@ -120,7 +120,12 @@ impl State {
     }
 
     fn route_machine(&mut self, verb: MachineVerb<'_>, done: &str, refused: &str) -> bool {
-        let executed: Result<(), CommandError> = match self.machine_target() {
+        self.route_machine_for(self.machine_target(), verb, done, refused)
+    }
+
+    /// [`Self::route_machine`] to the setup `target` (`None`: the document's machine).
+    fn route_machine_for(&mut self, target: Option<String>, verb: MachineVerb<'_>, done: &str, refused: &str) -> bool {
+        let executed: Result<(), CommandError> = match target {
             Some(s) => match verb {
                 MachineVerb::Builtin(n) => SetSetupMachine::builtin(&self.world, &s, n),
                 MachineVerb::File(p) => SetSetupMachine::from_file(&self.world, &s, p),
@@ -171,6 +176,18 @@ impl State {
 
     /// The machine editor's Apply.
     pub(super) fn mount_edited(&mut self, path: String, m: Machine) {
+        // The editor that queued this Apply was opened for ONE setup: the edit lands there, not
+        // on the setup that is active when the command runs (#9962). A setup that is gone is
+        // refused by name, and the editor keeps its draft.
+        if let Some(owner) = self.machine_editor.as_ref().filter(|e| e.path == path).and_then(|e| e.setup.clone()) {
+            if !setup::names(&self.world).contains(&owner) {
+                self.refuse(ErrorScope::Setup, format!("machine edit refused: the setup {owner} is gone"));
+                return;
+            }
+            let own = setup_mount::own_machine(&self.world, Some(&owner)).is_some() || setup::names(&self.world).len() > 1;
+            let _ = self.route_machine_for(own.then_some(owner), MachineVerb::Mount(path, Some(Box::new(m))), "machine edited", "machine edit refused");
+            return;
+        }
         let _ = self.route_machine(MachineVerb::Mount(path, Some(Box::new(m))), "machine edited", "machine edit refused");
     }
 

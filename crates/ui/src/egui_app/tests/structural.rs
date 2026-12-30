@@ -416,7 +416,7 @@ fn wire_machine_editor_structure() {
     m.edm = None;
     m.edm_codes.clear();
     harness.state_mut().state.machine_editor =
-        Some(crate::egui_app::machine_editor::MachineEditor { path: "wire.mch".to_owned(), machine: m });
+        Some(crate::egui_app::machine_editor::MachineEditor { path: "wire.mch".to_owned(), machine: m, setup: None });
     harness.run_steps(3);
     let mut last_y = f32::MIN;
     for label in ["Wire keys", "EDM codes (the control's words)", "Conditions"] {

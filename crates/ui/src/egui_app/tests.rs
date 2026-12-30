@@ -465,7 +465,7 @@ mod menu_set;
 mod menu_shots;
 // #5959: each kind of app bar menu row, and the title hover switch.
 mod menu_acts;
-mod card_drag; mod card_float_wish; mod view_switch_shots; mod toolpath_switch_places; mod view_menu; mod menu_ways; // #9758: the drag of a card, the View menu in the bar; the bar without the five menus: each command keeps another way in
+mod card_drag; mod owner_windows; mod card_float_wish; mod view_switch_shots; mod toolpath_switch_places; mod view_menu; mod menu_ways; // #9758: the drag of a card, the View menu in the bar; the bar without the five menus: each command keeps another way in
 // #5232: the kit's application bar, its document tab and quick actions.
 mod app_bar;
 mod app_bar_caption;
@@ -2925,7 +2925,7 @@ fn tips_match_the_imgui_table() {
         (Cmd::Run, &run_tip),
         (Cmd::Delete, "Delete the selection\tDel"),
         (Cmd::Frame, "Frame all\tF"),
-        (Cmd::Paths, "Show the toolpaths of all operations"),
+        (Cmd::Paths, "Show the path of every operation"),
         (Cmd::Simulate, &sim_tip),
         (Cmd::Deviate, "Judge the program's stock against the model (deviation map)"),
         (Cmd::View, "Open the View menu: the panels, the panel setups, reset the layout"),
@@ -2958,22 +2958,22 @@ fn tips_match_the_imgui_table() {
         let is_laser = camcraft_app::operation::KindInfo::ALL[i].family()
             == camcraft_app::operation::Family::Laser;
         let want = if is_turn {
-            "The document's machine is a mill - turning operations do not drive it; mount a lathe or a mill-turn (Setup > Machine)".to_owned()
+            "The document's machine is a mill - turning operations do not drive it; mount a lathe or a mill-turn (Library > Machines…)".to_owned()
         } else if is_wire {
             // #532: nor has the wire's work a mill-turn to fall back on.
-            "The document's machine is a mill - wire EDM operations do not drive it; mount a wire EDM (Setup > Machine)".to_owned()
+            "The document's machine is a mill - wire EDM operations do not drive it; mount a wire EDM (Library > Machines…)".to_owned()
         } else if is_plasma {
             // #670: the torch's work has no mill-turn to fall back on.
-            "The document's machine is a mill - plasma cutting operations do not drive it; mount a plasma table (Setup > Machine)".to_owned()
+            "The document's machine is a mill - plasma cutting operations do not drive it; mount a plasma table (Library > Machines…)".to_owned()
         } else if is_sinker {
             // #541: nor the electrode's.
-            "The document's machine is a mill - sinker EDM operations do not drive it; mount a sinker EDM (Setup > Machine)".to_owned()
+            "The document's machine is a mill - sinker EDM operations do not drive it; mount a sinker EDM (Library > Machines…)".to_owned()
         } else if is_waterjet {
             // #1883: nor the jet's.
-            "The document's machine is a mill - waterjet operations do not drive it; mount a waterjet (Setup > Machine)".to_owned()
+            "The document's machine is a mill - waterjet operations do not drive it; mount a waterjet (Library > Machines…)".to_owned()
         } else if is_laser {
             // #4081: nor the beam's.
-            "The document's machine is a mill - laser cutting operations do not drive it; mount a laser cutter (Setup > Machine)".to_owned()
+            "The document's machine is a mill - laser cutting operations do not drive it; mount a laser cutter (Library > Machines…)".to_owned()
         } else if let Some(reason) = tool_law {
             // M10.1 B: the demo's one flat end mill cannot cut every
             // mill kind - those cells say which tool kind is missing.

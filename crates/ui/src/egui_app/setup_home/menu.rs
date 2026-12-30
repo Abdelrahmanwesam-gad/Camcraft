@@ -166,9 +166,12 @@ pub(in crate::egui_app) fn pick(egui: &egui::Context, state: &mut State, ctx: Op
         ACTIVATE => state.pending.push_back(CommandKind::ActivateSetup(ctx.map(str::to_owned))),
         NEW => state.pending.push_back(CommandKind::AddSetup { carry: false }),
         NEW_HERE => {
-            // The copy is of the active setup, so this one becomes active first.
-            super::super::browser_pane::focus(state, ctx.unwrap_or_default());
-            state.pending.push_back(CommandKind::AddSetup { carry: true });
+            // The copy is of the active setup, so this one becomes active first: one command,
+            // one undo step, and a refused copy changes nothing.
+            state.pending.push_back(match ctx {
+                Some(name) => CommandKind::AddSetupFrom(name.to_owned()),
+                None => CommandKind::AddSetup { carry: true },
+            });
         }
         STALE => crate::regenerate_actions::regenerate_stale_of_setup(state, ctx),
         SHEETS => state.pending.push_back(CommandKind::SetupSheetDialog),

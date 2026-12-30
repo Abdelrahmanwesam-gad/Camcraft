@@ -94,7 +94,9 @@ fn entries(state: &State) -> Vec<Entry> {
         }
         let name = text_of(r.cmd);
         // The bar has the File menu only: another title is the group of the command.
-        let path = if r.cmd == Cmd::Paths {
+        let path = if let Some(place) = browser_place(r.cmd) {
+            place.to_owned()
+        } else if r.cmd == Cmd::Paths {
             // The switch of the toolpaths is a row of the Display menu of the bottom bar (#9962).
             "Display › Show › All toolpaths".to_owned()
         } else if menu == table::Menu::File { format!("{} › {}", menu.title(), r.menu_label.unwrap_or(r.label)) } else { menu.title().to_owned() };
@@ -123,6 +125,17 @@ fn entries(state: &State) -> Vec<Entry> {
         }
     }
     out
+}
+
+/// Where the commands that left the Operations menu stand now (#9962): the Browser's rows of the
+/// setup, not a menu that the bar does not draw.
+fn browser_place(cmd: Cmd) -> Option<&'static str> {
+    match cmd {
+        Cmd::Stock => Some("Browser › Stock (row of the setup)"),
+        Cmd::Origin => Some("Browser › Work zero (row of the setup)"),
+        Cmd::Setups => Some("Ribbon › Setup"),
+        _ => None,
+    }
 }
 
 /// The words of a kind beside its caption: its full name and its section's.
@@ -217,7 +230,9 @@ pub(in crate::egui_app) fn run(state: &mut State, hit: &Hit) -> bool {
         return true;
     }
     if let Some(library) = hit.library {
-        super::library_menu::open_in(state, library);
+        if super::library_menu::open_in(state, library) {
+            *state.status = format!("{}: the window is open", hit.name);
+        }
         return true;
     }
     if let Some(why) = why_of(hit.cmd, state) {

@@ -163,7 +163,7 @@ fn show_rows(state: &State) -> Vec<Item> {
     let side_on = mounted && state.show_work_envelope;
     vec![
         Item {
-            tip: Some(format!("All toolpaths: {}. Show or hide the toolpaths of all operations. The path of the selected operation always shows.", if state.show_all_paths { "on" } else { "off" })),
+            tip: Some(format!("All toolpaths: {}. Show or hide the path of every operation.", if state.show_all_paths { "on" } else { "off" })),
             ..switch(TOOLPATHS_ID, TOOLPATHS, state.show_all_paths, "")
         },
         switch(MACHINE_PICTURE_ID, crate::machine_view::LABEL, state.show_machine && can_picture, &picture_tip).off_because((!can_picture).then_some(picture_tip.clone())),

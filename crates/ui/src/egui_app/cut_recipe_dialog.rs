@@ -155,14 +155,13 @@ pub(in crate::egui_app) fn window(ctx: &Context, state: &mut State) {
     let (closed, answer) = match &mut draft {
         Dialog::Save(save) => {
             let valid = !save.name.trim().is_empty() || save.replace.is_some();
-            let (closed, answer) = kit_window::dialog(ctx, id, ("settings", SAVE_TITLE), WIDTH, ("Save", "Cancel", None), valid, |ui| draw_save(ui, save));
-            (closed, answer)
+            kit_window::dialog(ctx, id, ("settings", SAVE_TITLE), WIDTH, ("Save", "Cancel", None), valid, |ui| draw_save(ui, save))
         }
         Dialog::Apply(apply) => {
+            apply.pick = current_pick(state); // the pick of now (#9962: a reopened idle window is not for the old one)
             let footer = apply.footer();
             let valid = apply.footer_valid();
-            let (closed, answer) = kit_window::dialog(ctx, id, ("settings", APPLY_TITLE), WIDTH, footer, valid, |ui| draw_apply(ui, apply));
-            (closed, answer)
+            kit_window::dialog(ctx, id, ("settings", APPLY_TITLE), WIDTH, footer, valid, |ui| draw_apply(ui, apply))
         }
     };
     let mut close = closed || matches!(draft, Dialog::Save(_)) && answer == Action::Cancel;

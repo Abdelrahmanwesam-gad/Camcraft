@@ -716,6 +716,8 @@ pub enum CommandKind {
     },
     /// "New setup": one more, also beside the unnamed one of an older project.
     AddSetup { carry: bool },
+    /// "New setup with this stock and work zero" of the named setup, in one step.
+    AddSetupFrom(String),
     DeleteSetup(String),
     /// Move the active-setup cursor. Inert for every stamp - it decides
     /// where NEW things join, never what already cuts.
@@ -2108,6 +2110,7 @@ impl State {
                             Some(crate::egui_app::machine_editor::MachineEditor {
                                 path,
                                 machine: m,
+                                setup: setup::active(&self.world),
                             });
                     }
                     None => self.refuse(
@@ -2460,6 +2463,7 @@ impl State {
                 self.create_setup(name.as_deref(), datum_from.as_deref());
             }
             CommandKind::AddSetup { carry } => self.add_setup(carry),
+            CommandKind::AddSetupFrom(on) => self.add_setup_from(&on),
             CommandKind::DeleteSetup(name) => self.delete_setup_named(&name),
             CommandKind::ActivateSetup(name) => {
                 match ActivateSetup::new(&self.world, name.as_deref()) {

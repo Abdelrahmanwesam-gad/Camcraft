@@ -89,7 +89,7 @@ A DXF drawing is a profile on the stock of one setup, not a solid model.
 Create the stock first. On the **Stock** page, open **DXF profiles** and
 choose **Add DXF profile…**. In the desktop app you can also drop one
 `.dxf` file onto the window to import it onto the active setup's stock.
-A drop without stock is refused: "make a stock first (Setup > Stock)".
+A drop without stock is refused: "make a stock first (the Stock row of the setup, in the Browser)".
 Browser drops are refused; use the desktop app for this workflow.
 
 The automation commands `import_dxf` (MCP) and

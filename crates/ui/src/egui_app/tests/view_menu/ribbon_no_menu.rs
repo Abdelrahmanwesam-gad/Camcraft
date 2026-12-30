@@ -121,3 +121,42 @@ fn a_click_on_setup_from_the_implicit_setup_runs_the_way_of_the_browser() {
     assert!(st.history.undo(&st.world));
     assert!(camcraft_app::setup::names(&st.world).is_empty(), "one Undo gives back the implicit setup only");
 }
+
+/// A Setup group that collapses (a narrow window, a long setup name) still acts: its one button
+/// makes the next setup, or its row in the » menu does. The caption stays in its room.
+#[test]
+fn a_collapsed_setup_group_still_acts_down_to_the_smallest_width() {
+    for width in [1366.0_f32, 1100.0, 900.0, 760.0, 640.0, 520.0, 420.0, 340.0] {
+        let mut h = Harness::builder().with_size(Vec2::new(width, 700.0)).build_ui_state(frame, ShellUi::seeded());
+        h.run_steps(3);
+        h.state_mut().state.run(CommandKind::CreateSetup { name: Some("WWWWWWWWWWWWWWWWWW".into()), datum_from: None });
+        h.run_steps(4);
+        let before = camcraft_app::setup::names(&h.state().state.world).len();
+        let row = drawn(&h);
+        let cell = row.cells.iter().find(|c| c.cmd == panes::Cmd::Setups).map(|c| c.rect);
+        let group = row.groups.iter().find(|g| g.title == "Setup").and_then(|g| g.rect);
+        let what = match (cell, group) {
+            (Some(rect), _) => {
+                super::click_viewport(&mut h, rect.center());
+                "the button"
+            }
+            (None, Some(rect)) => {
+                super::click_viewport(&mut h, rect.center());
+                "the collapsed group"
+            }
+            (None, None) => {
+                h.get_by_label("More groups").click();
+                h.run_steps(3);
+                h.get_by_label("Setup").click();
+                "the » menu"
+            }
+        };
+        h.run_steps(4);
+        assert_eq!(camcraft_app::setup::names(&h.state().state.world).len(), before + 1, "{width}: {what} makes the next setup");
+        if let Some(g) = row.groups.iter().find(|g| g.title == "Setup") {
+            if let (Some(rect), Some(label)) = (g.rect, g.label) {
+                assert!(rect.expand(1.0).contains_rect(label), "{width}: the caption stays in the room of its group");
+            }
+        }
+    }
+}

@@ -127,3 +127,31 @@ fn a_saved_setup_holds_what_the_user_gave() {
     resize(&mut other, LARGE);
     near(&other, card(), "loaded in a small window, then a large one");
 }
+
+/// A card that was folded while the window was small is back at the user's size and place when it
+/// is unfolded in a large window (the pass that stores the wish read only the cards that are drawn).
+#[test]
+fn a_folded_free_card_gets_its_size_and_place_back_at_the_unfold() {
+    let mut h = with_card();
+    resize(&mut h, Vec2::new(900.0, 480.0));
+    assert!(h.state_mut().dock.fold(&Tab::Browser), "the input state: it folds");
+    h.run_steps(4);
+    resize(&mut h, LARGE);
+    h.state_mut().dock.unfold(&Tab::Browser);
+    h.run_steps(5);
+    near(&h, card(), "folded while small, unfolded when large");
+    is_free(&h, "unfolded");
+}
+
+/// A window that grows one point in a frame: the sum of the frames counts, not each frame alone.
+#[test]
+fn a_window_that_grows_one_point_at_a_time_gives_the_card_back() {
+    let mut h = with_card();
+    resize(&mut h, Vec2::new(1280.0, 560.0));
+    for i in 1..=208 {
+        h.set_size(Vec2::new(1280.0, 560.0 + i as f32));
+        h.run_steps(1);
+    }
+    h.run_steps(5);
+    near(&h, card(), "grown by one point a frame");
+}

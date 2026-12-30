@@ -308,7 +308,7 @@ pub(in crate::egui_app) fn tip_of(c: Cmd, state: &State) -> String {
                     // #670: plasma work has no mill-turn to fall back on.
                     let or_mt = if matches!(f, camcraft_app::operation::Family::Plasma | camcraft_app::operation::Family::WireEdm | camcraft_app::operation::Family::Sinker | camcraft_app::operation::Family::Waterjet | camcraft_app::operation::Family::Laser) { "" } else { " or a mill-turn" };
                     format!(
-                        "The document's machine is a {} - {fword} operations do not drive it; mount a {mword}{or_mt} (Setup > Machine)",
+                        "The document's machine is a {} - {fword} operations do not drive it; mount a {mword}{or_mt} (Library > Machines…)",
                         machine.word()
                     )
                 } else if !has_stock(state) {
@@ -330,9 +330,9 @@ pub(in crate::egui_app) fn tip_of(c: Cmd, state: &State) -> String {
         Cmd::Delete => with_key("Delete the selection", c),
         Cmd::Frame => with_key("Frame all", c),
         Cmd::Paths => if state.show_all_paths {
-            "Hide the toolpaths of all operations (the selected one stays)".into()
+            "Hide the path of every operation".into()
         } else {
-            "Show the toolpaths of all operations".into()
+            "Show the path of every operation".into()
         },
         Cmd::Simulate => with_key("Simulate tool moves (transport bar)", c),
         Cmd::Deviate => {
