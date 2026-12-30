@@ -134,12 +134,13 @@ fn items(state: &State, compact: bool, nav: &[super::viewport_bar::Nav]) -> Vec<
     );
     rows.push(Item::sep());
     rows.push(Item::heading(GROUP_VIEW));
-    rows.push(switch(SHOW_GRID, SHOW_GRID, state.show_grid, "Show the ground grid below the model. The origin axes do not change it."));
-    rows.push(switch(SHOW_AXES, SHOW_AXES, state.show_world_axes, "Show the axes of the world origin. The ground grid stays as it is."));
     // #9962: the toolpaths, and the machine with its envelope and operator side, are one flyout, as
     // the display mode and the projection are: one more row, which the menu has room for at
-    // 1366 x 768 (two flat rows and a flyout made it scroll; a flyout of six rows scrolls too).
+    // 1366 x 768 (two flat rows and a flyout made it scroll; a flyout of six rows scrolls too). The row stands first of the group: a flyout opens downward from its row and the pill is below, so
+    // a row lower down leaves it room for two rows only.
     rows.push(Item::submenu(SHOW_ID, GROUP_SHOW, "", show_rows(state)));
+    rows.push(switch(SHOW_GRID, SHOW_GRID, state.show_grid, "Show the ground grid below the model. The origin axes do not change it."));
+    rows.push(switch(SHOW_AXES, SHOW_AXES, state.show_world_axes, "Show the axes of the world origin. The ground grid stays as it is."));
     // #6941: the projection pair is one flyout, as the display mode is, so
     // the Measure row costs the menu no height: every row still shows at
     // 1366 x 768. The current projection reads on the row.

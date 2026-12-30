@@ -321,9 +321,9 @@ fn layout_window_display_menu() {
         "Look at a face",
         "Look at a work plane",
         crate::egui_app::display_menu::MEASURE,
+        crate::egui_app::display_menu::GROUP_SHOW,
         "Grid",
         "Origin axes",
-        crate::egui_app::display_menu::GROUP_SHOW,
         crate::egui_app::display_menu::GROUP_PROJECTION,
     ]);
     assert_stack_in(&h, pane, "Display menu", &anchors);
