@@ -125,9 +125,14 @@ pub fn ac_trunnion(m: &Machine, ov: &TrunnionOverrides) -> Result<(AcTrunnionCon
         // The text carries the field name (`states no turnsPart`, the pin of
         // #10157) and the plain meaning the #9864 post script gave
         // (`does not state whether its rotary X turns the part`), so the
-        // operator reads the same refusal the script used to give.
+        // operator reads the same refusal the script used to give. It ends
+        // with the two remedies of the #9864 script (`head_tilt.rs`): the
+        // loader makes `turnsPart` from the part tree, and no `.mch` file
+        // carries the key, so the way out is the machine page. "A
+        // table-table trunnion" names both passes, the AC and the AB
+        // (the second rotary may be a B, the platter riding on A).
         return Err(format!(
-            "machine {model}: rotary {} states no turnsPart - the machine does not state whether its rotary {} turns the part or tilts the head; an AC table-table trunnion needs both rotaries to state it",
+            "machine {model}: rotary {} states no turnsPart - the machine does not state whether its rotary {} turns the part or tilts the head; a table-table trunnion needs both rotaries to state it: load the machine again, or state it on the machine page",
             stated.name, stated.name
         ));
     }

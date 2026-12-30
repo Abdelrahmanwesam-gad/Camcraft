@@ -32,6 +32,7 @@ use std::collections::BTreeSet;
 use flecs_ecs::prelude::World;
 
 use crate::cl::{Move, MoveKind, Toolpath};
+use crate::cl::tilt_chain::{chain_axis, letters_axis};
 use crate::machine::{Machine, tilt_chain};
 use crate::post::dialect::solves_joints;
 use crate::swing_pieces::{self, Pieces, UP, differs};
@@ -77,21 +78,22 @@ pub(crate) fn of(m: &Machine, path: &Toolpath, joints: bool) -> Option<Swings> {
 /// [`of`] on a machine with an A and a B, by the joint solver of the post. A cut
 /// with no continuous branch is read too: the post refuses it by name, and this
 /// says what else is on its way. Where the machine states no nest (#10157),
-/// both ways are read: the chain with A outside, and the letters.
+/// both ways are read on the joints the program writes: the chain with A
+/// outside, and the letters.
 fn by_joints(track: tilt_chain::JointTrack, path: &Toolpath) -> Option<Pieces> {
     let mut out = Pieces::default();
-    match track.both_nests() {
-        Some((outer, letters)) => {
-            read_turns(outer, path, &mut out);
-            read_turns(letters, path, &mut out);
-        }
-        None => read_turns(track, path, &mut out),
-    }
+    let both_ways = track.states_no_nest();
+    read_turns(track, path, &mut out, both_ways);
     (!out.path.moves.is_empty()).then_some(out)
 }
 
-/// The turns of `path` on one track, into `out`.
-fn read_turns(mut track: tilt_chain::JointTrack, path: &Toolpath, out: &mut Pieces) {
+/// The turns of `path` on one track, into `out`. One solve per move keeps the
+/// joints the program writes: on a pair with no stated nest the solver keeps
+/// the letters as they come (#10157). `both_ways` reads the axis on the way
+/// twice on those fixed joints, with the chain and with the letters: the two
+/// ways of a pair with no stated nest (#10204 review). A stated nest reads
+/// one way, as [`tilt_chain::JointTrack::axis_at`] names it.
+fn read_turns(mut track: tilt_chain::JointTrack, path: &Toolpath, out: &mut Pieces, both_ways: bool) {
     // The first move starts on its own pose (`verify::midpose`).
     let mut held: Option<([f64; 3], Option<[f64; 2]>)> = None;
     for (i, mv) in path.moves.iter().enumerate() {
@@ -112,11 +114,21 @@ fn read_turns(mut track: tilt_chain::JointTrack, path: &Toolpath, out: &mut Piec
             continue; // no turn
         }
         let turn = [to[0] - from[0], to[1] - from[1]];
-        let axis = |s: f64| track.axis_at([0, 1].map(|k| from[k] + turn[k] * s));
-        if differs(&axis, from_axis, to_axis, f64::INFINITY) {
-            let mut poles = [-270.0, -90.0, 90.0, 270.0].map(|p| (p - from[0]) / turn[0]);
-            poles.sort_by(f64::total_cmp);
-            out.turn((i, mv), turn[0].abs().max(turn[1].abs()), &axis, &poles);
+        let at = |s: f64| [0, 1].map(|k| from[k] + turn[k] * s);
+        let mut poles = [-270.0, -90.0, 90.0, 270.0].map(|p| (p - from[0]) / turn[0]);
+        poles.sort_by(f64::total_cmp);
+        let deg = turn[0].abs().max(turn[1].abs());
+        let mut read = |way: &dyn Fn([f64; 2]) -> [f64; 3]| {
+            let axis = |s: f64| way(at(s));
+            if differs(&axis, from_axis, to_axis, f64::INFINITY) {
+                out.turn((i, mv), deg, &axis, &poles);
+            }
+        };
+        if both_ways {
+            read(&chain_axis);
+            read(&letters_axis);
+        } else {
+            read(&|j| track.axis_at(j));
         }
     }
 }

@@ -81,32 +81,13 @@ impl JointTrack {
         self.chain.a_outer()
     }
 
-    /// #10157: the pair read under both nests where the machine states none:
-    /// the chain as A outside, and the letters. None when the pair states a
-    /// nest, or the machine has no pair. The forced nest is a reading, not a
-    /// statement: each track keeps the machine's own rotaries (name,
-    /// direction, travel, table_rh, multi_turn) and sets only the nest
-    /// fields, so that [`tilt_nest`] reads the way this track names.
+    /// #10157: the machine states the A and B pair and states no nest for it
+    /// (the file does not say which rotary carries the other). The reading of
+    /// such a pair follows the joints the program writes on both ways: the
+    /// chain with A outside, and the letters (#10204 review).
     #[must_use]
-    pub fn both_nests(&self) -> Option<(Self, Self)> {
-        let (a, b) = self.chain.pair.as_ref()?;
-        if tilt_nest(a, b) != TiltNest::Unstated {
-            return None;
-        }
-        let forced = |outer: bool| {
-            let (mut a, mut b) = (a.clone(), b.clone());
-            a.turns_part = Some(true);
-            b.turns_part = Some(true);
-            if outer {
-                a.parent = Some("B".to_owned());
-                b.parent = None;
-            } else {
-                b.parent = Some("A".to_owned());
-                a.parent = None;
-            }
-            Self { chain: Chain { pair: Some((a, b)) }, held: None }
-        };
-        Some((forced(true), forced(false)))
+    pub fn states_no_nest(&self) -> bool {
+        self.chain.pair.as_ref().is_some_and(|(a, b)| tilt_nest(a, b) == TiltNest::Unstated)
     }
 
     /// The joint solution of a leaning move, the one the post writes.

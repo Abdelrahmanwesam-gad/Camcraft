@@ -208,9 +208,12 @@ fn judged_by(m: &Machine, path: &Toolpath, steel: FixtureBox, holder: f64) -> Re
     Ok(crate::fixture_struck::warned_moves(&hits))
 }
 
-/// The row of #10157: A -85 B 0 to A 0 B -175, a 1 mm wall on the way of a chain with A outside. The stated
-/// machine refuses the move; the machine with no stated nest is read on both ways, and the wall on the chain
-/// way is held. Red before the repair: the old check read the letters only and gave no finding.
+/// The row of #10157 and the four rows of its review (#10204): a pair with no stated nest reads the joints
+/// the program writes on both ways. The wall stands on the chain way at the middle of the letters' joints,
+/// taken from the words of the program: the axis the chain with A outside reads there. The stated machine is
+/// not the wall's source - for four of the five rows its solver takes the other solution (A 180 B -5 and
+/// kin), and a wall taken from it hides the fault. Red before the repair on the four rows the old check
+/// read on the re-solved way: it gave no finding (the BLOCKER of #10204).
 #[test]
 fn a_pair_with_no_stated_nest_is_read_on_both_ways() {
     let m = side_by_side();
@@ -218,17 +221,25 @@ fn a_pair_with_no_stated_nest_is_read_on_both_ways() {
     let chain = crate::machine::tilt_chain::of_machine(&m);
     let Some((a, b)) = &chain.pair else { panic!("the machine states the A and B pair") };
     assert_eq!(crate::machine::tilt_chain::tilt_nest(a, b), crate::machine::tilt_chain::TiltNest::Unstated, "the test machine states no nest");
-    let stated = side_by_side_stated();
+    // The five rows of the review table: two poses, and the middle of the letters' joints where the wall
+    // stands. The words of the program are the poses; the middle is their half.
+    let rows = [
+        ([[-85.0, 0.0], [0.0, -175.0]], [-42.5, -87.5], "A-85 B0 to A0 B-175"),
+        ([[85.0, 0.0], [0.0, -175.0]], [42.5, -87.5], "A85 B0 to A0 B-175"),
+        ([[85.0, 0.0], [0.0, 175.0]], [42.5, 87.5], "A85 B0 to A0 B175"),
+        ([[60.0, 0.0], [0.0, 150.0]], [30.0, 75.0], "A60 B0 to A0 B150"),
+        ([[0.0, 175.0], [85.0, 0.0]], [42.5, 87.5], "A0 B175 to A85 B0"),
+    ];
     for kind in KINDS {
-        let path = swing(kind, &[[-85.0, 0.0], [0.0, -175.0]]);
-        // The wall on the way of a chain with A outside: half way into the turn the chain points where the
-        // letters do not.
-        let axis = at_joints(&stated, &path, 1, 0.5);
-        let wall = around(along(path.moves[1].to, axis, 15.0), 0.5);
-        // The stated machine refuses the move (the control, as the issue measured it).
-        assert_eq!(struck_by(&stated, &path, wall, false, 3.0), vec![1], "{kind:?}: the stated chain");
-        // The unstated pair: both ways are read, and the wall on the chain way is held.
-        assert_eq!(judged_by(&m, &path, wall, 3.0), Ok(vec![1]), "{kind:?}: the unstated pair");
+        for (poses, mid, name) in rows {
+            let path = swing(kind, &poses);
+            // The wall on the chain way at the middle of the letters: the axis the chain with A outside
+            // reads there, from the words of the program.
+            let axis = crate::cl::tilt_chain::chain_axis(mid);
+            let wall = around(along(path.moves[1].to, axis, 15.0), 0.5);
+            // The unstated pair: both ways are read, and the wall on the chain way is held.
+            assert_eq!(judged_by(&m, &path, wall, 3.0), Ok(vec![1]), "{kind:?}: {name}");
+        }
     }
 }
 
