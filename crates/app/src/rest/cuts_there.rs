@@ -39,17 +39,17 @@ impl CutsThere {
     /// `dex`, in the frame of the path, less what is surely cut from it before the copy at `at`. A cut that cannot be read, or
     /// too many of them, count as not there.
     pub(crate) fn cut(&self, at: V, dex: Dexel) -> Dexel {
-        self.cut_by(self.ops.iter().map(|a| (a, self.places(a, at))), dex)
+        self.cut_by(self.ops.iter().map(|a| (a, self.places(a, at))), dex, None)
     }
 
     /// The same for the uncut block at `block` alone, which a carried stock starts from (#9809). There a cut of an earlier setup counts too, where its own folder made it at that
-    /// same place.
-    pub(crate) fn cut_block(&self, at: V, block: V, dex: Dexel) -> Dexel {
+    /// same place. `within` is the plan box of that block: a cut that ends at its edge takes the columns there (#10200).
+    pub(crate) fn cut_block(&self, at: V, block: V, within: Option<[f64; 4]>, dex: Dexel) -> Dexel {
         let there = |a: &Ahead| if self.placing.places(a).iter().any(|p| near(*p, block)) { vec![sub(block, at)] } else { Vec::new() };
-        self.cut_by(self.before.iter().map(|a| (a, there(a))).chain(self.ops.iter().map(|a| (a, self.places(a, at)))), dex)
+        self.cut_by(self.before.iter().map(|a| (a, there(a))).chain(self.ops.iter().map(|a| (a, self.places(a, at)))), dex, within)
     }
 
-    fn cut_by<'a>(&self, ops: impl Iterator<Item = (&'a Ahead, Vec<V>)>, dex: Dexel) -> Dexel {
+    fn cut_by<'a>(&self, ops: impl Iterator<Item = (&'a Ahead, Vec<V>)>, dex: Dexel, within: Option<[f64; 4]>) -> Dexel {
         if dex.nx == 0 || dex.ny == 0 {
             return dex;
         }
@@ -71,7 +71,7 @@ impl CutsThere {
         let tips = nose_tips(&here);
         let ops: Vec<SimOp> = atoms(&here, &tips).iter().map(|(op, _)| *op).collect();
         let mut out = dex.clone();
-        match stock_sim::simulate_sure(&mut out, &ops) {
+        match stock_sim::simulate_sure_within(&mut out, &ops, within) {
             Ok(_) => out,
             Err(_) => dex,
         }

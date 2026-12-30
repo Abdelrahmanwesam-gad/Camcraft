@@ -114,7 +114,7 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
     let mut said = Vec::new();
     for layer in &layers {
         let cut = |k: usize, dex: Dexel| match (there.cuts, there.places.get(k), layer.blocks.get(k)) {
-            (Some(cuts), Some((_, at)), Some(Some((block, false)))) => cuts.cut_block(*at, *block, dex),
+            (Some(cuts), Some((_, at)), Some(Some((block, false)))) => cuts.cut_block(*at, *block, footprint(&layer.near, k, cx.model_excess, dex.cell), dex),
             (Some(cuts), Some((_, at)), _) => cuts.cut(*at, dex),
             _ => dex,
         };
@@ -125,6 +125,14 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
         }
     }
     said
+}
+
+/// The plan box of the one block beside copy `k`, past it by the mesh error as the columns are grown by it.
+fn footprint(near: &AtCopies, k: usize, error: f64, cell: f64) -> Option<[f64; 4]> {
+    let [j] = near.of.get(k)?.as_slice() else { return None };
+    let b = crate::setup_align::bounds(near.solids.get(*j)?.iter().flat_map(|t| [t.a, t.b, t.c]))?;
+    let by = (error.max(0.0) / cell).ceil() * cell;
+    Some([b.min.x - by, b.min.y - by, b.max.x + by, b.max.y + by])
 }
 
 /// For each copy at most one of the uncut blocks beside it, as that copy has it.

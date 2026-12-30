@@ -10,6 +10,9 @@ use camcraft_app::pattern_folder::folder_of_member;
 
 use super::*;
 
+#[path = "edge_at_a_copy_10200.rs"]
+mod edge;
+
 fn stock(dy: f64, dz: f64) -> StockShape {
     StockShape::Box { dx: 100.0, dy, dz }
 }
