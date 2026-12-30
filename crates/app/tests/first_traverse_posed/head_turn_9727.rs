@@ -217,22 +217,23 @@ fn a_turn_with_air_is_not_held_at_any_clearance() {
     }
 }
 
-/// Tilts in A and B together, with a 63 mm cutter: the plane, the X, Y and Z of its
-/// origin, and the clearance. The way of the joints goes 0.93 to 1.96 mm in the block
+/// Tilts in A and B together, with a 63 mm cutter: the A and B of the plane, the X, Y
+/// and Z of its origin, and the clearance. The way of the joints goes 0.93 to 1.96 mm in the block
 /// (#9905, first review). The way of the letters of the plane is clear of it.
-const COMPOUND: [((f64, f64), (f64, f64), f64, f64); 6] = [
-    ((84.0, -88.0), (-30.0, -20.0), 26.0, 49.0),
-    ((80.0, -46.0), (-30.0, -20.0), 27.0, 49.0),
-    ((72.0, -87.0), (-30.0, -20.0), 26.0, 48.0),
-    ((82.0, -70.0), (-30.0, -20.0), 25.0, 49.0),
-    ((-81.0, -86.0), (-30.0, 20.0), 28.0, 50.0),
-    ((-85.0, -60.0), (-30.0, 20.0), 27.0, 50.0),
+const COMPOUND: [[f64; 6]; 6] = [
+    [84.0, -88.0, -30.0, -20.0, 26.0, 49.0],
+    [80.0, -46.0, -30.0, -20.0, 27.0, 49.0],
+    [72.0, -87.0, -30.0, -20.0, 26.0, 48.0],
+    [82.0, -70.0, -30.0, -20.0, 25.0, 49.0],
+    [-81.0, -86.0, -30.0, 20.0, 28.0, 50.0],
+    [-85.0, -60.0, -30.0, 20.0, 27.0, 50.0],
 ];
 
 #[test]
 fn a_tilt_in_a_and_b_is_read_in_the_joints_that_are_posted() {
-    for (tilt, at, origin, clearance) in COMPOUND {
-        let job = Job { origin, clearance, tilt, at: Some(at), tool_d: 63.0, ..JOB };
+    for [a, b, x, y, origin, clearance] in COMPOUND {
+        let tilt = (a, b);
+        let job = Job { origin, clearance, tilt, at: Some((x, y)), tool_d: 63.0, ..JOB };
         let (held, posted) = run(&job);
         assert!(held.iter().any(|w| matches!(w, Warning::HeadTurnHit { at: 0, fixture: false, .. })), "{tilt:?}: {held:?}");
         posted.expect_err("the program must not post");
