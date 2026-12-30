@@ -725,11 +725,11 @@ fn wheel(h: &mut Harness<'static, ShellUi>, pos: egui::Pos2, dy: f32) {
 
 /// A check row of the open Display menu by its label: other nodes may have the same words (the
 /// Browser's Machine group), so the row is the one with a check state.
-fn view_row<'a>(h: &'a Harness<'static, ShellUi>, label: &str) -> egui_kittest::Node<'a> {
+fn view_row<'a>(h: &'a Harness<'static, ShellUi>, label: &'a str) -> egui_kittest::Node<'a> {
     try_view_row(h, label).unwrap_or_else(|| panic!("no check row {label:?} in the open Display menu"))
 }
 
-fn try_view_row<'a>(h: &'a Harness<'static, ShellUi>, label: &str) -> Option<egui_kittest::Node<'a>> {
+fn try_view_row<'a>(h: &'a Harness<'static, ShellUi>, label: &'a str) -> Option<egui_kittest::Node<'a>> {
     use egui_kittest::kittest::NodeT;
     h.query_all_by_label(label).find(|n| n.accesskit_node().toggled().is_some())
 }
