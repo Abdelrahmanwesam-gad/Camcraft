@@ -49,8 +49,8 @@ class Release030BatchA(unittest.TestCase):
         text = flat("getting-started/first-run.md")
         self.assertNotIn("they stay in the Display menu", text)
         self.assertIn("then the **Show or hide toolpaths** button", text)
-        self.assertIn("the flyout **Show** with the rows **All toolpaths**", text)
-        self.assertIn("pick the wireframe look in the Display menu, under **Display mode**", text)
+        self.assertIn("the flyout **Show** (**All toolpaths**, **Machine**", text)
+        self.assertIn("Pick the wireframe look in the Display menu, under **Display mode**", text)
 
 
 if __name__ == "__main__":

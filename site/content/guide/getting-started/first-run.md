@@ -149,17 +149,13 @@ view. A fold is a view state: it is not a command and adds nothing to Undo.
 - **The Display pill** at the bottom centre is the viewport toolbar. It
   holds **Display** and, by default, the view controls: the front, top,
   right and isometric views, orbit, pan, zoom and fit all, then the
-  **Show or hide toolpaths** button. The wireframe switch is not on the
-  default bar: pick the wireframe look in the Display menu, under **Display
-  mode**, or put its button on the bar. The Display menu also has the
-  rows **Grid** and **Origin axes** and the flyout **Show** with the rows
-  **All toolpaths**, **Machine**, **Work envelope** and **Operator side**:
-  what changes the 3D view stands in this bar. **All toolpaths** shows the
-  paths of every operation; the path of the selected operation shows with it
-  off too. **Operator side** is dark, and not checked, while **Work
-  envelope** is off, because nothing is drawn. The six standard views (front,
-  back, left, right, top, bottom) are also on the view compass: click the tip
-  of an axis, and click it again to turn to the opposite side. Right-click the toolbar, or open
+  **Show or hide toolpaths** button. Pick the wireframe look in the Display
+  menu, under **Display mode**. It also has **Grid**, **Origin axes** and the
+  flyout **Show** (**All toolpaths**, **Machine**, **Work envelope**,
+  **Operator side**).
+  **All toolpaths** shows every operation's path; the selected operation's
+  path always shows. The compass gives all six standard views: click a tip
+  of an axis, and again to turn to the opposite side. Right-click the toolbar, or open
   **Settings > Viewport toolbar**, to add a button (other views,
   projection, toolpaths, wireframe, Generate, Simulate, Post), remove one,
   move one left or right, or restore the default buttons. The bar holds up
