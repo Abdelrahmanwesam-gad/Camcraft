@@ -117,13 +117,12 @@ fn finest(world: &World) -> Result<f64, String> {
 /// The same by the tools alone, as `plan_ops` sizes a mill cutter: a stock is carried on a mill only. A fit is made
 /// before the last cut has a path, and the seat check asks this for each setup, so it reads no path.
 pub(super) fn finest_by_the_tools(world: &World) -> f64 {
-    let radius = |name: &str, e: &flecs_ecs::prelude::Entity| {
+    let radius = |e: &flecs_ecs::prelude::Entity| {
         let op = model::operation_of(world, e).filter(|op| stock_sim::cut_of(world, op) == stock_sim::Cut::Counted)?;
         let tool = model::tool_of(world, &model::find_by_name(world, &op.tool)?)?;
-        let paired = crate::operation::tap_pair::paired_allowance(world, name, &op.tool, &op.params, op.setup.as_deref());
-        Some(crate::operation::thread_op::sim_radius(&tool, &op.params).ok()? - 0.5 * paired.unwrap_or(0.0))
+        crate::operation::thread_op::sim_radius(&tool, &op.params).ok()
     };
-    crate::active_program::active(world).iter().filter_map(|(n, e)| radius(n, e)).fold(f64::INFINITY, f64::min)
+    crate::active_program::active(world).iter().filter_map(|(_, e)| radius(e)).fold(f64::INFINITY, f64::min)
 }
 
 fn corners(b: &Aabb, turn: &Location) -> [Point3; 8] {
