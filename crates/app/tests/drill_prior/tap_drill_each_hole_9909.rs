@@ -7,7 +7,7 @@
 use flecs_ecs::prelude::World;
 
 use camcraft_app::cl::ThreadHand;
-use camcraft_app::commands::{AddTool, CreateOperation, CreatePatternFolder, CreateSetup, GenerateOperation, History};
+use camcraft_app::commands::{AddTool, CreateOperation, CreatePatternFolder, CreateSetup, EditOperationLinks, GenerateOperation, History};
 use camcraft_app::drilling::CycleChoice;
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, Triangle};
@@ -59,12 +59,16 @@ enum By {
     Tap(f64, f64),
     /// The catalog M8 mill (pitch 1.25) on a hole of this radius.
     Mill(f64),
-    /// An M3 x 0.5 wire insert.
-    Insert,
+    /// A thread mill of this pitch on a hole of this radius.
+    MillOf(f64, f64),
+    /// A wire insert of this size and pitch, on a hole of this radius.
+    Insert(f64, f64, f64),
 }
 
-const INSERT_MILL: &str = "TM-STI";
+/// The declared minor radius of an M3 x 0.5 insert's hole.
 const STI: f64 = 1.5648;
+/// 5/16-24 UNF; its D1 is at 6.792.
+const UNF: By = By::Tap(7.9375, 25.4 / 24.0);
 
 fn add(world: &World, h: &mut History, name: &str, tool: &str, params: OpParams) {
     let op = CreateOperation::new(world, name, tool, SrcRef::Entity("disc".into()), params);
@@ -75,11 +79,14 @@ fn generate(world: &World, h: &mut History, name: &str) {
     h.execute(world, GenerateOperation::new(world, name).unwrap_or_else(|e| panic!("{name}: {e}")));
 }
 
+fn tap(major: f64, pitch: f64) -> Tool {
+    Tool { kind: ToolKind::Tap, diameter: major, shank_d: major.min(6.0), pitch, flute_len: 20.0, ..catalog_tool("DR-0600") }
+}
+
 /// `facets` as the part, one drill of `diameter` down to `floor` in all the
 /// `holes`, and the thread of each.
 fn job(facets: Vec<Triangle>, holes: &[Threaded], diameter: f64, floor: f64) -> (World, History) {
-    let mill = Tool { material_group: "steel".into(), ..camcraft_app::thread_mill::thread_mill(2.4, 0.5, 0.0, 15.0) };
-    let (world, mut h) = bare_world_of(Mesh::from_facets(facets), &[(MULTI, catalog_tool(MULTI)), (INSERT_MILL, mill)]);
+    let (world, mut h) = bare_world_of(Mesh::from_facets(facets), &[(MULTI, catalog_tool(MULTI))]);
     h.execute(&world, AddTool::new(&world, DRILL, tap_drill(diameter)).expect("drill"));
     h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
     let mut params = drill(0.5 * diameter, floor);
@@ -92,9 +99,8 @@ fn job(facets: Vec<Triangle>, holes: &[Threaded], diameter: f64, floor: f64) -> 
         let name = format!("Thread{k}");
         let (tool, mut params) = match t.by {
             By::Tap(major, pitch) => {
-                let tap = Tool { kind: ToolKind::Tap, diameter: major, shank_d: major.min(6.0), pitch, flute_len: 20.0, ..catalog_tool("DR-0600") };
                 let tool = format!("TAP{k}");
-                h.execute(&world, AddTool::new(&world, &tool, tap).expect("tap"));
+                h.execute(&world, AddTool::new(&world, &tool, tap(major, pitch)).expect("tap"));
                 let mut params = drill(0.5 * major - 0.54125 * pitch, FLOOR);
                 if let OpParams::Drill { cycle, .. } = &mut params {
                     *cycle = CycleChoice::Tap;
@@ -102,12 +108,15 @@ fn job(facets: Vec<Triangle>, holes: &[Threaded], diameter: f64, floor: f64) -> 
                 (tool, params)
             }
             By::Mill(r) => (MULTI.to_owned(), thread(r, None, ThreadHand::Right, true)),
-            By::Insert => {
-                let mut params = thread(STI, Some(0.5), ThreadHand::Right, true);
-                if let OpParams::Thread { insert, .. } = &mut params {
-                    *insert = Some(ThreadInsert { nominal_diameter: 3.0, pitch: 0.5 });
+            By::MillOf(pitch, r) | By::Insert(_, pitch, r) => {
+                let tool = format!("TM{k}");
+                let mill = Tool { material_group: "steel".into(), ..camcraft_app::thread_mill::thread_mill(2.4, pitch, 0.0, 15.0) };
+                h.execute(&world, AddTool::new(&world, &tool, mill).expect("thread mill"));
+                let mut params = thread(r, Some(pitch), ThreadHand::Right, true);
+                if let (OpParams::Thread { insert, .. }, By::Insert(nominal_diameter, ..)) = (&mut params, t.by) {
+                    *insert = Some(ThreadInsert { nominal_diameter, pitch });
                 }
-                (INSERT_MILL.to_owned(), params)
+                (tool, params)
             }
         };
         if let OpParams::Drill { holes, .. } | OpParams::Thread { holes, .. } = &mut params {
@@ -126,10 +135,20 @@ fn one(profile: &[(f64, f64)], by: By, diameter: f64, floor: f64) -> World {
     job(block([0.0, 0.0], 18.0, profile, 96), &[Threaded { at: [0.0, 0.0], by }], diameter, floor).0
 }
 
-/// What refuses the post (not the feed limits of the default machine), and
-/// the gouge cells of the program.
+/// How many warnings of the saved path of `op` block the post.
+fn blocking(world: &World, op: &str) -> usize {
+    let e = model::find_by_name(world, op).unwrap_or_else(|| panic!("{op}"));
+    model::toolpath_of(world, &e).expect("path").warnings.iter().filter(|w| w.blocks_post()).count()
+}
+
+/// What refuses the post (not the feed limits of the default machine), the
+/// drill's own blocking warnings among it, and the gouge cells of the program.
 fn verdict(world: &World) -> (Vec<String>, usize) {
-    let lines = verification_gate(world).into_iter().filter(|l| !l.starts_with("default machine")).collect();
+    let mut lines: Vec<String> = verification_gate(world).into_iter().filter(|l| !l.starts_with("default machine")).collect();
+    let own = blocking(world, "Drill1");
+    if own > 0 {
+        lines.push(format!("Drill1: {own} blocking warnings"));
+    }
     (lines, simulate_document(world).expect("the program simulates").dev.gouge_cells)
 }
 
@@ -169,8 +188,8 @@ fn the_thread_of_one_hole_never_excuses_the_cut_in_another() {
     let (left, right) = ([-9.0, 0.0], [9.0, 0.0]);
     let part = |r0: f64, r1: f64| [block(left, 8.0, &straight(r0), 96), block(right, 8.0, &straight(r1), 96)].concat();
     let m8 = Threaded { at: left, by: By::Tap(8.0, 1.25) };
-    // The left hole is a drawn Ø6.8 pilot; 5/16-24 has its D1 at Ø6.792.
-    let un = Threaded { at: right, by: By::Tap(7.9375, 25.4 / 24.0) };
+    // The left hole is a drawn Ø6.8 pilot; the right one is at its own D1.
+    let un = Threaded { at: right, by: UNF };
     assert_refused(&job(part(3.4, 3.396), &[m8, un], 6.9, DRILL_FLOOR).0, "M8 in a pilot hole beside 5/16-24");
     // The same drill where each hole is at the D1 of its own thread.
     assert_posts(&job(part(R_M8, 3.396), &[m8, un], 6.9, DRILL_FLOOR).0, "each hole at its own D1");
@@ -191,9 +210,81 @@ fn a_hole_at_d1_that_opens_into_a_room_or_a_relief_posts() {
 
 #[test]
 fn an_insert_may_be_drawn_at_its_nominal_or_at_its_minor() {
-    for wall in [1.5, STI] {
-        assert_posts(&one(&straight(wall), By::Insert, 3.15, DRILL_FLOOR), &format!("the wall at r {wall}"));
+    assert_posts(&one(&straight(1.5), By::Insert(3.0, 0.5, STI), 3.15, DRILL_FLOOR), "the wall at the nominal, the hole declared at 3.13");
+    // Drawn at 3.13 the hole is not at D1 (3.108), and the drill cuts 0.0102
+    // into it: the drill's own verdict holds it.
+    assert!(blocking(&one(&straight(STI), By::Insert(3.0, 0.5, STI), 3.15, DRILL_FLOOR), "Drill1") > 0, "drawn between D1 and the drill");
+    // (nominal, pitch, D1 of the insert's thread, its drill)
+    for (n, pitch, d1, drill) in [(3.0, 0.5, 3.1083, 3.15), (6.0, 1.0, 6.2165, 6.3), (8.0, 1.25, 8.2706, 8.4)] {
+        for wall in [n, d1] {
+            let world = one(&straight(0.5 * wall), By::Insert(n, pitch, 0.5 * d1), drill, DRILL_FLOOR);
+            assert_posts(&world, &format!("M{n} x {pitch} insert, the wall at {wall}"));
+        }
     }
+}
+
+#[test]
+fn a_pilot_hole_is_never_the_d1_of_a_declared_insert() {
+    // The hole is declared at the size it is drawn at.
+    for (n, pitch, drawn, wide) in [(3.0, 0.5, 3.2, 3.3), (6.0, 1.0, 6.3, 6.4), (8.0, 1.25, 8.4, 8.5)] {
+        let by = By::Insert(n, pitch, 0.5 * drawn);
+        assert_refused(&one(&straight(0.5 * drawn), by, wide, DRILL_FLOOR), &format!("M{n} x {pitch} insert"));
+        assert_posts(&one(&straight(0.5 * drawn), by, drawn, DRILL_FLOOR), &format!("M{n} x {pitch} insert, its own drill"));
+    }
+}
+
+#[test]
+fn a_thread_mills_hole_under_d1_keeps_the_band_of_its_own_size() {
+    // M6 x 1 and M8 x 1: D1 is 4.917 and 6.917, TD1 0.236. A hole that is
+    // drawn 0.007 under D1 has its top 0.007 lower, as before #9909.
+    for (drawn, drill, held) in [(4.91, 5.15, true), (4.917, 5.15, false), (4.917, 5.17, true), (6.91, 7.15, true), (6.917, 7.15, false)] {
+        let (world, what) = (one(&straight(0.5 * drawn), By::MillOf(1.0, 0.5 * drawn), drill, DRILL_FLOOR), format!("{drill} in {drawn}"));
+        if held { assert_refused(&world, &what) } else { assert_posts(&world, &what) }
+    }
+}
+
+#[test]
+fn a_shoulder_beside_the_mouth_that_the_drill_cuts_is_refused() {
+    // The mouth is in a recess, and a straight wall of the recess stands
+    // nearer to the axis than the drill's radius of 3.45.
+    for (near, rise, held) in [(3.328, 0.5, true), (3.361, 1.125, true), (3.5, 0.5, false)] {
+        let mouth = TOP - rise;
+        let mut part = block([0.0, 0.0], 18.0, &[(17.0, TOP), (17.0, mouth), (R_M8, mouth), (R_M8, DRILL_FLOOR)], 96);
+        part.extend(camcraft_app::accessory::mesh::cuboid(Point3::new(near, -8.0, mouth - 1.0), Point3::new(12.0, 8.0, TOP)));
+        let world = job(part, &[Threaded { at: [0.0, 0.0], by: By::Tap(8.0, 1.25) }], 6.9, DRILL_FLOOR).0;
+        let what = format!("a shoulder at {near}, {rise} high");
+        if held { assert_refused(&world, &what) } else { assert_posts(&world, &what) }
+        assert_eq!(blocking(&world, "Drill1") > 0, held, "{what}: the drill's own verdict");
+    }
+}
+
+#[test]
+fn a_change_of_the_thread_on_a_hole_asks_the_drill_again() {
+    let (left, right) = ([-9.0, 0.0], [9.0, 0.0]);
+    let part = |r0: f64, r1: f64| [block(left, 8.0, &straight(r0), 96), block(right, 8.0, &straight(r1), 96)].concat();
+    let set_tool = |world: &World, h: &mut History, op: &str, tool: &str| {
+        h.execute(world, EditOperationLinks::new(world, op, Some(tool), None).unwrap_or_else(|e| panic!("{op}: {e}")));
+    };
+    // Each change keeps the least TD1 of the drill, so only the walls move.
+    let two = |a: By, b: By, r0: f64, r1: f64, d: f64| job(part(r0, r1), &[Threaded { at: left, by: a }, Threaded { at: right, by: b }], d, DRILL_FLOOR);
+    let (world, mut h) = two(UNF, UNF, 3.4, 3.396, 6.9);
+    h.execute(&world, AddTool::new(&world, "NEW", tap(8.0, 1.25)).expect("tap"));
+    assert_eq!(drill_status(&world), OpStatus::Ok);
+    set_tool(&world, &mut h, "Thread0", "NEW");
+    assert_eq!(drill_status(&world), OpStatus::Stale, "5/16-24 to M8 x 1.25 on one of two holes");
+
+    let (world, mut h) = two(By::Tap(8.0, 1.25), UNF, R_M8, 3.396, 6.9);
+    set_tool(&world, &mut h, "Thread0", "TAP1");
+    set_tool(&world, &mut h, "Thread1", "TAP0");
+    assert_eq!(drill_status(&world), OpStatus::Stale, "two taps change places");
+
+    let (world, mut h) = job(block([0.0, 0.0], 18.0, &straight(R_M8_FINE), 96), &[Threaded { at: [0.0, 0.0], by: By::Tap(8.0, 1.0) }], 7.0, DRILL_FLOOR);
+    h.execute(&world, AddTool::new(&world, "NEW", tap(7.9375, 25.4 / 24.0)).expect("tap"));
+    assert_eq!((drill_status(&world), blocking(&world, "Drill1")), (OpStatus::Ok, 0));
+    set_tool(&world, &mut h, "Thread0", "NEW");
+    assert_eq!(drill_status(&world), OpStatus::Stale, "M8 x 1 to 5/16-24");
+    generate(&world, &mut h, "Drill1");
+    assert!(blocking(&world, "Drill1") > 0, "the hole is not at the D1 of 5/16-24");
 }
 
 #[test]
@@ -222,10 +313,7 @@ fn a_cut_of_the_thread_itself_in_a_coarse_hole_stays_held() {
 #[test]
 fn each_copy_of_a_pattern_folder_is_read_at_its_own_hole() {
     let (left, right) = ([-9.0, 0.0], [9.0, 0.0]);
-    let own = |world: &World| {
-        let e = model::find_by_name(world, "Drill1").expect("Drill1");
-        model::toolpath_of(world, &e).expect("path").warnings.iter().filter(|w| w.blocks_post()).count()
-    };
+    let own = |world: &World| blocking(world, "Drill1");
     for (second, held) in [(3.4, true), (R_M8, false)] {
         let part = [block(left, 8.0, &straight(R_M8), 96), block(right, 8.0, &straight(second), 96)].concat();
         let (world, mut h) = job(part, &[Threaded { at: left, by: By::Tap(8.0, 1.25) }], 6.9, DRILL_FLOOR);
@@ -241,7 +329,10 @@ fn each_copy_of_a_pattern_folder_is_read_at_its_own_hole() {
 
 #[test]
 fn a_paired_drill_that_an_older_version_saved_is_asked_again() {
-    // The stamp of this drill by the rule before the salt: `P` and the allowance.
+    // A record of one version, and not a value to calculate: the stamp that
+    // this job had by the rule before the salt (`P` and the allowance). A later
+    // change of any stamp input moves the live stamp too, and the test then
+    // still says that this saved one is not fresh.
     let world = one(&straight(R_M8), By::Tap(8.0, 1.25), 6.8, DRILL_FLOOR);
     assert_eq!(drill_status(&world), OpStatus::Ok);
     let e = model::find_by_name(&world, "Drill1").expect("Drill1");

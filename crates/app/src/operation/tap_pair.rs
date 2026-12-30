@@ -34,7 +34,7 @@ use camcraft_tools::thread_table::{STD_METRIC, STD_UN, StdName, ThreadHand, Thre
 use crate::drilling::CycleChoice;
 use crate::geo2d::Point2;
 use crate::model;
-use crate::operation::OpParams;
+use crate::operation::{OpParams, STI_MINOR_RISE_PER_PITCH};
 use crate::tools::{Tool, ToolKind};
 use camcraft_sim::stock_sim::{TapBore, ThreadWall, WALL_FIT, other_wall};
 
@@ -94,8 +94,13 @@ impl Thread {
         })
     }
 
-    /// D1 of the thread that this hole gets: the table size's, else its own.
+    /// D1 of the thread that this hole gets: of a declared insert's STI
+    /// thread (it states its size, so the hole's record is not asked), else
+    /// the table size's, else its own.
     fn d1(self) -> f64 {
+        if let Some(n) = self.insert {
+            return n + 2.0 * STI_MINOR_RISE_PER_PITCH * self.pitch;
+        }
         self.table().and_then(|r| r.band().ok()).map_or_else(|| self.minor(), |(lo, _)| lo)
     }
 
@@ -105,8 +110,10 @@ impl Thread {
     /// the thread: for M1.6 to M3 that step is less than [`WALL_FIT`].
     fn walls(self) -> Vec<ThreadWall> {
         let d1 = self.d1();
+        // An insert's thread has the major that goes with its own D1.
+        let major = self.insert.map_or(self.major, |_| d1 + 2.0 * crate::machining2d::THREAD_DEPTH_PER_PITCH * self.pitch);
         let spec = self.table().map_or_else(
-            || ThreadSpec::custom(self.major, self.pitch, ThreadHand::Right),
+            || ThreadSpec::custom(major, self.pitch, ThreadHand::Right),
             |r| ThreadSpec::standard(r, ThreadHand::Right),
         );
         // Half of the step on the radius; an eighth of the band without a rule.
@@ -134,8 +141,10 @@ fn band(t: Thread, d: f64) -> Result<Option<f64>, Option<f64>> {
         return Ok(None);
     }
     let td1 = td1_6h(t.pitch).filter(|v| v.is_finite()).ok_or(None)?;
-    // #9909: a pilot hole in the band of a table size has that size's top.
-    let top = t.d1() + td1;
+    // #9909: a pilot hole in the band of its thread has that thread's top. A
+    // hole drawn under D1 keeps the top of its own size, as in #6125: the
+    // band never gets wider than that.
+    let top = t.d1().min(t.minor()) + td1;
     // TD1 itself without an insert, so no paired drill's stamp moves.
     let allow = t.insert.map_or(td1, |n| top - n);
     if d <= top + 1e-9 { Ok(Some(allow)) } else { Err(Some(top)) }
@@ -325,13 +334,20 @@ pub(super) fn noted(mut path: crate::cl::Toolpath, pair: Option<&TapPair>) -> cr
 /// #9909: the salt. The verdict of a paired drill is stricter now, and a
 /// program that the simulation cannot judge posts on the saved verdict, so
 /// each saved one is asked again. The copies of its pattern folder are an
-/// input too: the drill's verdict reads the hole at each of them.
+/// input too: the drill's verdict reads the hole at each of them. So are the
+/// walls of each hole: two threads can have one TD1 and different walls. Each
+/// value that [`on_path`] reads from the pair is here.
 pub(super) fn stamp_into(h: &mut impl std::hash::Hasher, world: &World, op_name: &str, tool_name: &str, params: &OpParams, setup: Option<&str>) {
     match pair_of(world, op_name, tool_name, params, setup) {
-        Some(TapPair::Band { allow, copies, .. }) => {
+        Some(TapPair::Band { allow, holes, copies }) => {
             h.write_u8(b'P');
             h.write_u64(allow.to_bits());
             h.write(b"camcraft-tap-drill-drawn-wall-9909");
+            for (xy, walls) in &holes {
+                h.write_usize(walls.len());
+                let values = [xy.x, xy.y].into_iter().chain(walls.iter().flat_map(|w| [w.r, w.fit, w.pitch]));
+                values.for_each(|v| h.write_u64(v.to_bits()));
+            }
             copies.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
         }
         Some(TapPair::Over(why)) => {

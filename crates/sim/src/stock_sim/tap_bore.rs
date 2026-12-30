@@ -31,7 +31,7 @@ use super::dexel::Dexel;
 use super::edge_break::credit_floors;
 use super::kernel::part_surface;
 
-use crate::geometry::Triangle;
+use crate::geometry::{Point3, Triangle};
 
 /// The most a wall vertex may stand off the thread's minor radius and still
 /// be that wall, mm: the hole recogniser's own fit limit. A small thread
@@ -214,14 +214,38 @@ fn steep_radii(t: &Triangle, x: f64, y: f64, lean: f64) -> Option<[f64; 3]> {
 /// between the radii `ring` (what the credit starts at, and the drill), above
 /// the drill's `tip`, and that is none of the thread's own `walls`: the
 /// drill cuts a hole that is not drawn at its thread's minor diameter.
+///
+/// The straight wall of a shoulder beside the mouth is such a wall too. Its
+/// vertices stand far from the axis, so its nearest distance is read. Only a
+/// wall that rises above the thread's own is asked: a bore or a room that
+/// crosses the hole lower down is part of what the thread goes through.
 #[must_use]
 pub fn other_wall(facets: &[Triangle], at: [f64; 2], walls: &[ThreadWall], ring: [f64; 2], tip: f64) -> bool {
-    !walls.is_empty()
-        && facets.iter().any(|t| {
-            t.a.z.max(t.b.z).max(t.c.z) > tip
-                && steep_radii(t, at[0], at[1], OTHER_LEAN)
-                    .is_some_and(|r| r.iter().all(|r| *r > ring[0] && *r < ring[1] && !walls.iter().any(|w| w.has(*r))))
-        })
+    if walls.is_empty() {
+        return false;
+    }
+    let top = |t: &Triangle| t.a.z.max(t.b.z).max(t.c.z);
+    let own = |r: &f64| walls.iter().any(|w| w.has(*r));
+    let steep = || facets.iter().filter(|t| top(t) > tip).filter_map(|t| steep_radii(t, at[0], at[1], OTHER_LEAN).map(|r| (t, r)));
+    if steep().any(|(_, r)| r.iter().all(|r| *r > ring[0] && *r < ring[1] && !own(r))) {
+        return true;
+    }
+    let Some(mouth) = steep().filter(|(_, r)| r.iter().all(own)).map(|(t, _)| top(t)).reduce(f64::max) else { return false };
+    steep().any(|(t, r)| {
+        let near = nearest(t, at[0], at[1]);
+        top(t) > mouth + SAME_Z && r.iter().any(|r| *r >= ring[1]) && near > ring[0] && near < ring[1]
+    })
+}
+
+/// The least distance in plan from the axis at `(x, y)` to the edges of `t`.
+fn nearest(t: &Triangle, x: f64, y: f64) -> f64 {
+    let edge = |a: Point3, b: Point3| {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let len2 = dx * dx + dy * dy;
+        let s = if len2 > 0.0 { (((x - a.x) * dx + (y - a.y) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+        (a.x + s * dx - x).hypot(a.y + s * dy - y)
+    };
+    edge(t.a, t.b).min(edge(t.b, t.c)).min(edge(t.c, t.a))
 }
 
 /// Re-judge `dev`'s gouge columns that stand in a tap-drilled ring (module

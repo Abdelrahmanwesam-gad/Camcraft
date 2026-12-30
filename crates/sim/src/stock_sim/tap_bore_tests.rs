@@ -166,6 +166,43 @@ fn a_pilot_hole_inside_the_fit_of_a_large_thread_needs_the_fit_of_its_own() {
     assert_eq!(dev.gouge_cells, 0, "the limit of a large thread hides it");
 }
 
+/// A closed box from `lo` to `hi`.
+fn cuboid(lo: [f64; 3], hi: [f64; 3]) -> Vec<Triangle> {
+    let p = |i: usize| {
+        let of = |axis: usize| if (i >> axis) & 1 == 0 { lo[axis] } else { hi[axis] };
+        Point3::new(of(0), of(1), of(2))
+    };
+    let quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+    quads.iter().flat_map(|q| [Triangle::new(p(q[0]), p(q[1]), p(q[2])), Triangle::new(p(q[0]), p(q[2]), p(q[3]))]).collect()
+}
+
+/// Whether a hole at D1 with a straight wall at `near` from the axis, from
+/// `z0` to `z1`, has a wall that a 6.9 drill cuts and that is not its own.
+fn refuses(near: f64, z0: f64, z1: f64) -> bool {
+    let mut facets = part(&[(D1, TOP), (D1, FOOT)], false);
+    facets.extend(cuboid([near, -3.0, z0], [5.5, 3.0, z1]));
+    other_wall(&facets, [0.0, 0.0], &[WALL], [3.45 - HALF_BAND, 3.45 - TOL], FOOT)
+}
+
+#[test]
+fn a_shoulder_beside_the_mouth_is_no_part_of_the_hole() {
+    for (near, rise) in [(3.328, 0.5), (3.361, 0.5), (3.328, 1.125), (3.361, 1.125)] {
+        let mut facets = part(&[(D1, TOP), (D1, FOOT)], false);
+        facets.extend(cuboid([near, -3.0, TOP - 1.0], [5.5, 3.0, TOP + rise]));
+        let mut dex = Dexel::block(-5.0, -5.0, 5.0, 5.0, TOP + rise, 0.02).expect("lattice");
+        dex.cut_chord(Point3::new(0.0, 0.0, FOOT), Point3::new(0.0, 0.0, FOOT), 3.45);
+        let mut dev = deviate(&dex, &facets, TOL).expect("verdict");
+        let before = dev.gouge_cells;
+        assert!(before > 0);
+        credit_tap_bores(&mut dev, &dex, &facets, &[bore(3.45, FOOT)]);
+        assert_eq!(dev.gouge_cells, before, "a shoulder at {near}, {rise} high");
+    }
+    // A shoulder that the drill does not cut, and a wall that the hole meets
+    // lower down, refuse nothing.
+    assert!(refuses(3.361, TOP - 1.0, TOP + 0.5));
+    assert!(!refuses(3.46, TOP - 1.0, TOP + 0.5) && !refuses(3.361, FOOT, TOP - 3.0));
+}
+
 #[test]
 fn a_steep_lead_in_and_a_fillet_at_the_mouth_are_part_of_the_hole() {
     // A lead-in of 20 degrees to the axis, and a fillet of 1 mm.

@@ -43,7 +43,22 @@ drill below the floor of the thread.
   the next surface. Where the part goes on under the foot, the credit ends
   there.
 - **The mouth.** A chamfer, a steep lead-in or a fillet in the ring can rise
-  one pitch above the wall. More than that has no credit.
+  one pitch above the wall. More than that has no credit. The straight wall of
+  a shoulder beside the mouth is no part of the hole: when its nearest distance
+  to the axis is less than the radius of the drill, there is no credit.
+- **D1 comes from the thread, and not from the drawn hole.** A tap states its
+  size. A thread mill's hole in the band of a table size is read as that size.
+  A declared insert states its size too: its D1 is the nominal diameter plus
+  0.2165 pitch. Before, the declared hole of an insert was its D1, and a pilot
+  hole hid a wider drill.
+- **The band is never wider than in #6125.** Its top is TD1 above the smaller
+  of D1 and the declared hole. A thread mill's hole that is drawn a little
+  under D1 (4.91 for M6 x 1) keeps its own top.
+- **Each value that the verdict reads from the pair is in the stamp:** the
+  allowance, the axis and the walls of each hole, and the copies. Two threads
+  can have the same TD1 and different walls (M8 x 1 and 5/16-24). Without the
+  walls, a change of the tap left the drill `Ok` with the verdict of the other
+  thread.
 - **Pattern folders.** The program verdict does not cut the copies of a
   folder. Thus the generation verdict of the drill reads the hole at each
   copy, and the copies are an input of its stamp.
@@ -61,7 +76,16 @@ drill below the floor of the thread.
 
 **Costs.**
 - A hole drawn between D1 and the drill (for example 6.7 or 6.75 for a 6.8
-  drill) is now refused. The drill does cut that drawn wall.
+  drill) is now refused. The drill does cut that drawn wall. For an M3 x 0.5
+  insert this is a hole drawn at 3.13 with a 3.15 drill (D1 is 3.108).
+- A hole drawn under D1 by more than the limit of a wall is now refused too:
+  M8 at 6.56 or 6.60 with a 6.8 drill, or a D1 that is rounded to 0.05 mm for
+  M1.6, M2 and M2.5 x 0.35. `main` posts these. The remedy for this cost and
+  for the one before: draw the hole at D1 or at the size of the drill. Near
+  the limit the lattice decides: 6.62 posts on one lattice and is refused on a
+  different one.
+- A declared insert whose hole is recorded above its D1 has a lower top of the
+  band: 3.248 and not 3.270 for M3 x 0.5 with a hole of 3.13.
 - A hole drawn at the size of the drill with few sides can be refused. The
   chords stand inside the circle, and the drill cuts them: 0.065 mm for a 6.8
   hole with 16 sides, 0.029 mm with 24, 0.016 mm with 32. From 48 sides it is
@@ -78,7 +102,10 @@ drill below the floor of the thread.
 of a few hundredths past a wall can fall between them: a 6.85 drill in a 6.8
 hole (0.025 mm on the radius) is refused on one lattice and not seen on a
 different one. This is so for each drill, paired or not, and `main` has it
-too. From 0.035 mm the cases that we tried were refused.
+too. From 0.035 mm the cases that we tried were refused. A shoulder beside the
+mouth that leans more than about 3 degrees, and is not higher than one pitch,
+still has the credit: it cannot be told from a lead-in or a fillet by its lean.
+`main` posts that job too.
 
 **Dropped.**
 - To keep the smaller sweep and add the missing stock removal by hand: two

@@ -24,7 +24,9 @@ fn a_tap_drill_for_an_insert_is_judged_from_the_drawn_wall() {
     assert!((plain - 0.14).abs() < 1e-12, "{plain}");
     // With it: judged at Ø3.15 less (D1 + TD1 - 3.0), inside the wall.
     let ins = band(sti(Some(3.0)), 3.15).expect("in the band").expect("granted");
-    let top = 2.0 * 1.5648 + 0.14;
+    // D1 is that of the insert's thread, and not the declared hole.
+    let d1 = 3.0 + 0.216_506_35 * 0.5;
+    let top = d1 + 0.14;
     assert!((ins - (top - 3.0)).abs() < 1e-9 && 3.15 - ins < 3.0, "{ins}");
     // A drill under the drawn wall gets nothing; one past the top none.
     assert_eq!(band(sti(Some(3.0)), 2.9), Ok(None));
@@ -34,7 +36,22 @@ fn a_tap_drill_for_an_insert_is_judged_from_the_drawn_wall() {
     assert!(matches!(band(sti(Some(3.0)), 3.05), Ok(Some(_))));
     // The model may draw the hole at the nominal or at the STI minor.
     let walls: Vec<f64> = sti(Some(3.0)).walls().iter().map(|w| w.r).collect();
-    assert!(walls.len() == 2 && (walls[0] - 1.5648).abs() < 1e-9 && walls[1] == 1.5, "{walls:?}");
+    assert!(walls.len() == 2 && (walls[0] - 0.5 * d1).abs() < 1e-8 && walls[1] == 1.5, "{walls:?}");
+}
+
+#[test]
+fn the_band_is_never_wider_than_the_one_of_the_declared_hole() {
+    // Holes from under D1 to the top of the band: M6 x 1, M8 x 1, M8 x 1.25,
+    // and the insert of an M3 x 0.5.
+    for (lo, pitch, insert) in [(4.90, 1.0, None), (6.90, 1.0, None), (6.63, 1.25, None), (3.0, 0.5, Some(3.0))] {
+        for k in 0..=30 {
+            let d = lo + 0.01 * f64::from(k);
+            let t = Thread { insert, ..mill(d, pitch) };
+            let old = d + td1_6h(pitch).expect("TD1");
+            assert!(band(t, old + 1e-6).is_err(), "{d} x {pitch}: the band goes over {old}");
+        }
+    }
+    assert!(band(mill(4.91, 1.0), 5.15).is_err() && band(mill(4.917, 1.0), 5.15).is_ok());
 }
 
 #[test]
