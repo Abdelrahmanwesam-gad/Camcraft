@@ -3,10 +3,14 @@
 //! opening rapid stands inside the group (`first_move` at it): the cut
 //! steps past it to the plunge, and the holder hit names the plunge. Red
 //! with `first_move`: the mutation names the opening rapid, and the
-//! finding moves off the cut.
+//! finding moves off the cut. The fixture's opening rapid has real length
+//! (Z5 down to the R plane at Z0); the generator states a zero-length rapid
+//! at the seed on the at-R chain - the cut steps past the opening rapid in
+//! either shape, and the real-length rapid keeps the geometry of the step
+//! visible.
 //!
-//! Provenance: our own fixtures, specced from the #9651 chain at R and the
-//! #10162 review point; no vendor material.
+//! Provenance: our own fixtures, specced from the #9651 chain shape at R and
+//! the #10162 review point; no vendor material.
 //!
 //! Gate map: covers camcraft_sim::verify (reach, the cycle cut).
 
@@ -51,9 +55,10 @@ const DRILL: ToolGeom = ToolGeom {
 };
 const CYCLE_HIT: Warning = Warning::ShankHit { at: 1, part: true, point: None, short_mm: 0.0 };
 
-/// The #9651 chain at R: the opening rapid ends at the anchor at the R plane
-/// and `first_move` stands at it, inside the group; the cut steps past the
-/// rapid to the plunge. The geometry is `plunge_depth`'s cycle row (R 0, the
+/// The #9651 chain shape at R: the opening rapid has real length (Z5 down to
+/// the anchor at the R plane) and `first_move` stands at it, inside the
+/// group; the cut steps past the rapid to the plunge. The geometry is
+/// `plunge_depth`'s cycle row (R 0, the
 /// plate 100 mm off, the bottom -55); only `first_move` differs - it names
 /// the opening rapid here, the plunge there.
 fn judge_at_r(bottom_z: f64) -> Vec<Warning> {
