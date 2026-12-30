@@ -168,43 +168,44 @@ pub fn capped((feed, plunge): (f64, f64), open: OpenFeeds, cap: Option<f64>) -> 
     (runs, if open.plunge_feed { plunge.min(plunge_of(runs.min(cap))) } else { plunge })
 }
 
-/// The least feed of a tool that holds a new operation. A tool that states less leaves it at the start
-/// value and says so ([`finding`]): the entry of a pocket can take a tenth of the feed, and a post in inches writes less than
-/// F0.005 as F0. A Face has no such entry, and stays as #9636 has it.
-const LEAST: f64 = 10.0;
+/// The least feed that an open feed runs from the general values of a tool, mm/min. An entry, a corner and a
+/// thin wall can take a tenth of the feed, and a post in inches writes less than F0.005 (0.127 mm/min) as F0:
+/// that is a feed of 1.27. A Face has no such move, and stays as #9636 has it.
+const LEAST: f64 = 2.0;
 
-/// What a tool gives in a material: [`cap`], and does it come from a row that names the material?
-#[derive(Clone, Copy)]
-struct Gives {
-    cap: Option<f64>,
-    named: bool,
+/// What a tool states in a material: the feed of a row that names it, and its general feed.
+#[derive(Clone, Copy, Default)]
+struct States {
+    row: Option<f64>,
+    general: Option<f64>,
 }
 
-fn gives(tool: &Tool, material: Option<WorkMaterial>) -> Gives {
-    let named = row_in(tool, material).is_some_and(|r| r.material.is_some() && usable(r.feed).is_some());
-    Gives { cap: cap(tool, material), named }
+fn states(tool: &Tool, material: Option<WorkMaterial>) -> States {
+    let (named, unknown) = row_in(tool, material).map_or((None, None), |r| if r.material.is_some() { (usable(r.feed), None) } else { (None, usable(r.feed)) });
+    States { row: named, general: unknown.or_else(|| usable(tool.feed)) }
 }
 
-/// [`cap`] for an operation with the parameters `p`. `None`: the tool holds nothing.
-fn holds(p: &OpParams, cap: Option<f64>) -> Option<f64> {
-    cap.filter(|feed| *feed >= LEAST || matches!(p, OpParams::Face { .. }))
-}
-
-/// The feeds that `p` runs. Only a row that names the material gives more than the start values: a row of
-/// another tool can have left a higher stored feed. A Face stays as #9636 has it.
-fn runs(p: &OpParams, stored: (f64, f64), open: OpenFeeds, gives: Gives) -> (f64, f64) {
-    let (feed, plunge) = capped(stored, open, holds(p, gives.cap));
-    if gives.named && holds(p, gives.cap).is_some() || matches!(p, OpParams::Face { .. }) {
-        return (feed, plunge);
+/// The most that the tool lets an operation with the parameters `p` run. A row that names the material gives its
+/// own feed: somebody chose it for that. The general feed gives [`LEAST`] at least, and no more than the start
+/// value: a row of another tool can have left a higher stored feed. `None`: the tool states no feed.
+fn most(p: &OpParams, s: States) -> Option<f64> {
+    if matches!(p, OpParams::Face { .. }) {
+        return s.row.or(s.general).map(|f| f.max(1.0));
     }
-    (if open.feed { feed.min(MOST) } else { feed }, if open.plunge_feed { plunge.min(plunge_of(MOST)) } else { plunge })
+    s.row.or_else(|| s.general.map(|f| f.clamp(LEAST, MOST)))
+}
+
+/// The feeds that `p` runs. A tool that states no feed leaves the start values; a Face runs its stored ones.
+fn runs(p: &OpParams, stored: (f64, f64), open: OpenFeeds, s: States) -> (f64, f64) {
+    let face = matches!(p, OpParams::Face { .. });
+    capped(stored, open, most(p, s).or_else(|| (!face).then_some(MOST)))
 }
 
 /// The feeds that the stored operation `op` runs when its tool has the numbers of `tool`.
 #[must_use]
 pub fn with_tool(world: &World, op: &Operation, open: OpenFeeds, tool: &Tool) -> Option<(f64, f64)> {
-    let gives = gives(tool, crate::stock_material::in_force(world, op.setup.as_deref()));
-    pair(&op.params).map(|stored| runs(&op.params, stored, open, gives))
+    let states = states(tool, crate::stock_material::in_force(world, op.setup.as_deref()));
+    pair(&op.params).map(|stored| runs(&op.params, stored, open, states))
 }
 
 /// The parameters of `op`, the operation `entity` as it runs, for a check that reads one feed of the
@@ -224,35 +225,41 @@ pub fn for_one_feed(world: &World, entity: &Entity, op: &Operation) -> OpParams 
 /// Lower the open feeds of `p` to what they run with the tool `tool` on the setup `setup`.
 pub fn lower(world: &World, p: &mut OpParams, open: OpenFeeds, tool: &str, setup: Option<&str>) {
     let Some(stored) = pair(p).filter(|_| open.any()) else { return };
-    let gives = gives_in(world, tool, setup);
-    put(p, runs(p, stored, open, gives));
+    let states = states_in(world, tool, setup);
+    put(p, runs(p, stored, open, states));
 }
 
-/// The note on the operation `op` as it runs, named `name`, with the marks `open`: its `tool` states no
-/// feed that can hold it, so a start value (or the stored one) runs. A note only: its factor never blocks a post.
+/// The note on the operation `op` as it runs, named `name`, with the marks `open`: its `tool` states no feed,
+/// or one under [`LEAST`]. A note only: its factor never blocks a post.
 pub(crate) fn finding(world: &World, name: &str, op: &Operation, open: OpenFeeds, tool: &Tool) -> Option<Finding> {
     let runs = pair(&op.params).filter(|_| open.any())?;
-    let states = cap(tool, crate::stock_material::in_force(world, op.setup.as_deref()));
-    if holds(&op.params, states).is_some() {
+    let material = crate::stock_material::in_force(world, op.setup.as_deref());
+    let s = states(tool, material);
+    let feed = s.row.or(s.general);
+    if feed.is_some_and(|feed| feed >= LEAST || matches!(op.params, OpParams::Face { .. })) {
         return None;
     }
     let f = |feed: f64| format!("F{}", units::feed(feed, units::of(world)));
     // A row of a material or a tool of before can have left another number than the start value.
-    let which = if open.feed && runs.0 != MOST { "stored" } else { "start" };
-    let what = match (open.feed, open.plunge_feed) {
-        (true, true) => format!("the {which} values run: {}, and {} to plunge", f(runs.0), f(runs.1)),
-        (true, false) => format!("the {which} value runs: {}", f(runs.0)),
-        _ => format!("the start value runs to plunge: {}", f(runs.1)),
+    let which = match feed {
+        Some(_) => "it runs",
+        None if runs.0 == MOST => "the start values run",
+        None => "the stored feed runs",
     };
-    let least = states.map_or_else(String::new, |_| format!(" (it is under {})", f(LEAST)));
-    Some(Finding {
-        factor: 1.0,
-        message: format!("{name}: tool {} states no feed that can be used{least}, so {what} - state the feed of the tool", op.tool),
-        phrase: format!("the feed is a {which} value: {} states no feed that can be used", op.tool),
-    })
+    let what = match (open.feed, open.plunge_feed) {
+        (true, true) => format!("{which}: {}, and {} to plunge", f(runs.0), f(runs.1)),
+        (true, false) => format!("{which}: {}", f(runs.0)),
+        _ => format!("it plunges at {}", f(runs.1)),
+    };
+    let (why, repair) = match (s.row, s.general) {
+        (Some(feed), _) => (format!("the row of tool {} for {} states {}, under {}", op.tool, material.map_or("", WorkMaterial::label), f(feed), f(LEAST)), "a higher feed in the row"),
+        (None, Some(feed)) => (format!("tool {} states {}, and the lowest feed that runs is {}", op.tool, f(feed), f(LEAST)), "a higher feed of the tool"),
+        (None, None) => (format!("tool {} states no feed", op.tool), "the feed of the tool"),
+    };
+    Some(Finding { factor: 1.0, message: format!("{name}: {why}, so {what} - state {repair}"), phrase: format!("{why}, so {what}") })
 }
 
-type Caps = HashMap<(usize, String, Option<String>), Gives>;
+type Caps = HashMap<(usize, String, Option<String>), States>;
 
 thread_local! {
     static CAPS: RefCell<Option<Caps>> = const { RefCell::new(None) };
@@ -284,22 +291,22 @@ impl Drop for OneLook {
     }
 }
 
-fn gives_in(world: &World, tool: &str, setup: Option<&str>) -> Gives {
+fn states_in(world: &World, tool: &str, setup: Option<&str>) -> States {
     let look = || {
         let tool = model::find_by_name(world, tool).and_then(|e| model::tool_of(world, &e));
-        tool.map_or(Gives { cap: None, named: false }, |tool| gives(&tool, crate::stock_material::in_force(world, setup)))
+        tool.map_or_else(States::default, |tool| states(&tool, crate::stock_material::in_force(world, setup)))
     };
     let key = (std::ptr::from_ref(world).addr(), tool.to_owned(), setup.map(str::to_owned));
     if let Some(known) = CAPS.with_borrow(|caps| caps.as_ref().and_then(|c| c.get(&key).copied())) {
         return known;
     }
-    let gives = look();
+    let states = look();
     CAPS.with_borrow_mut(|caps| {
         if let Some(caps) = caps {
-            caps.insert(key, gives);
+            caps.insert(key, states);
         }
     });
-    gives
+    states
 }
 
 /// The stored operation `op` with the feeds that it runs.

@@ -20,12 +20,14 @@ needs no new start value (#9696), and nothing runs faster than before.
 - **The operation graph** hands over all parameters as they run. It says which port the user edited, so
   that feed is given, also with the number that stood there, and no other one. For a Face it stays as
   #9636 has it.
-- **A tool with no feed that can be used** (none, zero, no number, or under 10 mm/min) holds nothing: the
-  start values run, and the operation says it. It uses the chip load warning (`chip_pair`), as #9631 does
-  for an insert, so the gate, each post, the operation row and MCP show it. It is a note and never
-  refuses. The limit of 10 is there because the helix entry of a pocket can take a tenth of the cutting
-  feed, and a post in inches writes less than F0.005 as F0. A Face has no such entry and keeps the rule
-  of #9636, which holds it to at least 1.
+- **A slow tool** runs the feed that it states, and never less than 2 mm/min: an entry, a corner and a thin
+  wall can take a tenth of the feed, and a post in inches writes less than F0.005 (0.127 mm/min) as F0. The
+  operation says it where the limit acts. A row that names the material keeps its own number. A Face has no
+  such move and keeps the rule of #9636, which holds it to at least 1.
+- **A tool that states no feed** (none, zero, no number) leaves the start values, and the operation says it. It
+  uses the chip load warning (`chip_pair`), as #9631 does for an insert, so the gate, each post, the operation
+  row and MCP show it. It is a note and never refuses.
+- **An open plunge feed** is a quarter of the cutting feed that runs, also where that one is given.
 - **A speed that the machine holds** (#7569): the edit of a tool is judged at the stored feed of each new
   operation, 1200, as before. A tool can have more than one operation, and an edit that goes in changes
   all of them, so a lower feed of one frees no edit here. A Face is judged as it runs (#9636); a plunge

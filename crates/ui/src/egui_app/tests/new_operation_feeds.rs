@@ -19,7 +19,7 @@ use crate::state::State;
 
 /// Two pockets made by the window on a mill of S4000 F400 with a row for brass, S2000 F150. The stock
 /// is mild steel.
-fn document() -> State {
+pub(super) fn document() -> State {
     let mut st = State::new();
     let mill = camcraft_app::tools::catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").map(|(_, t)| t).expect("catalog");
     let cutting = vec![CuttingRow::plain(Some(WorkMaterial::Brass), 2000.0, 150.0)];
@@ -36,7 +36,7 @@ fn document() -> State {
     st
 }
 
-fn page(mut st: State) -> Page {
+pub(super) fn page(mut st: State) -> Page {
     st.pending.push_back(CommandKind::Select(Some("P".into())));
     st.ui_target = UiTarget::Operation("P".into());
     st.drain_actions();
@@ -55,19 +55,19 @@ fn page(mut st: State) -> Page {
 }
 
 /// The stored feeds, those that run, and the marks.
-fn feeds(st: &State, name: &str) -> ((f64, f64), (f64, f64), OpenFeeds) {
+pub(super) fn feeds(st: &State, name: &str) -> ((f64, f64), (f64, f64), OpenFeeds) {
     let e = model::find_by_name(&st.world, name).expect(name);
     let of = |op: Option<camcraft_app::schema::Operation>| pair(&op.expect(name).params).expect("feeds");
     (of(model::stored_operation_of(&st.world, &e)), of(model::operation_of(&st.world, &e)), open_feeds::of(&st.world, &e))
 }
 
-fn settle(h: &mut Page) {
+pub(super) fn settle(h: &mut Page) {
     h.state_mut().drain_actions();
     h.state_mut().sync_ops_ui();
     h.run_steps(3);
 }
 
-const NEW: ((f64, f64), (f64, f64), OpenFeeds) = ((1200.0, 300.0), (400.0, 100.0), OpenFeeds::BOTH);
+pub(super) const NEW: ((f64, f64), (f64, f64), OpenFeeds) = ((1200.0, 300.0), (400.0, 100.0), OpenFeeds::BOTH);
 
 #[test]
 fn a_new_pocket_shows_and_runs_the_feed_of_its_tool() {
@@ -139,18 +139,18 @@ fn the_page_of_each_kind_shows_the_feed_that_runs() {
     assert!(seen.len() >= 12, "{seen:?}");
 }
 
-/// Issues says of an operation with its path that the tool states no feed that can be used.
+/// Issues says of an operation with its path that the tool is too slow.
 #[test]
-fn the_window_says_that_the_tool_states_no_feed() {
+fn the_window_says_that_the_tool_is_too_slow() {
     let mut st = document();
     let says = |st: &mut State| {
         mcp(st, "edit_operation", json!({ "name": "P", "params": { "top_z": { "reference": "top_of_stock", "offset": 0.0 }, "bottom_z": { "reference": "top_of_stock", "offset": -2.0 } } }));
         mcp(st, "generate", json!({ "name": "P" }));
         let rows = crate::egui_app::issues_card::rows::collect(st);
-        rows.iter().filter(|r| r.cause.contains("MILL states no feed that can be used")).count()
+        rows.iter().filter(|r| r.cause.contains("MILL states F1, and the lowest feed that runs is F2")).count()
     };
     assert_eq!(says(&mut st), 0);
-    mcp(&mut st, "edit_tool", json!({ "name": "MILL", "patch": { "feed": 5.0 } }));
-    assert_eq!(feeds(&st, "P").1, (1200.0, 300.0));
+    mcp(&mut st, "edit_tool", json!({ "name": "MILL", "patch": { "feed": 1.0 } }));
+    assert_eq!(feeds(&st, "P").1, (2.0, 1.0));
     assert_eq!(says(&mut st), 1);
 }
