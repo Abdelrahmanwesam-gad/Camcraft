@@ -18,7 +18,9 @@
 //! never too little. A same-hold own-stock clip behind such a turn keeps the
 //! judged floor and is salted; an unturned or Z-rotated carried setup, a
 //! side-on carried setup (the re-read clears the judged floor, and a
-//! side-on turn never flips), and a new block after a turn keep their stamps.
+//! side-on turn never flips), and a new block after a turn keep their stamps
+//! on their own turns; a flipping pair that runs to them from an earlier
+//! setup of their block salts them too (over-salt, the sanctioned direction).
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the
 //! `stamp_9351` pattern); no vendor material.
 

@@ -45,8 +45,10 @@ the uncut stock".
   too, though the setup declares its own stock); an unturned or Z-rotated
   carried setup, a side-on carried setup (the re-read clears the judged floor,
   and a side-on turn never flips), and a new block after a turn keep their
-  stamps. A setup behind a side-on re-read can salt although its own neighbour
-  step does not flip - a false Stale, one re-read; that is the sanctioned
+  stamps on their own turns; a flipping pair that runs to them from an
+  earlier setup of their block salts them too. A setup behind a side-on
+  re-read can salt although its own neighbour step does not flip - a false
+  Stale, one re-read; that is the sanctioned
   direction of the rule. An operation of the first setup, of a setup with its
   own stock, or of a document without setups keeps its stamp bit-for-bit (the
   implicit-setup law; #8206 refuses a setup that is not in the document). Every
@@ -78,7 +80,7 @@ verification: `examples/first-part.nc` line 60 `G00 X-46.49 Y-26.54 Z45.`
 is the regeneration lead-in, and lines 312-330 post `G73 ... F115.` against
 the cache feed of 300).
 
-**The second rework, on the review of the first** (tank-agy, review 6546570483,
+**The second rework, on the review of the first** (review 6546570483,
 2026-12-29). Three blockers, all closed in this head: the salt's scope moved from
 `uses_carried_stock` to the setup-entry walk (above, and the dropped bullet
 below); the coordinator's safety pins stand in `slot_stack_9000.rs` (the holder in
