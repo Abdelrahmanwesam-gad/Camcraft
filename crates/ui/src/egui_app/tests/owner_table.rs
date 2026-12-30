@@ -142,13 +142,14 @@ fn another_active_setup_or_a_delete_does_not_move_a_holder() {
 fn every_holder_of_a_setup_is_in_the_table() {
     // Structs with a `setup` field that are not a window or dialog that stands open: each is
     // built and used in one step, or is read at the moment of use against the document.
-    const NOT_A_WINDOW: [&str; 8] = [
+    const NOT_A_WINDOW: [&str; 9] = [
         "DxfUnitsPrompt",  // a held drawing: the answer imports into the setup that was active when it was dropped
         "TextDraft",       // text on a page of its setup; Setup and New setup wait while text is typed
         "PointsPick",      // lay-on-three-points of one setup, a viewport mode, not a window
         "PlanePick",       // lay-on-a-plane of one setup, a viewport mode
         "CylinderPick",    // lay-on-a-cylinder of one setup, a viewport mode
         "OriginPick",      // the origin point pick of one setup, a viewport mode
+        "WcsPick",         // the work-zero pick of one setup, a viewport mode
         "AxisDraft",       // in-plane axis picks of one setup, a viewport mode
         "HoldingEdit",     // a number on its way to the queue, one frame
     ];
@@ -186,9 +187,8 @@ fn every_holder_of_a_setup_is_in_the_table() {
     }
     found.sort();
     found.dedup();
-    for name in &found {
-        assert!(IN_TABLE.contains(&name.as_str()) || NOT_A_WINDOW.contains(&name.as_str()), "{name} holds a setup: add it to the table (holders) or say why it is not a window");
-    }
+    let unknown: Vec<&String> = found.iter().filter(|n| !IN_TABLE.contains(&n.as_str()) && !NOT_A_WINDOW.contains(&n.as_str())).collect();
+    assert!(unknown.is_empty(), "{unknown:?} hold a setup: add each to the table (holders) or say why it is not a window");
     for name in IN_TABLE {
         assert!(found.iter().any(|f| f == name), "{name} is listed but no longer holds a setup: take it out of the list");
     }
