@@ -238,7 +238,9 @@ fn a_box_that_changes_below_a_setup_that_stands_still_asks() {
     let half: Step = |w, h| turn(w, h, "Setup1", 180.0);
     let quarter: Step = |w, h| turn(w, h, "Setup1", 90.0);
     let eighth: Step = |w, h| turn(w, h, "Setup1", 45.0);
-    let rows: [(&str, &str, f64, bool, (f64, f64), Step, bool); 9] = [
+    // What, the setup of the Slot, X of the box, a second body, the jaw, the step, and if it asks.
+    type Row = (&'static str, &'static str, f64, bool, (f64, f64), Step, bool);
+    let rows: [Row; 9] = [
         // The box is from X-40 to X60, and from X-60 to X40 after the locate.
         ("a locate onto the jaw", "Setup2", 10.0, false, (-50.0, 0.0), locate, true),
         ("a locate beside the jaw", "Setup2", 10.0, false, (-80.0, 0.0), locate, false),
