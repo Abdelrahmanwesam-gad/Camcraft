@@ -228,7 +228,7 @@ pub(crate) fn way_unknown(table: &AxisLimits) -> bool {
 
 /// The other way round of `table` by name, and the keys that say it is not taken. With
 /// `rollover: false` alone, a table with no travel turns without end: its posted angles change.
-fn other_way(table: &AxisLimits) -> String {
+pub(crate) fn other_way(table: &AxisLimits) -> String {
     let keys = if table.travel.is_some() { "rollover false" } else { "rollover false and the travel" };
     format!("the other way round of table {0}, not the posted one (if the control always turns {0} the posted way, state {keys} for {0} in the machine file)", table.name)
 }
