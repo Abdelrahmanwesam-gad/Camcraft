@@ -155,9 +155,9 @@ fn to_r(world: &World, name: &str) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// With the clearance at R the path has no rapid to R, so its first move ends
-/// in the hole. The law reads R, not that end: a clamp between the two is no
-/// finding, and a clamp over R is one that names R.
+/// With the clearance at R the path opens with a rapid of no length at R
+/// (#9651). The law reads R, not the bottom of the hole: a clamp between the
+/// two is no finding, and a clamp over R is one that names R.
 #[test]
 fn a_clearance_at_r_reads_the_r_plane_and_not_the_bottom_of_the_hole() {
     for cycle in [CycleChoice::Drill, CycleChoice::Peck] {
@@ -172,7 +172,10 @@ fn a_clearance_at_r_reads_the_r_plane_and_not_the_bottom_of_the_hole() {
             }
             create(&world, &mut h, "AX1", params);
             let first = cache(&world, "AX1").expect("cached").path.moves[0];
-            assert!(first.to.z < TOP - 1.0, "the premise: the first move is the plunge: {first:?}");
+            assert!(
+                first.kind == MoveKind::Rapid && (first.to.z - TOP).abs() < 1e-6,
+                "the premise: the path opens with the rapid at R (#9651): {first:?}"
+            );
             let want = if held { vec![(TOP, clamp)] } else { vec![] };
             assert_eq!(to_r(&world, "AX1"), want, "{cycle:?}, clamp top {clamp}");
             for post_name in LATHE_POSTS {

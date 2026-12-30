@@ -40,8 +40,9 @@ pub(super) fn answers(mounted: Kind, lathe_tool: bool, params: &OpParams, path: 
 /// Add the verdict to `warns` when the R plane of the first hole stands under
 /// the top of a fixture. `path` is an upright path that [`answers`] accepts.
 ///
-/// R comes from the cycle record: with the clearance not over R the path has
-/// no rapid to R, and its first move ends in the hole.
+/// R comes from the cycle record, not from the end of the first move: with the
+/// clearance not over R that move is a rapid of no length (#9651), and a path
+/// from before #9651 opens with the plunge.
 pub(super) fn judge(path: &Toolpath, over: &Over<'_>, warns: &mut Vec<Warning>) {
     let Some(mut first) = path.moves.first().copied() else { return };
     first.from.z = path.cycles.first().map_or(first.to.z, |c| c.r_z);

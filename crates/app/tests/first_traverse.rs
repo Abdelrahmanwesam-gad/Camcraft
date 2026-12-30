@@ -421,7 +421,7 @@ fn a_drill_at_r_with_a_clamp_over_its_clearance_is_held_by_the_clamp_name() {
     let e = model::find_by_name(&world, "Drill1").expect("op");
     assert_eq!(camcraft_app::operation::status_of(&world, &e), OpStatus::Ok);
     let cached = model::toolpath_of(&world, &e).expect("cached path");
-    let want = Warning::FirstTraverseLow { at: 0, height_mm: CLEAR, top_mm: 40.0, fixture: true, tilted: false };
+    let want = Warning::FirstTraverseLow { at: 0, height_mm: CLEAR, top_mm: 40.0, fixture: true, tilted: false, lathe: false };
     assert_eq!(cached.warnings, vec![want], "only the first-traverse verdict on the drill at R");
     let err = posting::post_setup_unwritten(&world).expect_err("the clamp over the clearance at R holds the post");
     for text in ["Drill1", "clearance height Z30.000", "under the fixture top at Z40.000", "raise the clearance height above Z40.000"] {
