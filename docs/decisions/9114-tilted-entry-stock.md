@@ -536,8 +536,11 @@ push carries the rest.
    stays, and the dead end goes. The note is conditional on the refusal
    (entry `Ramp` or `Helix` **and** a `Crossing` in `warns` - the
    condition is the refusal, not the entry kind alone), it rides the
-   toolpath's notes so the Issues card and the refusal window carry it,
-   and it names the Plunge entry. **Dropped:** the post-as-main route.
+   toolpath's notes so the Issues card and the operation page carry it
+   (the refusal window reads the findings only and does not show the
+   note - the 2026-12-30 review's SHOULD-FIX; the refusal window is a
+   follow-up), and it names the Plunge entry. **Dropped:** the post-as-main
+   route.
    **Pin:** `the_ramp_entry_refusal_names_the_plunge_way_round` rebuilds
    the reviewer's job (`generate_blocker(entry)`), asserts the premise
    (the job is refused with `Crossing`), the way-round note on the Ramp

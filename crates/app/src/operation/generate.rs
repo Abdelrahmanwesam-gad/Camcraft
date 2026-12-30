@@ -5674,16 +5674,19 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // BLOCKER: a refusal of a job `main` posts is a dead end).
             // The sanctioned route (coordinator comment 8212462995): the
             // refusal names the Plunge entry. The note rides the toolpath,
-            // so the Issues card and the refusal window carry it. The
-            // condition is the refusal itself: a Crossing in `warns` is
-            // what blocks the post (it is not advisory).
+            // so the Issues card and the operation page carry it; the
+            // refusal window reads the findings only and does not show the
+            // note (the 2026-12-30 review's SHOULD-FIX; the refusal window
+            // is a follow-up). The condition is the refusal itself: a
+            // Crossing in `warns` is what blocks the post (it is not
+            // advisory).
             let entry = super::indexable_gate::entry_of(&params);
             if matches!(entry, Some(crate::machining3d::Entry3D::Ramp) | Some(crate::machining3d::Entry3D::Helix))
                 && warns.iter().any(|w| matches!(w, Warning::Crossing { .. }))
             {
                 let kind = if matches!(entry, Some(crate::machining3d::Entry3D::Ramp)) { "Ramp" } else { "Helix" };
                 path_world.notes.push(format!(
-                    "{kind} entry on a tilted frame: the entry's feed moves cross at shared depth, so the post refuses this job. The way round is the Plunge entry: set the entry to Plunge, then generate again."
+                    "{kind} entry on a tilted frame: the entry's feed moves cross at shared depth, so the post refuses this job. The way round for the crossing is the Plunge entry: set the entry to Plunge, then generate again."
                 ));
             }
             Ok((path_world, warns))
