@@ -130,7 +130,9 @@
 - The law reads the stock at the start of the setup. It does not take away what a cut
   ahead in the same setup removes, so it can hold a turn that has air. The law of the way
   up (#9847) does read the cut ahead. A job can thus be clear for that law and held by
-  this one, until its clearance is over the uncut block. The tests of #9847 pin this.
+  this one, where the head turns through metal that the cut ahead took away. The way
+  round is the higher clearance that the finding names: in the tests of #9847, four
+  such jobs are held at 76 mm over a block of 70 mm, and they post at the named 93 mm.
 
 **Cost to change later:** small. If a post turns the head first, it declares
 `rotariesBeforeTraverse`, and the law does not read it.
