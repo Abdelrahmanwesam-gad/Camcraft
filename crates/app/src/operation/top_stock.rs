@@ -45,8 +45,12 @@ pub(super) fn note(
 /// stock cap is the stock's own top for the operation's frame; a declared
 /// box stock has no facets to read over the region, and a world-Z top is not
 /// the frame's top. The note says what is measured and what is true of every
-/// kind: the stock box top along the tool axis, and the depth the first
-/// level can engage along the tool axis - the upright case's law
+/// kind: the highest corner of the stock and part boxes along the tool axis
+/// (round-4 review SHOULD-FIX C: the reading is the box corner of stock and
+/// part, not what stands in the travel - with the stock box wholly under
+/// Top and the part over it, the corner is the part's, and the note names
+/// both boxes instead of calling the corner the stock's), and the depth the
+/// first level can engage along the tool axis - the upright case's law
 /// ([`carried_note`]) names its engagement, and the tilted frame's first
 /// descent is not stepped by the parameter stepdown (#3679). It claims no
 /// rapid behaviour: an emitter that does not read the cap still travels at
@@ -70,7 +74,7 @@ pub(super) fn note_frame(path: &mut Toolpath, top: Option<f64>, stock_top: Optio
         None => format!("the first level can engage up to {engaged:.3} mm"),
     };
     path.notes.push(format!(
-        "{TOP_STOCK_WARNING} the operation's top Z{top:.3} is below the stock box top Z{remaining:.3} along the tool axis - \
+        "{TOP_STOCK_WARNING} the operation's top Z{top:.3} is below, up to the box corner of stock and part, Z{remaining:.3} along the tool axis - \
          {bite}; the move-level rapid law judges each entry; raise Top or face first"
     ));
 }

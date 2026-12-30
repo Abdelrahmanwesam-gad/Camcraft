@@ -10754,7 +10754,7 @@
             }
           ],
           "notes": [
-            "Top below stock: the operation's top Z10.000 is below the stock box top Z11.114 along the tool axis - the first level can engage up to 1.114 mm; the move-level rapid law judges each entry; raise Top or face first"
+            "Top below stock: the operation's top Z10.000 is below, up to the box corner of stock and part, Z11.114 along the tool axis - the first level can engage up to 1.114 mm; the move-level rapid law judges each entry; raise Top or face first"
           ]
         },
         "setup": "Setup2"

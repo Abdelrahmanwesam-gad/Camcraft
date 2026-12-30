@@ -43,6 +43,14 @@ const BOX: f64 = 45.0;
 /// step at Z 22, in a box stock to `stock`. `tilt` None is the upright
 /// control of the same fixture.
 fn generate(stock: f64, plunge_height: f64, tilt: Option<Tilt>) -> (camcraft_app::schema::Toolpath, World) {
+    generate_at(TOP, Some(stock), plunge_height, tilt)
+}
+
+/// The same fixture with the stock optional: `None` declares no stock at
+/// all (the round-4 M4a row reads the part's own corners at the
+/// fixture's Top Z). The heights read the declared stock; the stock-less
+/// row states the same planes at a nominal Z 30.
+fn generate_at(top: f64, stock: Option<f64>, plunge_height: f64, tilt: Option<Tilt>) -> (camcraft_app::schema::Toolpath, World) {
     let world = new_world();
     let mut h = History::default();
     // The post reads the mounted machine: with no machine it sees the
@@ -62,8 +70,13 @@ fn generate(stock: f64, plunge_height: f64, tilt: Option<Tilt>) -> (camcraft_app
     walls(&b, 22.0, TOP, true, &mut f);
     cap(&b, None, TOP, true, &mut f);
     h.execute(&world, ImportModel::from_mesh("part", Mesh::from_facets(f)));
-    let shape = StockShape::Box { dx: 2.0 * BOX, dy: 2.0 * BOX, dz: stock };
-    h.execute(&world, SetStock::new(&world, shape, Location::default()).expect("stock"));
+    // The stock box, or none at all (the M4a row). The heights below read
+    // a number either way: the stock-less row states the same planes.
+    let hs = stock.unwrap_or(30.0);
+    if let Some(s) = stock {
+        let shape = StockShape::Box { dx: 2.0 * BOX, dy: 2.0 * BOX, dz: s };
+        h.execute(&world, SetStock::new(&world, shape, Location::default()).expect("stock"));
+    }
     // #5455/#6522: the mounted machine turns the work on a level rotary
     // line, so the setup states where its WCS origin is from the pivot:
     // the part is centred on the origin, and [0, 0, 0] puts the origin
@@ -85,9 +98,9 @@ fn generate(stock: f64, plunge_height: f64, tilt: Option<Tilt>) -> (camcraft_app
         // at Z35), so the traverse must ride over it. stock + 10 stood
         // under the sphere, and the post was then refused for the
         // traverse - a machine-law reading, not the issue's rapids.
-        clearance_z: Height::fixed(stock + 45.0),
-        retract_z: Height::fixed(stock + 5.0),
-        top_z: Height::fixed(TOP),
+        clearance_z: Height::fixed(hs + 45.0),
+        retract_z: Height::fixed(hs + 5.0),
+        top_z: Height::fixed(top),
         bottom_z: Height::fixed(0.0),
         stepdown: STEP,
         feed: 1000.0,
@@ -287,8 +300,10 @@ fn the_tilted_operation_under_stock_carries_the_note_of_the_upright_case() {
 /// Plunge row of this fixture posts with `PlungeTooDeep { mm: 10.0,
 /// limit_mm: 5.0 }` and the carried note; B 10 on the same head posted with
 /// no finding at all before this pin. The frame note names the engagement
-/// depth of the first level against the stepdown, and the stock box top it
-/// reads along the tool axis.
+/// depth of the first level against the stepdown, and the box corner of
+/// stock and part it reads along the tool axis. The round-4 review's N1:
+/// the over-stepdown row pins the word "above" itself, so a note that
+/// never claims the relation over the stepdown goes red here.
 #[test]
 fn the_tilted_first_level_names_its_engagement_over_the_stepdown() {
     for stock in [30.0, 35.0] {
@@ -298,12 +313,121 @@ fn the_tilted_first_level_names_its_engagement_over_the_stepdown() {
         let named = named_engagement(&note).unwrap_or_else(|| panic!("stock Z{stock}: the note names no engagement: {note}"));
         assert!(named > STEP, "stock Z{stock}: the first level engages {named:.3} mm over a stepdown of {STEP:.3} and the note does not say so: {note}");
         assert!(note.contains(&format!("stepdown of {STEP:.3}")), "stock Z{stock}: the note does not name the stepdown: {note}");
-        assert!(note.contains("stock box top Z"), "stock Z{stock}: the note does not say what is measured: {note}");
+        // N1 (round-4 review): the true relation over the stepdown is the
+        // word "above" - a note that drops it (the mutation) still passes
+        // the numbers above, so the phrase itself is pinned.
+        assert!(note.contains("above the stepdown"), "stock Z{stock}: the note does not claim the relation over the stepdown: {note}");
+        assert!(note.contains("up to the box corner of stock and part"), "stock Z{stock}: the note does not say what is measured: {note}");
         // The upright control names its own finding instead: the engagement
         // row above is the tilted frame's answer.
         let (up, _) = generate(stock, 2.0, None);
         assert!(!up.path.notes.iter().any(|n| n.starts_with("Top below stock") && n.contains("along the tool axis")), "upright stock Z{stock}: the frame note leaked into the upright run: {:?}", up.path.notes);
     }
+}
+
+/// The BLOCKER job of the round-4 review (8216280839), rebuilt as a pin:
+/// plate 60 x 40 x 10, boss 14 x 16 up to Z25, stock box 90 x 90 x 25,
+/// 10 mm flat end mill (EM-1000-4FL), 2D Contour Outside, A -30.9, Ramp
+/// entry, arc lead 4, plunge height 0, stepdown 2, Top 25, Bottom 10,
+/// retract 60. The reviewer measured on the head: the post refuses the job
+/// (its feeds cross at shared depth), while `main` posts it. The fix does
+/// not make the job post - it names the Plunge entry as the way round, so
+/// the refusal is not a dead end (coordinator comment 8212462995).
+fn generate_blocker(entry: Entry3D) -> (camcraft_app::schema::Toolpath, World) {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(
+        &world,
+        LoadMachine::builtin(&world, "Horizontal 5-axis A/B (G550-style, MMS2)").expect("machine"),
+    );
+    let (o, b) = (rect(-30.0, -20.0, 30.0, 20.0), rect(-7.0, -8.0, 7.0, 8.0));
+    let mut f = Vec::new();
+    walls(&o, 0.0, 10.0, true, &mut f);
+    cap(&o, None, 0.0, false, &mut f);
+    cap(&o, Some(&b), 10.0, true, &mut f);
+    walls(&b, 10.0, 25.0, true, &mut f);
+    cap(&b, None, 25.0, true, &mut f);
+    h.execute(&world, ImportModel::from_mesh("part", Mesh::from_facets(f)));
+    // The blocker's stock box: 90 x 90 x 25, its top at Top Z 25.
+    let shape = StockShape::Box { dx: 2.0 * BOX, dy: 2.0 * BOX, dz: 25.0 };
+    h.execute(&world, SetStock::new(&world, shape, Location::default()).expect("stock"));
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("setup"));
+    h.execute(&world, SetSetupWcsFromPivot::new(&world, "Setup1", Some([0.0; 3])).expect("pivot"));
+    let tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog tool");
+    h.execute(&world, AddTool::new(&world, TOOL, tool).expect("tool"));
+    let mut links = Links { transition: None, ..Links::PLANAR };
+    links.approach.plunge_height = 0.0;
+    let op = OpParams::Contour {
+        stock_to_leave: 0.0,
+        // The traverse law of the mounted machine (#3084, #3100): the far
+        // stock corner stands on the sphere of radius sqrt(2 * 45^2 + 25^2)
+        // = 68.4 about the pivot, so the traverse rides over it at Z70.
+        clearance_z: Height::fixed(70.0),
+        retract_z: Height::fixed(60.0),
+        top_z: Height::fixed(25.0),
+        bottom_z: Height::fixed(10.0),
+        stepdown: 2.0,
+        feed: 1000.0,
+        plunge_feed: 300.0,
+        climb: true,
+        side: Side::Outside,
+        lead: Lead::Arc { radius: 4.0 },
+        tolerance: 0.01,
+        tab_count: 0,
+        tab_width: 5.0,
+        tab_height: 1.0,
+        entry,
+        helix_radius: 1.0,
+        blend_turns: false,
+        blend_radius: None,
+        // The blocker's tilt: A -30.9.
+        tilt: Some(Tilt { basis_version: 1, a_deg: -30.9, b_deg: 0.0, origin: [0.0; 3] }),
+        links,
+        chain_overrides: Vec::new(),
+        finish: None,
+        finish_feed: None,
+        picks: Default::default(),
+        floor_stock: 0.0,
+    };
+    h.execute(&world, CreateOperation::new(&world, "C1", TOOL, SrcRef::Entity("part".into()), op).expect("create"));
+    h.execute(&world, GenerateOperation::new(&world, "C1").expect("generate"));
+    let e = model::find_by_name(&world, "C1").expect("op");
+    let tp = model::toolpath_of(&world, &e).expect("cached path");
+    (tp, world)
+}
+
+/// #9114 review round 4, BLOCKER 1: the Ramp entry of the blocker job on a
+/// tilted frame is refused by the post (its feeds cross at shared depth),
+/// and the refusal names the Plunge entry as the way round. The Plunge row
+/// of the same job carries no way-round note: the note belongs to the
+/// refused entry kinds only.
+#[test]
+fn the_ramp_entry_refusal_names_the_plunge_way_round() {
+    let (tp, world) = generate_blocker(Entry3D::Ramp);
+    let crosses = tp.warnings.iter().filter(|w| matches!(w, Warning::Crossing { .. })).count();
+    // The BLOCKER's premise: the head refuses the job. If this row ever
+    // posts, the premise broke and the pin says so.
+    assert!(
+        crosses > 0,
+        "premise broke: the blocker job carries no Crossing on this head; warnings {:?}",
+        tp.warnings
+    );
+    let note = tp.path.notes.iter().find(|n| n.contains("way round")).cloned().unwrap_or_default();
+    assert!(!note.is_empty(), "the refusal names no way round; notes {:?}", tp.path.notes);
+    assert!(note.starts_with("Ramp entry on a tilted frame"), "the note does not name the entry kind: {note}");
+    assert!(note.contains("Plunge entry"), "the note does not name the Plunge way round: {note}");
+    // The fix names the way round; it does not make the job post.
+    assert!(posting::post_setup_unwritten(&world).is_err(), "the post accepted the refused job");
+    // The control: the Plunge entry of the same job carries no way-round
+    // note - the note belongs to the refused entry kinds only. Its post
+    // verdict is not pinned here: the blocker job on `main` posted with
+    // the Ramp entry, and this row only pins that the note does not leak.
+    let (plunge, _) = generate_blocker(Entry3D::Plunge);
+    assert!(
+        !plunge.path.notes.iter().any(|n| n.contains("way round")),
+        "the way-round note leaked into the Plunge row; notes {:?}",
+        plunge.path.notes
+    );
 }
 
 /// The pre-read of round 3 (its finding 2a): a stock box whose top stands
@@ -324,9 +448,53 @@ fn the_note_names_the_true_relation_when_the_engagement_is_under_the_stepdown() 
     assert!(named <= STEP, "the premise broke: the engagement {named:.3} is over the stepdown of {STEP:.3}; {note}");
     assert!(!note.contains("above the stepdown"), "the note claims a relation the numbers do not have: {note}");
     assert!(note.contains(&format!("at or below the stepdown of {STEP:.3}")), "the note does not name the true relation: {note}");
-    assert!(note.contains("stock box top Z"), "the note does not say what is measured: {note}");
+    assert!(note.contains("up to the box corner of stock and part"), "the note does not say what is measured: {note}");
     // The round-3 pre-read (finding 2b): the note claims no rapid behaviour,
     // because emitters that do not read the cap travel at the entry top.
     assert!(!note.contains("rapids stop over"), "the note claims a rapid behaviour it cannot know: {note}");
     assert!(note.contains("the move-level rapid law judges each entry"), "the note does not point at the law that judges the entries: {note}");
 }
+
+/// #9114 review round 4, SF-D (M4a): the frame note reads the box corner
+/// of stock and part, and it stands only where a stock box is declared.
+/// This row declares no stock at all. The tilted frame then reads the
+/// part's own corners over Top (Z 28.093 at B 10, the part stands to
+/// Z 25), and a note whose guard lost the stock-box condition would
+/// name that corner as the stock's - this row goes red there. The
+/// upright control of the same stock-less job carries no note either.
+#[test]
+fn the_tilted_frame_with_no_stock_carries_no_frame_note() {
+    let (tp, _) = generate_at(TOP, None, 2.0, Some(tilt()));
+    assert!(!noted(&tp), "no stock declared, yet a stock note stands; notes {:?}", tp.path.notes);
+    let (up, _) = generate_at(TOP, None, 2.0, None);
+    assert!(!noted(&up), "the upright stock-less control carries a note; notes {:?}", up.path.notes);
+}
+
+/// #9114 review round 4, SF-D (M4b): the frame note is the tilted
+/// frame's note. A zero-angle Tilt states a frame that stands upright
+/// (the axis is the world Z, the code-verified reading of
+/// `TiltedFrame::from_angles_versioned`): the rapid law keeps the
+/// entry's top (`rapid_at_stock_cap` false), and no frame note stands
+/// even though the stock box (Z 30) stands over Top (Z 25). A guard
+/// that lost the tilted condition would run the note on this upright
+/// frame and name the box top - this row goes red there. The control
+/// is the same fixture with no stated frame at all.
+#[test]
+fn a_zero_angle_tilt_carries_no_frame_note() {
+    let upright = Tilt { basis_version: 1, a_deg: 0.0, b_deg: 0.0, origin: [0.0; 3] };
+    let (tp, _) = generate(30.0, 2.0, Some(upright));
+    assert!(!noted(&tp), "an upright stated frame carries a stock note; notes {:?}", tp.path.notes);
+    let (up, _) = generate(30.0, 2.0, None);
+    assert!(noted(&up), "the upright control lost its note; notes {:?}", up.path.notes);
+}
+
+// SF-D M5 (the note filter loses `*z > top + Z_TOL`) is recorded, not
+// killed: the filter's skip branch is unreachable. Generation refuses a
+// Top above the source's world span (the measured refusal at Top Z 30:
+// "the source spans Z-3.473 to Z26.357"), and the note's corner reading
+// stands at or above the part's own frame corner (Z 28.093 at B 10, the
+// measured reading on the stock-Z-20 row) - above every Top that
+// generates. No reachable row has a corner under Top, so the mutant and
+// the real code write the same notes. The decision file
+// (docs/decisions/9114-tilted-entry-stock.md, round-4 review section)
+// carries the record.
