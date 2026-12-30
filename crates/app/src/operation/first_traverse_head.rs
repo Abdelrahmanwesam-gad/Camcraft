@@ -43,6 +43,9 @@ use super::material::Z_TOL;
 use super::tilted_top::facet_bounds;
 use super::{OpParams, Operation};
 
+/// How far under the clearance a start can be and still be on it in the CL text, mm: half
+/// of the 0.001 mm of a position, and the 0.000001 mm of the clearance.
+const START_ROUNDING: f64 = 0.000_501;
 /// How deep the turn can go in the stock and still be a touch, mm: a facing pass
 /// starts with the flank on the edge of the stock.
 const TOUCH: f64 = 0.05;
@@ -189,9 +192,9 @@ impl First<'_> {
         let over = Point3::new(start.x, start.y, z.max(start.z));
         let mut hits = (false, false);
         // `xyFirst`: a start at or over the clearance gets no X/Y block of its own. The
-        // post compares the two numbers after each is rounded, so a start that is under
-        // the clearance by less than the two roundings is read as one that is on it.
-        if start.z >= z - 2.0 * POSTED_ROUNDING {
+        // post reads the start from the CL text, which rounds it to 0.001 mm, so a start
+        // that is under the clearance by half of that can be on it for the post.
+        if start.z >= z - START_ROUNDING {
             let low = start.z - POSTED_ROUNDING + self.lowest;
             hits = (low < self.top - TOUCH, self.fixtures.iter().any(|b| low < b.max.z + self.swell));
         }

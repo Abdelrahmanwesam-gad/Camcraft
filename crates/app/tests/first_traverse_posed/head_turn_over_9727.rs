@@ -84,6 +84,26 @@ fn a_start_that_rounds_to_the_clearance_is_read_as_the_post_writes_it() {
     cleared(&job, &held_in(&world));
 }
 
+/// The other side of that limit: 0.002 mm under the clearance height, the post crosses X
+/// and Y upright in a block of its own and turns the head after it. The job has air, and a
+/// window of 0.004 mm held it (a review of #9905).
+#[test]
+fn a_start_just_under_the_clearance_crosses_upright_and_posts() {
+    let job = Job { slot: Some((0.0, 4.139)), ..under((45.0, 50.0, 63.0)) };
+    let world = world_of(&job);
+    let op = model::find_by_name(&world, "P").expect("op");
+    let start = model::toolpath_of(&world, &op).expect("path").path.moves[0].to.z;
+    assert!(start < 50.0 - 0.001 && start > 50.0 - 0.004, "{start}");
+    for post in ["Fanuc", "Doosan DNM"] {
+        select(&world, post);
+        let held = held_in(&world);
+        assert!(held.is_empty(), "{post}: {held:?}");
+        let program = posting::post_setup_unwritten(&world).unwrap_or_else(|e| panic!("{post}: {e}")).program;
+        let first = program.lines().find(|l| l.contains('X')).expect("the first X");
+        assert!(!first.contains("A45."), "{post}: {first}");
+    }
+}
+
 /// The lowest point of a small cutter stays over the top, and the program is as before:
 /// one block has X, Y, Z and the turn, and no block before it has X or Y.
 #[test]

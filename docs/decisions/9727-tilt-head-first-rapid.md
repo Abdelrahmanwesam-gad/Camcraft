@@ -22,15 +22,17 @@
      leaning tool on the way must thus be over the stock and the fixtures, at each X and
      Y. The finding is `HeadTurnHit` again. The two reviews of #9905 at `c8d11c4484`
      measured such a job 1.5 mm deep in the block with no finding.
-- A start that is less than 0.004 mm under the clearance height is read as one that is on
-  it. The post compares the two numbers after each is rounded, so it can write the second
-  form for such a start. The law compared the numbers that are not rounded, and a job with
+- A start that is 0.0005 mm or less under the clearance height is read as one that is on
+  it. The post reads the start from the CL text, which rounds it to 0.001 mm, so it can
+  write the second form for such a start. The law compared the numbers that are not rounded, and a job with
   its start 0.0001 mm under the clearance posted 4.28 mm deep (a review of #9905).
 - There is a third order of the first blocks since #9963. At the first section in a new
   work offset, the two posts cross X and Y at the lift height, and then go down to the
   clearance and turn the head. X and Y are then known. The law still takes them as not
-  known, so it is on the strict side there: it can hold such a job that has air. It
-  does not read the offset, and no form of its own is necessary.
+  known, so it is on the strict side there: it can hold such a job that has air. A
+  review of #9905 measured that for 113 of 611 such random jobs. The way round is the
+  height that the finding names. To read the known X and Y is #10172, not this fix: it
+  lets more jobs post, so it needs its own proof.
 - The start is the end of the first rapid, not its first point: a post writes only the
   end of a move. The two are one point where the path starts on the clearance plane. A
   first rapid that goes down ends at a height that no clearance moves, so the search for
