@@ -192,3 +192,199 @@ red.
 **Cost to change later.** `crosses` is one parameter of `r_plane_open`
 and three lines at the call site; dropping the parameter restores the
 unconditional refusal.
+
+## #9850 rework after the review - exact crossing proofs on the upright round, and the folder's true floor
+
+**Fixed (2026-12-29), per the review of head `3c0b4865c3` (four blockers,
+one should-fix, two nits) and the author's own three gaps (comment
+8200977615).** The credit's crossing gate moved from the mesh's facet
+normals to the stock's exact geometry, the folder credit got its true
+gate, and the module split keeps the 400-line law.
+
+**The round stock is exact and upright-only (blocker 1).** `round_stock`
+is no longer a flag on any `StockShape::Cylinder`: `job.rs` reads the
+stock entity's placement (`transform_of`) and shape (`stock_def_of`) and
+builds a `RoundCyl` (`drill_r_plane.rs`) - its XY centre and true radius -
+only when the cylinder stands upright (its local Z axis rotated by the
+placement parallel to the setup Z). A bar lying on its side is not an
+upright rim-hole round: the credit and the exact proofs are the upright
+round's, and a lying stock keeps the grid's read, as a box does. Pins:
+`the_lying_bar_keeps_the_grid_read` (P2a P2c P2d - the review's lying
+rows, which the unqualified flag had refused).
+
+**The three exact proofs (blocker 1), in `drill_r_plane.rs`.** The
+mesh-wall test (`disc_inside_round`) is replaced by analytic geometry on
+the exact cylinder, cheapest first (`disc_clears_round`):
+
+- (b) `disc_outside_round`: the whole tool disc stands at or beyond the
+  wall (`wall_dist(q) >= body - TOL`) - no stock stands under the disc,
+  the rapid travels in air outside the round. Pins: P4c2 (the disc
+  wholly in air outside the cylinder) and the new sixth limit row (a rim
+  sliver: the disc's centre stands outside the round but the disc
+  straddles the wall, and the uncut ring over it keeps metal over R -
+  the row posts if the whole-disc reading is loosened to the centre
+  alone).
+- (c) `read_at_or_under` on the disc-local read `pb`, ungated: the
+  prior grid's padded read under the disc stands at or under R. The
+  padded read is the highest material over the disc
+  (`PriorRead::surface`), the over-estimate of the material under it
+  (`drill_prior`'s own law), so a read at or under R proves the rapid's
+  descent meets nothing over R there. No insideness clause: the folder
+  grid's final cell is `min(base-after-retain, highest-across-copies)`
+  and the per-copy grids are computed before the retain, so they hold
+  every cutting op; if any copy stands raw at the disc, `highest` keeps
+  the raw read and the min keeps it, so `pb` reads at or under R only
+  when every copy cut to at or under R under the disc. A posed cut can
+  never make `pb` read low: the column engine refuses posed moves
+  before they enter any grid (`POSED_REFUSAL`, `check_ops`). Pins: P1f
+  (the disc at X 46.8, where the head's mesh-chord reading - the 32-gon
+  apothem - had rejected it) and P1g (the folder row, below).
+- (a) `grid_peak_under`: every finite cell of the prior grid stands at
+  or below R - nothing stands over R anywhere, the rim included (the
+  grid over-estimates the stock, `drill_prior`'s own law). Pin: P1a (a
+  Face below R clears the rim row; the folder row's whole-grid scan is
+  defeated by its far over-estimate strip and clears via (c), below).
+
+`nothing_stands_over` (the mesh roof) stays: it is the proof for a
+stock with no prior grid (a stock-source drill, #7436).
+
+**The (c) parenthetical, corrected by measurement.** The review's (c)
+read "if the tool disc lies inside the exact cylinder (or where `pb`
+covers every point of the disc intersecting the cylinder) and
+`pb <= r_z + TOL`". This file first recorded that the parenthetical was
+vacuous as stated, and that read substantively it would clear the
+crossing at the pattern-folder limit row 5 (`pb` = 0 over a 10 mm
+through hole), suppress the #9212 folded refusal and break the
+review's own "limits stay refused" table - so the implemented condition
+was the disc-inside clause alone, recorded as the one deviation from
+the review's wording. **The `pb` = 0 reading was wrong; the P1g fix
+section below measured the rows.** With the insideness gate removed
+(the ungated disc-local read), the suite measures at row 5: the refusal
+is the #9212 folder law ("stands over place 2 ... which shows no
+hole"), emitted with `verify_prior.get() -> None` - its raw-path
+refusal is final (`None => return Err(raw)` in the retry block), so no
+prior-grid `pb` is ever read at row 5 and no `pb` = 0 reading exists in
+the suite. Rows 1, 4 and 6 measure `pb` = 30.0, row 2 measures 16.95,
+row 3 measures 12.95 - all over R 12 - and the ungated proof fires at
+no limits row; all six stay refused. The deviation is withdrawn: the
+implementation follows the review's wording (the disc-local `pb` at or
+under R, no insideness clause), its soundness is the grid-law argument
+in (c) above, and the measurement above is its evidence.
+
+**NIT 7 applied.** `read_at_or_under` follows `cut_by`'s convention:
+the #9103 air sentinel `NEG_INFINITY` reads "no material here" and
+stands under every R; a NaN or +inf reads unknown and blocks. The
+insideness gate used to make the sentinel unreachable at (c); under the
+ungated read it is reachable as a contributing cell where the disc
+straddles the wall, and the convention stays sound: the read is the
+highest material over the padded disc (`PriorRead::surface`), so an air
+cell contributes nothing to the max, and the sentinel can clear (c)
+only when every covered cell is air or at or under R - no material
+stands over R under the disc. The rim sliver row pins it: its disc
+straddles the wall and measures `pb` = 30.0 (the raw ring over the
+disc wins the max), and the row stays refused.
+
+**The folder credit gate (blocker 2).** `r_plane_open` tracks
+`all_covered` across `drills.each()`: `floor` starts at
+`NEG_INFINITY` and takes `floor.max(f)` on each covered place, and the
+credit returns only when `all_covered && floor.is_finite()` - else the
+grid's read stands. One place without a carrying hole now blocks the
+credit for the whole row, instead of one covered place's floor being
+credited for the whole folder (the #9212 folder law judges the row's
+refusals, not the credit). Pins: P3b P3c
+(`the_folder_note_names_the_true_floor_for_every_place` - the note names
+the grid's true floor, Z 10.000 and Z 20.000, not one place's hole
+floor). NIT 6 applied with it: the folder refusal names `place {i + 1}`
+(1-based, beside the 1-based `copy N`).
+
+**The module split (blocker 3).** `drill_reach.rs` (566 lines) keeps
+the axial laws; the crossing proofs moved to `drill_r_plane.rs` and the
+cross holes' holder sweep (`band_r`, `cross_holder`,
+`cross_holder_excess`, `Swept`, `band_clear`) to `drill_holder.rs` -
+pure code motion, the same law, the same readings, the same words,
+re-exported so callers and tests are unchanged. `drill_reach.rs` is
+360 lines, under the 400-line law. The test file's growth (the review's
+soft note on its 632 lines) was kept in one file: the helpers stay
+compact and the rows are data; a split would move fixtures without
+shortening the law.
+
+**The gaps of comment 8200977615, as settled.**
+
+1. *Gap 1 (the probe rim row pins nothing) - withdrawn.* The review's
+   mutation M4 disproves it: the 32-gon sagitta at `spot(0.05)` makes
+   `top_over` return `None`, so the row does pin `nothing_stands_over`
+   at runtime. Under the new proofs the row also clears via (a) (peak 30
+   at or under R 32), so bypassing `nothing_stands_over` no longer
+   turns it red: the row's runtime pin moves to `grid_peak_under`, and
+   `nothing_stands_over` stays for the gridless stock-source drill. No
+   row is reshaped for it.
+2. *Gap 2 (the folder row is not the probe's folder job) - fixed.*
+   Probe row 4 now starts the cycle at X-20 (over the pilot) with
+   spacing 30, so the folder's places are X-20 and X10 as its name
+   says: the base place carries its hole, the copy does not.
+3. *Gap 3 (the decision file has no entry for the new rule) - this
+   section is the entry.*
+
+**Pin status, honestly (M3, M4).** The old `disc_inside_round` was not
+runtime-pinned (M3: bypassing it left all 5 PR tests green) while it
+caused P1a and P2a. The exact proofs are pinned from both sides: P1a
+P1f P1g P4c2 (the upright rows), P2a P2c P2d (the lying rows: `None`
+keeps the grid's read), and the sixth limit row (the sliver: no proof
+clears a rim sliver with uncut material).
+
+**Cost to change later.** The proofs are one module (`drill_r_plane.rs`)
+behind one call (`disc_clears_round` at the crossing site); returning
+the mesh-wall test restores the old refusals. The `all_covered` gate is
+two lines in `r_plane_open`; dropping it credits one covered place's
+floor for the whole folder again.
+
+## The P1g fix - the ungated disc-local read, measured (2026-12-30)
+
+**The failure at head `3c0b4865c3`.** P1g
+(`the_upright_rim_holes_post_what_main_posts` - the upright rim holes
+over a Face below R, in a pattern folder) was falsely refused: "R plane
+Z 12.000 stands over place 1 of the pattern folder, which shows no
+hole" (#9212), wrapped by the copy gap. The whole-grid proof (a) could
+not clear it, and the grid's far strip defeats it by law: the folder
+grid's final cell is `min(base-after-retain, highest-across-copies)`
+(`at_each_copy`); the base reads 30 because the retain (`copies.rs`)
+drops the upright Face cut (it cuts, it lacks at place 2, `first_posed`
+is None - the retain keeps posed cuts and drops the upright cuts that
+lack), and `highest` keeps the moved-Face 30 strip where no copy's Face
+reaches. Peak 30 over the whole grid, `on_grid` false, `crosses` true,
+the folder refusal fires. The disc itself is cut to Z 10 by both
+copies' Faces (`highest` at the disc reads 10 in both): the refusal was
+a false positive of the grid's far over-estimate strip.
+
+**The fix.** `disc_inside_round_exact` removed; proof (c) is now the
+ungated disc-local read: after (b) (the whole disc outside), a finite
+`pb` at or under R clears the crossing, then (a) the whole-grid scan.
+No expectation, golden or refusal text changed; the suite runs whole.
+
+**The measurement.** `RIM_DIAG=1 cargo test -p camcraft-app --test
+drill_prior`: 497 passed, 0 failed. P1g: `pb` = `Some(10.0)` at the rim
+disc (q 5.190, 52.695), `on_grid` true via (c), `crosses` false, the op
+posts. The six limits rows, all refused: row 5 by the #9212 folder law
+with no prior grid (`verify_prior.get() -> None`; the raw refusal is
+final, no `pb` is read at the row), rows 1, 4 and 6 `pb` = 30.0, row 2
+16.95, row 3 12.95 - the ungated proof fires at no row that must
+refuse. The rim sliver row measures `pb` = 30.0: the uncut ring over
+the straddling disc keeps the read raw, as its name says.
+
+**Why the ungated read is sound (the argument in one place).** `pb` is
+the highest material over the padded disc, so it over-estimates. It
+reads at or under R only when every copy's per-copy grid (computed
+before the retain, so it holds every cutting op) shows at or under R
+under the disc: the final cell is the min of the base-after-retain and
+the element-wise max across copies, so a raw copy keeps the raw read
+under the disc and the proof does not fire. A posed cut can never hide
+material in `pb`: the column engine refuses posed moves before they
+enter any grid (`POSED_REFUSAL` at `check_ops` and the simulate paths).
+NaN blocks (the safe side); the #9103 air sentinel reads "no material"
+(NIT 7's convention, reachable now and sound by the max).
+
+**The diagnostics.** Three `RIM_DIAG` env-gated eprintln sites
+(`drill_r_plane.rs` the grid scan, `drill_reach.rs` the crossing state
+with `pb`, `generate.rs` the refusal with the `verify_prior` state) are
+the evidence path for these measurements; off by default, they change
+no reading.

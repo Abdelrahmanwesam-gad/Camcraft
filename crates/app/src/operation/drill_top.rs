@@ -177,11 +177,14 @@ pub(super) fn r_plane_clear(
 /// then the cycle's own laws judge the hole (a tap after a shallow drill
 /// keeps its pilot law). So does an R plane at or over every finite
 /// vertex of the stock and the part: nothing can stand over it, including
-/// at the rim where no facet meets the disc. So does a prior grid that
-/// reads at or under R while the whole padded disc lies inside the
-/// stock's walls (a Face, a pocket or a neighbour hole already cut). A
-/// cell that can fall outside the stock is not trusted (it reads as air),
-/// and where none of those proofs hold the refusal stands.
+/// at the rim where no facet meets the disc. So do the exact round
+/// stock's own proofs (`drill_reach::r_plane`, #9850 review): the tool
+/// disc stands wholly outside the cylinder, so no stock stands under
+/// it; or the disc lies wholly inside the cylinder, so every cell that
+/// covers a point of the disc is an in-stock cell and the grid's read
+/// bounds the material under it; or every finite cell of the grid stands
+/// at or under R, so nothing stands over the rapid anywhere. Where none
+/// of those proofs hold the refusal stands.
 ///
 /// The credit is the round stock's job - the rim hole #9337 names: a box
 /// or model stock keeps the grid's read, and a lathe's meridian read is
@@ -210,11 +213,18 @@ pub(super) fn r_plane_open(
         // No hole anywhere in the program ahead: nothing is invented.
         return Ok(prior);
     }
-    let mut floor = f64::INFINITY;
+    // #9850 review, BLOCKER 2: the credit stands only when EVERY place of
+    // the folder shows its carrying hole. One place with no hole blocks
+    // the credit for the whole row - the grid's read stands and the note
+    // names the true floor - instead of one covered place's floor being
+    // credited for the whole folder (#9212's folder law judges the row).
+    let mut floor = f64::NEG_INFINITY;
+    let mut all_covered = true;
     for (i, list) in drills.each().enumerate() {
         match drilled_floor(list, at, r_z, body) {
-            Some(f) => floor = floor.min(f),
+            Some(f) => floor = floor.max(f),
             None => {
+                all_covered = false;
                 // The crossing proof gates both refusals: where the rapid
                 // stops on the surface (`crosses` false) the cycle's own
                 // laws judge the hole, and this law stays out of it.
@@ -233,10 +243,11 @@ pub(super) fn r_plane_open(
                 if crosses && drills.folded() {
                     return Err(GenError::invalid_at(
                         format!(
-                            "R plane Z {r_z:.3} stands over place {i} of the pattern folder, which shows no hole - \
+                            "R plane Z {r_z:.3} stands over place {} of the pattern folder, which shows no hole - \
                              the copy at that place rapids down onto uncut stock (a collision); drill the first \
                              hole at every place of the folder, or raise Top of Part Z (the R plane) above the \
-                             stock top"
+                             stock top",
+                            i + 1
                         ),
                         Point3::new(at.x, at.y, r_z),
                     ));
@@ -246,7 +257,7 @@ pub(super) fn r_plane_open(
             }
         }
     }
-    let out = if floor.is_finite() {
+    let out = if all_covered && floor.is_finite() {
         Some(prior.map_or(floor, |pb| pb.min(floor)))
     } else {
         prior

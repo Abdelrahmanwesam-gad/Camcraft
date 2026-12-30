@@ -108,9 +108,11 @@ pub struct GenJob {
     /// The Drill ops ahead, for the turned family's rapid law (#103)
     /// and the pilot and tap bore check (#7454).
     pub(super) drills_ahead: crate::rest::DrillsAhead,
-    /// #9337: the stock is a round (#9337's job). The R plane credit of the rim
-    /// hole (#9850) is the round stock's: a box or model stock keeps the grid's read.
-    pub(super) round_stock: bool,
+    /// #9337: the setup's stock as an exact upright cylinder (#9850
+    /// review). The R plane credit and the exact crossing proofs of the
+    /// rim hole are the upright round stock's: a lying bar, a box or a
+    /// model stock keeps the grid's read.
+    pub(super) round_stock: Option<super::drill_reach::r_plane::RoundCyl>,
     /// The turning ops ahead, for the same law (#159).
     pub(super) turned_ahead: Vec<crate::rest::TurnedAhead>,
     /// The tap and its tap-drill partner on one axis (#6125): `tap_pair::pair_of`.
@@ -557,9 +559,17 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
     let bore = matches!(op.params, OpParams::Drill { .. });
     let drills_ahead =
         if turned || predrilled || bore { crate::rest::DrillsAhead::of(world, op_name, setup) } else { crate::rest::DrillsAhead::none() };
-    // #9337: the credit is the round stock's - a box or model stock keeps the grid's read.
-    let round_stock = crate::setup_stock::effective_stock_entity(world, setup)
-        .is_some_and(|e| matches!(crate::model::stock_def_of(world, &e), Some(crate::stock::StockShape::Cylinder { .. })));
+    // #9337: the credit and the exact proofs are the upright round
+    // stock's - a lying bar, a box or a model stock keeps the grid's read.
+    let round_stock = crate::setup_stock::effective_stock_entity(world, setup).and_then(|e| {
+        let t = crate::model::transform_of(world, &e)?;
+        match crate::model::stock_def_of(world, &e) {
+            Some(crate::stock::StockShape::Cylinder { diameter, .. }) => {
+                super::drill_reach::r_plane::RoundCyl::of(diameter, &t)
+            }
+            _ => None,
+        }
+    });
     let turned_ahead = if turned { crate::rest::turned_ahead(world, op_name, setup) } else { Vec::new() };
     let area = area_ctx(world, op, tool.diameter * 0.5, &material, part_solid);
     // #5185: a picked 2D Pocket passes its open edges.

@@ -3931,10 +3931,19 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     };
                     let (r_tops, used_prior) = match reach(None) {
                         Ok(tops) => (tops, false),
-                        Err(raw) => match verify_prior.get() {
-                            Some(dex) => (reach(Some(super::drill_prior::PriorRead { dex, revolved: lathe_axial }))?, true),
-                            None => return Err(raw),
-                        },
+                        Err(raw) => {
+                            let prior = verify_prior.get();
+                            if std::env::var_os("RIM_DIAG").is_some() {
+                                eprintln!(
+                                    "[RIM_DIAG] reach(None) refused; verify_prior.get() -> {}; raw: {raw}",
+                                    if prior.is_some() { "Some(grid)" } else { "None" }
+                                );
+                            }
+                            match prior {
+                                Some(dex) => (reach(Some(super::drill_prior::PriorRead { dex, revolved: lathe_axial }))?, true),
+                                None => return Err(raw),
+                            }
+                        }
                     };
                     // #5613: emit an advisory note when the R plane sits on a
                     // hole's material top with no approach gap (or tap run-in).
