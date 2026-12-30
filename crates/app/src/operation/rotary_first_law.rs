@@ -160,7 +160,12 @@ fn joints_at(machine: &Machine, mv: &Move) -> Option<[f64; 2]> {
     }
     let step = JointTrack::new(machine).step(mv)?.ok()?;
     let joints = match mv.axis {
-        Some([x, y, z]) if lone_a(machine) && x.abs() < 1e-9 => [(-y).atan2(z).to_degrees(), 0.0],
+        Some([x, y, z]) if lone_a(machine) && x.abs() < 1e-9 => {
+            // Straight down is A180, not A-180. The other way round of a table
+            // is read by the law of the fixtures.
+            let a = (-y).atan2(z).to_degrees();
+            [if a <= NO_TURN - 180.0 { 180.0 } else { a }, 0.0]
+        }
         _ => [step.joints[0], step.joints[1]],
     };
     joints.iter().any(|v| v.abs() > NO_TURN).then_some(joints)

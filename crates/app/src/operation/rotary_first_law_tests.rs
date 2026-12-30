@@ -142,4 +142,9 @@ fn a_lone_a_reads_a_pose_as_one_turn() {
         let [a, b] = pose(&m, deg);
         assert!((a - deg).abs() < 1e-9 && b == 0.0, "A{deg}: A{a} B{b}");
     }
+    // Straight down, also with the last digit of Y to each side.
+    for y in [0.0, -0.0, 1e-17, -1e-17] {
+        let mv = Move { axis: Some([0.0, y, -1.0]), ..Move::new(MoveKind::Rapid, Point3::ZERO, Point3::ZERO, None) };
+        assert_eq!(joints_at(&m, &mv), Some([180.0, 0.0]), "Y{y:e}");
+    }
 }
