@@ -47,7 +47,9 @@ in the Browser; a lasting preference stays in Settings. The rule is in `docs/ui/
 - The Display menu, group "View options", has Grid, Origin axes, one flyout "Show" and the
   Projection flyout. "Show" holds All toolpaths, Machine, Work envelope and Operator side (the
   flyout names the verb, so the rows do not repeat it; "All" because the path of the selected
-  operation shows with the switch off too, and the hover of the button says so). The UI owner's order was a row "Toolpaths" and a flyout "Machine": that is two rows
+  operation hides with the others when the switch goes off: `hidden_paths`, as on `main`; the
+  hover of the button and of the row, the command tip and the guide say "Show or hide the path of
+  every operation"). The UI owner's order was a row "Toolpaths" and a flyout "Machine": that is two rows
   more, and measured it makes the menu scroll at 1366 x 768 (the test
   `layout_window_display_menu` went red); a flyout of six rows scrolls too (the kit caps a
   flyout at about four rows and shows arrows). One flyout with the four rows is one row more,
@@ -86,3 +88,30 @@ the compass has them (a tip looks along its axis, a second click turns to the op
 `tests/compass.rs` clicks each tip and its second click, and the guard names the compass as a
 place. `SEARCH_ONLY` is empty. The search finds the switch by "paths", "toolpaths" and "show
 paths" and names its place "Display > Show > All toolpaths".
+
+## The owner rule (hostile read of the head `9b64f844ff`)
+
+A window or a question that stands open belongs to a thing (a setup, a model); the new doors
+(Setup, New setup, the Library menu, the command search, undo) change that thing under it. The
+rule: such a window keeps the OWNER that it was opened for, its buttons act on that owner, and if
+the owner is gone the window closes with a word or the button refuses by name. A draft is never
+lost silently.
+
+- The machine editor holds its setup (`MachineEditor::setup`); Apply and Revert act on it. A setup
+  that is gone: Apply is refused by name and the draft stays. (Chosen over a new field of the
+  command `EditMachineApply`: the editor that queued it is the one open for that path.)
+- The Machines and Post processors windows close with a word when their setup is gone
+  (`library_menu::close_gone_owners`, each frame); the Library row and the command search are one
+  function (`open_in`): an open window stays as it is.
+- The question of a machine type switch is for the setup that its text names; another target at
+  the answer asks again. Dropped: acting on the named setup by activating it (a second change under
+  the user's hand).
+- The Apply Cut Recipe window takes the pick of now each frame (dropped: a second early return that
+  kept the old pick).
+- Typed text that is not placed is a draft that Setup and New setup cannot apply by themselves:
+  they wait and say why. (Dropped: placing it at once; it needs a position that only the user knows.)
+- "New setup with this stock and work zero" of another setup is one command (`AddSetupFrom`), one
+  undo step, rolled back whole on refusal.
+- The group Setup, drawn collapsed, runs its action; its row is in the » menu.
+- Not changed, said in the limits: a view under 260 points has no bar; the pointer-down resize
+  case; the first Setup click that names the implicit setup (what the owner ordered).
