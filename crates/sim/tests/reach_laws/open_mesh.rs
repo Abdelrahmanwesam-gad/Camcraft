@@ -1,4 +1,4 @@
-//! Review of #9980 (#9327): a part with walls and no lids still has solid sections. A rapid in the stock over it is held, as over the closed part.
+//! Review of #9980 (#9327): a part with walls and no lids still has solid sections. A rapid in the stock over it is held, as over the closed part. The sections of walls with two sides can not be read, and that is said.
 //!
 //! Provenance: our own fixture; no vendor material.
 //!
@@ -49,5 +49,19 @@ fn a_rapid_in_the_stock_over_walls_without_lids_is_held() {
         let (open, closed) = (judge(&walls, mode), judge(&block, mode));
         assert!(open.contains(&Warning::RapidInStock { at: 7 }), "{mode:?}, walls alone: {open:?}");
         assert!(closed.contains(&Warning::RapidInStock { at: 7 }), "{mode:?}, the closed box: {closed:?}");
+    }
+}
+
+/// The same walls with a second facet on the back of each one: law (c) reads no
+/// plane in these modes, so only the search for the top of the part can name it.
+#[test]
+fn walls_with_two_sides_are_refused_where_only_the_height_search_reads_the_part() {
+    let block = cube(Point3::new(20.0, 20.0, 0.0), Point3::new(80.0, 80.0, 9.5)).facets;
+    let walls = block.iter().filter(|t| t.normal().z.abs() < 0.5);
+    let two_sided: Vec<Triangle> = walls.flat_map(|t| [*t, Triangle::new(t.a, t.c, t.b)]).collect();
+    assert_eq!(two_sided.len(), 16);
+    for mode in [Mode::Engrave, Mode::Carve] {
+        let found = judge(&two_sided, mode);
+        assert!(found.contains(&Warning::SectionUnjudged { at: 2, z_mm: 4.0 }), "{mode:?}: {found:?}");
     }
 }

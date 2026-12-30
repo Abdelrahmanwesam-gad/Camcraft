@@ -8,15 +8,15 @@
 //! when that is so. It names no height where it is not sure: an overhang, a
 //! second block, a point near an edge of a facet, an unreadable mesh.
 //!
-//! All this holds for a closed mesh only: there a vertical line through the
-//! point must cross a facet to get into the material. Walls with no lids still
-//! give solid sections, with no facet over or under the points in them. So a
-//! mesh with an edge that does not pair up gets no [`ColumnTops`] at all.
+//! All this holds for one closed shell only ([`closed_shell`]): there a vertical
+//! line through the point must cross a facet to get into the material. Walls with
+//! no lids still give solid sections, with no facet over or under the points in
+//! them, and walls with two sides have sections that can not be read. So each
+//! other mesh, one of two bodies too, gets no [`ColumnTops`] at all.
 
-use std::collections::HashMap;
-
+use super::stock_top_shell::closed_shell;
 use crate::geo2d::Point2;
-use crate::geometry::{Point3, Triangle};
+use crate::geometry::Triangle;
 
 /// A point nearer than this to the edge of a facet is not placed, mm. It is
 /// far above the probes of the slicer (some millionths) and far below the
@@ -31,8 +31,8 @@ const FILED: usize = 16;
 /// The material over one point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Over {
-    /// No facet lies over or under the point. The mesh is closed, so no section
-    /// holds the point.
+    /// No facet lies over or under the point. The mesh is one closed shell, so no
+    /// section holds the point.
     Nothing,
     /// One block of material.
     Block { bottom: f64, top: f64 },
@@ -59,26 +59,9 @@ fn span(t: &Triangle) -> [f64; 4] {
     ]
 }
 
-/// Whether each edge is used equally often in its two directions, with its ends
-/// matched bit for bit. Bodies that touch or overlap pass; a hole, a crack or a
-/// flipped facet does not.
-fn closed(facets: &[Triangle]) -> bool {
-    let key = |p: Point3| [p.x, p.y, p.z].map(|v| if v == 0.0 { 0 } else { v.to_bits() });
-    let mut edges: HashMap<([u64; 3], [u64; 3]), i64> = HashMap::with_capacity(facets.len() * 2);
-    for t in facets {
-        let k = [key(t.a), key(t.b), key(t.c)];
-        for (a, b) in [(k[0], k[1]), (k[1], k[2]), (k[2], k[0])] {
-            if a != b {
-                *edges.entry((a.min(b), a.max(b))).or_insert(0) += if a < b { 1 } else { -1 };
-            }
-        }
-    }
-    edges.values().all(|&n| n == 0)
-}
-
 impl ColumnTops {
-    /// `None` for a mesh that is empty, not finite, not closed, or too large to
-    /// number.
+    /// `None` for a mesh that is empty, not finite, not one closed shell, or too
+    /// large to number.
     pub(super) fn new(facets: &[Triangle]) -> Option<Self> {
         u32::try_from(facets.len()).ok()?;
         let mut all = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
@@ -90,7 +73,7 @@ impl ColumnTops {
             all = [all[0].min(b[0]), all[1].min(b[1]), all[2].max(b[2]), all[3].max(b[3])];
         }
         let width = (all[2] - all[0]).max(all[3] - all[1]);
-        if !(width.is_finite() && width > 0.0 && closed(facets)) {
+        if !(width.is_finite() && width > 0.0 && closed_shell(facets)) {
             return None;
         }
         let mut side = ((facets.len() as f64).sqrt() as usize).clamp(1, MAX_SIDE);
@@ -175,4 +158,4 @@ impl ColumnTops {
 
 #[cfg(test)]
 #[path = "column_top_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -2,6 +2,7 @@
 
 use super::column_top::{ColumnTops, Over};
 use super::rest::Rest;
+use super::types::Mode;
 use crate::geo2d::Point2;
 use crate::geometry::Triangle;
 use std::cell::{Cell, OnceCell};
@@ -37,8 +38,9 @@ impl Rest<'_, '_> {
     /// halving. The sections still decide: the start moves the cost only.
     /// Under an overhang they are not one step in z, and the answer would
     /// depend on the start, so there (and wherever [`ColumnTops`] is not
-    /// sure, and on each mesh that is not closed) the whole list is halved as
-    /// before.
+    /// sure, and on each mesh that is not one closed shell) the whole list is
+    /// halved as before. So it is in the modes that do not read each plane
+    /// anyway ([`reads_each_plane`]).
     pub(super) fn island_threshold(&self, q: Point2) -> usize {
         let Some(f) = self.cx().model else { return 0 };
         match self.threshold_start(f, q) {
@@ -60,6 +62,9 @@ impl Rest<'_, '_> {
     /// The first cut at or above the top of the part over `q`, where the part
     /// there is one block that starts at or below the deepest cut.
     fn threshold_start(&self, f: &[Triangle], q: Point2) -> Option<usize> {
+        if !reads_each_plane(self.cx().mode) {
+            return None;
+        }
         let deepest = self.cut().first()?.2;
         match self.threshold.tops.get_or_init(|| ColumnTops::new(f)).as_ref()?.over(q) {
             Over::Nothing => Some(0),
@@ -67,6 +72,14 @@ impl Rest<'_, '_> {
             _ => None,
         }
     }
+}
+
+/// The modes in which law (c) reads the section at each cut plane
+/// ([`super::sample_batch`]), so a plane that can not be read is named whatever
+/// this search reads. In each other mode fewer reads could take that refusal
+/// away. A new mode is not in the list until somebody proves it.
+fn reads_each_plane(mode: Mode) -> bool {
+    matches!(mode, Mode::Area | Mode::Boundary | Mode::Cone | Mode::Envelope)
 }
 
 /// The least `k` of `0..=len` that `holds` refuses, for a `holds` that is true

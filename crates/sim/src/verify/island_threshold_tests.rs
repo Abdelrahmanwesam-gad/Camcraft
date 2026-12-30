@@ -3,6 +3,7 @@ use super::*;
 use crate::cl::{Move, MoveKind, Toolpath};
 use crate::geo2d::{Loop, Region};
 use crate::geometry::{Point3, cube};
+use crate::verify::column_top::tests::overhang;
 use crate::verify::types::{ToolGeom, VerifyContext};
 
 #[test]
@@ -20,9 +21,8 @@ fn each_start_finds_the_one_step() {
     }
 }
 
-/// A pyramid 60 mm wide and 30 high on a 100 mm plate (Z -2 to 0), and, with
-/// `roof`, a slab that hangs beside it at Z 12 to 15.
-fn part(roof: bool) -> Vec<Triangle> {
+/// A pyramid 60 mm wide and 30 high on a 100 mm plate (Z -2 to 0).
+fn part() -> Vec<Triangle> {
     let p = Point3::new;
     let (base, plate) = ([(20.0, 20.0), (80.0, 20.0), (80.0, 80.0), (20.0, 80.0)], [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]);
     let mut f = Vec::new();
@@ -36,20 +36,17 @@ fn part(roof: bool) -> Vec<Triangle> {
     }
     f.push(Triangle::new(p(0.0, 0.0, -2.0), p(100.0, 100.0, -2.0), p(100.0, 0.0, -2.0)));
     f.push(Triangle::new(p(0.0, 0.0, -2.0), p(0.0, 100.0, -2.0), p(100.0, 100.0, -2.0)));
-    if roof {
-        f.extend(cube(p(5.0, 5.0, 12.0), p(45.0, 45.0, 15.0)).facets.iter().copied());
-    }
     f
 }
 
 /// The answers of the search over a grid of points against 1,000 planes up from
 /// `z0`, next to the halving of the whole list on a rest of its own, and the
 /// sections that each asked. The first section that failed must be the same too.
-fn both(model: &[Triangle], z0: f64) -> (usize, usize, usize) {
+fn both(model: &[Triangle], z0: f64, mode: Mode) -> (usize, usize, usize) {
     let ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)].map(|(x, y)| Point2::new(x, y));
     let region = Region::new(vec![Loop::new(ring.to_vec()).expect("loop")]).expect("region");
     let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 5.0, shank_radius: 3.0, shank_len: 20.0, holder_radius: 15.0, holder_len: 30.0 };
-    let cx = VerifyContext { region: &region, model: Some(model), tool: &tool, stock_top_z: 31.0, clearance_z: 40.0, ..Default::default() };
+    let cx = VerifyContext { region: &region, model: Some(model), tool: &tool, mode, stock_top_z: 31.0, clearance_z: 40.0, ..Default::default() };
     let moves = (0..1000)
         .map(|k| z0 + f64::from(k) * 0.031)
         .map(|z| Move::new(MoveKind::Feed, Point3::new(-9.0, 0.0, z), Point3::new(-9.0, 9.0, z), Some(500.0)))
@@ -73,23 +70,38 @@ fn both(model: &[Triangle], z0: f64) -> (usize, usize, usize) {
 /// of each plane asks. Over a plain part two or three sections are sufficient.
 #[test]
 fn a_plain_part_reads_three_sections_for_a_point_and_not_one_for_each_halving() {
-    let (points, fast, slow) = both(&part(false), 0.0);
+    let (points, fast, slow) = both(&part(), 0.0, Mode::Area);
     assert!(fast <= 3 * points, "{fast} sections for {points} points");
     assert!(slow >= 9 * points, "the halving reads {slow}");
 }
 
-/// Under the slab the sections hold the point low and high and not between, so
+/// Under a roof the sections hold the point low and high and not between, so
 /// the answer depends on the planes that are read: it must stay the halving's.
 #[test]
-fn a_hanging_slab_keeps_the_answers_of_the_halving() {
-    let ((_, plain, _), (_, fast, slow)) = (both(&part(false), 0.0), both(&part(true), 0.0));
-    assert!(fast < slow && fast > plain + 1000, "the slab's columns are halved: {fast} of {slow}, {plain} without it");
+fn an_overhang_keeps_the_answers_of_the_halving() {
+    let roof = overhang(|x, y, z| Point3::new(10.0 + 4.0 * x, 10.0 + 8.0 * y, 2.0 * z));
+    let ((_, plain, _), (_, fast, slow)) = (both(&part(), 0.0, Mode::Area), both(&roof, 0.0, Mode::Area));
+    assert!(fast < slow && fast > plain + 1000, "the columns with the roof are halved: {fast} of {slow}, {plain} without it");
+}
+
+/// Review of #9980: law (c) does not read each plane in these modes, so a plane
+/// that this search leaves out could take a refusal away.
+#[test]
+fn a_mode_that_does_not_read_each_plane_is_halved() {
+    for mode in [Mode::Engrave, Mode::Carve, Mode::Radial, Mode::Rotary, Mode::Revolve, Mode::Undercut] {
+        let (_, fast, slow) = both(&part(), 0.0, mode);
+        assert_eq!(fast, slow, "{mode:?}");
+    }
+    for mode in [Mode::Area, Mode::Boundary, Mode::Cone, Mode::Envelope] {
+        let (_, fast, slow) = both(&part(), 0.0, mode);
+        assert!(3 * fast < slow, "{mode:?}: {fast} of {slow}");
+    }
 }
 
 /// Review of #9980: walls with no lids give solid sections with no facet over or
 /// under the points in them. The deepest cuts are below the part.
 #[test]
-fn an_open_mesh_keeps_the_answers_of_the_halving() {
+fn a_mesh_that_is_not_one_shell_keeps_the_answers_of_the_halving() {
     let block = cube(Point3::new(20.0, 20.0, 0.0), Point3::new(80.0, 80.0, 20.0)).facets;
     let walls: Vec<Triangle> = block.iter().filter(|t| t.normal().z.abs() < 0.5).copied().collect();
     let no_lid: Vec<Triangle> = block.iter().filter(|t| t.normal().z < 0.5).copied().collect();
@@ -97,10 +109,11 @@ fn an_open_mesh_keeps_the_answers_of_the_halving() {
     assert_eq!((walls.len(), no_lid.len(), no_floor.len()), (8, 10, 10));
     let mut one_wall_facet_missing = block.to_vec();
     one_wall_facet_missing.retain(|t| *t != walls[0]);
-    let mut pyramid = part(false);
+    let mut pyramid = part();
     pyramid.remove(0);
-    for (name, model) in [("walls", walls), ("no lid", no_lid), ("no floor", no_floor), ("a wall facet", one_wall_facet_missing), ("a side", pyramid)] {
-        let (points, fast, slow) = both(&model, -3.0);
-        assert_eq!(fast, slow, "{name}: an open mesh is halved at each of the {points} points");
+    let two_sided: Vec<Triangle> = walls.iter().flat_map(|t| [*t, Triangle::new(t.a, t.c, t.b)]).collect();
+    for (name, model) in [("walls", walls), ("walls with two sides", two_sided), ("no lid", no_lid), ("no floor", no_floor), ("a wall facet", one_wall_facet_missing), ("a side", pyramid)] {
+        let (points, fast, slow) = both(&model, -3.0, Mode::Area);
+        assert_eq!(fast, slow, "{name}: it is halved at each of the {points} points");
     }
 }
