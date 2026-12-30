@@ -72,8 +72,29 @@ impl CutsThere {
         let ops: Vec<SimOp> = atoms(&here, &tips).iter().map(|(op, _)| *op).collect();
         let mut out = dex.clone();
         match stock_sim::simulate_sure_within(&mut out, &ops, within) {
-            Ok(_) => out,
+            Ok(_) => within.map_or_else(|| out.clone(), |w| side_column(&out, w)),
             Err(_) => dex,
         }
     }
+}
+
+/// A column that is wholly past the plan box of the block stands for its side: the readers take column centres
+/// ([`crate::stock_sim::DeclaredGaps::of`] raises it). After the cuts it is as high as the highest column of the block
+/// beside it, and no higher than it was (#10200). One beside no column of the block stays.
+fn side_column(dex: &Dexel, [x0, y0, x1, y1]: [f64; 4]) -> Dexel {
+    let (nx, half) = (dex.nx, 0.5 * dex.cell);
+    let of_block = |i: usize, j: usize| {
+        let c = dex.center(i, j);
+        c.x + half > x0 && c.x - half < x1 && c.y + half > y0 && c.y - half < y1
+    };
+    let top = |k: usize| {
+        let (i, j, was) = (k % nx, k / nx, dex.top_at(k));
+        if of_block(i, j) {
+            return was;
+        }
+        let beside = (j.saturating_sub(1)..(j + 2).min(dex.ny)).flat_map(|b| (i.saturating_sub(1)..(i + 2).min(nx)).map(move |a| (a, b)));
+        let tops: Vec<f64> = beside.filter(|(a, b)| of_block(*a, *b)).map(|(a, b)| dex.top_at(a + b * nx)).collect();
+        if tops.is_empty() || tops.iter().any(|t| t.is_nan()) { was } else { was.min(tops.into_iter().fold(f64::NEG_INFINITY, f64::max)) }
+    };
+    dex.with_tops(&(0..nx * dex.ny).map(top).collect::<Vec<_>>())
 }
