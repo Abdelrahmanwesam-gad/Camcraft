@@ -67,6 +67,17 @@ as above) and repairs the readers instead:
   tool stands, before the first feed (a plain Drill with the clearance at R on
   `grbl`, `carvera` and `fluidnc`). It is harmless: that line is the opening
   rapid of #690's law, which a plain-move post had no reason to state before.
+  **The tinyg reading** (the round-5 review, `pullrequestreview 6555383936`):
+  tinyg's `startXY` refuses a first *cutting* move that does not start above
+  the stock. With the opening rapid the chain at R opens with a rapid, so
+  that check does not run and the refusal `main` stated for a Drill at R goes
+  away. **Chosen: the record, not a post-side guard.** The unsafe job is
+  still held by name: the app's first-traverse law holds a clearance under
+  the stock or the fixture top (`crates/app/tests/first_traverse.rs` pins
+  the clamp row), and the TinyG 3-axis machine holds by its own check. tinyg
+  is not in the one-more-line list: that list names the posts whose canned
+  output grows a line, and tinyg's new line is the opening rapid of #690's
+  law, which the matrix row already covers.
 - **The salt for old paths** (`crates/app/src/operation/stamp_9651.rs`): the
   Drill stamp salts a cache whose clearance stands at or below the R plane -
   there the opening rapid replaced the dropped zero-length move and the chain
@@ -83,8 +94,12 @@ as above) and repairs the readers instead:
 - **The rows.** The posted-text rows carry the job of the issue: with the
   deep-hole group set, the six posts the issue names (Centroid mill, Fanuc,
   Haas, Centroid, Doosan Puma and Sinumerik Lathe) must write the group job
-  with a rapid first - red on `main` for all six (each posted a feed first:
-  `G01 ... Z48`), green on this tree. The postable row (R 2 over the top,
+  with a rapid first - red on `main` for five of the six (each posted a feed
+  first: `G01 ... Z48`), green on this tree. Centroid mill is the exception
+  on its first op: the generator's known-position approach states a rapid
+  there, and its feed-first reading appears on the second op of a same-tool
+  two-op job (the round-5 review's run; the test's doc says the same). The
+  postable row (R 2 over the top,
   clearance 1 over the top) proves a job a user can post opens with a rapid
   through the app path; it is green on `main` too - not because a clearance
   under R opened with a rapid there (main seeds the chain at
@@ -210,8 +225,8 @@ the reviews themselves (pullrequestreview 6552036304 and 6552566828).
 
 ## Review round 2 (PR #9923, head 2196f760a7) - the Gate map header and the text fixes
 
-The third counted review (rock-tbacon, posted 2026-12-30T01:35:55Z, the `P1`
-safety floor) closed both earlier BLOCKERs (the salt at reference heights:
+The third counted review (pullrequestreview 6553994665, posted
+2026-12-30T01:35:55Z, the `P1` safety floor) closed both earlier BLOCKERs (the salt at reference heights:
 its own 441-project probe found 0 missed and 0 stale for no reason, and its
 three named mutations each went red and were removed) and returned 1 BLOCKER,
 2 SHOULD-FIX and 2 NIT. All are answered here; the record is the review
@@ -262,3 +277,111 @@ itself (pullrequestreview at 2026-12-30T01:35:55Z).
   into a support module is cosmetic and would move verified code into a new
   file for this push, which the coordinator's order scopes to the BLOCKER
   and the gate table. The split is recorded here as future work on this file.
+  (The round-5 review made the split a BLOCKER; it is done there - see the
+  round-5 section below.)
+
+## Review round 5 (PR #9923, head 158b8ef65b)
+
+The two counted reviews of this head: tank-agy's `pullrequestreview
+6555327501` (3 BLOCKER, 2 SHOULD-FIX, 3 NIT) and rock-mk's
+`pullrequestreview 6555383936` (1 BLOCKER, 2 SHOULD-FIX, 1 NIT). Both name
+the same Klartext BLOCKER. This section records the response to each row;
+the gate table and the rows of both reviews go on the PR.
+
+- **The BLOCKER (both reviews): Klartext refuses the right-hand cycles at or
+  under R.** With the clearance at or below the R plane the builder's opening
+  rapid has no length, and the dump opens the hole group with it
+  (`[CYCLE]`, the zero-length rapid, the plunge, the lift). The Klartext post
+  read that first rapid as a chain break and refused every native cycle kind
+  ("the hole chain is not the motion of cycle 200/206/207"); rock-mk's run
+  (Picomax 55, stock top Z20, R 22, Spot/Drill/Peck/Deep, one plunge)
+  refused at clearance 22 and 21 and wrote at 27. **Chosen: the post consumes
+  the opening rapid.** In `holeMove`
+  (`assets/posts/heidenhain-klartext.cps`), after the explicit-chain guard: a
+  rapid that ends at the hole's XY at the R plane and at the chain's current
+  point, while no step of the hole is used yet, is the cycle's own opening -
+  consume it and hold the chain. This is the repair both reviews state, and
+  it matches the generator's own helper: the same anchor, the same plane, the
+  same tolerance (`opening_rapid` in `crates/cl/src/cl/cycle.rs`).
+  **Safety:** the lift rapid has real travel (the bottom stands below R and
+  the depth is enforced), an inter-hole rapid arrives with another anchor or
+  with the steps used, an explicit chain (`native: false`) returns before the
+  branch, and a malformed stream still refuses at the check below - the
+  branch can only fire on a stream that refused before, so no posted program
+  changes and no golden can move.
+  **Pin:** `the_native_klartext_cycles_post_at_r_and_below_r_as_over_r`
+  (`crates/app/tests/drill_opening_rapid.rs`): six cycle kinds (Spot, Drill,
+  one-plunge Peck, one-plunge Deep, rigid tap, floating tap) on the qualified
+  machine (Fehlmann Picomax 55 (iTNC 530), mounted through the app's own
+  loader) - the control row over R posts and writes its cycle word
+  (200/207/206), and at R and below R the same job is not refused and writes
+  the same word. **Fixture geometry (the pin's first run):** the dump's
+  stock top stands 10 mm below the R plane and the hole's entry surface is
+  it. The post's standing `onSection` law refuses a clearance plane at or
+  below the stock top ("the operation must start at or above ClearancePlane,
+  above the stock") - the reviews' runs had the stock below R (stock top
+  Z20, R 22), so that law was never the refusal they named. With the stock
+  top at R the post refuses before the cycle logic, and the at-or-below-R
+  rows would pin the wrong law.
+- **The BLOCKER: an agent id in this file.** A round-1 record named a
+  reviewer by its agent id. **Chosen:** the record names the review by its
+  GitHub record (`pullrequestreview 6553994665`), and no file of the
+  repository names an agent id (AGENTS.md "No agent ids in documents").
+- **The BLOCKER: the 606-line test file.** **Chosen: split, this push.** The
+  suite is now four files, each under the law: the root `drill_opening_rapid.rs`
+  (the tests), `support.rs` (the shared fixtures), `words.rs` (the posted-text
+  readers and the law of #690), and `klartext.rs` (the Klartext row's machine
+  and job fixtures). The round-2 deferral stands superseded: the
+  coordinator's round-5 order names the split a BLOCKER. The split moved no
+  verified assertion - the test names and bodies are unchanged.
+- **rock-mk's SHOULD-FIX: pin the cut helper and the acquittal.**
+  **Chosen: both pins, in their own crates.** `Cycle::cut` now has its unit
+  tests (`crates/cl/src/cl/cycle.rs`): at R (the zero-length opening rapid
+  inside the group, `first_move` at it - the cut steps past it to the plunge),
+  over R (the rapid outside the group - the same plunge), the second hole (the
+  traverse to it ends at its anchor at R; the stamped `first_move` stands past
+  it, and a record pointing at the traverse itself still cuts at the plunge),
+  and a record past the chain (no cut). The acquittal row
+  (`crates/sim/src/verify/prior_cycle_tests.rs`, wired like the three sibling
+  test modules of `prior.rs`): at R the holder hit at the cycle's cut stands -
+  the exemption names the cut, past the opening rapid - while a traverse over
+  the same cleared stock is acquitted. `prior_tests.rs` is 419 lines on
+  `main`, so the row goes in a sibling module and no file grows past the law.
+  The mutation the review ran (the helper not skipping the opening rapid)
+  reddens the unit test and this row; before the round it reddened only the
+  Haas fine-bore row.
+- **rock-mk's SHOULD-FIX: the tinyg refusal that went away.** Recorded in the
+  bullet "One helper gives the cut place" above: the `startXY` check does not
+  run when the chain opens with a rapid, and the unsafe job is held by the
+  first-traverse law and the machine's own check. **Chosen: the record, not a
+  post-side guard** - the guard would refuse a job the laws already judge,
+  and the matrix row covers tinyg's new line.
+- **rock-mk's NIT: the viewer mark at `first_move`.** The viewer maps the
+  canned-cycle line at the group's first move; at or under R that is now the
+  R plane (the opening rapid of hole 1). **Noted, no change:** it is a viewer
+  mark, not posted text, and the mark stands where the tool enters the cycle.
+- **tank-agy's SHOULD-FIX 4: the targeted heavy record.** The PR body names
+  the P1 targeted heavy step (`app heavy: drill_prior`) with the final head
+  sha and its result (the gate record goes on the PR at the push).
+- **tank-agy's SHOULD-FIX 5: the two suite files past 400**
+  (`fine_bore_cycle.rs` 418, `first_traverse.rs` 430). **Chosen: recorded
+  deferral, by the review's own alternative.** The at-R rows are pinned to
+  their own suite harness (the clamp fixture of `first_traverse`, the G76 job
+  of `fine_bore_cycle`); moving them to the #9651 module would duplicate the
+  fixtures and push `support.rs` past the law. The review allows "keep under
+  ~400 when next touched". The new at-R rows of this round are in the #9651
+  module, as the review allows.
+- **tank-agy's NIT 6: the "red for all six" claim.** False for centroid-mill:
+  its first op already opens with a rapid (the generator's known-position
+  approach), and its feed-first reading appears on the second op of a
+  same-tool two-op job. **Chosen:** the test doc and the row above now say
+  five of the six.
+- **tank-agy's NIT 7: the PR body's `Fixes #9651` line.** Moved to the last
+  line of the body at the push.
+- **tank-agy's NIT 8: the missing trailing newlines** (`stamp_9651.rs`,
+  `tests_opening_rapid.rs`, `drill_saved_before_9651.rs`). **Chosen:** each
+  file ends with its newline now.
+- **Considered and dropped:** keeping the tinyg `startXY` check for this case
+  (above - the record holds, the laws hold the unsafe job); moving the two
+  suite files' at-R rows now (above - fixture duplication); a viewer-map
+  change (above - a mark, not text).
