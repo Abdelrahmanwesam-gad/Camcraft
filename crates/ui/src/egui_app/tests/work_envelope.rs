@@ -135,13 +135,22 @@ fn probe_envelope_rows() {
     let mut h = shell_harness();
     testkit::machine(&h.state().state.world, "test.mch", Some(&mill(true)));
     open_view_menu(&mut h);
-    for l in ["Show", "Toolpaths", "Grid", "Origin axes", "Show machine", "Show work envelope", "Show operator side"] {
-        for n in h.query_all_by_label(l) {
-            eprintln!("PROBE {l}: {:?} disabled={}", n.rect(), n.accesskit_node().is_disabled());
-        }
-    }
-    eprintln!("PROBE window {:?}", h.ctx.content_rect());
-    h.get_by_label("Show work envelope").click();
+    let rect = h.get_by_label("Show work envelope").rect();
+    eprintln!("PROBE rect {rect:?}");
+    h.get_by_label("Show work envelope").click_accesskit();
     h.run_steps(3);
-    eprintln!("PROBE after click env={} machine={}", h.state().state.show_work_envelope, h.state().state.show_machine);
+    eprintln!("PROBE accesskit click env={}", h.state().state.show_work_envelope);
+    open_view_menu(&mut h);
+    super::click_viewport(&mut h, rect.min + egui::vec2(12.0, 8.0));
+    eprintln!("PROBE pointer top-left env={} menu_open={}", h.state().state.show_work_envelope, h.state().state.display_menu_open);
+    open_view_menu(&mut h);
+    super::click_viewport(&mut h, rect.center());
+    eprintln!("PROBE pointer center env={} menu_open={}", h.state().state.show_work_envelope, h.state().state.display_menu_open);
+    open_view_menu(&mut h);
+    h.get_by_label("Toolpaths").click();
+    h.run_steps(3);
+    eprintln!("PROBE toolpaths click paths={}", h.state().state.show_all_paths);
+    h.get_by_label("Grid").click();
+    h.run_steps(3);
+    eprintln!("PROBE grid click grid={}", h.state().state.show_grid);
 }
