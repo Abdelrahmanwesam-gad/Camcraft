@@ -54,7 +54,7 @@ type Pick = Option<(f64, f64)>;
 
 fn seam(start: Pick, exit: Pick) -> LevelSeam {
     let p = |(x, y)| Point2::new(x, y);
-    LevelSeam { start: start.map(p), exit: exit.map(p), z_unread: false }
+    LevelSeam { start: start.map(p), exit: exit.map(p), z_unread: false, kind: "2D Offset" }
 }
 
 fn cut(entry: Entry3D, side: PassStart, s: &LevelSeam) -> Result<Toolpath, GenError> {

@@ -1,0 +1,80 @@
+## #3325 - The 2D Pocket takes a start point and an exit point
+
+**Decided.** The 2D Pocket joins the 2D Offset, the Circular and the 3D
+Pocket as a kind that takes start and exit picks (`PickCapability::Region`).
+The picks seat the first and the last ring of each level: the first pass of
+every level starts at its point nearest the start pick, and the last pass
+ends at its point nearest the exit pick. The X and Y of a pick are read; the
+Z is not (each level descends at the pick), and the path says so in one note
+(`POCKET_PICK_Z_UNREAD`).
+
+- The seam carries the kind's name: `LevelSeam` gains a `pub kind:
+  &'static str` field and a `with_kind` builder. The refusal texts of
+  `offset_picks::seat` and `offset_picks::held` read `seam.kind` instead of
+  the hard-coded "2D Offset", so one seat serves both kinds and each
+  refusal names its own kind. The 2D Offset entry sets `"2D Offset"`, the
+  2D Pocket entry sets `"2D Pocket"`. The 3D Pocket and the Circular seams
+  keep `""`: the 3D Pocket names itself in its own texts in `machining3d`,
+  and the Circular turns its picks into its own `CircularPicks` struct.
+- The Pocket path gets its own entry, `pocket_picked_on` in
+  `pocket_seat.rs`, beside the Offset's `offset_picked_on`: the plain rings,
+  the rings round "Do not touch" parts, the carried-stock holes, and the
+  held check. An empty seam is the automatic path, byte for byte.
+- A pick with Rest machining is refused by name, in the same words at both
+  doors: one text, `pocket_pick_refusal`, read by the command door
+  (`pick_refusal`) and by the generator. The rest pass cuts after the last
+  level and ends where its last crumb ends; the pocket's rings end before
+  it, so a point could not seat on either.
+- A tilt with picks is refused at the command door (`tilted_what` names the
+  2D Pocket), as for the 2D Offset. There is no separate tilt guard in the
+  generator: the door refuses the pair before it can be stored.
+- The MCP text names the Pocket's rules beside the Offset's, and the region
+  list of `edit_operation` names the kind (it is built from the capability
+  registry, so it follows the code).
+- The property page draws the Start and Exit groups for the 2D Pocket in
+  the same rows as the 2D Offset (`offset_pick_rows.rs`), with the Pocket's
+  limits in the row help.
+- The two tests that list the kinds that do not take a pick yet
+  (`start_exit_shared.rs`, `start_exit_tests.rs`) stand empty: the 2D Pocket
+  was the last kind in those lists that a test can name. Every kind still
+  owed (Slot Undercut, V-Carve, Laser Profile, the multi-axis and the
+  rotary kinds) needs a source or a special tool that the harness does not
+  build, so no sentinel exists. The slice that lands one of those kinds
+  extends the lists again. Two pins move with the change, because the
+  registry really changed: the region arm of
+  `every_kind_has_one_pick_capability...` names the 2D Pocket, and the
+  schema pin of `start_exit_shared/pocket3d.rs` names the new region list
+  ("2D Pocket, 2D Offset, Circular, 3D Pocket").
+
+**Why.** The seat and the held check of the 2D Offset already run on the
+Pocket's emit path (`pocket_emit.rs` and `pocket_avoid.rs` call
+`offset_picks::seat` for every pocket), so naming the kind on the seam gives
+both kinds correct refusals in one change, and keeps one mechanism instead
+of a second copy. The empty seam keeps every golden byte-identical: no path
+changes until a pick is stated. The refusal at both doors in one text keeps
+the command and the generator honest with the same words.
+
+**Considered and dropped.**
+
+- A separate Pocket seat module: dropped. The Offset's seat and held check
+  are already the Pocket's seat; a copy would split one mechanism in two.
+- A kind on the 3D Pocket and the Circular seams: dropped as above; their
+  texts live elsewhere and the Circular keeps its own struct.
+- A kind-neutral refusal ("the operation closes no ring there"): dropped.
+  The design of #1448 names the kind, and the Offset's texts already do.
+- A generate-side tilt guard: dropped. The 2D Offset has none; its command
+  door refuses the pair, and the Pocket mirrors it.
+- A sentinel kind for the emptied not-taken tests: dropped after a hunt
+  through the registry. No kind in `PICK_OWED` can be created in the test
+  harnesses (each needs a source or a special tool), so an emptied list with
+  a comment is the honest state; no assertion is weakened, the loop simply
+  has no member left.
+- A UI pin for the taken Pocket rows: deferred. The taken rows of the other
+  region kinds (2D Offset, Circular) carry no UI pin either; the app-level
+  tests carry the mechanism, and the UI rows draw the stored picks through
+  the same `typed_group` code the Offset uses.
+
+**Cost to change later.** The `kind` field is additive; a third kind that
+seats rings sets its own name and nothing else moves. The refusal texts are
+one line each. If a future slice lands a pick-taking owed kind, the two
+emptied lists take their member back.

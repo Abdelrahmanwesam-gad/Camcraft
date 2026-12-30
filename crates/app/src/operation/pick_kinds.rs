@@ -131,11 +131,11 @@ impl KindInfo {
             // pass, and the end of the last pass.
             // #3325: the 2D Offset seats its first and last rings; the
             // flat Circular reads a pick as a ray from its centre.
-            OpType::Pocket3D | OpType::Offset2D | OpType::Circular => PickCapability::Region,
+            // #3325: the 2D Pocket seats its first and last rings too.
+            OpType::Pocket | OpType::Pocket3D | OpType::Offset2D | OpType::Circular => PickCapability::Region,
             // #3327: the entry of the first pass stands at the start pick.
             OpType::Adaptive2D => PickCapability::RegionStart,
-            OpType::Pocket
-            | OpType::MultiAxisDeburr
+            OpType::MultiAxisDeburr
             | OpType::Swarf
             | OpType::AdvancedSwarf
             | OpType::RotaryContour
@@ -311,6 +311,9 @@ impl OpParams {
                 OpParams::Engrave { tilt: Some(_), .. } => Some("engrave"),
                 OpParams::Chamfer2D { tilt: Some(_), .. } => Some("2D Chamfer"),
                 OpParams::Offset2D { tilt: Some(_), .. } => Some("2D Offset"),
+                // #3325: the 2D Pocket's picks seat flat rings; a tilted
+                // (3+2) plane is not one.
+                OpParams::Pocket { tilt: Some(_), .. } => Some("2D Pocket"),
                 OpParams::Circular { tilt: Some(_), .. } => Some("circular"),
                 OpParams::Adaptive2D { tilt: Some(_), .. } => Some("2D Adaptive"),
                 _ => None,
@@ -366,6 +369,9 @@ impl OpParams {
             OpParams::SinkerSideBurn(p) => p.side_ends().err(),
             // #3329: the 3D Pocket seats its ring and zigzag levels only.
             OpParams::Pocket3D { strategy, rest_rough, .. } => pocket3d_pick_refusal(*strategy, *rest_rough),
+            // #3325: the 2D Pocket seats its rings only; the rest pass
+            // cuts after the last level and ends where its last crumb ends.
+            OpParams::Pocket { rest, .. } => pocket_pick_refusal(rest.is_some()),
             _ => self.hole_order().err(),
         }
     }
@@ -433,5 +439,15 @@ fn pocket3d_pick_refusal(strategy: crate::machining2d::PocketStrategy, rest_roug
     }
     rest_rough.then(|| {
         "3D Pocket: a start or exit point is not taken with Rest roughing on - the rest pass cuts after the last level and ends where its last crumb ends; clear Rest roughing or the point".into()
+    })
+}
+
+/// #3325: the 2D Pocket setting that takes no pick, by name. The rest
+/// pass cuts after the last level and ends where its last crumb ends,
+/// after the pocket's own rings, so a pick cannot seat on either. The
+/// command door and the generator say it in the same words.
+pub(super) fn pocket_pick_refusal(rest: bool) -> Option<String> {
+    rest.then(|| {
+        "2D Pocket: a start or exit point is not taken with Rest machining on - the rest pass cuts after the last level and ends where its last crumb ends; clear Rest machining or the point".to_owned()
     })
 }

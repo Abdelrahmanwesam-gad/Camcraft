@@ -1,5 +1,7 @@
-//! The user's start and exit points on the 2D Offset (#3325, the Offset
-//! slice of #1448). The level plan stays the ring plan's: a pick never
+//! The user's start and exit points on the 2D Offset and the 2D Pocket
+//! (#3325, the Offset and Pocket slices of #1448). The seat and the held
+//! check serve both kinds: the refusal texts name the seam's kind
+//! (`seam.kind`), which the entry of each kind sets. The level plan stays the ring plan's: a pick never
 //! re-orders the rings (their order is the Pass starts at law). It only
 //! seats the rings that the plan has, as `level_seam` does for the 3D
 //! Pocket:
@@ -74,16 +76,18 @@ pub fn offset_picked_on(
 }
 
 /// Seat one level's passes (cutter-centre XY walks, first to last) under
-/// the picks. An empty seam leaves them as they are.
+/// the picks. An empty seam leaves them as they are. The refusals name
+/// the seam's kind (#3325: "2D Offset" or "2D Pocket").
 pub(super) fn seat(seam: &LevelSeam, passes: &mut [Vec<Point2>], z: f64, d: f64) -> Result<(), GenError> {
     if seam.is_empty() || passes.is_empty() {
         return Ok(());
     }
     let open = |role: PickRole, q: Point2, which: &str| {
         GenError::Invalid(format!(
-            "{}: the {which} pass of the 2D Offset at Z {z:.3} closes no ring there, so the point cannot be seated on it - \
+            "{}: the {which} pass of the {} at Z {z:.3} closes no ring there, so the point cannot be seated on it - \
              change Pass starts at, or clear the {} point",
             named(role, q),
+            seam.kind,
             role.word()
         ))
     };
@@ -102,11 +106,12 @@ pub(super) fn seat(seam: &LevelSeam, passes: &mut [Vec<Point2>], z: f64, d: f64)
         let s = seam.start.unwrap_or_default();
         let at = passes.first().and_then(|p| p.first()).copied().unwrap_or(s);
         return Err(GenError::Invalid(format!(
-            "{}: the first ring of the 2D Offset at Z {z:.3} starts at ({:.3}, {:.3}), {:.3} mm from it, farther than the \
+            "{}: the first ring of the {} at Z {z:.3} starts at ({:.3}, {:.3}), {:.3} mm from it, farther than the \
              {:.3} mm a start point may sit from it - each level descends on its first ring (the core ring under Pass \
              starts at Auto in a pocket, the island ring under Inside, the outer ring under Outside); pick on or beside \
              that ring, change Pass starts at, or clear the start point",
             named(PickRole::Start, s),
+            seam.kind,
             at.x,
             at.y,
             dist(at, s),
@@ -118,7 +123,9 @@ pub(super) fn seat(seam: &LevelSeam, passes: &mut [Vec<Point2>], z: f64, d: f64)
 
 /// The posted path keeps each pick: every level's entry begins within the
 /// reach of the start, and the last cut ends within the reach of the exit.
-fn held(path: &Toolpath, p: &PocketParams, seam: &LevelSeam) -> Result<(), GenError> {
+/// The 2D Pocket's seat entry (#3325) reads it too; the refusal texts name
+/// the seam's kind.
+pub(super) fn held(path: &Toolpath, p: &PocketParams, seam: &LevelSeam) -> Result<(), GenError> {
     let lim = seam_reach(p.tool_diameter);
     if let Some(s) = seam.start {
         for z in cut_levels_for(p.top_z, &p.links.approach, p.bottom_z, p.stepdown)? {
@@ -145,9 +152,10 @@ fn held(path: &Toolpath, p: &PocketParams, seam: &LevelSeam) -> Result<(), GenEr
         let at = Point2::new(end.to.x, end.to.y);
         if dist(at, e) > lim {
             return Err(GenError::Invalid(format!(
-                "{}: the last ring of the 2D Offset ends at ({:.3}, {:.3}), {:.3} mm from it, farther than the {lim:.3} mm \
+                "{}: the last ring of the {} ends at ({:.3}, {:.3}), {:.3} mm from it, farther than the {lim:.3} mm \
                  an exit point may sit from it - pick on or beside the last ring or clear the exit point",
                 named(PickRole::Exit, e),
+                seam.kind,
                 at.x,
                 at.y,
                 dist(at, e)

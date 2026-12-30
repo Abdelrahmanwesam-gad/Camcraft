@@ -48,7 +48,8 @@ pub(super) struct PocketWalks<'a> {
     /// #3746: the start side's air round the stock box (the Arc entry's
     /// plunge in air and its lead onto the first ring); `None` otherwise.
     pub(super) air: Option<super::air_entry::AirRoom>,
-    /// #3325: the 2D Offset's picks; empty for every other pocket.
+    /// #3325: the 2D Offset's and the 2D Pocket's picks; empty for every
+    /// other pocket.
     pub(super) seam: LevelSeam,
     /// #6482: known stock footprint in XY (`None`: all XY is solid).
     pub(super) stock_footprint: Option<Region>,
