@@ -158,7 +158,7 @@ pub(crate) const OPENERS: [Opener; 14] = [
     ("New setup", |s| s.setups_ui.guide = Some(crate::state::guided_setup::GuidedSetup::new(s, Vec::new()))),
     ("Settings", |s| s.settings.open = true),
     ("Panel setups", |s| s.panel_setups_open = true),
-    ("Cut recipes", |s| s.cut_recipe_open = true),
+    ("Cut recipes", |s| s.cut_recipe_apply = true),
     ("Unsaved changes", |s| s.unsaved_prompt = Some(CommandKind::FrameAll)),
     ("DXF units", |s| {
         let source = DxfSource::Path("part.dxf".into());

@@ -392,11 +392,7 @@ fn draw_list(ui: &mut Ui, draft: &mut ApplyDraft) {
         }
     });
     match &draft.pick {
-        Some((_, label)) => {
-            ui.label(format!("Current pick is {label}"));
-        }
-        None => {
-            ui.label("Apply to Current Pick needs a pick: pick a model or operation geometry and reopen this list.");
-        }
-    }
+        Some((_, label)) => ui.label(format!("Current pick is {label}")),
+        None => ui.label("Apply to Current Pick needs a pick: pick a model or operation geometry and reopen this list."),
+    };
 }
