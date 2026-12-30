@@ -58,10 +58,15 @@ fn held_at(bar: RoundBar, moves: Vec<Move>, at: usize, modelled: bool) -> bool {
 
 /// [`held_at`] with a cutter that is not the plain one of the tool.
 fn held_with(bar: RoundBar, moves: Vec<Move>, at: usize, modelled: bool, shape: Option<fn(&ToolGeom) -> Cutter>) -> bool {
+    held_by(bar, moves, at, modelled, (400.0, shape))
+}
+
+/// [`held_with`] with a tool whose cutting part is `flute_len` long.
+fn held_by(bar: RoundBar, moves: Vec<Move>, at: usize, modelled: bool, (flute_len, shape): (f64, Option<fn(&ToolGeom) -> Cutter>)) -> bool {
     let part = crate::geometry::cube(Point3::new(55.0, -2.0, -10.0), Point3::new(65.0, 2.0, 0.0));
     let pts = [(0.0, -MESH), (120.0, -MESH), (120.0, MESH), (0.0, MESH)].map(|(x, y)| Point2::new(x, y));
     let outline = Region::new(vec![Loop::new(pts.to_vec()).expect("loop")]).expect("region");
-    let tool = ToolGeom { radius: R, nose_radius: 0.0, flute_len: 400.0, shank_radius: R, shank_len: 30.0, holder_radius: R, holder_len: 30.0 };
+    let tool = ToolGeom { radius: R, nose_radius: 0.0, flute_len, shank_radius: R, shank_len: 30.0, holder_radius: R, holder_len: 30.0 };
     let cx = VerifyContext {
         model: modelled.then_some(&part.facets[..]),
         region: &outline,
@@ -331,7 +336,7 @@ fn a_long_rapid_back_along_its_own_leaning_cut_is_clean() {
 fn a_rapid_back_along_its_cut_is_held_for_its_shank_and_for_a_new_lean() {
     let p = |x: f64| Point3::new(x, 0.0, 49.77 + 0.13 * (x - 5.0) / 110.0);
     let over = |x: f64| Point3::new(x, 0.0, 90.0);
-    let back = |cut: Option<[f64; 3]>, rapid: Option<[f64; 3]>, shape: Option<fn(&ToolGeom) -> Cutter>| {
+    let back = |cut: Option<[f64; 3]>, rapid: Option<[f64; 3]>, flute_len: f64| {
         let moves = vec![
             Move { axis: cut, ..Move::new(MoveKind::Rapid, over(4.0), over(5.0), None) },
             Move { axis: cut, ..Move::new(MoveKind::Feed, p(5.0), p(115.0), Some(500.0)) },
@@ -341,10 +346,10 @@ fn a_rapid_back_along_its_cut_is_held_for_its_shank_and_for_a_new_lean() {
             Move { axis: rapid, ..Move::new(MoveKind::Feed, over(115.0), p(115.0), Some(500.0)) },
             Move { axis: rapid, ..Move::new(MoveKind::Rapid, p(115.0), p(5.0), None) },
         ];
-        held_with(bar(), moves, 6, true, shape)
+        held_by(bar(), moves, 6, true, (flute_len, None))
     };
     let (small, large) = (lean(10.0, 90.0), lean(30.0, 90.0));
-    assert!(!back(small, small, None), "the same way at the same lean");
-    assert!(back(small, small, Some(|t| Cutter { flute_len: 0.05, ..Cutter::flat(t) })), "a flute of 0.05 mm");
-    assert!(back(small, large, None), "a cut at 10 degrees, back at 30");
+    assert!(!back(small, small, 400.0), "the same way at the same lean");
+    assert!(back(small, small, 0.05), "a flute of 0.05 mm");
+    assert!(back(small, large, 400.0), "a cut at 10 degrees, back at 30");
 }
