@@ -15,7 +15,7 @@ const HALF_BAND: f64 = 0.1325;
 const TOL: f64 = 0.01;
 const WALL: ThreadWall = ThreadWall { r: D1, fit: 0.02, pitch: 1.25, thread: [FOOT, f64::INFINITY], entry: TOP };
 /// What the credit of [`DRILL`] starts at, and the drill.
-const RING: [f64; 2] = [DRILL - HALF_BAND, DRILL - TOL];
+const RING: [f64; 2] = [DRILL - HALF_BAND - TOL, DRILL - TOL];
 
 /// A round part of radius 6 with a hole that follows `profile`, (r, z)
 /// pairs from the mouth down; `through` leaves it open at its last pair.
@@ -233,6 +233,9 @@ fn a_drafted_wall_is_a_feature_that_needs_a_thread() {
         assert!(!ears(mouth, foot, 1.0), "{mouth} to {foot}: the thread goes through");
     }
     assert!(!ears(DRILL, DRILL, 10.0) && !ears(DRILL + 0.02, DRILL, 10.0), "drawn for the drill");
+    // The reduced drill cuts this wall by less than the tolerance.
+    let near = DRILL - HALF_BAND - 0.5 * TOL;
+    assert!(ears(near, near, 10.0), "a straight lower ear just inside the reduced drill");
     // The rows of one drafted wall are one feature: the thread goes 2 mm into it.
     assert!(!bare(&[(D1, TOP), (D1, 10.0), GAP, (D1, 6.0), (D1 - 0.03, 3.5), (D1 - 0.06, 1.0)], 4.0));
 }
@@ -258,6 +261,28 @@ fn a_thread_of_less_than_one_pitch_answers_for_its_own_hole_only() {
     assert!(bare(&chamfered, TOP - 0.6), "the thread ends in the chamfer");
     assert!(bare(&two, TOP - 0.3), "a second ear");
     assert!(bare(&two, 5.5), "a touch of the second ear");
+}
+
+#[test]
+fn a_thin_upper_ear_answers_for_its_short_thread_also_where_one_wall_is_drafted() {
+    // An upper ear of 0.5 mm, a gap of 0.2 mm, and a lower ear within one
+    // pitch of the mouth. The thread touches the lower ear by 0.1 to 1 mm.
+    let ears = |upper: [f64; 2], lower: [f64; 2], low: f64| bare(&[(upper[0], TOP), (upper[1], TOP - 0.5), GAP, (lower[0], TOP - 0.7), (lower[1], 1.0)], low);
+    let straight = [D1, D1];
+    for (upper, lower, what) in [
+        (straight, straight, "straight over straight"),
+        ([D1 + 0.03, D1], straight, "drafted over straight"),
+        ([D1 + 0.06, D1 + 0.03], straight, "drafted with no vertex at D1, over straight"),
+        (straight, [D1, D1 - 0.05], "straight over drafted"),
+        ([D1 + 0.03, D1], [D1, D1 - 0.05], "drafted over drafted"),
+    ] {
+        for low in [TOP - 0.8, TOP - 1.2, TOP - 1.7] {
+            assert!(ears(upper, lower, low), "{what}, the thread to {low}");
+        }
+        assert!(!ears(upper, lower, 1.0), "{what}: the thread goes through the two");
+    }
+    // One hole with a drafted mouth has no wall above it.
+    assert!(!bare(&[(D1 + 0.03, TOP), (D1, TOP - 0.5), (D1, 1.0)], TOP - 1.0));
 }
 
 /// A closed box from `lo` to `hi`.

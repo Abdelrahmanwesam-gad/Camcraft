@@ -384,7 +384,8 @@ pub(super) fn on_path<'a>(
 ) -> Option<(f64, &'a crate::cl::Toolpath)> {
     let (Some(TapPair::Band { allow, holes, copies }), OpParams::Drill { .. }) = (pair, params) else { return None };
     let r = 0.5 * tool.diameter;
-    let ring = [r - 0.5 * allow, r - crate::stock_sim::DEV_TOL];
+    // From the reduced drill, less what its own verdict lets pass.
+    let ring = [r - 0.5 * allow, r].map(|r| r - crate::stock_sim::DEV_TOL);
     // The rise of the drill's point per mm of radius; 0 (a flat end) is stricter.
     let cot = crate::drilling::drill_point_length(tool).map_or(0.0, |l| l / r);
     let own = [[0.0; 3]];

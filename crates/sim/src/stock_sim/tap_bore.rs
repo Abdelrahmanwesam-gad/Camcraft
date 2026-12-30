@@ -86,14 +86,15 @@ impl ThreadWall {
         Self { thread: self.thread.map(|z| z + dz), entry: self.entry + dz, ..self }
     }
 
-    /// Whether `features[k]` (from the lowest up) is the hole that the thread
+    /// Whether the feature from `lo` to `hi` is the hole that the thread
     /// starts in, and the thread goes into it: the first one under the entry,
     /// with its wall not more than one pitch (a chamfer) under it. A thread
     /// that is less than one pitch deep is a thread of that hole too.
-    fn starts_in(&self, features: &[[f64; 2]], k: usize) -> bool {
-        let [lo, hi] = features[k];
+    /// `stands` is each wall that the drill cuts, straight and drafted: a
+    /// feature under any of them is not the first one.
+    fn starts_in(&self, [lo, hi]: [f64; 2], stands: &[[f64; 2]]) -> bool {
         lo < self.entry
-            && features.get(k + 1).is_none_or(|above| above[0] >= self.entry)
+            && !stands.iter().any(|above| above[0] > hi + SAME_FEATURE && above[0] < self.entry)
             && hi + self.pitch + SAME_FEATURE >= self.entry
             && self.thread[1].min(hi) - self.thread[0].max(lo) > SAME_FEATURE
     }
@@ -154,7 +155,9 @@ impl TapBore {
     /// this drill cuts, or draws it at a feature that none of `threads` (the
     /// walls of the threads on this axis) goes into.
     fn drawn<'a>(&'a self, facets: &'a [Triangle], threads: &[ThreadWall], tol: f64) -> Option<Drawn<'a>> {
-        let (at, ring) = ([self.x, self.y], [self.reach, self.drill - tol]);
+        // The reduced drill cuts a wall just inside `reach` by less than `tol`,
+        // and no other verdict names it: that wall is read here too.
+        let (at, ring) = ([self.x, self.y], [self.reach - tol, self.drill - tol]);
         if other_wall(facets, at, &[self.wall], ring, self.tip)
             || unthreaded_wall(facets, at, self.wall, threads, ring, self.tip + self.wall.r * self.cot + tol)
         {
@@ -304,8 +307,11 @@ pub fn unthreaded_wall(facets: &[Triangle], at: [f64; 2], wall: ThreadWall, thre
             drafted.push((inside(r, z, ring[1]), least >= wall.r - wall.fit));
         }
     }
+    // Each wall that the drill cuts: a drafted ear above a straight one, and a
+    // straight one above a drafted one, is where the thread starts.
+    let stands = merged(pieces.iter().copied().chain(drafted.iter().map(|(z, _)| *z)).collect());
     let features = merged(pieces);
-    let has_thread = |k: usize| threads.iter().any(|t| wall.has(t.r) && (t.threads(features[k]) || t.starts_in(&features, k)));
+    let has_thread = |k: usize| threads.iter().any(|t| wall.has(t.r) && (t.threads(features[k]) || t.starts_in(features[k], &stands)));
     let (threaded, bare): (Vec<usize>, Vec<usize>) = (0..features.len()).partition(|k| has_thread(*k));
     if bare.iter().any(|k| features[*k][1] > cut) {
         return true;
@@ -326,7 +332,7 @@ pub fn unthreaded_wall(facets: &[Triangle], at: [f64; 2], wall: ThreadWall, thre
         }
     }
     let rest = merged(drafted.into_iter().map(|(z, _)| z).collect());
-    (0..rest.len()).any(|k| !threads.iter().any(|t| t.threads(rest[k]) || t.starts_in(&rest, k)))
+    rest.iter().any(|z| !threads.iter().any(|t| t.threads(*z) || t.starts_in(*z, &stands)))
 }
 
 /// The lowest and the highest of three heights.

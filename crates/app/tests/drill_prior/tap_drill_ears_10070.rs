@@ -69,6 +69,9 @@ fn a_drafted_lower_ear_is_refused_where_the_simulation_does_not_judge() {
         // No vertex is at D1: from inside the band to the size of the drill.
         (d1 - 0.06, d1 + 0.08, 12.0, true),
         (d1 + 0.05, d1 + 0.08, 12.0, true),
+        // Straight, and just inside the drill less the band of the thread.
+        (3.26, 3.26, 12.0, true),
+        (3.265, 3.265, 12.0, true),
         // Drawn for the drill, and a thread in each ear.
         (3.4, 3.4, 12.0, false),
         (d1, d1 + 0.03, 0.0, false),
@@ -105,6 +108,25 @@ fn a_thread_of_less_than_one_pitch_is_a_thread_of_its_own_hole() {
         let (world, _) = eared(ears(R_M8, R_M8), by, 6.8, TOP - 1.0);
         assert_refused(&world, &format!("two ears, {by:?} 1 mm deep"));
         assert!(blocking(&world, "Drill1") > 0, "{by:?}: the drill's own verdict");
+    }
+}
+
+#[test]
+fn a_short_thread_of_a_thin_ear_is_no_thread_of_the_ear_under_it() {
+    let d1 = R_M8;
+    // The upper ear is 1 mm thick (z 19 to 20), the lower one ends at z 18.8.
+    // (the upper hole at its foot and at its mouth, the lower one the same)
+    for (upper, lower) in [((d1, d1), (d1, d1)), ((d1, d1 + 0.03), (d1, d1)), ((d1, d1), (d1 - 0.05, d1))] {
+        for low in [18.7, 17.8] {
+            let part = [(upper, 19.0, TOP), (lower, BOTTOM, 18.8)]
+                .iter()
+                .flat_map(|&((r0, r1), lo, hi)| turned(&[(r0, lo), (18.0, lo), (18.0, hi), (r1, hi), (r0, lo)]))
+                .collect();
+            let (world, _) = eared(part, By::Tap(8.0, 1.25), 6.8, low);
+            let what = format!("upper {upper:?}, lower {lower:?}, the thread to {low}");
+            assert_refused(&world, &what);
+            assert!(blocking(&world, "Drill1") > 0, "{what}: the drill's own verdict");
+        }
     }
 }
 

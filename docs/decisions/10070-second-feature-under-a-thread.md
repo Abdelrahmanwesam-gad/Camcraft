@@ -26,6 +26,10 @@ of its hole.
   test `mcp::thread_shallow` posts a thread that is 1 mm deep at a pitch of
   1.25. Without this rule, 91 of 1,500 random jobs were refused that `main`
   posts and that are correct.
+- The first wall under the mouth is searched in all the walls that the drill
+  cuts, straight and drafted together. With two lists, a thin drafted ear was
+  not seen above a straight one, and its short thread excused the cut in the
+  ear under it.
 - The point of the drill can go into the hole of the next ear. The ear counts
   only where the drill is wider than the wall.
 
@@ -59,6 +63,10 @@ thread again. They generate the drill too now, and each assertion stays.
   wall that the drill cuts, and not only into the ear.
 - A hole that gets narrower than D1 under its thread needs the thread there: the
   drill cuts more than at D1.
+- A thread of less than one pitch under a counterbore, or under a countersink
+  that is deeper than one pitch, is refused. The entry of a stepped hole is at
+  the top of the counterbore, so the wall at D1 is more than one pitch under it.
+  The remedy is a thread of one pitch or more.
 
 **Limit that stays.** Two plates of one body that touch, with holes at D1 on one
 axis, are one feature: no gap shows that the second plate has no thread. The
