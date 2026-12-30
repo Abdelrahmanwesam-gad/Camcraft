@@ -36,6 +36,20 @@ fn a_half_turn_in_b_is_read_both_ways() {
     assert_eq!(named(60.0, right, axis_b(-89.0)), vec![], "179 degrees: one way only, over the block");
 }
 
+/// #9823: the same half turn while the tip travels, as each link from wall to wall does.
+#[test]
+fn a_half_turn_in_b_on_a_travelling_rapid_is_read_both_ways() {
+    let named = |z: f64, from: f64, to: f64| {
+        let (p, q) = ((-10.0, -2.5, z), (10.0, 2.5, z));
+        let moves = vec![go(MoveKind::Rapid, p, p, Some(axis_b(from))), go(MoveKind::Rapid, p, q, Some(axis_b(to)))];
+        alone(moves, &tool(50.0), Mode::Envelope, None)
+    };
+    for (from, to) in [(90.0, -90.0), (-90.0, 90.0)] {
+        assert_eq!(named(60.0, from, to), hit(1), "B{from} to B{to}");
+        assert_eq!(named(90.0, from, to), vec![], "B{from} to B{to} in clear air");
+    }
+}
+
 /// #9729: B 0 to B 180 goes through B 90 or through B -90. A wall that stands on
 /// one side only is named, whichever side it is.
 #[test]
@@ -74,7 +88,8 @@ fn axis_a(deg: f64) -> [f64; 3] {
 fn a_half_turn_about_x_is_read_both_ways() {
     let t = tool(50.0);
     let named = |z: f64, from: [f64; 3], to: [f64; 3]| alone(turn_at(z, from, to), &t, Mode::Envelope, None);
-    // The last row is one bit under a Y of 1: its canonical A is 1.2e-6 degrees off 90.
+    // The row with `bit` is one bit under a Y of 1: its canonical A is 1.2e-6 degrees off 90.
+    // The rows after it are walls of an STL far from the origin, up to the limit (#9823).
     let bit = 1.0 - f64::EPSILON / 2.0;
     let rows = [
         ([0.0, 1.0, 0.0], [0.0, -1.0, 0.0]),
@@ -83,6 +98,10 @@ fn a_half_turn_about_x_is_read_both_ways() {
         ([6e-17, 1.0, 0.0], [6e-17, -1.0, 0.0]),
         ([6e-17, 1.0, 0.0], [-6e-17, -1.0, 0.0]),
         ([1e-9, bit, 0.0], [1e-9, -bit, 0.0]),
+        ([1.5e-6, 1.0, 0.0], [1.5e-6, -1.0, 0.0]),
+        ([-3e-6, 1.0, 0.0], [-3e-6, -1.0, 0.0]),
+        ([3e-6, 1.0, 1e-9], [-3e-6, -1.0, -1e-9]),
+        ([8.6e-6, 1.0, 0.0], [8.6e-6, -1.0, 0.0]),
     ];
     for (a, b) in rows {
         for (from, to) in [(a, b), (b, a)] {
@@ -92,6 +111,8 @@ fn a_half_turn_about_x_is_read_both_ways() {
             assert_eq!(named(80.0, from, to), vec![], "{from:?} to {to:?} in clear air");
         }
     }
+    // The program has A-89.997 to A89.997: one way only.
+    assert_eq!(named(60.0, [5e-5, 1.0, 0.0], [5e-5, -1.0, 0.0]), vec![], "off the plane");
 }
 
 /// #9729: one degree on each side of the half turn about X, as in B. Under it the
@@ -162,4 +183,26 @@ fn a_rapid_that_can_turn_two_ways_is_told_from_the_others() {
     assert_eq!(two(vec![at(right), at(Some(axis_b(-89.0)))]), Vec::<usize>::new(), "179 degrees");
     assert_eq!(two(vec![at(None), at(right)]), Vec::<usize>::new(), "from the upright");
     assert_eq!(two(vec![at(right), at(Some([f64::NAN; 3]))]), Vec::<usize>::new(), "no direction");
+}
+
+/// #9823: two poses on one Y wall can have B 0 and B 180 by rounding. The tool does not turn,
+/// so the words do not say that it does. Away from A 90 the same B turns the axis.
+#[test]
+fn a_half_turn_in_b_that_leaves_the_axis_where_it_is_is_no_turn() {
+    let at = |axis: [f64; 3]| go(MoveKind::Rapid, (0.0, 0.0, 60.0), (0.0, 0.0, 60.0), Some(axis));
+    let two = |from: [f64; 3], to: [f64; 3]| turns_two_ways(&Toolpath::new(vec![at(from), at(to)]), 1);
+    let on_cone = |a: f64, z: f64| [0.0, a.to_radians().sin(), z * a.to_radians().cos()];
+    let same_wall = [
+        ([0.0, 1.0, 1e-9], [0.0, 1.0, -1e-9]),
+        ([0.0, 1.0, 6e-17], [0.0, 1.0, -6e-17]),
+        ([6e-17, 1.0, 0.0], [-6e-17, 1.0, 0.0]),
+        (on_cone(89.9, 1.0), on_cone(89.9, -1.0)),
+    ];
+    for (a, b) in same_wall {
+        assert!(half_turn_in_b(a, b), "{a:?} to {b:?}: a row of this test turns B");
+        assert!(!two(a, b) && !two(b, a), "{a:?} to {b:?}");
+    }
+    assert!(two(on_cone(45.0, 1.0), on_cone(45.0, -1.0)), "A-45 B0 to A-45 B180");
+    // Under the axis B reads -180 or 180 by the sign of a zero: a post that writes it goes round.
+    assert!(two([-1e-9, 0.6, -0.8], [1e-9, 0.6, -0.8]), "B-180 to B180");
 }

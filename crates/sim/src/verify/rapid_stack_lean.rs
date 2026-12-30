@@ -68,6 +68,9 @@ const LIFT_TOL: f64 = 1e-6;
 /// two letters is up to 0.0005 off. The walls of an STL (32-bit numbers) are some 1e-6
 /// degrees off the vertical, and the program then has the same half turn.
 const HALF_TURN: f64 = 180.0 - 1e-3;
+/// The least sweep of the axis by its B, degrees, that the words of a finding call a turn. At
+/// A 90 the B is rounding, and a half turn in it moves nothing (#9823).
+const B_TURN: f64 = 5.0;
 
 /// A band `(bottom over the tip, radius, length)`.
 type Band = (f64, f64, f64);
@@ -139,14 +142,15 @@ fn half_turn_about_x(a: [f64; 3], b: [f64; 3]) -> Option<(f64, f64)> {
 
 /// Whether move `at` is a rapid that turns the tool axis by a half turn or more, so that a
 /// machine can go either way round and this law reads the two ways (#9729). The words of a
-/// finding on it name the turn and the way out.
+/// finding on it name the turn and the way out. A half turn in B that leaves the axis where it
+/// is ([`B_TURN`]) is no turn in these words; the law still reads its two ways.
 #[must_use]
 pub fn turns_two_ways(path: &Toolpath, at: usize) -> bool {
     let Some(m) = path.moves.get(at).filter(|m| m.kind == MoveKind::Rapid) else { return false };
     // The modal pose, as `midpose::poses` reads it: the first move starts on its own.
     let held = path.moves.iter().take(at).rev().find_map(|m| m.axis).or(if at == 0 { m.axis } else { None });
     let (Some(a), Some(b)) = (unit(held), unit(m.axis.or(held))) else { return false };
-    half_turn_in_b(a, b) || half_turn_about_x(a, b).is_some()
+    (half_turn_in_b(a, b) && midpose::b_sweep(a, b) >= B_TURN) || half_turn_about_x(a, b).is_some()
 }
 
 /// The tip and the axis along `m`, both ends included, and the most travel of

@@ -37,8 +37,10 @@ const STEP: f64 = 0.5;
 const MAX_STEPS: usize = 4096;
 /// Two poses closer than this (radians) are one pose: no change.
 const SAME_POSE: f64 = 1e-9;
-/// The largest X of a unit pose in the YZ plane: rounding.
-const IN_PLANE: f64 = 1e-6;
+/// The largest X of a unit pose that a program still writes in the YZ plane: the sine of
+/// 0.0005 degrees, half a step of its three decimals. A wall of 20 mm in an STL (32-bit
+/// numbers) that lies 300 mm from the origin has 1.5e-6 (#9823).
+const IN_PLANE: f64 = 8.7e-6;
 
 /// One interval of a posed move: the tip from `p0` to `p1` (`pm`
 /// their midpoint) under the pose `am` held at the midpoint, the
@@ -247,7 +249,14 @@ pub(super) fn pose(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
 /// whatever path the letters trace on the sphere.
 pub(super) fn letter_rate(a: [f64; 3], b: [f64; 3]) -> f64 {
     let (la, lb) = (axis_to_angles(a), axis_to_angles(b));
-    ((lb[0] - la[0]).abs() + max_abs_cos(la[0], lb[0]) * (lb[1] - la[1]).abs() + (lb[2] - la[2]).abs()).to_radians()
+    ((lb[0] - la[0]).abs() + b_sweep(a, b) + (lb[2] - la[2]).abs()).to_radians()
+}
+
+/// The most that the letter B alone turns the axis between poses `a` and `b`, degrees: B by
+/// |cos A|. Near A 90 it is small, whatever B is.
+pub(super) fn b_sweep(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let (la, lb) = (axis_to_angles(a), axis_to_angles(b));
+    max_abs_cos(la[0], lb[0]) * (lb[1] - la[1]).abs()
 }
 
 /// The largest |cos| over the letter span `a0..a1` (degrees; A lerps
