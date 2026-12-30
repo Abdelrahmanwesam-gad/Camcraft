@@ -28,8 +28,10 @@ fn row(h: &mut Harness<'static, ShellUi>, library: Library) {
     h.run_steps(4);
 }
 
+/// The ribbon's Setup command (its button's own path: an open library window covers the button,
+/// so a click does not reach it).
 fn setup_click(h: &mut Harness<'static, ShellUi>) {
-    h.get_by_role_and_label(Role::Button, "Setup").click();
+    panes::run_cmd(panes::Cmd::Setups, &mut h.state_mut().state);
     h.run_steps(4);
 }
 
