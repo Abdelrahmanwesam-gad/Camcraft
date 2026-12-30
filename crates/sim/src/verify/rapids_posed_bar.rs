@@ -73,9 +73,9 @@ impl Swept {
         })
     }
 
-    /// The part of `lo..hi` that has all contact of [`Self::meets`] within `reach` of `p`, to a hundredth of it.
+    /// The part of `lo..hi` that has all contact of [`Self::meets`] within `reach` of `p`, to a tenth of it.
     fn contact(&mut self, p: Point2, (mut lo, mut hi): (f64, f64), reach: f64) -> (f64, f64) {
-        let fine = 0.01 * (hi - lo);
+        let fine = 0.1 * (hi - lo);
         let (mut miss, mut step) = (lo, 0.5 * (hi - lo));
         // Up from the bottom, and then down from the top, while there is no contact in what is left out.
         while step > fine {
@@ -252,6 +252,12 @@ pub(super) fn in_bar(
                 return true;
             }
         }
+        if rest.law_failed() {
+            return true;
+        }
+        if half <= min_half {
+            continue; // the smallest square: its centre decided
+        }
         // The cut that took the column in the middle most often took all of the square.
         let (from, to) = tool.contact(p, (foot, high), hd);
         let corner = |k: u8| {
@@ -260,12 +266,6 @@ pub(super) fn in_bar(
         };
         if posed.last_took(&[0, 1, 2, 3, 4, 5, 6, 7].map(corner)) {
             continue;
-        }
-        if rest.law_failed() {
-            return true;
-        }
-        if half <= min_half {
-            continue; // the smallest square: its centre decided
         }
         let half = 0.5 * half;
         let reach = r + half * std::f64::consts::SQRT_2 + 1e-9;
