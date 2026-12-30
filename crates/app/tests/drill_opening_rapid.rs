@@ -16,6 +16,11 @@
 //!
 //! Provenance: our own tests over our own posts and stream format; the
 //! posted-program law of #690.
+//!
+//! Gate map (M4.4): covers motion::drilling (the opening rapid),
+//! cl::cycle, camcraft_post (every mill and lathe post), app::posting
+//! (the app path and the post refusal).
+//! Lane shape: seconds.
 
 use flecs_ecs::prelude::World;
 

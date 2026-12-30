@@ -61,7 +61,12 @@ as above) and repairs the readers instead:
   `sim/verify/kerf_stock_top.rs`, and `motion/drilling/axial.rs` - the census
   of `first_move` readers found the axial reader as the extra one. The canned
   posted text and the lathe refusals stay as on `main`: no reader changes what
-  a post writes.
+  a post writes. One truth for the record (the round-2 review's NIT): this
+  holds where the post writes the cycle as a canned cycle. A post that writes
+  the cycle as plain moves gets one more line - a rapid to the point where the
+  tool stands, before the first feed (a plain Drill with the clearance at R on
+  `grbl`, `carvera` and `fluidnc`). It is harmless: that line is the opening
+  rapid of #690's law, which a plain-move post had no reason to state before.
 - **The salt for old paths** (`crates/app/src/operation/stamp_9651.rs`): the
   Drill stamp salts a cache whose clearance stands at or below the R plane -
   there the opening rapid replaced the dropped zero-length move and the chain
@@ -202,3 +207,58 @@ the reviews themselves (pullrequestreview 6552036304 and 6552566828).
   never a Drill), and #9402's term in `stamp_9001` salts only tilted ops;
   the fixture's ops are untilted Drills, so their stamp stream is unchanged
   by the merge (GENERATOR_OUTPUT_VERSION stays 8 on both sides).
+
+## Review round 2 (PR #9923, head 2196f760a7) - the Gate map header and the text fixes
+
+The third counted review (rock-tbacon, posted 2026-12-30T01:35:55Z, the `P1`
+safety floor) closed both earlier BLOCKERs (the salt at reference heights:
+its own 441-project probe found 0 missed and 0 stale for no reason, and its
+three named mutations each went red and were removed) and returned 1 BLOCKER,
+2 SHOULD-FIX and 2 NIT. All are answered here; the record is the review
+itself (pullrequestreview at 2026-12-30T01:35:55Z).
+
+- **The BLOCKER: the new suite had no `Gate map` header**, so the xtask pin
+  `no_gate_map_names_a_moved_module_as_app` (the quick-plan step `xtask gate
+  map pin`) was red on this head merged with `main`. **Chosen:** the header
+  the review proposed - `motion::drilling (the opening rapid), cl::cycle,
+  camcraft_post (every mill and lathe post)` - with one clause added:
+  `app::posting (the app path and the post refusal)`, the module the
+  postable row reads. None of the four is a moved module as `app::<m>`. The
+  pin test is green with it, and the whole `gate_maps_tests` module passes.
+  **Dropped:** the first fix's map (`app::commands`, `app::operation`,
+  `app::posting`): it named the job-setup scaffolding, not the behaviour the
+  suite pins, so a change in `motion::drilling` or `cl::cycle` would not
+  re-run it.
+- **The class of the finding, for the record:** a step of the quick plan that
+  nobody ran. The review's one rule closes it: run `cargo xtask gate quick`
+  on the new head and put its table in the PR body, not a list of chosen
+  steps. The r3 table (a list of chosen steps, comment 8205666959) did not
+  carry the pin step, so the red step was invisible to it. The next gate
+  record on this PR is the quick plan's own table.
+- **The NIT: "the canned posted text stays as on `main`"** is true only where
+  the post writes a canned cycle. **Chosen:** the rework entry above now says
+  so - a post that writes the cycle as plain moves gets one more line, a
+  rapid to the point where the tool stands before the first feed (`grbl`,
+  `carvera`, `fluidnc` on a plain Drill at R). It is harmless: that line is
+  the opening rapid of #690's law.
+- **The NIT: the tilt text in `stamp_9651.rs`** described a case that does
+  not exist - a Drill has no tilt, `OpParams::tilt` gives `None` for it, so
+  the frame is always `None` and the heights resolve verbatim. **Chosen:**
+  the module doc and the comment now say so; the code is unchanged (the
+  frame argument keeps the call identical to the generator's seam, and a
+  future tilted Drill would follow it). **Noted, no change:** a Drill with
+  cross holes gets the salt although its chain (`drilling/cross.rs`) did not
+  change - it reads Stale one time for no reason. That is the safe direction
+  (the post refuses until the op regenerates), so the salt stays as it is.
+- **The SHOULD-FIX: the PR body** still named the head f18f1d4f3f and stated
+  "Both heights must be fixed numbers to compare" - the first form of the
+  salt, dropped in round 1. **Chosen:** the body is rewritten at the next
+  push: the head, the salt text (resolved heights, a height that does not
+  resolve takes the salt), the canned-text truth, and the quick plan's table.
+- **The SHOULD-FIX: the 601-line test file** (the limit is about 400). The
+  review states it does not hold the merge (other test files on `main` are
+  longer). **Chosen: deferred, recorded.** The file is one cohesive suite
+  (six tests and the posted-text readers they share); splitting the readers
+  into a support module is cosmetic and would move verified code into a new
+  file for this push, which the coordinator's order scopes to the BLOCKER
+  and the gate table. The split is recorded here as future work on this file.
