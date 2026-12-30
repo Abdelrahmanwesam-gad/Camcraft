@@ -27,10 +27,13 @@ or the stock.
   reason. It never passes. Examples: no body, or a table with its line off the
   work zero.
 - A table needs a stated pivot (`wcs_from_pivot`). Without one, steel that
-  stands still is refused: the WCS origin does not stand in for the pivot. The
-  gate has its own refusal for a rotary that turns the part, but none for a
-  rotary that does not state what it turns, and `get_fixture_findings` has none
-  at all. A line that is stated along -X or -Y is refused too, as for #9778.
+  stands still is refused: the WCS origin does not stand in for the pivot. A
+  lone rotary, or one of a pair, that does not state what it turns is refused
+  too, for the reason of #9833: the pivot refusal of the post does not see it.
+  A line that is stated along -X or -Y is refused, as for #9778.
+- An A/B pair that states nothing (a job saved before #804) and a setup that
+  states no pivot: the pair counts as a head, by the decision of #9702. Its
+  test (`the_same_saved_job_with_a_clear_clamp_posts`) stays as it is.
 - While a fixture is not read, the finding about the work names no height and
   no pose: it could be a height that goes through that fixture.
 - The finding names a clearance height only if it is clear of the work and of
@@ -59,6 +62,9 @@ bar was struck 15 mm deep, and the program posted with no finding.
   for a leaning tool (#9941) can give a false "clear" here too. PR #9987 repairs
   the function, and this law uses the repair with no change.
 - The turn of the other 5-axis kinds is not read here.
+- An old A/B pair that is a table in truth, with no stated pivot, is read as a
+  head (#9702). A clamp that only the turned table brings to the tool is then
+  not seen.
 
 **Cost to change later.** Small: `verify/rotary_first_steel.rs` in `sim`, and
 `operation/rotary_first_steel.rs` and `posting_first_turn.rs` in `app`.

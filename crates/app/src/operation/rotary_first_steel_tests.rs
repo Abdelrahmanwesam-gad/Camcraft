@@ -86,16 +86,32 @@ fn a_table_that_cannot_be_read_is_refused_by_name() {
 }
 
 /// The WCS origin does not stand in for a pivot that nobody stated, also where
-/// the machine does not say that the rotary is a table: the gate has no other
+/// a lone rotary does not say that it is a table: the gate has no other
 /// refusal there. Under a head no pivot is used.
 #[test]
 fn a_table_with_no_stated_pivot_is_refused() {
     let both = turn([30.0, 40.0], true);
-    for turns in [[Some(true); 2], [None; 2], [None, Some(false)]] {
-        let why = frames(&with(turns), &both, None).expect_err("refused");
-        assert!(why.contains(swing_pivot::PIVOT_NOT_STATED) && why.contains("set_setup_wcs_from_pivot"), "{turns:?}: {why}");
-    }
+    let refused = |m: &Machine, t: &FirstTurn, what: &str| {
+        let why = frames(m, t, None).expect_err(what);
+        assert!(why.contains(swing_pivot::PIVOT_NOT_STATED) && why.contains("set_setup_wcs_from_pivot"), "{what}: {why}");
+    };
+    refused(&with([Some(true); 2]), &both, "two tables");
+    refused(&with([None, Some(false)]), &both, "A states nothing, B is a head");
+    refused(&with([None, Some(true)]), &both, "A states nothing, B is a table");
+    let mut lone = with([None; 2]);
+    lone.axes.retain(|a| a.name != "B");
+    refused(&lone, &turn([30.0, 0.0], true), "a lone A that states nothing");
     assert_eq!(frames(&with([Some(false); 2]), &both, None).expect("a head").len(), 1);
+}
+
+/// #9702: an A/B pair that states nothing, as in a job saved before #804,
+/// counts as a head. With a stated pivot it is read as a table too.
+#[test]
+fn an_old_pair_with_no_stated_pivot_counts_as_a_head() {
+    let both = turn([30.0, 40.0], true);
+    let read = frames(&with([None; 2]), &both, None).expect("readable");
+    assert!(read.len() == 1 && read[0].is_empty(), "{read:?}");
+    assert_eq!(joints(&with([None; 2]), &both).len(), 3);
 }
 
 /// A table that can wrap goes to B180 on two ways, and a head on one.

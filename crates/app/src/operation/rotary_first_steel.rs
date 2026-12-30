@@ -135,12 +135,16 @@ fn rotary<'m>(machine: &'m Machine, letter: &str) -> Option<&'m AxisLimits> {
 ///
 /// # Errors
 /// A table with no line that can be read: also one that is stated along -X or
-/// -Y (as in `fixture_table_head`), and one with no stated pivot.
+/// -Y (as in `fixture_table_head`), and one with no stated pivot. An A/B pair
+/// that states nothing (a job saved before #804) counts as a head there (the
+/// decision of #9702): it has no line to read as a table.
 fn frames(machine: &Machine, turn: &FirstTurn, pivot: Option<Point3>) -> Result<Vec<Vec<TurnTable>>, String> {
     // The outer factor of the tool axis is the rotary nearest to the part.
     let order = if turn.a_outer { [0, 1] } else { [1, 0] };
     // Each answer has its tables, and if a head turned already.
     let mut out: Vec<(Vec<TurnTable>, bool)> = vec![(Vec::new(), false)];
+    let old_pair = LETTERS.iter().all(|(letter, _)| rotary(machine, letter).is_some_and(|a| a.turns_part.is_none()));
+    let as_head = pivot.is_none() && old_pair;
     for joint in order.into_iter().filter(|k| turn.joints[*k].abs() > NO_TURN) {
         let (letter, dir) = LETTERS[joint];
         let Some(axis) = rotary(machine, letter) else { return Err(format!("{} has no rotary {letter}", machine.model)) };
@@ -162,7 +166,7 @@ fn frames(machine: &Machine, turn: &FirstTurn, pivot: Option<Point3>) -> Result<
                 next.push((tables.clone(), true));
             }
             // A head carries no table.
-            if axis.turns_part != Some(false) && !head {
+            if axis.turns_part != Some(false) && !head && !as_head {
                 next.push(([tables, vec![TurnTable { joint, line: line.clone()? }]].concat(), false));
             }
         }
