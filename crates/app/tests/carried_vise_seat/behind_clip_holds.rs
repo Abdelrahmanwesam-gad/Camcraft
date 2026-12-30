@@ -342,13 +342,17 @@ fn each_answer_of_main_and_the_one_now() {
     }
     // Not steel in the stock: numbers and refusals that read the same body.
     type Other = (&'static str, fn() -> String, &'static str, &'static str);
-    let others: [Other; 7] = [
+    let others: [Other; 11] = [
         ("8: the top of a new hole pattern", readers::top_of_a_new_pattern, "Z 29.000", "Z 27.000"),
         ("8: a new stock corner, turned over", readers::a_new_stock_corner, "Z -9.000", "Z -7.000"),
         ("8: a V-Carve 1 mm under the metal", readers::a_carve_under_the_metal, "made", "refused"),
         ("9: the press where a clamp is over the jaw", a_press_that_meets_a_clamp, "refused: it stands at its stock already", "refused, and the clamp is named"),
         ("a new vise after a picked block and a narrow empty one", leads::a_new_vise_after_a_narrow_empty_setup, "Z -3.000, open 40.000", "Z -3.000, open 53.720"),
         ("a new vise after a picked block and a higher empty one", leads::a_new_vise_after_a_higher_empty_setup, "Z -9.000, open 53.720", "Z -3.000, open 53.720"),
+        ("a new vise over a copy and a passed setup on another machine", leads::a_vise_over_a_copy_and_a_passed_setup, "Z -3.000", "Z -1.000"),
+        ("a new vise over a passed setup on another machine and a copy", leads::a_vise_over_a_passed_setup_and_a_copy, "Z -3.000", "Z -1.000"),
+        ("the same with a suppressed cut that has no path", leads::a_vise_over_a_suppressed_cut_with_no_path, "Z -3.000", "Z -1.000"),
+        ("the same with a path on record", leads::a_vise_over_a_suppressed_cut_with_a_path, "Z -3.000", "refused: different machines"),
         ("the seat check and the simulation on a strip of 1 mm", leads::the_seat_on_a_strip, "2.000 mm apart", "0.000 mm apart"),
     ];
     for (what, ask, main, now) in others {

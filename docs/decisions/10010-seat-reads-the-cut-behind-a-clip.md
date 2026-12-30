@@ -33,6 +33,10 @@
 - A saved vise at the old height does not move. The seat check holds the post, says the distance, and "Seat
   on the stock" sets it right in one undo step.
 
+- A setup that takes the part over on another machine and cuts nothing is no stop (#9181). The way asks the
+  simulation, so it passes the same setups. A suppressed cut with a path on record stops the stock there. So the
+  suppressed operations, and whether each has a path, are in the key of the kept body.
+
 **Why**
 
 A cut 1 mm into the jaws posted without a word. The simulation had the right body all the time, so the

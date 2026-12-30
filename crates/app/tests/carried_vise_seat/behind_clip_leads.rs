@@ -279,3 +279,85 @@ fn another_machine_of_the_document_is_judged_again() {
     assert!(held().is_err_and(|why| why.contains("different machines")));
     assert_eq!(super::steel::answer(&j.0), "not judged");
 }
+
+/// Setup1 cuts 2 mm off. Of the two setups after it, `passed` takes the part over on another machine and cuts nothing,
+/// so the stock passes it (#9181), and the other one is an empty copy.
+fn over_a_passed_setup(passed: &str) -> Job {
+    let (world, mut h) = job_with(Mid::Two);
+    h.execute(&world, SetSetupMachine::builtin(&world, passed, "Tormach 770M").expect("a machine"));
+    // The pick is refused where the setups are on two machines, so it is made on one.
+    if setup_stock::effective(&world, passed) != Some(StockSource::FromPrevious) {
+        assert!(h.undo(&world) && pick(&world, &mut h, passed, StockSource::FromPrevious));
+        h.execute(&world, SetSetupMachine::builtin(&world, passed, "Tormach 770M").expect("a machine"));
+    }
+    activate(&world, &mut h, "Setup3");
+    (world, h)
+}
+
+/// The height of a new vise in Setup3, or why there is none.
+fn new_vise_in_3(world: &World) -> String {
+    match fit3(world) {
+        Ok(cmd) => format!("Z {:.3}", seat(&cmd).0),
+        Err(why) if why.to_string().contains("different machines") => "refused: different machines".into(),
+        Err(why) => format!("refused: {why}"),
+    }
+}
+
+pub(super) fn a_vise_over_a_copy_and_a_passed_setup() -> String {
+    new_vise_in_3(&over_a_passed_setup("Setup2b").0)
+}
+
+pub(super) fn a_vise_over_a_passed_setup_and_a_copy() -> String {
+    new_vise_in_3(&over_a_passed_setup("Setup2").0)
+}
+
+/// A cut in the `passed` setup that is off, with a `path` on record or with none. With one the stock stops there. The
+/// path is made while all setups are on one machine.
+fn over_a_suppressed_cut(passed: &str, path: bool) -> Job {
+    let mut j = over_a_passed_setup(passed);
+    assert!(j.1.undo(&j.0) && j.1.undo(&j.0), "back to one machine");
+    off_in(&mut j, passed, path);
+    activate(&j.0, &mut j.1, "Setup3");
+    j
+}
+
+/// A cut in `setup`, off, and then that setup goes to another machine.
+fn off_in(j: &mut Job, setup: &str, path: bool) {
+    activate(&j.0, &mut j.1, setup);
+    j.1.execute(&j.0, CreateOperation::new(&j.0, "Off", TOOL, SrcRef::Stock, face(26.0)).expect("a Face"));
+    if path {
+        j.1.execute(&j.0, GenerateOperation::new(&j.0, "Off").expect("its path"));
+    }
+    j.1.execute(&j.0, EditOperationParams::with_suppressed(&j.0, "Off", true).expect("off"));
+    j.1.execute(&j.0, SetSetupMachine::builtin(&j.0, setup, "Tormach 770M").expect("a machine"));
+}
+
+pub(super) fn a_vise_over_a_suppressed_cut_with_no_path() -> String {
+    new_vise_in_3(&over_a_suppressed_cut("Setup2b", false).0)
+}
+
+pub(super) fn a_vise_over_a_suppressed_cut_with_a_path() -> String {
+    new_vise_in_3(&over_a_suppressed_cut("Setup2b", true).0)
+}
+
+/// A suppressed cut is on the way to the block where the carry starts, and its path is in the key of the kept body:
+/// nothing else tells the two documents apart.
+#[test]
+fn a_path_of_a_suppressed_cut_is_judged_again() {
+    let mut j = chain(6, slab([24.0, 24.0], 0.0, 20.0), RAW);
+    face_in(&mut j, "Setup1", "Top", 27.0);
+    block_at(&mut j, "Setup2", boxed(60.0, 53.72, 29.0), 0.0);
+    for s in ["Setup3", "Setup4", "Setup6"] {
+        takes(&mut j, s);
+    }
+    let held = |j: &Job| held_stock::rough(&j.0, Some("Setup6")).map(|h| h.is_some());
+    let steps = j.1.done_len();
+    for (path, ok) in [(false, true), (true, false), (false, true)] {
+        off_in(&mut j, "Setup3", path);
+        let said = held(&j);
+        assert!(if ok { said == Ok(true) } else { said.as_ref().is_err_and(|why| why.contains("different machines")) }, "path {path}: {said:?}");
+        while j.1.done_len() > steps {
+            assert!(j.1.undo(&j.0));
+        }
+    }
+}

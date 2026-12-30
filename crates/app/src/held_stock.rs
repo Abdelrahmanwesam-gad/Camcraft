@@ -58,7 +58,7 @@ mod piece;
 mod uncut_faces;
 pub use faces::{ALL, Foot, Plan, Range, overlap};
 pub use memo::clear;
-pub(crate) use memo::Meshes;
+pub(crate) use memo::{Meshes, suppressed_paths};
 
 /// Less than this is contact, mm: over the chord error of a contoured wall.
 /// The same number says what is a film, so the box here is the one that the pages

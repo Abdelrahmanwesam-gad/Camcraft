@@ -78,6 +78,7 @@ fn sum(world: &World) -> Option<u64> {
         let sigs = e.entity_view(world).try_get::<&crate::schema::Toolpath>(|t| (t.path_sig(), t.pose_sig()));
         h.write(format!("{n:?} {op:?} {tool:?} {sigs:?} {:?}", operation::status_of(world, &e)).as_bytes());
     }
+    held_stock::suppressed_paths(world, &mut h);
     // In a fixed order: the names come from a hash set.
     let off: std::collections::BTreeSet<String> = crate::pattern_folder::off_their_place(world, None).into_iter().collect();
     h.write(format!("{off:?}").as_bytes());

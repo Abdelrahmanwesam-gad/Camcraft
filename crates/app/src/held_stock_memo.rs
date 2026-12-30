@@ -99,7 +99,19 @@ pub(super) fn machines(world: &World, origin: &str, name: &str) -> u64 {
     for s in order.get(span).into_iter().flatten() {
         h.write(format!("{:?}", crate::setup_mount::machine_of(world, Some(s))).as_bytes());
     }
+    suppressed_paths(world, &mut h);
     h.finish()
+}
+
+/// Each suppressed operation, and whether it has a path. It cuts nothing, but with a path its setup on another
+/// machine stops the stock (#9181), and with none the stock passes that setup.
+pub(crate) fn suppressed_paths(world: &World, h: &mut impl Hasher) {
+    for (n, e) in setup::operation_order(world) {
+        if model::operation_of(world, &e).is_some_and(|op| op.suppressed) {
+            let path = e.entity_view(world).try_get::<&crate::schema::Toolpath>(|t| !t.path.moves.is_empty());
+            h.write(format!("{n:?} {path:?}").as_bytes());
+        }
+    }
 }
 
 /// The sum of the stock that `ops` leave for `name`, from setup `origin` on.
