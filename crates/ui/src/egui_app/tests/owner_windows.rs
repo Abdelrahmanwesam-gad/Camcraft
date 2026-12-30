@@ -119,6 +119,27 @@ fn the_fixtures_row_is_dark_in_the_web_build() {
     assert!(st.fixture_lib.is_none(), "the search does not open it either");
 }
 
+/// #19: the command search is dark for a library exactly where its menu row is, with the same
+/// reason, and a pick of a dark hit does not say that it ran. One rule for each library entry.
+#[test]
+fn the_search_hit_of_each_library_is_dark_where_its_menu_row_is() {
+    let mut h = shell();
+    let st = &mut h.state_mut().state;
+    st.browser_build = true;
+    let rows = library_menu::items_for_tests(st);
+    for w in &library_menu::WINDOWS {
+        let row = rows.iter().find(|i| i.label == w.row).expect("the row");
+        let hit = panes::search_hits(st, w.row.trim_end_matches('\u{2026}')).into_iter().find(|h| h.library == Some(w.library)).expect("the library hit");
+        assert_eq!(hit.live, row.enabled, "{}: the hit is live where the row is", w.row);
+        if !row.enabled {
+            assert_eq!(hit.why.as_deref(), row.tip.as_deref(), "{}: with the reason of the row", w.row);
+            assert!(!panes::search_run(st, &hit), "{}: a refused pick does not say that it ran", w.row);
+            assert!(st.status.contains(crate::browser_files::NO_LIBRARY), "{}: the status names why: {}", w.row, *st.status);
+        }
+    }
+    assert!(st.fixture_lib.is_none(), "nothing opened");
+}
+
 /// #3: an idle Apply Cut Recipe window follows the pick of now.
 #[test]
 fn the_apply_cut_recipe_window_follows_the_pick_of_now() {
