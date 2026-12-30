@@ -299,10 +299,11 @@ fn a_row_of_parts_that_the_setup_before_faced_posts() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// Setup2 turns the row by 180 about Z and Setup3 holds it in the same way. So the Y- of Setup3 is the Y+ of Setup1, where no block is faced.
+/// Setup2 turns the row by 180 about Z and Setup3 holds it in the same way. So the Y- of Setup3 is the Y+ of Setup1, where no block is faced, and the
+/// job is held. It is held also without the check of the turn in `made_at_each_copy`, so these rows do not pin that line.
 #[test]
-fn a_turn_between_two_earlier_setups_ends_the_credit() {
-    for turn in [0.0, 180.0] {
+fn a_turn_between_two_earlier_setups_is_held() {
+    for (turn, own_copy) in [(0.0, true), (0.0, false), (180.0, true), (180.0, false)] {
         let mut d = block(false, StockSource::FromPrevious);
         d.activate("Setup1");
         d.add("Face", "Mill", SrcRef::Stock, face_to(10.0));
@@ -314,10 +315,18 @@ fn a_turn_between_two_earlier_setups_ends_the_credit() {
         }
         stock_from(&mut d, "Setup3", StockSource::FromPrevious);
         d.activate("Setup3");
-        operation(&mut d, Reader::Rapid, 0.0);
-        folder_of(&mut d, "Op", 2, 45.0);
+        if !own_copy {
+            let mut slot = slot_across(0.0, 45.0);
+            if let OpParams::Slot { bottom_z, .. } = &mut slot {
+                *bottom_z = Height::fixed(7.0);
+            }
+            d.add("Slot", "Mill", SrcRef::Stock, slot);
+        }
+        operation(&mut d, Reader::Rapid, if own_copy { 0.0 } else { -60.0 });
+        folder_of(&mut d, if own_copy { "Op" } else { "Slot" }, 2, 45.0);
         generate_ahead(&mut d);
-        assert_eq!(held(&mut d, Reader::Rapid, &format!("three setups, turned {turn}")), turn > 0.0, "turned {turn}");
+        let what = format!("three setups, turned {turn}, its own copy {own_copy}");
+        assert_eq!(held(&mut d, Reader::Rapid, &what), turn > 0.0, "{what}");
     }
 }
 
