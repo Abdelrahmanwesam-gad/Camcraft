@@ -14,6 +14,7 @@
 use super::Machine;
 use crate::cl::{Move, MoveKind, Toolpath};
 
+use crate::cl::tilt_chain::{chain_axis, letters_axis};
 pub use crate::cl::tilt_chain::{CUT_TURN_MAX, Chain, Rotary, Step, TiltNest, tilt_nest};
 
 /// The tilt pair of `m`, read from the rotaries that a post script
@@ -64,6 +65,22 @@ impl JointTrack {
         self.chain.has_pair()
     }
 
+    /// The tool axis that the machine holds at the joints [A, B] (deg): by the
+    /// product of the chain where A is the outer rotary, by the pose letters on
+    /// each other nest. Between two solved poses the joints turn, so this gives
+    /// the axis on the way (#9846).
+    #[must_use]
+    pub fn axis_at(&self, joints: [f64; 2]) -> [f64; 3] {
+        if self.a_outer() { chain_axis(joints) } else { letters_axis(joints) }
+    }
+
+    /// The pair has A as its outer factor ([`Chain::a_outer`]): the post
+    /// writes joint angles that are not the letters.
+    #[must_use]
+    pub fn a_outer(&self) -> bool {
+        self.chain.a_outer()
+    }
+
     /// The joint solution of a leaning move, the one the post writes.
     /// None for a move that states no lean: no axis, an upright axis, or
     /// a C-axis live-tool move. A rapid is not a cut.
@@ -74,6 +91,21 @@ impl JointTrack {
         let axis = mv.axis.filter(|a| !crate::cl::is_vertical(a))?;
         let letters = crate::cl::axis_to_angles(axis);
         let step = self.chain.solve(letters, self.held, mv.kind != MoveKind::Rapid);
+        if let Ok(s) = &step {
+            self.held = s.held;
+        }
+        Some(step)
+    }
+
+    /// The joints of a move that states the upright axis. The post commands it too (A0 B0 in
+    /// the stream) through the same solver, so a table that turns without end goes to the
+    /// whole turn nearest to its held angle, and holds that one for the next lean (#9778).
+    /// None for each other move.
+    pub fn step_upright(&mut self, mv: &Move) -> Option<Result<Step, String>> {
+        if mv.rotary.is_some() || !mv.axis.is_some_and(|a| crate::cl::is_vertical(&a)) {
+            return None;
+        }
+        let step = self.chain.solve([0.0; 3], self.held, mv.kind != MoveKind::Rapid);
         if let Ok(s) = &step {
             self.held = s.held;
         }

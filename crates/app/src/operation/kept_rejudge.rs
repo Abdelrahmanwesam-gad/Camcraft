@@ -133,7 +133,8 @@ fn part_problem(world: &World, name: &str, op: &Operation, path: &Toolpath, know
                 let mut warns = judge(&cutter, &thread_bores);
                 // #266: a tap's fluted edge is read at its thread's core,
                 // as at generation (the core takes no thread grant there).
-                super::tap_core::acquit(&mut warns, &job.tool, &job.params, super::tap_pair::on_path(job.tap_pair.as_ref(), judged), |core| {
+                let own = super::tap_pair::on_path(job.tap_pair.as_ref(), judged, (&job.tool, &job.params), &[&facets]);
+                super::tap_core::acquit(&mut warns, &job.tool, &job.params, own, |core| {
                     let g = core.geom();
                     judge(&verify::Cutter::of(core).with_body(&g, &crate::tool_body::stack(&g, job.body.as_ref()).with_neck(holder.neck.clone())), &[])
                 });
@@ -225,7 +226,7 @@ fn thread_grant(job: &super::GenJob) -> Vec<crate::verify::ThreadBore> {
 /// move as its 3-D chords at the arc-fit tolerance (a tilted path is
 /// already chords; an upright one's arcs give way to chords within the
 /// same tolerance the verifier measures arcs by).
-fn local_path(f: &crate::cl::TiltedFrame, path: &Toolpath) -> Toolpath {
+pub(super) fn local_path(f: &crate::cl::TiltedFrame, path: &Toolpath) -> Toolpath {
     let moves = path
         .moves
         .iter()
