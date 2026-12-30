@@ -56,7 +56,7 @@ fn an_import_over_a_body_with_no_tag_asks_where_the_fixture_stands() {
 }
 
 /// The operation of `casting` as another kind, from Z10 down to a typed Z6.
-fn typed_heights(world: &World, kind: OpType) {
+pub(super) fn typed_heights(world: &World, kind: OpType) {
     let e = model::find_by_name(world, "Slot").expect("the operation");
     if kind == OpType::Slot {
         return floor(world, 6.0);
@@ -67,11 +67,36 @@ fn typed_heights(world: &World, kind: OpType) {
     let mut op = model::operation_of(world, &e).expect("params");
     op.params = retype_params(&from, kind as usize);
     e.entity_view(world).set(op);
+    // A Face does not take the depth of the Contour: it stays at the top of the model.
+    if kind == OpType::Face {
+        face_at(world, 6.0);
+    }
 }
 
-const JAW: &str = "Jaw";
+fn face_at(world: &World, z: f64) {
+    let e = model::find_by_name(world, "Slot").expect("the operation");
+    let mut op = model::operation_of(world, &e).expect("params");
+    let OpParams::Face { cut_z, .. } = &mut op.params else { panic!("expected Face") };
+    *cut_z = Height::fixed(z);
+    e.entity_view(world).set(op);
+}
 
-fn jaw(x: f64) -> Vec<Triangle> {
+/// The rows say something only when the tool goes below the top of the jaw at Z7.
+#[test]
+fn each_kind_with_typed_heights_cuts_down_to_z6() {
+    for kind in [OpType::Slot, OpType::Face, OpType::Pocket, OpType::Contour] {
+        let (world, mut h) = casting();
+        typed_heights(&world, kind);
+        program(&world, &mut h).unwrap_or_else(|why| panic!("{kind:?}: {why}"));
+        let path = model::toolpath_of(&world, &model::find_by_name(&world, "Slot").expect("the operation")).expect("its path").path;
+        let lowest = path.moves.iter().map(|m| m.to.z).fold(f64::INFINITY, f64::min);
+        assert!((lowest - 6.0).abs() < 1e-6, "{kind:?} cuts down to Z{lowest}");
+    }
+}
+
+pub(super) const JAW: &str = "Jaw";
+
+pub(super) fn jaw(x: f64) -> Vec<Triangle> {
     at(x, 0.0, block(8.0, 8.0, 14.0))
 }
 
@@ -203,7 +228,7 @@ fn a_contour_asks_at_a_tag_of_a_jaw_in_the_casting() {
     asks_at_a_tag_in_the_casting(OpType::Contour);
 }
 
-fn source(world: &World, body: &str) {
+pub(super) fn source(world: &World, body: &str) {
     let e = model::find_by_name(world, "Slot").expect("the operation");
     let mut op = model::operation_of(world, &e).expect("params");
     op.src = SrcRef::Entity(body.to_owned());
@@ -232,6 +257,10 @@ fn an_operation_on_the_part_asks_at_a_tag_of_a_jaw_in_the_casting() {
         typed_heights(&world, kind);
         plain_jaw(&world, &mut h, -30.0);
         source(&world, JAW);
+        if kind == OpType::Face {
+            // The top of the jaw is what this Face cuts.
+            face_at(&world, 7.0);
+        }
         if let Some(why) = wrong_after(&world, &mut h, |w, h| tag_for(w, h, "Setup2"), false, &[]) {
             bad.push(format!("{kind:?} on the jaw: {why}"));
         }

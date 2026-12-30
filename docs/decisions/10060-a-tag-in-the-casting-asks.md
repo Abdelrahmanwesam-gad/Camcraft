@@ -26,6 +26,15 @@ and a Pocket, and after the tag of Setup2 they posted with no note. At a tag of 
 such an operation asks nothing, because the strike check reads the jaw there. An import that
 brings a jaw of another setup into the casting asks it too, by the same rule (`meets`).
 
+**An import over a fixture asks too.** `ImportFixture` can give a fixture of Setup1 another
+shape and the tag of Setup2 in one step. The update reads the new shape, but it asks no
+operation with its places on the part, so four kinds of operation posted with no note. The
+import asks them now, for a jaw and for a vise or a plate of CamCraft. When the tag is of
+the own setup, such an operation gets no question: the strike check reads the new shape.
+
+**The same shape over a vise or a plate.** The import makes it steel of the user, so it can be
+the part from then on. It asks as each other fixture does when the tag is of another setup.
+
 **A soft jaw.**
 - A jaw that stands in the stock of the operation asks one time at its tag, also when the
   setup cuts it out of that casting on purpose. The document cannot tell the two jobs apart.
@@ -40,7 +49,9 @@ brings a jaw of another setup into the casting asks it too, by the same rule (`m
 nothing new: the gouge check reads the body again.
 
 **Not in this change.** A jaw of the next setup that moves into the casting, or gets a new
-version there, still asks no operation with its places on the part (#10111).
+version there by `UpdateModel`, still asks no operation with its places on the part (#10111).
+An import of the new shape asks. A tag of another setup for a vise or a plate of CamCraft asks
+nothing: it stays no part.
 
 **The usual second setup asks more often.** Jaws of Setup2 often stand where Setup1 still
 has raw stock. Their tag asks the operations of Setup1 one time. Eleven tests of such jobs

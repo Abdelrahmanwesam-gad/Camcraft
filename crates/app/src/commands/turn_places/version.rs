@@ -54,17 +54,16 @@ pub(crate) fn placed_at(world: &World, name: &str, new: &[Triangle], to: Locatio
 /// fixture tag of `setup` in one step, with the note of the step. The body has no tag before
 /// (#10015), or it is not in the document (#10018). A setup that holds the part turned turns
 /// a body with no tag and no fixture, so the update reads the new shape where the fixture
-/// never stands. The same shape again is a tag only ([`tagged_in`]). Another shape of a
-/// fixture is read by the update.
+/// never stands. The same shape again is a tag only ([`tagged_in`]), and it makes a vise or a
+/// plate steel of the user, so that one is read as each other fixture. Another shape of a
+/// fixture is read by the update, but not for an operation on the part, which asks when the
+/// fixture is one of another setup after the import (#10060).
 pub(crate) fn tagged_on(world: &World, name: &str, new: &[Triangle], setup: Option<&str>) -> (Placed, &'static str) {
     let Some(e) = model::find_by_name(world, name) else {
         return (rows(world, |op| meets(world, op, name, &[new.to_vec()], setup)), LOOSE);
     };
     if model::geometry_signature(world, &e) == Some(revision::signature(&model::features_of_local(new))) {
-        return (tagged_in(world, name, setup), LOOSE);
-    }
-    if model::is_fixture(world, &e) {
-        return (Placed::new(), VERSION);
+        return (tagged_as(world, name, setup, Moved::Shape(new, None)), LOOSE);
     }
     let solids = solids_of(world, name, &e, Moved::Shape(new, None));
     (rows(world, |op| meets(world, op, name, &solids, setup)), VERSION)
@@ -86,13 +85,18 @@ fn meets(world: &World, op: &Operation, name: &str, solids: &[Vec<Triangle>], se
 /// `setup` that has only this body in its stock cuts the body itself, and the strike check reads
 /// it from now on: it asks nothing. The tag that the body has already changes nothing.
 pub(crate) fn tagged_in(world: &World, name: &str, setup: Option<&str>) -> Placed {
+    tagged_as(world, name, setup, Moved::Nothing)
+}
+
+/// [`tagged_in`], for the solid of the body as it is after the `step`.
+fn tagged_as(world: &World, name: &str, setup: Option<&str>, step: Moved) -> Placed {
     let Some(e) = model::find_by_name(world, name) else { return Placed::new() };
     let to = setup::effective(world, setup);
     let is_to = |declared: Option<&str>| setup::effective(world, declared) == to;
     if crate::fixture::def_of(world, &e).is_some_and(|def| is_to(def.setup.as_deref())) {
         return Placed::new();
     }
-    let solids = solids_of(world, name, &e, Moved::Nothing);
+    let solids = solids_of(world, name, &e, step);
     let cuts_it = |op: &Operation| {
         let from = bodies::sources(world, op, bodies::Stocks::All);
         from.iter().filter(|n| bodies::stock_at(world, n).is_some()).all(|n| bodies::part_in(world, n) == bodies::Part::One(name.to_owned()))
