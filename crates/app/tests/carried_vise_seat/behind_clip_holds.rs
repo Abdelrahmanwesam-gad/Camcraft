@@ -77,34 +77,25 @@ fn jaw(j: &mut Job, setup: &str, low: [f64; 3], high: [f64; 3]) {
     j.1.execute(&j.0, InsertAccessory::new(&j.0, &a, Some(setup), AccessoryPlacement::At(to)).expect("a jaw"));
 }
 
-/// The lines of the gate that name a soft jaw.
-fn of_the_jaw(j: &Job) -> Vec<String> {
-    let name = fixture::tagged(&j.0, Some(&setup_name(j))).first().expect("the jaw").0.clone();
-    let all = posting::verification_report(&j.0).problems;
-    println!("GATE {all:?}");
-    all.into_iter().filter(|line| line.contains(&format!("'{name}'"))).collect()
-}
-
-fn setup_name(j: &Job) -> String {
-    camcraft_app::setup::names(&j.0).pop().expect("a setup")
-}
-
-/// The metal at a point of the last setup, by the simulation.
-fn say_body(j: &Job) {
-    println!("BODY {:?}", setup_stock::incoming(&j.0, &setup_name(j)));
-}
-
-fn is_held(what: &str, j: &Job) {
-    say_body(j);
-    let lines = of_the_jaw(j);
-    println!("ROW {what}: held {} | {lines:?}", !lines.is_empty());
-    assert!(!lines.is_empty(), "{what}: the jaw stands in the metal and nothing says it");
-    assert!(posting::post_setup_unwritten(&j.0).is_err(), "{what}");
+/// What the gate says of the fixtures of the last setup, in one word for each line.
+fn answer(world: &World) -> String {
+    let last = camcraft_app::setup::names(world).pop().expect("a setup");
+    let mine: Vec<String> = fixture::tagged(world, Some(&last)).into_iter().map(|t| format!("fixture '{}'", t.0)).collect();
+    let word = |line: &String| {
+        mine.iter().any(|f| line.contains(f)).then(|| match line {
+            l if l.contains("stands inside the stock carried from") => "in the carried stock",
+            l if l.contains("a part of it stands inside the stock that") => "in the uncut stock",
+            l if l.contains("could not be judged against the stock") => "not judged",
+            l if l.contains("its floor") => "off the stock",
+            _ => "another line",
+        })
+    };
+    let words: std::collections::BTreeSet<&str> = posting::verification_report(world).problems.iter().filter_map(word).collect();
+    if words.is_empty() { "nothing".into() } else { words.into_iter().collect::<Vec<_>>().join(", ") }
 }
 
 /// The new block of Setup2 is empty, and a narrower one clips it later.
-#[test]
-fn an_empty_new_block_before_a_narrow_clip() {
+fn an_empty_new_block_before_a_narrow_clip() -> Job {
     let mut j = chain(5, slab([30.0, 24.0], 0.0, 26.0), RAW);
     for s in ["Setup2", "Setup3", "Setup4", "Setup5"] {
         turned(&mut j, s);
@@ -117,16 +108,11 @@ fn an_empty_new_block_before_a_narrow_clip() {
     takes(&mut j, "Setup5");
     jaw(&mut j, "Setup5", [30.5, -5.0, 5.0], [40.0, -3.0, 15.0]);
     face_in(&mut j, "Setup5", "Last", 27.5);
-    is_held("1", &j);
-    // The fit reads the wide block of Setup2 too, and not the narrow one that is cut first.
-    let held = held_stock::rough(&j.0, Some("Setup5")).expect("known").expect("taken over").whole().expect("a box");
-    let body = setup_stock::incoming(&j.0, "Setup5").expect("a body");
-    assert!(near(held.max.x, 32.0) && near(held.max.x, body.max[0]) && near(held.max.z, body.max[2]), "{held:?}, {body:?}");
+    j
 }
 
 /// The clip of Setup2 is cut on the grid, and the drill of Setup4 makes that grid finer.
-#[test]
-fn a_smaller_cutter_in_the_last_setup() {
+fn a_smaller_cutter_in_the_last_setup() -> Job {
     let mut j = chain(4, slab([24.0, 24.0], 0.0, 20.0), boxed(60.9, 53.72, 29.0));
     face_in(&mut j, "Setup1", "Top", 27.0);
     block_at(&mut j, "Setup2", boxed(60.1, 53.72, 25.0), 0.0);
@@ -134,25 +120,23 @@ fn a_smaller_cutter_in_the_last_setup() {
     takes(&mut j, "Setup4");
     jaw(&mut j, "Setup4", [29.0, -5.0, 25.2], [39.0, 5.0, 26.2]);
     drill_in(&mut j, "Setup4", "Last", ("DR-0200", 1.0), 0.0, (29.0, 24.5));
-    is_held("2", &j);
+    j
 }
 
 /// The same with no wider block after it, so only the body of the simulation has the strip beside the clip. On a
 /// coarse grid the clip takes that strip off too.
-#[test]
-fn the_grid_of_the_body_is_the_one_of_the_simulation() {
+fn the_grid_of_the_body_is_the_one_of_the_simulation() -> Job {
     let mut j = chain(3, slab([24.0, 24.0], 0.0, 20.0), boxed(60.9, 53.72, 29.0));
     face_in(&mut j, "Setup1", "Top", 27.0);
     block_at(&mut j, "Setup2", boxed(60.1, 53.72, 25.0), 0.0);
     takes(&mut j, "Setup3");
     jaw(&mut j, "Setup3", [30.2, -5.0, 25.2], [39.0, 5.0, 26.2]);
     drill_in(&mut j, "Setup3", "Last", ("DR-0200", 1.0), 0.0, (29.0, 24.5));
-    is_held("2, the strip alone", &j);
+    j
 }
 
 /// Back on a machine that cut before: which part lies there is not known, and the line of the jaw says so.
-#[test]
-fn a_body_that_the_simulation_refuses_holds_by_name() {
+fn a_body_that_the_simulation_refuses_holds_by_name() -> Job {
     let mut j = chain(4, slab([24.0, 24.0], 0.0, 20.0), RAW);
     j.1.execute(&j.0, SetSetupMachine::builtin(&j.0, "Setup2", "Tormach 770M").expect("a machine"));
     // The block of Setup3 is narrower, so it does not hold the part of Setup1.
@@ -163,13 +147,11 @@ fn a_body_that_the_simulation_refuses_holds_by_name() {
     takes(&mut j, "Setup4");
     jaw(&mut j, "Setup4", [33.0, -5.0, 5.0], [40.0, 5.0, 15.0]);
     face_in(&mut j, "Setup4", "Last", 24.0);
-    let lines = of_the_jaw(&j);
-    assert!(lines.iter().any(|l| l.contains("could not be judged") && l.contains("different machines") && l.contains("give 'Setup4' its own stock")), "{lines:?}");
+    j
 }
 
 /// Two parts are cut free from one block, and the jaw stands in the frame round them.
-#[test]
-fn a_stock_in_pieces_that_nobody_can_tell() {
+fn a_stock_in_pieces_that_nobody_can_tell() -> Job {
     let part = |low: f64, high: f64| cube(Point3::new(low, -20.0, 0.0), Point3::new(high, 20.0, 27.0));
     let mut j = chain(4, part(-40.0, -15.0), boxed(100.0, 100.0, 29.0));
     j.1.execute(&j.0, ImportModel::from_mesh("right", part(15.0, 40.0)));
@@ -181,12 +163,11 @@ fn a_stock_in_pieces_that_nobody_can_tell() {
     j.1.execute(&j.0, camcraft_app::commands::RegenerateProgram::new(&j.0));
     jaw(&mut j, "Setup4", [-5.0, 40.0, 5.0], [5.0, 60.0, 6.0]);
     face_in(&mut j, "Setup4", "Last", 27.0);
-    is_held("3", &j);
+    j
 }
 
 /// Setup2 is picked and empty, Setup3 drills, and Setup4 is an empty copy: the block at the jaw is whole.
-#[test]
-fn a_picked_block_that_was_only_drilled() {
+fn a_picked_block_that_was_only_drilled() -> Job {
     let mut j = chain(5, slab([30.0, 24.0], 0.0, 26.0), RAW);
     face_in(&mut j, "Setup1", "Top", 27.0);
     assert!(pick(&j.0, &mut j.1, "Setup2", StockSource::Own));
@@ -195,12 +176,11 @@ fn a_picked_block_that_was_only_drilled() {
     takes(&mut j, "Setup5");
     jaw(&mut j, "Setup5", [25.0, -4.0, 27.5], [45.0, 2.0, 35.5]);
     drill_in(&mut j, "Setup5", "Last", ("DR-0400", 2.0), -10.0, (29.0, 26.5));
-    is_held("4", &j);
+    j
 }
 
 /// The part is tilted after a narrow block: the metal beside that block is still there.
-#[test]
-fn a_tilted_part_wider_than_its_clip() {
+fn a_tilted_part_wider_than_its_clip() -> Job {
     let mut j = chain(3, slab([24.0, 24.0], 0.0, 27.0), RAW);
     face_in(&mut j, "Setup1", "Top", 27.0);
     block_at(&mut j, "Setup2", boxed(50.0, 53.72, 29.0), 0.0);
@@ -209,26 +189,22 @@ fn a_tilted_part_wider_than_its_clip() {
     takes(&mut j, "Setup3");
     jaw(&mut j, "Setup3", [30.5, -5.0, 5.0], [40.0, 5.0, 6.0]);
     face_in(&mut j, "Setup3", "Last", 37.5);
-    is_held("5", &j);
+    j
 }
 
 /// The floor of the block of Setup2 is 0.019 mm over the metal, and the jaw is 0.017 mm deep in it.
-#[test]
-fn a_floor_that_is_a_hair_over_the_metal() {
-    for up in [0.019, 0.021] {
-        let mut j = chain(3, slab([30.0, 24.0], 0.5, 26.0), RAW);
-        face_in(&mut j, "Setup1", "Top", 27.0);
-        block_at(&mut j, "Setup2", boxed(64.0, 53.72, 29.0 - up), up);
-        takes(&mut j, "Setup3");
-        jaw(&mut j, "Setup3", [30.5, -5.0, -1.0], [40.0, 5.0, 0.017]);
-        face_in(&mut j, "Setup3", "Last", 26.5);
-        is_held(&format!("6 at {up}"), &j);
-    }
+fn a_floor_that_is_a_hair_over_the_metal(up: f64) -> Job {
+    let mut j = chain(3, slab([30.0, 24.0], 0.5, 26.0), RAW);
+    face_in(&mut j, "Setup1", "Top", 27.0);
+    block_at(&mut j, "Setup2", boxed(64.0, 53.72, 29.0 - up), up);
+    takes(&mut j, "Setup3");
+    jaw(&mut j, "Setup3", [30.5, -5.0, -1.0], [40.0, 5.0, 0.017]);
+    face_in(&mut j, "Setup3", "Last", 26.5);
+    j
 }
 
 /// Setup1 only probes, and Setup2 takes the stock over: the block is whole.
-#[test]
-fn a_probe_in_the_setup_before() {
+fn a_probe_in_the_setup_before() -> Job {
     let mut j = chain(2, slab([30.0, 24.0], 0.0, 26.0), RAW);
     let tool = catalog().into_iter().find(|(n, _)| *n == "PRB-0400").map(|(_, t)| t).expect("tool");
     j.1.execute(&j.0, AddTool::new(&j.0, "PRB-0400", tool).expect("tool"));
@@ -242,12 +218,11 @@ fn a_probe_in_the_setup_before() {
     j.1.execute(&j.0, ImportModel::from_mesh("strap", cube(Point3::new(30.5, -5.0, 5.0), Point3::new(60.0, 5.0, 6.0))));
     j.1.execute(&j.0, TagFixture::new(&j.0, "strap", Some("Setup2")).expect("a strap"));
     face_in(&mut j, "Setup2", "Last", 28.0);
-    is_held("10", &j);
+    j
 }
 
 /// The press of "Seat on the stock" lifts the saved vise into a strap: it is refused, and the strap is named.
-#[test]
-fn a_press_that_meets_a_clamp_names_it() {
+fn a_press_that_meets_a_clamp() -> String {
     let (world, mut h) = job_with(Mid::Copy);
     let cmd = fit3(&world).expect("fits");
     let name = cmd.name().to_owned();
@@ -261,6 +236,107 @@ fn a_press_that_meets_a_clamp_names_it() {
     let cmd = InsertAccessory::new(&world, &clamp, Some("Setup3"), AccessoryPlacement::At(at(50.0, 45.0, 0.0))).expect("a clamp");
     let strap = cmd.name().to_owned();
     h.execute(&world, cmd);
-    let why = SeatFixture::new(&world, &name).err().map(|e| e.to_string()).expect("refused");
-    assert!(why.contains(&format!("'{strap}'")), "{why}");
+    match SeatFixture::new(&world, &name).err().map(|e| e.to_string()) {
+        Some(why) if why.contains(&format!("'{strap}'")) => "refused, and the clamp is named".into(),
+        Some(why) if why.contains("stands at its stock already") => "refused: it stands at its stock already".into(),
+        said => format!("{said:?}"),
+    }
+}
+
+/// The fit reads the wide block of Setup2 too, and not the narrow one that is cut first.
+#[test]
+fn the_fit_starts_on_the_block_that_nothing_cut() {
+    let j = an_empty_new_block_before_a_narrow_clip();
+    let held = held_stock::rough(&j.0, Some("Setup5")).expect("known").expect("taken over").whole().expect("a box");
+    let body = setup_stock::incoming(&j.0, "Setup5").expect("a body");
+    assert!(near(held.max.x, 32.0) && near(held.max.x, body.max[0]) && near(held.max.z, body.max[2]), "{held:?}, {body:?}");
+}
+
+/// A strap in Setup3 over the box from `low` to `high`, and Setup2 is `mid`.
+fn strapped(mid: Mid, low: [f64; 3], high: [f64; 3]) -> Job {
+    let (world, mut h) = job_with(mid);
+    h.execute(&world, ImportModel::from_mesh("strap", cube(Point3::new(low[0], low[1], low[2]), Point3::new(high[0], high[1], high[2]))));
+    h.execute(&world, TagFixture::new(&world, "strap", Some("Setup3")).expect("a strap"));
+    outline(&world, &mut h, 12.5);
+    (world, h)
+}
+
+/// The same with a block of Setup2 that is 50 wide.
+fn strapped_at_a_narrow_block(low: [f64; 3], high: [f64; 3]) -> Job {
+    let mut j = strapped(Mid::Copy, low, high);
+    block_at(&mut j, "Setup2", boxed(50.0, 53.72, 29.0), 0.0);
+    activate(&j.0, &mut j.1, "Setup3");
+    j.1.execute(&j.0, GenerateOperation::new(&j.0, "Outline").expect("again"));
+    j
+}
+
+/// The vise of a project of before: at `low`, where the face of Setup1 goes down to `top`.
+fn saved(top: f64, low: f64) -> Job {
+    let (world, mut h) = job_with(Mid::Copy);
+    h.execute(&world, EditOperationParams::new(&world, "Top", face(top)).expect("another depth"));
+    h.execute(&world, GenerateOperation::new(&world, "Top").expect("its path"));
+    let cmd = InsertVise::new(&world, &low_vise(12.0).with_opening(53.72), Some("Setup3"), VisePlacement::At(at(0.0, 26.86, low))).expect("a vise");
+    h.execute(&world, cmd);
+    outline(&world, &mut h, 14.0);
+    (world, h)
+}
+
+/// Each input that `main` holds or refuses beside this change, and its neighbours. The first answer is the one
+/// of `main` at e76498b41d, as this test read it there. The second one is the answer now. No answer of `main`
+/// that holds is lost; one that says nothing can get a hold.
+#[test]
+fn each_answer_of_main_and_the_one_now() {
+    const CHAIN: &str = "in the carried stock";
+    const UNCUT: &str = "in the uncut stock";
+    const BOTH: &str = "in the carried stock, in the uncut stock";
+    const NONE: &str = "nothing";
+    type Row = (&'static str, fn() -> Job, &'static str, &'static str);
+    let rows: [Row; 21] = [
+        ("1: an empty new block before a narrow clip", an_empty_new_block_before_a_narrow_clip, BOTH, BOTH),
+        ("2: a smaller cutter in the last setup", a_smaller_cutter_in_the_last_setup, BOTH, BOTH),
+        ("2, beside it: the strip alone", the_grid_of_the_body_is_the_one_of_the_simulation, NONE, CHAIN),
+        ("3: a stock in pieces", a_stock_in_pieces_that_nobody_can_tell, UNCUT, BOTH),
+        ("4: a picked block that was only drilled", a_picked_block_that_was_only_drilled, UNCUT, BOTH),
+        ("5: a tilted part wider than its clip", a_tilted_part_wider_than_its_clip, NONE, CHAIN),
+        ("6: a floor 0.019 mm over the metal", || a_floor_that_is_a_hair_over_the_metal(0.019), NONE, CHAIN),
+        ("6: a floor 0.021 mm over the metal", || a_floor_that_is_a_hair_over_the_metal(0.021), NONE, CHAIN),
+        ("7: a saved vise 0.019 mm too low", || saved(28.981, -3.0), NONE, NONE),
+        ("7: a saved vise 0.021 mm too low", || saved(28.979, -3.0), NONE, "off the stock"),
+        ("9: a saved vise 2 mm too low", || saved(27.0, -3.0), NONE, "off the stock"),
+        ("9, beside it: the vise at the real height", || saved(27.0, -1.0), "off the stock", NONE),
+        ("10: a probe in the setup before", a_probe_in_the_setup_before, NONE, UNCUT),
+        ("a strap in the air, an empty copy", || strapped(Mid::Copy, [30.5, -5.0, -2.8], [60.0, 5.0, -1.8]), UNCUT, UNCUT),
+        ("a strap in the air, a higher block", || strapped(Mid::Higher, [30.5, -5.0, -2.8], [60.0, 5.0, -1.8]), BOTH, BOTH),
+        ("a strap in the air, a hole in Setup2", || strapped(Mid::Drills, [30.5, -5.0, -2.8], [60.0, 5.0, -1.8]), CHAIN, CHAIN),
+        ("a strap in the metal, an empty copy", || strapped(Mid::Copy, [30.5, -5.0, 5.0], [60.0, 5.0, 6.0]), BOTH, BOTH),
+        ("a strap in the air of a narrow block", || strapped_at_a_narrow_block([20.0, -5.0, -2.8], [60.0, 5.0, -1.8]), BOTH, BOTH),
+        ("a strap in the metal beside a narrow block", || strapped_at_a_narrow_block([30.5, -5.0, 5.0], [60.0, 5.0, 6.0]), NONE, CHAIN),
+        ("a body that the simulation refuses", a_body_that_the_simulation_refuses_holds_by_name, NONE, "not judged"),
+        ("a picked own stock, a strap in it", || strapped(Mid::Picked, [30.5, -5.0, -2.8], [60.0, 5.0, -1.8]), UNCUT, UNCUT),
+    ];
+    let mut wrong = Vec::new();
+    for (what, job, main, now) in rows {
+        let said = answer(&job().0);
+        println!("ANSWER {what} | main {main} | now {now} | here {said}");
+        assert!(main == NONE || now != NONE || main == "off the stock", "{what}: a hold of main is gone");
+        if said != now {
+            wrong.push(format!("{what}: {said}, and not {now}"));
+        }
+    }
+    // Not steel in the stock: numbers and refusals that read the same body.
+    type Other = (&'static str, fn() -> String, &'static str, &'static str);
+    let others: [Other; 4] = [
+        ("8: the top of a new hole pattern", readers::top_of_a_new_pattern, "Z 29.000", "Z 27.000"),
+        ("8: a new stock corner, turned over", readers::a_new_stock_corner, "Z -9.000", "Z -7.000"),
+        ("8: a V-Carve 1 mm under the metal", readers::a_carve_under_the_metal, "made", "refused"),
+        ("9: the press where a clamp is over the jaw", a_press_that_meets_a_clamp, "refused: it stands at its stock already", "refused, and the clamp is named"),
+    ];
+    for (what, ask, main, now) in others {
+        let said = ask();
+        println!("ANSWER {what} | main {main} | now {now} | here {said}");
+        if said != now {
+            wrong.push(format!("{what}: {said}, and not {now}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

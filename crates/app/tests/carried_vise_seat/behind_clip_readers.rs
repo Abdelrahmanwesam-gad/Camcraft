@@ -85,19 +85,39 @@ fn a_stock_corner_is_on_the_metal() {
 
 /// The floor of a carve is judged against the metal: Setup1 and Setup2 hold the part turned over, and Setup1 takes
 /// 2 mm off the side that is down in Setup3. Z 1 is in the block of Setup2 and 1 mm under the part.
+fn carve(bottom: f64) -> String {
+    const DXF: &str = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\nO\n10\n0\n20\n0\n40\n3\n0\nENDSEC\n0\nEOF\n";
+    let mut j = faced(&["Setup1", "Setup2"], 18.0);
+    let tool = catalog().into_iter().find(|(n, _)| *n == "CM-0600-90").map(|(_, t)| t).expect("tool");
+    j.1.execute(&j.0, AddTool::new(&j.0, "V", tool).expect("tool"));
+    j.1.execute(&j.0, ImportDxf::from_bytes(&j.0, Some("Setup3"), "mark.dxf", DXF.as_bytes(), &DxfOptions::default()).expect("a drawing"));
+    let mut p = seed_params(OpType::VCarve.ordinal());
+    let OpParams::VCarve { clearance_z, top_z, bottom_z, .. } = &mut p else { panic!("a carve") };
+    (*clearance_z, *top_z, *bottom_z) = (Height::fixed(80.0), Height::fixed(29.0), Height::fixed(bottom));
+    j.1.execute(&j.0, CreateOperation::new(&j.0, "Carve", "V", SrcRef::Entity("mark".into()), p).expect("a carve"));
+    GenerateOperation::new(&j.0, "Carve").err().map(|e| e.to_string()).unwrap_or_default()
+}
+
 #[test]
 fn a_v_carve_under_the_metal_is_refused() {
-    const DXF: &str = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\nO\n10\n0\n20\n0\n40\n3\n0\nENDSEC\n0\nEOF\n";
-    for (bottom, ok) in [(1.0, false), (2.5, true)] {
-        let mut j = faced(&["Setup1", "Setup2"], 18.0);
-        let tool = catalog().into_iter().find(|(n, _)| *n == "CM-0600-90").map(|(_, t)| t).expect("tool");
-        j.1.execute(&j.0, AddTool::new(&j.0, "V", tool).expect("tool"));
-        j.1.execute(&j.0, ImportDxf::from_bytes(&j.0, Some("Setup3"), "mark.dxf", DXF.as_bytes(), &DxfOptions::default()).expect("a drawing"));
-        let mut p = seed_params(OpType::VCarve.ordinal());
-        let OpParams::VCarve { clearance_z, top_z, bottom_z, .. } = &mut p else { panic!("a carve") };
-        (*clearance_z, *top_z, *bottom_z) = (Height::fixed(80.0), Height::fixed(29.0), Height::fixed(bottom));
-        j.1.execute(&j.0, CreateOperation::new(&j.0, "Carve", "V", SrcRef::Entity("mark".into()), p).expect("a carve"));
-        let why = GenerateOperation::new(&j.0, "Carve").err().map(|e| e.to_string()).unwrap_or_default();
-        assert!(why.contains("is under the stock bottom Z2.000") != ok && (!ok || why.is_empty()), "{bottom}: {why}");
-    }
+    assert!(carve(1.0).contains("is under the stock bottom Z2.000"), "{}", carve(1.0));
+    assert_eq!(carve(2.5), "");
+}
+
+/// The top of a new pattern in the hold of the cut.
+pub(super) fn top_of_a_new_pattern() -> String {
+    hole_pattern_op::default_top(&faced(&[], 27.0).0).map_or_else(|e| format!("{e:?}"), |z| format!("Z {z:.3}"))
+}
+
+/// The lowest stock corner of Setup3, turned over.
+pub(super) fn a_new_stock_corner() -> String {
+    let mut j = faced(&["Setup3"], 27.0);
+    let cmd = SetWcsOrigin::on_stock_point(&j.0, Some("Setup3"), [0, 0, 0], Location::default().rot).expect("the corner");
+    j.1.execute(&j.0, cmd);
+    format!("Z {:.3}", posting::wcs_context(&j.0, Some("Setup3")).1[2])
+}
+
+/// A carve down to Z 1, 1 mm under the metal of Setup3.
+pub(super) fn a_carve_under_the_metal() -> String {
+    if carve(1.0).contains("is under the stock bottom") { "refused".into() } else { "made".into() }
 }
