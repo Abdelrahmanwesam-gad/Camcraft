@@ -14,13 +14,18 @@
 - No cut goes with the part to another machine (#404): an own stock starts there, where that setup cuts and no
   setup before it cut on that machine. Back on a machine that cut before, the stock is not known: the same part
   can still be in the vise.
-- **No hold for steel in the stock ends.** The gate of the taken-over stock asks the rest chain first, and its
+- **No hold for steel in the stock ends, with one exception (the next point).** The gate of the taken-over stock asks the rest chain first, and its
   hold stands. Where the chain is clear, the body of the simulation is asked too, unless the block of the chain
   holds all of it. A body that cannot be read holds the post by name. The check of the uncut block stays for each
   fixture that no fit seats.
 - **Steel that a fit seats** (a vise, a plate, a block, parallels, a jaw with a nest, a chuck) stands at the real
   stock, and that can be inside the uncut block. Its hold there ends only where the body of the simulation was read
   and is clear of it, by the judge of the gate. The kind of the steel is not enough.
+- **An operation with no path yet** in the setup of the vise, or in a later one, is no reason for that hold: the seat
+  check sizes the grid by the tools alone. While a cut before the vise has no path, the seat is not known. The note
+  says so, alone, and no program is written until that path is there. The post reads the paths, as before.
+- **Another machine** asks the seat check again. The word of the user for a fixture that he looked at ends where the
+  simulation does not bring the stock to that machine. The number that a project keeps for it did not change.
 - **A picked own stock with no cut, and an empty setup with another block after it:** the fit, the seat check and the
   gate walk from the picked block. Before, they read the last empty block.
 - The fit and the seat check read a clip on the grid of the simulation, which the smallest cutter of the program

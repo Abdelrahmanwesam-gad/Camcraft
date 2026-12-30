@@ -178,3 +178,24 @@ fn a_vise_at_a_picked_block_is_right_while_a_path_is_missing() {
         assert_eq!(says(&world, &name), "x", "{at}");
     }
 }
+
+/// The Face of Setup1 is edited and has no new path yet. The vise waits for it with the note alone, as it does for a cut
+/// in the setup before. `main` holds this vise at each step: it reads the uncut block of Setup2.
+#[test]
+fn an_edited_face_of_the_first_setup_is_a_note_alone() {
+    for mid in [Mid::Copy, Mid::Equal, Mid::Higher, Mid::Two] {
+        let (world, mut h) = job_with(mid);
+        let cmd = fit3(&world).expect("fits");
+        let name = cmd.name().to_owned();
+        h.execute(&world, cmd);
+        let was = pose(&world, &name);
+        h.execute(&world, MoveFixture::new(&world, &name, super::super::at(was.x, was.y, low(&world))).expect("its place"));
+        let mut all = vec![says(&world, &name)];
+        h.execute(&world, EditOperationParams::new(&world, "Top", face(27.2)).expect("less deep"));
+        all.push(says(&world, &name));
+        assert!(h.undo(&world));
+        all.push(says(&world, &name));
+        println!("EDITED {mid:?} {}", all.join(" "));
+        assert_eq!(all, ["P", "waits+x", "P"], "{mid:?}");
+    }
+}
