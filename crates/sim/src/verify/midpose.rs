@@ -111,10 +111,9 @@ pub(super) fn even_intervals_other_way(m: &Move, a: [f64; 3], b: [f64; 3], reach
     walk(m, other_way_letters(a, b), reach, chord_tol, Cut::Letters)
 }
 
-/// [`even_intervals`] on a turn about X alone, from `from` to `to` degrees (what
-/// [`turn_about_x`] gives, or a whole turn from it).
-pub(super) fn even_intervals_about_x(m: &Move, (from, to): (f64, f64), reach: f64, chord_tol: f64) -> Vec<Interval> {
-    walk(m, ([from, 0.0, 0.0], [to, 0.0, 0.0]), reach, chord_tol, Cut::Letters)
+/// [`even_intervals`] on the letters that the caller gives, from the first to the second.
+pub(super) fn even_intervals_on(m: &Move, letters: ([f64; 3], [f64; 3]), reach: f64, chord_tol: f64) -> Vec<Interval> {
+    walk(m, letters, reach, chord_tol, Cut::Letters)
 }
 
 /// [`intervals`] on the [`short_letters`]: only for a move whose turn

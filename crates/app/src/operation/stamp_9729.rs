@@ -11,6 +11,8 @@
 //! #9823 changed the bytes of the salt: a turn between two Y walls that are off by the
 //! step of a 32-bit number is read each way round too. A cache with the salt of #9729 can
 //! hold such a turn with a clean verdict, in the same kinds, so it reads Stale once.
+//! The same bytes cover #10007 (that turn is read past each side in X), which came to `main`
+//! together with #9823.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #9056
 //! pattern); no vendor material.
 

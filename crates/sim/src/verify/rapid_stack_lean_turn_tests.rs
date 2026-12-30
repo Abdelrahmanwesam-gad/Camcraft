@@ -207,3 +207,69 @@ fn a_half_turn_in_b_that_leaves_the_axis_where_it_is_is_no_turn() {
     // Under the axis B reads -180 or 180 by the sign of a zero: a post that writes it goes round.
     assert!(two([-1e-9, 0.6, -0.8], [1e-9, 0.6, -0.8]), "B-180 to B180");
 }
+
+/// #10007: what law (d7) says of a turn between two Y walls whose axes have the X `x` and the
+/// Z `z`, over a block that `cut` took down. X and Z are rounding: they put B at 90, at -90 or
+/// at 0, and the canonical turn goes past one side only. The holder comes to 44.7 mm from the
+/// tip on each side, at Z 27 to 77.
+fn past_the_sides((x, z): (f64, f64), travel: f64, back: bool, cut: &dyn Fn(Point2) -> bool) -> Vec<Warning> {
+    let (p, q) = ((0.0, -travel, 52.0), (0.0, travel, 52.0));
+    let (from, to) = if back { ([x, -1.0, z], [x, 1.0, z]) } else { ([x, 1.0, z], [x, -1.0, z]) };
+    let moves = vec![go(MoveKind::Rapid, p, p, Some(from)), go(MoveKind::Rapid, p, q, Some(to))];
+    alone(moves, &tool(50.0), Mode::Boundary, Some(&grid(cut)))
+}
+
+/// The X and Z of the walls: the rows of the issue, one at the limit and two with a slant.
+const ROUNDING: [(f64, f64); 11] = [
+    (0.0, 0.0),
+    (6e-17, 0.0),
+    (-6e-17, 0.0),
+    (1.5e-6, 0.0),
+    (-1.5e-6, 0.0),
+    (3e-6, 0.0),
+    (-3e-6, 0.0),
+    (8.6e-6, 0.0),
+    (-8.6e-6, 0.0),
+    (3e-6, 3e-6),
+    (-3e-6, -3e-6),
+];
+
+#[test]
+fn a_half_turn_about_x_meets_a_wall_at_plus_x_whatever_the_rounding() {
+    for at in ROUNDING {
+        assert_eq!(past_the_sides(at, 0.0, false, &|p| p.x < 29.0), hit(1), "X and Z {at:?}");
+    }
+    assert_eq!(past_the_sides((-3e-6, 0.0), 1.0, true, &|p| p.x < 29.0), hit(1), "back, on a travelling rapid");
+}
+
+#[test]
+fn a_half_turn_about_x_meets_a_wall_at_minus_x_whatever_the_rounding() {
+    for at in ROUNDING {
+        assert_eq!(past_the_sides(at, 0.0, false, &|p| p.x > -29.0), hit(1), "X and Z {at:?}");
+    }
+    assert_eq!(past_the_sides((3e-6, 0.0), 1.0, true, &|p| p.x > -29.0), hit(1), "back, on a travelling rapid");
+}
+
+#[test]
+fn a_half_turn_about_x_with_the_walls_out_of_reach_is_clear() {
+    for at in [(0.0, 0.0), (3e-6, 0.0), (-3e-6, -3e-6)] {
+        assert_eq!(past_the_sides(at, 0.0, false, &|p| p.x.abs() < 46.0), vec![], "walls 46 mm off: X and Z {at:?}");
+    }
+    assert_eq!(past_the_sides((-3e-6, 0.0), 1.0, true, &|_| true), vec![], "no wall");
+}
+
+/// #10007: with B at 45 by rounding, the program turns A at a slant, over the tip on one side or
+/// under it on the other side. The canonical turn is one of the two, and this is the other one.
+#[test]
+fn a_half_turn_about_x_is_read_on_the_letters_of_its_poses_both_ways() {
+    let ways = |x: f64, z: f64| ways_about_x([x, 1.0, z], [x, -1.0, z]);
+    let at_half = |(from, to): &([f64; 3], [f64; 3])| midpose::pose(*from, *to, 0.5);
+    for (x, z) in [(3e-6_f64, 3e-6_f64), (-3e-6, 3e-6), (3e-6, -3e-6), (-3e-6, -3e-6)] {
+        let far = std::f64::consts::FRAC_1_SQRT_2;
+        let want = [-far * x.signum(), 0.0, -far * z.signum()];
+        let slant = |a: [f64; 3]| a.iter().zip(want).all(|(v, w)| (v - w).abs() < 1e-6);
+        assert!(ways(x, z).iter().any(|w| slant(at_half(w))), "X {x}, Z {z}: through {want:?}");
+    }
+    assert_eq!(ways_about_x(axis_a(150.0), axis_a(-60.0)).len(), 2, "off A 90 the letter B says where the axis is");
+    assert_eq!(ways_about_x(axis_a(-89.0), axis_a(89.0)), vec![], "178 degrees: one way");
+}

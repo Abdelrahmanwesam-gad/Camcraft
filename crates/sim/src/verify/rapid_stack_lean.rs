@@ -44,7 +44,7 @@
 use super::midpose::{self, Pose};
 use super::probe::Cutter;
 use super::rapid_stack_lean_cuts::{upright_only_path, LeaningCuts};
-use super::rapid_stack_lean_turn::{half_turn_about_x, half_turn_in_b, unit};
+use super::rapid_stack_lean_turn::{half_turn_in_b, unit, ways_about_x};
 use super::rapid_stack::StandingStock;
 use super::rest::Rest;
 use super::sliced_stock::SlicedStock;
@@ -157,11 +157,8 @@ fn places(m: &Move, pose: (Pose, Pose), reach: f64, chord_tol: f64) -> Option<(V
         push_walk(midpose::even_intervals_other_way(m, a, b, reach, chord_tol))?;
     }
     // The same turn between two Y walls is about X, and B does not show it.
-    if let Some((from, to)) = half_turn_about_x(a, b) {
-        let round = if to >= from { to - 360.0 } else { to + 360.0 };
-        for end in [to, round] {
-            push_walk(midpose::even_intervals_about_x(m, (from, end), reach, chord_tol))?;
-        }
+    for letters in ways_about_x(a, b) {
+        push_walk(midpose::even_intervals_on(m, letters, reach, chord_tol))?;
     }
     Some((out, widest))
 }
