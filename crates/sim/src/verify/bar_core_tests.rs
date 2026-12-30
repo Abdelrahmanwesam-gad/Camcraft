@@ -304,20 +304,47 @@ fn the_low_side_of_a_leaning_tip_is_read_over_a_cut_floor() {
     }
 }
 
-/// A leaning tool cuts 110 mm along the top of the bar, over its mesh, and goes back the same way. A way that is
-/// 0.05 mm deeper, or that goes on past the start of the cut, is not in it.
+/// A leaning tool cuts 110 mm along the top of the bar, over its mesh and with a small slope, and goes back the same
+/// way. A way that is 0.05 mm deeper, or that goes on past the start of the cut, is not in it.
 #[test]
 fn a_long_rapid_back_along_its_own_leaning_cut_is_clean() {
     let axis = lean(10.0, 90.0);
-    let p = |x: f64, z: f64| Point3::new(x, 0.0, z);
-    for (z, end, hit) in [(49.85, 5.0, false), (49.85, 30.0, false), (49.8, 5.0, true), (49.85, 2.0, true)] {
-        let moves = vec![
-            Move { axis, ..Move::new(MoveKind::Rapid, p(4.0, 90.0), p(5.0, 90.0), None) },
-            Move { axis, ..Move::new(MoveKind::Feed, p(5.0, 49.85), p(115.0, 49.85), Some(500.0)) },
-            Move { axis, ..Move::new(MoveKind::Rapid, p(115.0, z), p(end, z), None) },
-        ];
-        for ball in [None, Some((|t| Cutter { corner_r: R, ..Cutter::flat(t) }) as fn(&ToolGeom) -> Cutter)] {
-            assert_eq!(held_with(bar(), moves.clone(), 2, true, ball), hit, "back at Z{z} to X{end}, ball {}", ball.is_some());
+    for (z0, z1) in [(49.77, 49.9), (49.9, 49.77), (49.85, 49.85)] {
+        let p = |x: f64, down: f64| Point3::new(x, 0.0, z0 + (z1 - z0) * (x - 5.0) / 110.0 - down);
+        for (down, end, hit) in [(0.0, 5.0, false), (0.0, 30.0, false), (0.05, 5.0, true), (0.0, 2.0, true)] {
+            let moves = vec![
+                Move { axis, ..Move::new(MoveKind::Rapid, Point3::new(4.0, 0.0, 90.0), Point3::new(5.0, 0.0, 90.0), None) },
+                Move { axis, ..Move::new(MoveKind::Feed, p(5.0, 0.0), p(115.0, 0.0), Some(500.0)) },
+                Move { axis, ..Move::new(MoveKind::Rapid, p(115.0, down), p(end, down), None) },
+            ];
+            for ball in [None, Some((|t| Cutter { corner_r: R, ..Cutter::flat(t) }) as fn(&ToolGeom) -> Cutter)] {
+                let is = held_with(bar(), moves.clone(), 2, true, ball);
+                assert_eq!(is, hit, "Z{z0} to Z{z1}, back {down} mm deeper to X{end}, ball {}", ball.is_some());
+            }
         }
     }
+}
+
+/// The shank took nothing on the way there, and a cut at a different lean did not take what the low side of this one
+/// meets. So neither gives the way back.
+#[test]
+fn a_rapid_back_along_its_cut_is_held_for_its_shank_and_for_a_new_lean() {
+    let p = |x: f64| Point3::new(x, 0.0, 49.77 + 0.13 * (x - 5.0) / 110.0);
+    let over = |x: f64| Point3::new(x, 0.0, 90.0);
+    let back = |cut: Option<[f64; 3]>, rapid: Option<[f64; 3]>, shape: Option<fn(&ToolGeom) -> Cutter>| {
+        let moves = vec![
+            Move { axis: cut, ..Move::new(MoveKind::Rapid, over(4.0), over(5.0), None) },
+            Move { axis: cut, ..Move::new(MoveKind::Feed, p(5.0), p(115.0), Some(500.0)) },
+            Move { axis: cut, ..Move::new(MoveKind::Rapid, p(115.0), over(115.0), None) },
+            Move { axis: rapid, ..Move::new(MoveKind::Rapid, over(115.0), over(116.0), None) },
+            Move { axis: rapid, ..Move::new(MoveKind::Rapid, over(116.0), over(115.0), None) },
+            Move { axis: rapid, ..Move::new(MoveKind::Feed, over(115.0), p(115.0), Some(500.0)) },
+            Move { axis: rapid, ..Move::new(MoveKind::Rapid, p(115.0), p(5.0), None) },
+        ];
+        held_with(bar(), moves, 6, true, shape)
+    };
+    let (small, large) = (lean(10.0, 90.0), lean(30.0, 90.0));
+    assert!(!back(small, small, None), "the same way at the same lean");
+    assert!(back(small, small, Some(|t| Cutter { flute_len: 0.05, ..Cutter::flat(t) })), "a flute of 0.05 mm");
+    assert!(back(small, large, None), "a cut at 10 degrees, back at 30");
 }

@@ -59,8 +59,11 @@ the mesh of the bar only, so it cleared a rapid through a thin web. Now
   credit is smaller by the most that the tool strays from the pose that is read. A turn
   from or to a tool that is level or points up can go either way round (#9729), so only
   its end gives credit.
-- A rapid straight back along its own cut is clean at each length: a square that one
-  cut took as a whole is not read in smaller ones.
+- A rapid straight back along its own cut is clean at each length. Where one straight cut
+  at the same pose had the whole way of the rapid, the cutting part of the tool meets no
+  metal there, and only the shank is read. Without this, the seam between the cut and the
+  metal beside it is as long as the way, and the limit of squares held a clean rapid. An
+  undercut tool and a tool with a pilot do not get this credit.
 - The whole way is read in coarse squares first. A hit at the end of a long way is found
   soon. The order does not change the answer.
 - The read has the limit of squares of the second read. Past it, the rapid stays held.

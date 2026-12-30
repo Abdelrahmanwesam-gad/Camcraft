@@ -34,7 +34,7 @@ use super::round_bar::RoundBar;
 use super::swept::{Body, over_3d, pen_over};
 use super::upright::is_upright;
 
-use crate::cl::Toolpath;
+use crate::cl::{MoveKind, Toolpath, normalize_axis};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
@@ -131,6 +131,28 @@ fn lowest(pieces: &[Piece], cutter: &Cutter) -> f64 {
     pieces.iter().map(of).fold(f64::INFINITY, f64::min)
 }
 
+/// Whether one straight cut before the rapid `i`, at the one pose of the rapid, has the whole way of it: so a
+/// rapid back along its own cut. Its seams with the metal beside it are as long as the way, and no square there is
+/// dropped.
+fn went_there(pieces: &[Piece], (path, poses): (&Toolpath, &[(Pose, Pose)]), i: usize) -> bool {
+    let &[(a, b, axis)] = pieces else { return false };
+    let same = |p: Pose| p.and_then(normalize_axis).is_some_and(|p| (0..3).all(|k| (p[k] - axis[k]).abs() <= 1e-9));
+    path.moves.iter().zip(poses).take(i).any(|(m, &(from, to))| {
+        let on = |p: Point3| dist_to(p, m.from, m.to) <= 1e-6;
+        m.kind != MoveKind::Rapid && m.arc.is_none() && same(from) && same(to) && on(a) && on(b)
+    })
+}
+
+/// From `p` to the straight way `a -> b`. A number that is not finite is no way.
+fn dist_to(p: Point3, a: Point3, b: Point3) -> f64 {
+    let (u, v) = ([b.x - a.x, b.y - a.y, b.z - a.z], [p.x - a.x, p.y - a.y, p.z - a.z]);
+    let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+    let t = if dot(u, u) > 0.0 { (dot(u, v) / dot(u, u)).clamp(0.0, 1.0) } else { 0.0 };
+    let w = [0, 1, 2].map(|k| v[k] - t * u[k]);
+    let d = dot(w, w).sqrt();
+    if d.is_finite() { d } else { f64::INFINITY }
+}
+
 /// Whether the rapid `i` along `pieces`, seen from +Z along `a -> b`,
 /// takes a posed cutter through the metal of `bar` that the cuts
 /// before it left. `d` is the radius of the footprint. `path` and `poses` are of the
@@ -152,6 +174,15 @@ pub(super) fn in_bar(
         && pieces.iter().all(|(p, q, _)| p.is_finite() && q.is_finite());
     if !sound || atoms.is_empty() || !(d.is_finite() && d > 0.0 && r.is_finite() && r > 0.0) {
         return true; // nothing can be read: the conviction stands
+    }
+    let mut atoms = atoms;
+    if cutter.undercut.is_none() && cutter.pilot_band() <= 0.0 && went_there(pieces, (path, poses), i) {
+        // What the cutting part meets there, that cut took. Its shank took nothing.
+        let top = cutter.flute_len + 1e-9;
+        atoms.retain(|a| a.z1 > top);
+        if atoms.is_empty() {
+            return false;
+        }
     }
     let ways = pieces
         .iter()
