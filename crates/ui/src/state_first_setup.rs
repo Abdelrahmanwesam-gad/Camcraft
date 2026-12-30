@@ -81,6 +81,7 @@ impl State {
             *self.status = "setup not created: the text on this page is not placed yet - place it or close it first".into();
             return;
         }
+        let unnamed = setup::names(&self.world).is_empty();
         self.history.begin_group("New setup");
         if let Some(on) = on.filter(|on| setup::active(&self.world).as_deref() != Some(*on)) {
             match camcraft_app::commands::ActivateSetup::new(&self.world, Some(on)) {
@@ -115,12 +116,34 @@ impl State {
         }
         self.history.commit_group();
         self.doc_version += 1;
+        if let Some(first) = setup::first(&self.world).filter(|_| unnamed) {
+            self.adopt_unnamed_owners(&first);
+        }
         // The page of the new setup opens from any page, the way a click on the setup does
         // (`show`: a typed number ends first, and the edits of the page that is left are
         // applied), and Properties comes to the front, which may hold another tab.
         if let Some(new) = setup::active(&self.world) {
             self.show(UiTarget::SetupNode(new, SetupPage::Settings));
             self.layout_request = Some(crate::state::LayoutRequest::Show(crate::state::Panel::Properties));
+        }
+    }
+
+    /// The unnamed setup got its name (`first`): what stood open for it belongs to `first` from
+    /// now on, not to the setup that is active (the owner rule, #9962).
+    fn adopt_unnamed_owners(&mut self, first: &str) {
+        let unnamed = |s: &String| s.is_empty();
+        for owner in [&mut self.machines_pane.window, &mut self.post_window] {
+            if let Some(o) = owner.as_mut().filter(|o| unnamed(o)) {
+                *o = first.to_owned();
+            }
+        }
+        if let Some(editor) = self.machine_editor.as_mut().filter(|e| e.setup.is_none()) {
+            editor.setup = Some(first.to_owned());
+        }
+        match self.fixture_lib.as_mut() {
+            Some(crate::state::FixtureLibDialog::Save(d)) if unnamed(&d.setup) => d.setup = first.to_owned(),
+            Some(crate::state::FixtureLibDialog::Insert(d)) if unnamed(&d.setup) => d.setup = first.to_owned(),
+            _ => {}
         }
     }
 

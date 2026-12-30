@@ -113,5 +113,7 @@ lost silently.
 - "New setup with this stock and work zero" of another setup is one command (`AddSetupFrom`), one
   undo step, rolled back whole on refusal.
 - The group Setup: in a narrow window its button goes to the » menu, which listed no row for it; it lists the action now. No width draws the group collapsed as one button (tried every 38 points from 1366 to 300), so no code for that case.
+- A window, the machine editor or a Save/Insert fixture dialog opened for the unnamed setup belongs to the setup that takes its name (`State::adopt_unnamed_owners`, in the Setup step); an undo that takes it away closes the window with a word. The type question already asks again. Other fixture dialogs: not checked.
+- The command search is dark for a library where its menu row is, with the row's reason (`library_menu::refusal`), and a pick of a dark hit says why and does not say it ran.
 - Not changed, said in the limits: a view under 260 points has no bar; the pointer-down resize
   case; the first Setup click that names the implicit setup (what the owner ordered).

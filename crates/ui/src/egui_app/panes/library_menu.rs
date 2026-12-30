@@ -87,6 +87,15 @@ pub(in crate::egui_app) fn open_in(state: &mut State, library: Library) -> bool 
     false
 }
 
+/// Why `library` cannot be opened now, the one reason for the menu row and the search hit alike
+/// (`None`: it can).
+pub(in crate::egui_app) fn refusal(state: &State, library: Library) -> Option<&'static str> {
+    match library {
+        Library::Fixtures => fixtures_refusal(state, &camcraft_app::setup::active(&state.world).unwrap_or_default()),
+        Library::Tools | Library::Machines | Library::Posts | Library::Recipes => None,
+    }
+}
+
 /// The fixture library lives on disk: in the browser build the row is dark with the reason that
 /// the command has.
 fn fixtures_refusal(state: &State, setup: &str) -> Option<&'static str> {
@@ -150,15 +159,5 @@ pub(in crate::egui_app) fn items_for_tests(state: &State) -> Vec<Item> {
 
 /// The rows of the Library menu.
 pub(super) fn items(rows: &mut Rows, state: &State) -> Vec<Item> {
-    let setup = camcraft_app::setup::active(&state.world).unwrap_or_default();
-    WINDOWS
-        .iter()
-        .map(|w| {
-            let item = rows.item(w.row, Act::Library(w.library));
-            match w.library {
-                Library::Fixtures => item.off_because(fixtures_refusal(state, &setup).map(str::to_owned)),
-                _ => item,
-            }
-        })
-        .collect()
+    WINDOWS.iter().map(|w| rows.item(w.row, Act::Library(w.library)).off_because(refusal(state, w.library).map(str::to_owned))).collect()
 }

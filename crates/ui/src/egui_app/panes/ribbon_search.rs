@@ -204,7 +204,7 @@ pub(in crate::egui_app) fn hits(state: &State, query: &str) -> Vec<Hit> {
     found.sort_by_key(|(r, at, _)| (*r, *at));
     field_hits
         .chain(found.into_iter().map(|(_, _, e)| e).map(|e| {
-            let why = why_of(e.cmd, state);
+            let why = e.library.map_or_else(|| why_of(e.cmd, state), |l| super::library_menu::refusal(state, l).map(str::to_owned));
             Hit {
                 cmd: e.cmd,
                 library: e.library,
@@ -230,6 +230,10 @@ pub(in crate::egui_app) fn run(state: &mut State, hit: &Hit) -> bool {
         return true;
     }
     if let Some(library) = hit.library {
+        if let Some(why) = super::library_menu::refusal(state, library) {
+            *state.status = format!("{}: {why}", hit.name);
+            return false;
+        }
         if super::library_menu::open_in(state, library) {
             *state.status = format!("{}: the window is open", hit.name);
         }
