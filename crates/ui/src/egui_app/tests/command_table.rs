@@ -220,6 +220,7 @@ fn file_and_edit_menus_list_their_groups_in_order() {
             vec!["inspect.frame", "view.projection", "view.measure"],
             vec!["view.front", "view.back", "view.left", "view.right", "view.top", "view.bottom", "view.iso"],
             vec!["view.orbit", "view.pan", "view.zoom", "view.wireframe"],
+            vec!["inspect.paths"],
         ]
     );
     // The section submenus sit between group 0 and Generate (menu_body).
