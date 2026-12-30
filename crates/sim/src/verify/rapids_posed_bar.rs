@@ -245,20 +245,21 @@ pub(super) fn in_bar(
             continue;
         }
         let posed = posed.get_or_insert_with(|| PosedCuts::near(rest, (path, poses), cutter, (a, b, d), i, slack));
-        let (from, to) = tool.contact(p, (foot, high), hd);
-        let corner = |k: u8| {
-            let side = |bit: u8| if k & bit == 0 { -half } else { half };
-            Point3::new(p.x + side(1), p.y + side(2), if k & 4 == 0 { from } else { to })
-        };
-        if posed.took(&[0, 1, 2, 3, 4, 5, 6, 7].map(corner)) {
-            continue;
-        }
         if let Some(top) = bar.top_at(p).filter(|_| far <= d) {
             let top = top.min(floor(0.0));
             let foot = below.top_at(p).map_or(f64::NEG_INFINITY, |z| -z).max(bottom);
             if foot < top && tool.stands(posed, p, (foot, top)) {
                 return true;
             }
+        }
+        // The cut that took the column in the middle most often took all of the square.
+        let (from, to) = tool.contact(p, (foot, high), hd);
+        let corner = |k: u8| {
+            let side = |bit: u8| if k & bit == 0 { -half } else { half };
+            Point3::new(p.x + side(1), p.y + side(2), if k & 4 == 0 { from } else { to })
+        };
+        if posed.last_took(&[0, 1, 2, 3, 4, 5, 6, 7].map(corner)) {
+            continue;
         }
         if rest.law_failed() {
             return true;

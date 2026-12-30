@@ -128,30 +128,43 @@ impl PosedCuts {
 
     /// Whether one cut took all of the convex piece with these corners.
     pub(super) fn took(&mut self, corners: &[Point3]) -> bool {
-        let Self { atoms, sweeps, last, reads, pts } = self;
-        if *reads > MOST_READS {
-            return false;
-        }
-        let top = atoms.iter().map(|a| a.z1).fold(0.0, f64::max);
-        let mut all = |s: &Sweep| {
-            *reads += 1;
-            let inside = |p: &Point3| p.x >= s.lo.x && p.x <= s.hi.x && p.y >= s.lo.y && p.y <= s.hi.y && p.z >= s.lo.z && p.z <= s.hi.z;
-            corners.iter().all(inside)
-                && atoms.iter().any(|a| {
-                    // The point is read lower by the stray, so the top comes down by two of them.
-                    let a = Atom { z1: a.z1.min(top - 2.0 * s.stray), ..*a };
-                    corners.iter().all(|&p| {
-                        let at = s.frame.seg(p, p).map(|[x, y, z]| [x, y, z - s.stray]);
-                        pen(&Body::from_edge(&at, s.way), &a, s.need, s.need, 0.0, pts) >= s.need - SAME
-                    })
-                })
-        };
-        if sweeps.get(*last).is_some_and(&mut all) {
+        if self.last_took(corners) {
             return true;
         }
-        let found = sweeps.iter().position(all);
-        *last = found.unwrap_or(*last);
-        found.is_some()
+        for k in 0..self.sweeps.len() {
+            if self.reads > MOST_READS {
+                return false;
+            }
+            if self.took_by(k, corners) {
+                self.last = k;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// [`Self::took`] by the cut that took the last piece only.
+    pub(super) fn last_took(&mut self, corners: &[Point3]) -> bool {
+        self.reads <= MOST_READS && self.took_by(self.last, corners)
+    }
+
+    fn took_by(&mut self, k: usize, corners: &[Point3]) -> bool {
+        let Self { atoms, sweeps, reads, pts, .. } = self;
+        let Some(s) = sweeps.get(k) else { return false };
+        *reads += 1;
+        let inside = |p: &Point3| p.x >= s.lo.x && p.x <= s.hi.x && p.y >= s.lo.y && p.y <= s.hi.y && p.z >= s.lo.z && p.z <= s.hi.z;
+        if !corners.iter().all(inside) {
+            return false;
+        }
+        // The point is read lower by the stray, so the top comes down by two of them.
+        let top = atoms.iter().map(|a| a.z1).fold(0.0, f64::max) - 2.0 * s.stray;
+        atoms.iter().any(|a| {
+            let a = Atom { z1: a.z1.min(top), ..*a };
+            corners.iter().all(|&p| {
+                let at = s.frame.seg(p, p).map(|[x, y, z]| [x, y, z - s.stray]);
+                pen(&Body::from_edge(&at, s.way), &a, s.need, s.need, 0.0, pts) >= s.need - SAME
+            })
+        })
     }
 }
 
