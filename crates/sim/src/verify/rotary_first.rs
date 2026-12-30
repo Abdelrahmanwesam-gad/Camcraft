@@ -151,7 +151,7 @@ impl FirstTurnLaw {
         if atoms.is_empty() || !(law.step.is_finite() && law.step > 0.0) {
             return Err("its tool has no shape to judge");
         }
-        let field = Field::build(ax, stock, part, law.cell).ok_or(NO_WORK)?;
+        let field = Field::build(ax, stock, None, part, law.cell).ok_or(NO_WORK)?;
         let dir = unit(ax.dir).ok_or(NO_WORK)?;
         let reach = reach_of(&atoms);
         Ok(Self { field, origin: p3(ax.origin), dir, atoms, pilot: cutter.pilot_band(), reach, law: *law })
