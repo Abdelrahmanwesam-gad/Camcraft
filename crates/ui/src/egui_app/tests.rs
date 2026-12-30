@@ -208,7 +208,7 @@ mod contour_plunge_feed;
 mod contour_finish;
 // #7529: one label for each row of "Tool and cutting data".
 mod row_labels_unique;
-mod operation_seed_parity; // #6882: the page and MCP seed and name a new op alike.
+mod operation_seed_parity; mod feeds_nobody_gave; mod new_operation_feeds; mod feeds_typed_again; mod feeds_another_kind; mod feeds_held_speed; // #6882: the page and MCP seed and name a new op alike.
 // #1119: the census of unnamed widgets, run from the layout tests.
 mod name_census;
 // #1119 slice 6: the setup rows with their own label name each control.
@@ -217,6 +217,7 @@ mod setup_row_names;
 mod page_layout_tool_library;
 // #3893: the tool editor in the tool library window.
 mod tool_library_editor;
+mod tool_row_feed;
 // #7697: the tool editor's Delete of a document tool, after a named confirm.
 mod tool_library_delete_tool;
 // #4334: the frame (header and footer) of the tool library window.
@@ -467,7 +468,7 @@ mod menu_set;
 mod menu_shots;
 // #5959: each kind of app bar menu row, and the title hover switch.
 mod menu_acts;
-mod menu_ways; // the bar without the five menus: each command keeps another way in
+mod card_drag; mod view_menu; mod menu_ways; // #9758: the drag of a card, the View menu in the bar; the bar without the five menus: each command keeps another way in
 // #5232: the kit's application bar, its document tab and quick actions.
 mod app_bar;
 mod app_bar_caption;
@@ -4289,7 +4290,7 @@ fn radial_detect_fills_the_cross_list_on_a_millturn() {
     let mt = dir.join("mt.mch");
     std::fs::write(
         &mt,
-        r#"{"general":{"model":"TurretBench","kind":"mill-turn"},"kinematics":{"default":{"units":{"length":"mm"},"parts":[]}}}"#,
+        r#"{"general":{"model":"TurretBench","kind":"mill-turn"},"kinematics":{"default":{"units":{"length":"mm"},"parts":[{"type":"linear","name":"X"},{"type":"linear","name":"Y"},{"type":"linear","name":"Z"},{"type":"rotary","name":"C","axis":[0,0,1]}]}}}"#,
     )
     .expect("write machine file");
 
