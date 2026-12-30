@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "camcraft-nclint"
 description = "Check posted G-code against control dialect rules stored as JSON data"
 version.workspace = true

@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "camcraft-post"
 description = "The post engine: CPS scripts in, NC program out, plus the machine-definition grammar (.mch types and reader) and our command-line post.exe. Clean-room implementation, public sources only."
 version.workspace = true

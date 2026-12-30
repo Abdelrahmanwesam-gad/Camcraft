@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "camcraft-gpu"
 description = "Headless GPU compute seam: device policy, capability probe, CPU fallback rule, facet binning kernel."
 version.workspace = true

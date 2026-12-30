@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "camcraft-ui-kit"
 description = "Design system of the camcraft shell: theme tokens, theme files, contrast checks, gallery."
 version.workspace = true

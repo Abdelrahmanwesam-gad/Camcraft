@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "camcraft-i18n"
 description = "Interface languages: the catalogue, its parser and the lookup seam."
 version.workspace = true

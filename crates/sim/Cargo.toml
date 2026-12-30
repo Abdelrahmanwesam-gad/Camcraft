@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "camcraft-sim"
 description = "Verification and material simulation: dexel stock, rest meshes, traverse timing, fixture predicates. Consumes (facets, stock, tool) data - no world, no entities. Clean-room implementation, public sources only."
 version.workspace = true
