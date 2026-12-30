@@ -68,6 +68,8 @@ fn the_axes_row_leaves_the_ground_grid_visible() {
     assert!(!crate::interact::ground_grid_lines(&h.state().state).is_empty());
 
     open_view_menu(&mut h);
+    h.get_by_label(crate::egui_app::display_menu::SHOW_AXES).scroll_to_me();
+    h.run_steps(8);
     h.get_by_label(crate::egui_app::display_menu::SHOW_AXES).click();
     h.run_steps(2);
 

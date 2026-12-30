@@ -733,12 +733,11 @@ fn open_view_menu(harness: &mut Harness<'static, ShellUi>) {
         click_viewport(harness, p);
     }
     if harness.query_by_label(dm::ENVELOPE).is_none() {
-        let at = harness
-            .query_all_by_label(dm::GROUP_SHOW)
-            .map(|n| n.rect())
-            .max_by(|a, b| a.min.y.total_cmp(&b.min.y))
-            .expect("the Show flyout row");
-        click_viewport(harness, at.center());
+        // In this small shell the rows below Look at scroll (#5497): bring the row into view.
+        harness.get_by_label(dm::GROUP_SHOW).scroll_to_me();
+        harness.run_steps(8);
+        harness.get_by_label(dm::GROUP_SHOW).click();
+        harness.run_steps(3);
     }
 }
 
