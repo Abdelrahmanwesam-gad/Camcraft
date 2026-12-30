@@ -1,0 +1,98 @@
+//! Pins of the frame that a fixture is read in on the first turn (#9993).
+//! Provenance: our own fixtures; edits of the shipped machine files.
+
+use super::*;
+
+const PIVOT: Point3 = Point3 { x: 1.0, y: 2.0, z: 3.0 };
+
+fn machine(name: &str) -> Machine {
+    let text = crate::posting::builtin_machine_text(name).expect("shipped");
+    let file = tempfile::Builder::new().suffix(".mch").tempfile().expect("temp file");
+    std::fs::write(file.path(), text).expect("write mch");
+    let world = crate::world::new_world();
+    let mut h = crate::commands::History::default();
+    h.execute(&world, crate::commands::LoadMachine::from_file(&world, file.path()).expect("mount"));
+    crate::machine::of_setup(&world, None).1.expect("mounted")
+}
+
+fn horizontal() -> Machine {
+    machine("Horizontal 5-axis A/B (G550-style, MMS2)")
+}
+
+fn turn(joints: [f64; 2], a_outer: bool) -> FirstTurn {
+    FirstTurn { to: Point3::new(0.0, 5.0, 5.0), from_z: 50.0, joints, a_outer }
+}
+
+fn rotary_mut<'m>(m: &'m mut Machine, letter: &str) -> &'m mut AxisLimits {
+    m.axes.iter_mut().find(|a| a.rotary && a.name == letter).expect("the rotary")
+}
+
+/// The joints of the tables in each answer, the nearest to the part first.
+fn joints(m: &Machine, t: &FirstTurn) -> Vec<Vec<usize>> {
+    let read = frames(m, t, PIVOT).expect("readable");
+    assert!(read.iter().flatten().all(|t| t.line.origin == PIVOT), "{read:?}");
+    read.iter().map(|tables| tables.iter().map(|t| t.joint).collect()).collect()
+}
+
+fn with(turns: [Option<bool>; 2]) -> Machine {
+    let mut m = horizontal();
+    rotary_mut(&mut m, "A").turns_part = turns[0];
+    rotary_mut(&mut m, "B").turns_part = turns[1];
+    m
+}
+
+#[test]
+fn each_rotary_that_turns_the_part_is_a_table() {
+    let both = turn([30.0, 40.0], true);
+    assert_eq!(joints(&with([Some(true); 2]), &both), [vec![0, 1]]);
+    assert_eq!(joints(&with([Some(true); 2]), &turn([30.0, 40.0], false)), [vec![1, 0]]);
+    assert_eq!(joints(&with([Some(false); 2]), &both), [Vec::<usize>::new()]);
+    assert_eq!(joints(&with([Some(true), Some(false)]), &both), [vec![0]]);
+    // A rotary that stands still needs no reading.
+    assert_eq!(joints(&with([Some(true); 2]), &turn([0.0, 40.0], true)), [vec![1]]);
+}
+
+/// A job saved before #804 does not say what a rotary turns: each case that a
+/// machine can be is read.
+#[test]
+fn a_rotary_that_states_nothing_is_read_as_each() {
+    let both = turn([30.0, 40.0], true);
+    // The table that A would carry under a B head, no head, or two heads.
+    assert_eq!(joints(&with([None; 2]), &both), [vec![], vec![0], vec![0, 1]]);
+    assert_eq!(joints(&with([None, Some(false)]), &both), [vec![], vec![0]]);
+    assert_eq!(joints(&with([None, Some(true)]), &both), [vec![0, 1]]);
+}
+
+#[test]
+fn a_table_that_cannot_be_read_is_refused_by_name() {
+    let both = turn([30.0, 40.0], true);
+    let why = |edit: fn(&mut Machine)| {
+        let mut m = with([Some(true); 2]);
+        edit(&mut m);
+        frames(&m, &both, PIVOT).expect_err("refused")
+    };
+    assert!(why(|m| rotary_mut(m, "B").axis = Some([0.0, 0.7, 0.7])).contains("the line of B is not along Y"));
+    assert!(why(|m| rotary_mut(m, "A").offset = Some([0.0, 0.0, 40.0])).contains("the stated pivot or offset of A"));
+    assert!(why(|m| m.axes.retain(|a| a.name != "B")).contains("has no rotary B"));
+    // The part cannot stand on a table that a head carries.
+    assert!(why(|m| rotary_mut(m, "A").turns_part = Some(false)).contains("the order of the rotaries"));
+    // Under a head the line of the rotary is not used.
+    let mut head = with([Some(false); 2]);
+    rotary_mut(&mut head, "A").offset = Some([0.0, 0.0, 40.0]);
+    assert_eq!(joints(&head, &both), [Vec::<usize>::new()]);
+}
+
+/// A table that can wrap goes to B180 on two ways, and a head on one.
+#[test]
+fn a_table_that_wraps_is_read_on_the_other_way_too() {
+    let mut m = with([Some(true); 2]);
+    let ends = |m: &Machine, b: f64| rounds(m, &turn([0.0, b], true)).iter().map(|w| (w.turn.joints[1], w.other.is_some())).collect::<Vec<_>>();
+    rotary_mut(&mut m, "B").rollover = Some(true);
+    assert_eq!(ends(&m, 180.0), [(180.0, false), (-180.0, true)]);
+    assert_eq!(ends(&m, 170.0), [(170.0, false)]);
+    rotary_mut(&mut m, "B").rollover = Some(false);
+    assert_eq!(ends(&m, 180.0), [(180.0, false)]);
+    rotary_mut(&mut m, "B").rollover = Some(true);
+    rotary_mut(&mut m, "B").turns_part = Some(false);
+    assert_eq!(ends(&m, 180.0), [(180.0, false)]);
+}

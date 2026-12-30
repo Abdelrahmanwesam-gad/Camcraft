@@ -39,7 +39,7 @@ fn read() -> FirstTurnLaw {
 fn start<'a>(read: &'a FirstTurnLaw, machine: &'a Machine, deg: f64) -> Start<'a> {
     let axis = crate::cl::tilt_chain::chain_axis([deg, 0.0]);
     let to = Point3::new(0.0, 12.0 * axis[1], 12.0 * axis[2]);
-    Start { read, machine, turn: FirstTurn { to, from_z: 30.0, joints: [deg, 0.0], a_outer: true }, axis, clearance: 30.0, zero: 0.0 }
+    Start { read, steel: None, machine, turn: FirstTurn { to, from_z: 30.0, joints: [deg, 0.0], a_outer: true }, axis, clearance: 30.0, zero: 0.0 }
 }
 
 #[test]
