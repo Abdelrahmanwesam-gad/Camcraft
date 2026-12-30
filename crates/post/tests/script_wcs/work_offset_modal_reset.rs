@@ -44,11 +44,11 @@ fn repo(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel)
 }
 
-fn read(rel: &str) -> String {
+pub(super) fn read(rel: &str) -> String {
     std::fs::read_to_string(repo(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
-fn all_mill_posts() -> Vec<String> {
+pub(super) fn all_mill_posts() -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(repo("assets/posts"))
         .expect("assets/posts")
         .filter_map(|e| e.ok()?.path().file_stem()?.to_str().map(str::to_owned))
@@ -59,7 +59,7 @@ fn all_mill_posts() -> Vec<String> {
     v
 }
 
-fn machine_for(stem: &str) -> Value {
+pub(super) fn machine_for(stem: &str) -> Value {
     if stem.starts_with("heidenhain") {
         let parsed = parse_mch(&read("assets/machines/fehlmann-picomax55.mch")).expect("Picomax 55");
         return machine::mirror(&parsed);
@@ -79,11 +79,11 @@ fn p(name: &str, value: Value) -> Record {
     Record::Param { name: name.into(), value }
 }
 
-fn mv(kind: MoveKind, x: f64, y: f64, z: f64, feed: Option<f64>) -> Record {
+pub(super) fn mv(kind: MoveKind, x: f64, y: f64, z: f64, feed: Option<f64>) -> Record {
     Record::Move(MoveRec { kind, x, y, z, feed, center: None, ccw: false, plane: ArcPlane::Xy, abc: None })
 }
 
-fn section_params(op: &str, setup: &str, wcs: u32, with_tool: bool, retract_plane: f64) -> Vec<Record> {
+pub(super) fn section_params(op: &str, setup: &str, wcs: u32, with_tool: bool, retract_plane: f64) -> Vec<Record> {
     let mut recs = vec![
         p("SetupName", json!(setup)),
         p("OperationName", json!(op)),
@@ -132,7 +132,7 @@ fn two_offset_stream(tool_in_op2: bool, z_op2: f64) -> String {
     cnc::serialize(&recs)
 }
 
-fn line_tokens(line: &str) -> Vec<(char, f64)> {
+pub(super) fn line_tokens(line: &str) -> Vec<(char, f64)> {
     let code = line.split(['(', ';']).next().unwrap_or("").trim_end_matches('*');
     let bytes = code.as_bytes();
     let mut out = Vec::new();
@@ -172,7 +172,7 @@ fn is_rapid_line(line: &str, tokens: &[(char, f64)]) -> bool {
     tokens.iter().any(|(c, v)| *c == 'G' && (*v - 0.0).abs() < 1e-6) || code.contains("FMAX")
 }
 
-fn has_val(tokens: &[(char, f64)], axis: char, want: f64) -> bool {
+pub(super) fn has_val(tokens: &[(char, f64)], axis: char, want: f64) -> bool {
     tokens.iter().any(|(c, v)| *c == axis && (*v - want).abs() < 1e-4)
 }
 
@@ -181,107 +181,11 @@ fn is_cut_line(line: &str) -> bool {
     has_val(&t, 'F', 300.0) && has_val(&t, 'Z', 5.0)
 }
 
-fn opts_for(stem: &str) -> Value {
+pub(super) fn opts_for(stem: &str) -> Value {
     if stem == "richauto" {
         json!({ "ReadG54": true })
     } else {
         Value::Null
-    }
-}
-
-/// PROBE #9963 (temporary, goes away before the PR): prints, for each mill
-/// post, the blocks from the cut of the first part to the cut of the second.
-/// It asserts nothing about the order. `ORDER` is a reading aid from the first
-/// `G55` on; the printed blocks are the evidence.
-#[test]
-fn probe_9963_down_before_across() {
-    // Op1 has its datum at 0: the second datum is lower, at the same height, higher.
-    for origin_z in [-20.0, 0.0, 20.0] {
-        for safe_z in [true, false] {
-            for case in ["no-record", "same-tool", "new-tool"] {
-                let stream = probe_9963_stream(origin_z, case);
-                for stem in all_mill_posts() {
-                    let mut m = machine_for(&stem);
-                    if !safe_z {
-                        if let Some(o) = m.as_object_mut() {
-                            o.remove("safeRetractZ");
-                        }
-                    }
-                    let cps = read(&format!("assets/posts/{stem}.cps"));
-                    println!("=== {stem} datum2={origin_z} safe_z={safe_z} {case}");
-                    match engine::run_with(&cps, &m, &stream, &opts_for(&stem)) {
-                        Err(e) => println!("REFUSED {e}"),
-                        Ok(out) => {
-                            for w in &out.warnings {
-                                println!("WARN {w}");
-                            }
-                            probe_9963_print(&out.program, origin_z);
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// `G54` at X10 Y10, then `G55` at X40 Y10 with its datum at `origin_z`.
-fn probe_9963_stream(origin_z: f64, case: &str) -> String {
-    let mut recs = section_params("Op1", "S1", 1, true, 26.0);
-    recs.extend([
-        Record::Section { begin: true },
-        mv(MoveKind::Rapid, 10.0, 10.0, 26.0, None),
-        mv(MoveKind::Feed, 10.0, 10.0, 5.0, Some(300.0)),
-        mv(MoveKind::Rapid, 10.0, 10.0, 26.0, None),
-        Record::Section { begin: false },
-    ]);
-    for r in section_params("Op2", "S2", 2, false, 26.0) {
-        recs.push(match r {
-            Record::Param { name, .. } if name == "StartX" => p("StartX", json!(40.0)),
-            Record::Param { name, .. } if name == "OriginZ" => p("OriginZ", json!(origin_z)),
-            other => other,
-        });
-    }
-    match case {
-        "same-tool" => recs.push(Record::Tool { number: 1, name: "T1".into() }),
-        "new-tool" => recs.push(Record::Tool { number: 2, name: "T2".into() }),
-        _ => {}
-    }
-    recs.extend([
-        Record::Section { begin: true },
-        mv(MoveKind::Rapid, 40.0, 10.0, 26.0, None),
-        mv(MoveKind::Feed, 40.0, 10.0, 5.0, Some(300.0)),
-        Record::Section { begin: false },
-    ]);
-    cnc::serialize(&recs)
-}
-
-fn probe_9963_print(program: &str, origin_z: f64) {
-    let lines: Vec<&str> = program.lines().collect();
-    let Some(first) = lines.iter().position(|l| has_val(&line_tokens(l), 'Z', 5.0)) else {
-        println!("ORDER ? no cut found, the whole program:\n{program}");
-        return;
-    };
-    // The words of the second part are heights over its own datum.
-    let cut2 = |l: &&str| has_val(&line_tokens(l), 'Z', 5.0 - origin_z);
-    let end = lines[first + 1..].iter().position(cut2).map_or(lines.len(), |i| first + 1 + i + 1);
-    let between = &lines[first..end];
-    match between.iter().position(|l| has_val(&line_tokens(l), 'G', 55.0)) {
-        None => println!("ORDER ? no G55 found"),
-        Some(g55) => {
-            let part2 = &between[g55..];
-            let down = part2.iter().position(|l| has_val(&line_tokens(l), 'Z', 26.0 - origin_z));
-            let across = part2.iter().position(|l| has_val(&line_tokens(l), 'X', 40.0));
-            let order = match (down, across) {
-                (Some(d), Some(a)) if d < a => "DOWN FIRST",
-                (Some(d), Some(a)) if d == a => "ONE BLOCK",
-                (Some(_), Some(_)) => "ACROSS FIRST",
-                _ => "? no Z26 or no X40 after G55",
-            };
-            println!("ORDER {order}");
-        }
-    }
-    for l in between {
-        println!("{l}");
     }
 }
 

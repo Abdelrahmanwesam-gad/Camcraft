@@ -709,7 +709,12 @@ function startPreamble() {
   // follows. A later section first lifts Z by the safeRetract method,
   // unless a Go home or a setup change already did. The G90 below ends
   // the G28 retract's G91.
-  if (secStarted > 0 && !zUp) retractHome(false);
+  // #9963: in a new work offset the lift is written here also after a setup
+  // change, because the operator may have moved Z at its stop.
+  offsetSeen();
+  if (secStarted > 0 && (!zUp || wcsNew)) { zUp = false; retractHome(false); }
+  wcsLifted = zUp;
+  if (wcsNew && wcsLifted) xyUnknown = true;  // also with no TOOL record
   zUp = false;
   // #4343: every F word is a feed per minute, so the preamble states G94.
   // A control left in G95 (feed per revolution) by an earlier program or
@@ -863,6 +868,18 @@ function probeSeat() {
 var clearZ = null;            // #1633: the section's ClearancePlane, null when unstated
 var xyUnknown = true;         // #1633: at the program's start and after each tool change
 var traverseRefused = false;  // #1633: once per program
+// #9963: the work offset changed since the last traverse. The clearance
+// height is a height of the new datum, and the tool still stands over the
+// part of the old one: down first can drive it into that part. The preamble
+// has lifted Z to the retract height, so xyFirst goes across there and only
+// then comes down. Inside one offset the order above stays.
+var wcsLast = "";             // the offset word of the section before
+var wcsNew = false;           // true until the first traverse in the new offset
+var wcsLifted = false;        // this section's preamble stands at its retract height
+function offsetSeen() {
+  if (wcsLast !== "" && wcsLast !== wcsWord) wcsNew = true;
+  wcsLast = wcsWord;
+}
 function traverseZ(z) {
   var c = has(clearZ) ? clearZ : (has(hopZ) ? hopZ : null);
   if (c === null) return null;
@@ -885,10 +902,17 @@ function xyFirst(x, y, z, descend) {
     }
     return false;
   }
-  block(["G00", wo("Z", tz, orgZ)]);
-  // A rapid already at the clearance is the traverse itself.
-  if (descend || !has(z) || Math.abs(Number(z) - tz) > 1e-9) block(["G00", wo("X", x, orgX), wo("Y", y, orgY)]);
+  if (wcsNew && wcsLifted) {  // #9963: across at the retract height, then down
+    block(["G00", wo("X", x, orgX), wo("Y", y, orgY)]);
+    // A rapid (or a cycle's R) at the clearance is the Z move itself.
+    if (descend || !has(z) || Math.abs(Number(z) - tz) > 1e-9) block(["G00", wo("Z", tz, orgZ)]);
+  } else {
+    block(["G00", wo("Z", tz, orgZ)]);
+    // A rapid already at the clearance is the traverse itself.
+    if (descend || !has(z) || Math.abs(Number(z) - tz) > 1e-9) block(["G00", wo("X", x, orgX), wo("Y", y, orgY)]);
+  }
   if (descend && has(z) && Number(z) < tz - 1e-9) block(["G00", wo("Z", z, orgZ)]);
+  wcsNew = false;
   xyUnknown = false;
   return true;
 }

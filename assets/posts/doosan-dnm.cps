@@ -355,11 +355,17 @@ var zUp = false;
 // first, unless a Go home or a setup change already lifted it. A G43.4
 // left armed is cancelled first, as Go home and the setup change do.
 function retractBeforeChange() {
-  if (secStarted > 0 && !zUp) {
+  // #9963: in a new work offset the lift is written also after a setup
+  // change, because the operator may have moved Z at its stop.
+  offsetSeen();
+  if (secStarted > 0 && (!zUp || wcsNew)) {
     if (tcpmLeft) block(["G49"]);
+    zUp = false;
     retractHome(false);
   }
   tcpmLeft = false;
+  wcsLifted = zUp;
+  if (wcsNew && wcsLifted) xyUnknown = true;  // also with no TOOL record
 }
 function xyz(p) { return [wo("X", p.X, orgX), wo("Y", p.Y, orgY), wo("Z", p.Z, orgZ)]; }
 function wo(letter, v, o) { return has(v) ? letter + fu(v - o) : ""; }  // axis word, origin-relative
@@ -1048,7 +1054,8 @@ function startPreamble() {
     block(["T" + pad2(tNo), "M6"]);
     // #7647: the G43 block rapids Z, so a probe's stop comes first.
     if (touchProbe) { block(["M5"]); spindleOn = false; stopped = true; }
-    lengthOffsetOn();          // #7647: G43 H with its Z word
+    if (wcsNew && wcsLifted) g43Wait = true;  // #9963: after the X/Y traverse (acrossFirst)
+    else lengthOffsetOn();     // #7647: G43 H with its Z word
     xyUnknown = true;          // #1633: the first traverse states its height again
     toolWait = false;
   }
@@ -1242,6 +1249,33 @@ function lengthOffsetOn() {
   block(["G00", "G43", "H" + pad2(tNo), wo("Z", c, orgZ)]);
   g43Z = c;                  // after the block: spendG43 must not see its own Z
 }
+// #9963: the work offset changed since the last traverse. The clearance
+// height is a height of the new datum, and the tool still stands over the
+// part of the old one: down first can drive it into that part. The preamble
+// has lifted Z to the retract height, so the section's first motion goes
+// across to (x, y) there. The G43 block moves Z (#7647), so it waits for
+// that traverse. This runs before the record's own tilt(), so a G43.4
+// follows the G43 as before. Inside one offset the order above stays.
+var wcsLast = "";             // the offset word of the section before
+var wcsNew = false;           // true until the first traverse in the new offset
+var wcsLifted = false;        // this section's preamble stands at its retract height
+var g43Wait = false;          // the tool change's G43 block is not written yet
+var crossed = false;          // X/Y stand at the first motion's point already
+function offsetSeen() {
+  g43Wait = false;
+  crossed = false;
+  if (wcsLast !== "" && wcsLast !== wcsWord) wcsNew = true;
+  wcsLast = wcsWord;
+}
+function acrossFirst(x, y) {
+  if (!wcsNew) return;
+  wcsNew = false;
+  if (wcsLifted && has(x) && has(y)) {
+    block(["G00", wo("X", x, orgX), wo("Y", y, orgY)]);
+    crossed = true;
+  }
+  if (g43Wait) { g43Wait = false; lengthOffsetOn(); }
+}
 var MOVE_CODES = { G00: 1, G01: 1, G02: 1, G03: 1, G0: 1, G1: 1, G2: 1, G3: 1, G28: 1, G30: 1, G31: 1, G53: 1, G91: 1,
   G73: 1, G74: 1, G76: 1, G81: 1, G82: 1, G83: 1, G84: 1, G85: 1, G86: 1, G87: 1, G88: 1, G89: 1, G65: 1 };
 function spendG43(words) {
@@ -1266,6 +1300,8 @@ function traverseZ(z) {
 function xyFirst(x, y, z, descend) {
   var stated = g43Z;          // #7647: good for the first motion only
   g43Z = null;
+  var there = crossed && !tcpmOn;  // #9963: X/Y are written; under G43.4 they are stated again
+  crossed = false;
   if (!xyUnknown || !has(x) || !has(y)) return true;
   var tz = traverseZ(z);
   if (tz === null) {
@@ -1278,7 +1314,7 @@ function xyFirst(x, y, z, descend) {
   // #7647: the G43 block already went to this height, in this frame.
   if (stated === null || Math.abs(tz - stated) > 1e-9) block(["G00", wo("Z", tz, orgZ)]);
   // A rapid already at the clearance is the traverse itself.
-  if (descend || !has(z) || Math.abs(Number(z) - tz) > 1e-9) block(["G00", wo("X", x, orgX), wo("Y", y, orgY)]);
+  if (!there && (descend || !has(z) || Math.abs(Number(z) - tz) > 1e-9)) block(["G00", wo("X", x, orgX), wo("Y", y, orgY)]);
   if (descend && has(z) && Number(z) < tz - 1e-9) block(["G00", wo("Z", z, orgZ)]);
   xyUnknown = false;
   return true;
@@ -1286,6 +1322,7 @@ function xyFirst(x, y, z, descend) {
 function onRapid() {
   startPreamble();
   compRefuse("a rapid");
+  acrossFirst(properties.X, properties.Y);  // #9963
   var tw = tilt(properties);
   if (tw === null || chainRapid()) return;
   if (!xyFirst(properties.X, properties.Y, properties.Z, false)) return;  // #1633: refused - the move is not written
@@ -1340,6 +1377,7 @@ function onLinear() {
   // #4347: an open cycle group's chain is the cycle's (chainCut below),
   // and no G5.1 word is legal while G81-G89 is modal.
   if (!inCycle) enableSmoothing();
+  acrossFirst(properties.StartX, properties.StartY);  // #9963
   var tw = tilt(properties, true);
   if (tw === null || chainCut()) return;
   if (spindleStopped("feed move G01")) return;
@@ -1359,6 +1397,7 @@ function onCircular() {
   var fate = arcFate(arcWord, arcIncOf(fu));  // #3474: I J K are increments from the start
   if (fate !== "arc") { if (fate === "linear") onLinear(); return; }
   if (!inCycle) enableSmoothing();  // #4347: as onLinear
+  acrossFirst(properties.StartX, properties.StartY);  // #9963
   var tw = tilt(properties, true);
   if (tw === null || chainCut()) return;
   if (spindleStopped("arc move " + (properties.CircularDirection === "CW" ? "G02" : "G03"))) return;
@@ -1557,6 +1596,7 @@ function onCycle() {
     return;
   }
   if (g === "G84" && !tapPitchHolds(Number(p.FeedRate))) return;
+  acrossFirst(p.X, p.Y);     // #9963
   if (!xyFirst(p.X, p.Y, p.R, false)) return;  // #1633: refused - the move is not written
   cycleSeat(p);
   var sig = g + "|" + p.Z + "|" + p.R + "|" + p.Q;
@@ -1641,6 +1681,7 @@ function onProbeMove() {
   probeSeat();               // #1028
   disableSmoothing();
   compRefuse("a probing move");
+  acrossFirst(properties.StartX, properties.StartY);  // #9963
   if (!xyFirst(properties.StartX, properties.StartY, properties.StartZ, true)) return;  // #1633: refused - the move is not written
   var p = properties;
   if (isInspectionPlus()) {
@@ -1683,6 +1724,7 @@ function onProbeGuard() {
   probeSeat();               // #1028
   disableSmoothing();
   compRefuse("a protected probe move");
+  acrossFirst(properties.StartX, properties.StartY);  // #9963
   if (!xyFirst(properties.StartX, properties.StartY, properties.StartZ, true)) return;  // #1633: refused - the move is not written
   var p = properties;
   if (isInspectionPlus()) {
