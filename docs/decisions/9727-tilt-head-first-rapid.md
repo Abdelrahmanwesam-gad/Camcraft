@@ -14,6 +14,20 @@
      own rapid rate, and the law reads the two ways. The rates are the ones of the
      machine file. Where one is not stated, the two ends are read: Z before the
      head, and the head before Z.
+  3. The posts write a second form (`xyFirst` in `fanuc.cps` and `doosan-dnm.cps`).
+     Where the start is at or over the clearance height, there is no block with X and Y
+     only. The upright tool goes up to the Z of the start, and one block crosses X and Y
+     and turns the head: `G00 X0. Y-15.05 Z49.192 A45. B0.` The first X and Y are not
+     known, and an axis can be there before a different one. The lowest point of the
+     leaning tool on the way must thus be over the stock and the fixtures, at each X and
+     Y. The finding is `HeadTurnHit` again. The two reviews of #9905 at `c8d11c4484`
+     measured such a job 1.5 mm deep in the block with no finding.
+- The start is the end of the first rapid, not its first point: a post writes only the
+  end of a move. The two are one point where the path starts on the clearance plane. A
+  first rapid that goes down ends at a height that no clearance moves, so the search for
+  a clear height does not move it.
+- A path that opens with a feed is held with no height named. The post would turn the
+  head in that feed. No kind makes such a path (`PathBuilder::approached`, #690).
 - The two ways go in the joints that the post writes (`Chain::solve`), not in the
   letters of the plane (`crates/post/src/machine/head_turn.rs`). On the shipped
   "Tilt-head 5-axis", A carries B, so a plane at A84 B-88 is posted as A89.79 B-5.996.
@@ -42,12 +56,13 @@
   hit is thus read again in smaller steps, from 0.05 mm down to 0.002 mm. A fixture has
   no such allowance: it is read with the smoothing deviation, as in the fixture check,
   and also again in the smaller steps.
-- Only the steps that are not proven clear are cut and read again. "Clear" always comes
-  from a proof for each part. A true strike stays in one part of each cut, so it is
-  always held.
+- Only the steps that the sweep does not call clear are cut and read again. "Clear" is as
+  good as the distance search of the sweep: see "Limits" (#9941). But for that, a true
+  strike stays in one part of each cut, so it is held.
 - The first read takes steps of 0.5 mm in the joints. Between two steps the sweep turns
   the tool in pose letters, which can be 0.25 mm off the posted way. The first read is
-  thus made that much larger before it says "clear".
+  thus made that much larger. This is a reserve: no test and none of the random jobs of
+  the reviews has a strike that is lost without it.
 
 **Why**
 
@@ -82,15 +97,23 @@
 
 **Limits**
 
-- The tip stays over the start in X and Y while the head turns, as with tool centre
-  point control. A control that starts one axis later, or an override of one axis, can
+- For a start under the clearance height, the tip stays over the start in X and Y while
+  the head turns, as with tool centre point control. A control that starts one axis later, or an override of one axis, can
   take a way between or outside the two that are read.
 - The multi-axis kinds: a Rotary Contour can have the same fault (a comment on #9727).
-- The distance search of the sweep can end without a proof where there is air, and no
-  proof is a hit (#9941). That is the safe side. The first form of this law held jobs
+- The distance search of the sweep can be wrong on the two sides until #9941 is repaired.
+  For a leaning tool it can say "clear" in the metal. That was shown for made-up solids
+  and not for a job: the 225 random strikes of a review of #9905 were all held. It can
+  also end without a proof where there is air, and no proof is a hit. The read of the
+  lowest point (3) does not use that search. The first form of this law held jobs
   with 0.1 to 5 mm of air for this reason (the reviews of #9905). The smaller steps read
   such a place again and take most of these holds away, not each one. The text says
   "can go through" for this reason.
+- The read of the lowest point knows no X and Y. It holds a job whose tool would come from
+  a side with no metal, also with some millimetres of air. A higher clearance clears it.
+- The turn is read at the place of the operation only. A pattern folder makes no other
+  place: its copies refuse a tilted move (`TransformError::TiltedMove`), so the post
+  stops. If copies of a tilted operation come, this law must read each of them.
 - The named height is not always the lowest one. The search doubles the raise and then
   halves the interval, so one false hit can take it past a lower clear height.
 - What stands round the setup's own stock (#9164) is read as one box. A start inside

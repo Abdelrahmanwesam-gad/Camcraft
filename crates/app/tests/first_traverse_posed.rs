@@ -17,7 +17,8 @@
 //!   origin refuses by name; a zero pivot is read as before.
 //! - #3248: the same refusal with two work-turning rotaries; a vertical
 //!   line's stated pivot is accepted, the law drops out.
-//! - #9727: a machine whose head tilts (`head_turn_9727`).
+//! - #9727: a machine whose head tilts (`head_turn_9727`), and a start at or
+//!   over the clearance height there (`head_turn_over_9727`).
 //!
 //! Provenance: our own machine files and fixtures (the rotary suite's
 //! turned bar, the first-traverse suite's dome); the shop rule "never
@@ -30,6 +31,8 @@
 mod common;
 #[path = "first_traverse_posed/head_turn_9727.rs"]
 mod head_turn_9727;
+#[path = "first_traverse_posed/head_turn_over_9727.rs"]
+mod head_turn_over_9727;
 mod pocket_support;
 
 use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, LoadMachine, SetStock, SetWcsOrigin};

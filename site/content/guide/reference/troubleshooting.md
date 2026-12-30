@@ -289,6 +289,10 @@ tool or its holder can go through the stock or a fixture. The check reads two
 ways that a control can go: all axes in proportion, and each axis at its own
 rapid rate. It is careful: a turn that has only a little air can be held too.
 
+If the start is at or over the clearance height, the same rapid also moves in X
+and Y, from a position that the program does not know. The low side of the leaning
+tool must then stay over all of the stock and the fixtures.
+
 **Fix.** Raise the clearance height on the operation's Heights tab to `<c>` mm, and
 regenerate. The check read this turn again at that height, and it is clear. A
 different check can still ask for a higher one. If the message says that `no higher

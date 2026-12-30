@@ -126,8 +126,10 @@ pub enum Warning {
     /// goes from the upright tool at Z `height_mm` to the tilted start in
     /// one block, and the head turns on the way. The tool, its shank, its
     /// holder or the spindle housing meets the start stock or a fixture
-    /// (`fixture`) on that way. `clear_mm` is a clearance height at which the
-    /// two first rapids were read and are clear; `None` where none was found.
+    /// (`fixture`) on that way, or can meet it where the same block also
+    /// crosses X and Y from an unknown place. `clear_mm` is a clearance height
+    /// at which the first rapids were read and are clear; `None` where none was
+    /// found.
     HeadTurnHit { at: usize, height_mm: f64, fixture: bool, clear_mm: Option<f64> },
     /// Move `move` carries a modelled lathe holder body (#369) through
     /// material standing about the spindle: `part` as ShankHit reads

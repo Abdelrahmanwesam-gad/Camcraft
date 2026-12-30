@@ -2,8 +2,11 @@
 //! clearance height of the plane is measured along the tilted tool. The post
 //! writes the same number as the Z of the upright tool, before the head turns:
 //! `G00 Z<clearance>`, `G00 X Y`, then one `G00 X Y Z A B` to the tilted start.
+//! Where the start is at or over the clearance height, it writes no `G00 X Y`
+//! (`xyFirst` in `fanuc.cps` and `doosan-dnm.cps`): the tool goes up to the Z of the
+//! start, and the last block crosses X and Y while the head turns.
 //! The other first-traverse laws read the height along the tilted tool, or the
-//! rotaries that turn the work. Two reads close the gap:
+//! rotaries that turn the work. Three reads close the gap:
 //!
 //! 1. The upright tool comes from an unknown X/Y at that Z, so the Z has to be
 //!    over the stock and the fixtures in the world.
@@ -12,8 +15,12 @@
 //!    can move all axes in proportion, or each axis at its own rapid rate, so the
 //!    two ways are read. The rotaries go to the joints that the post writes
 //!    ([`HeadTurn`]).
+//! 3. Where the turn also crosses X and Y, the place of the tool is not known while
+//!    it leans. The lowest point of the leaning tool on the way then has to be over
+//!    the stock and the fixtures, at each X and Y.
 //!
-//! A finding of the second read names a clearance height at which both are clear.
+//! A finding of the reads 2 and 3 names a clearance height at which all are clear.
+//! The start is the end of the first rapid: a post writes only the end of a move.
 //!
 //! It does not read a machine whose table tilts too, nor a post that turns the
 //! rotaries first (`docs/decisions/9727-tilt-head-first-rapid.md`).
@@ -43,9 +50,13 @@ const TOUCH: f64 = 0.05;
 /// the tool in pose letters between two steps, so it can be the half of a step off the
 /// posted way ([`HeadTurn::steps`]).
 const STEP: f64 = 0.5;
-/// A step that is not proven clear is cut into these parts, one count after the other.
-/// The sweep grows the tool by the half of a step, and its search can miss a proof where
-/// there is one (#9941). A true strike stays in one part of each cut.
+/// The step of the read of the lowest point, mm at the far end of the tool: no point of
+/// the tool is more than the half of it away from where a read pose has it.
+const LEAN_STEP: f64 = 0.2;
+/// A step that is not called clear is cut into these parts, one count after the other.
+/// The sweep grows the tool by the half of a step. Its search can miss a proof where there
+/// is one, and it can give a wrong one for a leaning tool in the metal: the two until #9941
+/// is repaired. But for that, a true strike stays in one part of each cut.
 const CUTS: [usize; 6] = [10, 2, 2, 2, 2, 2];
 /// The most that the search for a clear height goes up, mm.
 const MOST_RAISE: u32 = 1024;
@@ -87,21 +98,32 @@ pub(super) fn judge(
     fixtures: &[FixtureBox],
     warns: &mut Vec<Warning>,
 ) {
-    let Some(start) = path.start().filter(|p| [p.x, p.y, p.z, clearance].iter().all(|v| v.is_finite())) else { return };
+    let Some(first) = path.moves.first().filter(|m| [m.from, m.to].iter().all(|p| [p.x, p.y, p.z, clearance].iter().all(|v| v.is_finite()))) else { return };
     if frame.is_upright() {
         return;
     }
+    if first.kind != MoveKind::Rapid {
+        // The post then turns the head in a feed. Each kind that tilts opens with a rapid
+        // (`PathBuilder::approached`), so this law does not read that turn: it holds it.
+        warns.push(Warning::HeadTurnHit { at: 0, height_mm: clearance, fixture: false, clear_mm: None });
+        return;
+    }
+    let start = first.to;
     let Some(tool) = Assembly::of(world, op) else { return };
     let setup = op.setup.as_deref();
     let known = crate::model_fidelity::stock_fidelity_known(world, setup);
     let Some(machine) = crate::machine::of_setup(world, setup).1 else { return };
     // The travel is in the program, and the heights are in the world.
     let origin_z = crate::posting::wcs_context(world, setup).1[2];
+    let chain = crate::machine::tilt_chain::of_machine(&machine);
     let first = First {
         start,
+        // A first rapid that goes down ends at a height of its own.
+        rises: (frame.z_local(first.to) - frame.z_local(first.from)).abs() < 1e-6,
         axis: frame.axis,
         clearance,
-        chain: crate::machine::tilt_chain::of_machine(&machine),
+        lowest: tool.lowest_on(&HeadTurn::new(&chain, start, start, frame.axis), &machine.axes),
+        chain,
         axes: &machine.axes,
         reach: machine.axis(2).and_then(AxisLimits::program_travel).map_or(f64::INFINITY, |(lo, hi)| origin_z + lo.max(hi)),
         top: top_of(metal),
@@ -130,6 +152,10 @@ struct First<'a> {
     start: Point3,
     axis: [f64; 3],
     clearance: f64,
+    /// Whether the start is on the clearance plane, so that it goes up with it.
+    rises: bool,
+    /// The lowest point of the tool on the ways of the turn, over the tip (0 or less).
+    lowest: f64,
     chain: Chain,
     axes: &'a [AxisLimits],
     /// The highest Z in the world that the machine can reach, where it states one.
@@ -157,11 +183,16 @@ impl First<'_> {
     /// Whether the turn from the clearance height `z` hits the stock, and a fixture.
     /// The start goes along the tilted tool with the height.
     fn turn_hits(&self, z: f64) -> (bool, bool) {
-        let up = z - self.clearance;
+        let up = if self.rises { z - self.clearance } else { 0.0 };
         let start = Point3::new(self.start.x + up * self.axis[0], self.start.y + up * self.axis[1], self.start.z + up * self.axis[2]);
         // `traverseZ`: X and Y at the higher of the clearance and the start.
         let over = Point3::new(start.x, start.y, z.max(start.z));
         let mut hits = (false, false);
+        // `xyFirst`: a start at or over the clearance gets no X/Y block of its own.
+        if start.z >= z - 1e-6 {
+            let low = start.z - POSTED_ROUNDING + self.lowest;
+            hits = (low < self.top - TOUCH, self.fixtures.iter().any(|b| low < b.max.z + self.swell));
+        }
         let turn = HeadTurn::new(&self.chain, over, start, self.axis);
         for way in turn.ways(self.axes) {
             let swept = Swept { tool: &self.tool, turn: &turn, steps: turn.steps(&way, STEP, self.tool.reach()) };
@@ -171,7 +202,7 @@ impl First<'_> {
         hits
     }
 
-    /// A clearance height, in whole mm, at which the two reads are clear. It is read
+    /// A clearance height, in whole mm, at which the three reads are clear. It is read
     /// itself and not worked out; `None` where the search finds none that the machine
     /// can reach.
     fn clear_height(&self) -> Option<f64> {
@@ -213,7 +244,10 @@ struct Swept<'a> {
 
 impl Swept<'_> {
     /// Whether the tool meets the metal that is grown by `swell` (smaller where it is
-    /// negative). The first read is that much larger that "clear" is a proof.
+    /// negative). The first read is larger by the most that the sweep can be off the posted
+    /// way ([`STEP`]). That is a reserve: no test and none of the random jobs of the
+    /// reviews of #9905 has a strike that is lost without it. "Clear" is as good as the
+    /// search of the sweep, which can be wrong for a leaning tool (#9941).
     fn meets(&self, boxes: &[FixtureBox], meshes: &[MeshedFixture], swell: f64) -> bool {
         let near = self.struck(&self.steps, &Grown::new(boxes, meshes, swell + 0.5 * STEP));
         let exact = Grown::new(boxes, meshes, swell);
@@ -226,7 +260,7 @@ impl Swept<'_> {
         self.struck(&cut(step, *n), metal).into_iter().any(|part| self.stays(part, finer, metal))
     }
 
-    /// The steps that are not proven clear of `metal`.
+    /// The steps that the sweep does not call clear of `metal`.
     fn struck(&self, steps: &[Step], metal: &Grown) -> Vec<Step> {
         // The move 0 only holds the pose of the first step.
         let mut at: Vec<usize> = self.tool.hits(&self.turn.path(steps), metal).iter().map(|w| verify::kind_and_move(w).1).filter(|at| *at > 0).collect();
@@ -312,6 +346,16 @@ impl Assembly {
             stack: crate::tool_body::stack(&tool.geom(), body.as_ref()).with_neck(neck),
             spindle: crate::fixture_struck::housing_of(crate::machine::of_setup(world, op.setup.as_deref()).1.as_ref()),
         })
+    }
+
+    /// The lowest point of the tool over its tip on each way of `turn`, mm: the lower rim
+    /// of a part of the tool, less the half of a step. The Z of the tip stands still.
+    fn lowest_on(&self, turn: &HeadTurn, axes: &[AxisLimits]) -> f64 {
+        let stack = verify::steel_stack(&self.geom, &self.stack, self.spindle);
+        let low = |u: [f64; 3]| stack.iter().map(|b| (b.lo * u[2]).min(b.hi * u[2]) - b.r * u[0].hypot(u[1])).fold(0.0, f64::min);
+        let ways = turn.ways(axes);
+        let poses = ways.iter().flat_map(|way| turn.path(&turn.steps(way, LEAN_STEP, self.reach())).moves);
+        poses.filter_map(|m| m.axis).map(low).fold(0.0, f64::min) - 0.5 * LEAN_STEP
     }
 
     /// The farthest point of the tool from its tip, mm.

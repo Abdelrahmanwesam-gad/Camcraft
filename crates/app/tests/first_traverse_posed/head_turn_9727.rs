@@ -46,24 +46,26 @@ fn part() -> Mesh {
     Mesh::from_facets(up.facets.iter().map(|t| Triangle::new(turned(t.a), turned(t.b), turned(t.c))).collect::<Vec<_>>())
 }
 
-struct Job<'a> {
-    machine: &'a str,
-    post: &'a str,
+pub(super) struct Job<'a> {
+    pub(super) machine: &'a str,
+    pub(super) post: &'a str,
     /// The height of the plane's origin on the face.
-    origin: f64,
-    clearance: f64,
+    pub(super) origin: f64,
+    pub(super) clearance: f64,
     /// The A and B of the plane: A on the front face, B on the right one.
-    tilt: (f64, f64),
+    pub(super) tilt: (f64, f64),
     /// The X and Y of the plane's origin, where it is not on a face.
-    at: Option<(f64, f64)>,
-    tool_d: f64,
+    pub(super) at: Option<(f64, f64)>,
+    /// Where a slot starts in the plane; it goes to the point opposite the origin.
+    pub(super) slot: Option<(f64, f64)>,
+    pub(super) tool_d: f64,
     /// The box of a clamp.
-    clamp: Option<(Point3, Point3)>,
+    pub(super) clamp: Option<(Point3, Point3)>,
 }
 
-const JOB: Job<'static> = Job { machine: HEAD, post: "Fanuc", origin: 20.0, clearance: 65.0, tilt: (90.0, 0.0), at: None, tool_d: 16.0, clamp: None };
+pub(super) const JOB: Job<'static> = Job { machine: HEAD, post: "Fanuc", origin: 20.0, clearance: 65.0, tilt: (90.0, 0.0), at: None, slot: None, tool_d: 16.0, clamp: None };
 
-fn world_of(job: &Job<'_>) -> World {
+pub(super) fn world_of(job: &Job<'_>) -> World {
     let world = camcraft_app::world::new_world();
     let mut h = History::default();
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 40.0, dz: 40.0 }, Default::default()).expect("stock"));
@@ -93,9 +95,10 @@ fn slot(job: &Job<'_>, tilt: Option<Tilt>) -> OpParams {
     // The local X of a plane on a face goes along the face. The local Y of the B plane
     // goes up, so its slot is 10 mm under the top: a true strike, not a touch.
     let (x, y) = if job.at.is_some() { (4.0, 0.0) } else { (10.0, if job.tilt.1 == 0.0 { 0.0 } else { -10.0 }) };
+    let (a, b) = job.slot.map_or((Point2::new(-x, y), Point2::new(x, y)), |(x, y)| (Point2::new(x, y), Point2::new(-x, -y)));
     OpParams::Slot {
-        a: Point2::new(-x, y),
-        b: Point2::new(x, y),
+        a,
+        b,
         width: job.tool_d,
         stock_to_leave: 0.0,
         clearance_z: Height::fixed(job.clearance),
@@ -149,18 +152,18 @@ fn pocket(job: &Job<'_>, tilt: Option<Tilt>) -> OpParams {
 }
 
 /// The findings that hold the post, as the user reads them, and the program.
-fn run(job: &Job<'_>) -> (Vec<Warning>, Result<String, String>) {
+pub(super) fn run(job: &Job<'_>) -> (Vec<Warning>, Result<String, String>) {
     let world = world_of(job);
     (held_in(&world), posting::post_setup_unwritten(&world).map(|p| p.program).map_err(|e| e.to_string()))
 }
 
-fn held_in(world: &World) -> Vec<Warning> {
+pub(super) fn held_in(world: &World) -> Vec<Warning> {
     let op = model::find_by_name(world, "P").expect("op");
     first_traverse_entity_warnings(world, &op).into_iter().filter(Warning::blocks_post).collect()
 }
 
 /// The clear height of a held job. The job with it has no finding, and it posts.
-fn cleared(job: &Job<'_>, held: &[Warning]) -> f64 {
+pub(super) fn cleared(job: &Job<'_>, held: &[Warning]) -> f64 {
     let named = held.iter().find_map(|w| if let Warning::HeadTurnHit { clear_mm, .. } = w { *clear_mm } else { None });
     let clearance = named.unwrap_or_else(|| panic!("no clear height: {held:?}"));
     assert!(clearance > job.clearance, "{clearance} is no raise");
