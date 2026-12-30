@@ -23,6 +23,9 @@ fn hop_with_a_copy(d: &mut Doc, own_copy: bool, beside: f64) {
     }
     folder_of(d, member, 2, beside);
     d.generate("Drill1");
+    if !own_copy {
+        d.generate("Slot");
+    }
 }
 
 /// At 45 beside, the second block was read with its 30 mm. At 30 the uncut block was the proof that none stands there, and the program posted.
@@ -35,6 +38,9 @@ fn the_block_behind_a_low_own_stock_stands_at_a_copy() {
         (true, false, (40.0, 14.0), 30.0, true),
         (true, true, (40.0, 10.0), 45.0, true),
         (false, true, (40.0, 10.0), 45.0, true),
+        // The part that is left is on both places, also where a narrower declared stock is not.
+        (true, true, (40.0, 10.0), 15.0, false),
+        (true, true, (10.0, 10.0), 15.0, false),
         (false, true, (40.0, 10.0), 30.0, false),
         (false, true, (20.0, 10.0), 30.0, false),
     ] {
