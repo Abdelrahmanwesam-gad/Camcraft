@@ -150,6 +150,9 @@ fn a_collapsed_setup_group_still_acts_down_to_the_smallest_width() {
                 h.run_steps(3);
                 // The rows named Setup in the open menu, the submenu first and its row after it.
                 for _ in 0..2 {
+                    for n in h.query_all_by_label("Setup") {
+                        eprintln!("PROBE {width} Setup node {:?} {:?}", n.rect(), n.accesskit_node().role());
+                    }
                     let mut at: Vec<Rect> = h.query_all_by_label("Setup").map(|n| n.rect()).filter(|r| r.min.y < 300.0 && r.min.x > 100.0).collect();
                     at.sort_by(|a, b| a.min.x.total_cmp(&b.min.x));
                     if let Some(r) = at.last() {
