@@ -311,6 +311,25 @@ fn a_jaw_is_found_in_a_turn_that_tilts_and_in_a_short_one() {
     }
 }
 
+/// The same moves on a lone A table and on an A table under a B head. The first turns about X, in pieces that
+/// each report their own move (#9863). The second goes to B 0, and can wrap (#9841). No machine has the two
+/// laws: a table with no head beside it is not read on the other way round.
+#[test]
+fn a_lone_table_and_a_table_that_can_wrap_each_keep_their_law() {
+    let rides = [on_the_tool(15.0, 45.0, 0.0)];
+    let clamp = [at_a180()];
+    for (kind, rollover) in KINDS.into_iter().flat_map(|k| [Some(true), None].map(|r| (k, r))) {
+        let path = swing(kind, &[[0.0, 0.0], [0.0, 0.0], [90.0, 60.0], [120.0, 0.0], [-120.0, 0.0]]);
+        let mut lone = a_table_with(None);
+        lone.axes.iter_mut().find(|a| a.rotary).expect("the A").rollover = rollover;
+        assert!(crate::swing_pieces::about_x(&lone, &path).is_some(), "the turns of a lone table");
+        assert_eq!(struck_on(&lone, &path, (&rides, &[]), 3.0), (vec![2], vec![]), "{kind:?} {rollover:?}: a lone table");
+        let pair = a_table_b_head(rollover);
+        assert!(crate::swing_pieces::about_x(&pair, &path).is_none(), "the pair turns by its joints");
+        assert_eq!(struck_on(&pair, &path, (&rides, &clamp), 3.0), (vec![2, 4], vec![4]), "{kind:?} {rollover:?}: a table and a head");
+    }
+}
+
 /// The B along each path, by the machine: held, zero, or as stated.
 #[test]
 fn the_pole_takes_the_b_that_the_solver_writes() {
