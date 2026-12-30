@@ -68,6 +68,8 @@ reader was wrong and not the model of the stock.
   0.8 s on `main`, which reads the short way that this decision ends. A chain with no own stock between takes 5 s on both.
 - To hold a fixture where the rest chain has no body (a block that stands turned by 30 degrees, with no clip). `main`
   posts that too. The way out in the line did not work there, so it is a change of its own.
+  Two of these random jobs post where the reference says "in it" or has no body, and both posts are right: the strap is
+  3.247 mm and 0.082 mm clear of the true block. The simulation has a box round the one and refuses the other.
 
 - To let the real body end a hold of the chain or of the uncut block. A strap in the air of a cut is held
   without need then. But each of these readers also holds steel that the other one misses, so the proof is a
