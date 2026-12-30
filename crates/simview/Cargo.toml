@@ -1,5 +1,4 @@
 [package]
-publish = false
 name = "camcraft-simview"
 description = "The stand-alone camcraft-sim program: replays a CLFile or a posted 3-axis G-code file against stock, tools, a machine file and a post manifest, headless. No world, no entities; UI only in the window binary behind the feature `window`. Clean-room implementation, public sources only."
 version.workspace = true

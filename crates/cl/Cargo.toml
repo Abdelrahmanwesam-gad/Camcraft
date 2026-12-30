@@ -1,5 +1,4 @@
 [package]
-publish = false
 name = "camcraft-cl"
 description = "The motion model: CLFile/Toolpath as the intermediate format, the micron lattice, the machine-code-neutral move record. Clean-room implementation, public sources only."
 version.workspace = true

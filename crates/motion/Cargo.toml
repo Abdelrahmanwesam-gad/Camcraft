@@ -1,5 +1,4 @@
 [package]
-publish = false
 name = "camcraft-motion"
 description = "The generators: 2D pockets and profiles, 3D depths and islands, waterline and parallel finishing, drill cycles - model and tool in, CL out. No world, no entities. Clean-room implementation, public sources only."
 version.workspace = true

@@ -1,5 +1,4 @@
 [package]
-publish = false
 name = "camcraft-tools"
 description = "The tool catalog types: one rotating cutter or hole-making cycle, described as data. Clean-room implementation, public sources only."
 version.workspace = true

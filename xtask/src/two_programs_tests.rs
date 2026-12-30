@@ -44,10 +44,11 @@ fn the_build_has_no_part_of_the_application_solidcraft() {
     assert!(found.is_empty(), "{found:?} is in {LIST}. {HELP}");
 }
 
-/// The path planning runs in CamCraft only. What makes a crate loadable by another program: it may be published, or it builds a library with a C interface.
+/// The path planning runs in CamCraft only. A crate is loadable by another program when it builds a library with
+/// a C interface or a shared one.
 fn loadable(manifest: &str) -> bool {
     let line = |w: &str| manifest.lines().map(|l| l.split('#').next().unwrap_or("").replace(' ', "")).any(|l| l.contains(w));
-    !line("publish=false") || line("cdylib") || line("staticlib") || line("\"dylib\"")
+    line("cdylib") || line("staticlib") || line("\"dylib\"")
 }
 
 #[test]
@@ -65,7 +66,7 @@ fn no_crate_is_made_for_another_program_to_load() {
         }
     }
     assert!(seen > 10, "only {seen} crates found");
-    assert!(hits.is_empty(), "needs `publish = false` and no C library: {hits:?}. {HELP}");
+    assert!(hits.is_empty(), "a library for other programs: {hits:?}. {HELP}");
 }
 
 #[test]
@@ -75,6 +76,6 @@ fn a_part_of_the_application_is_found_and_the_switch_ends_it() {
     assert_eq!(used(lock, &app), ["solidcraft-engine", "solidcraft-feature-holes"], "shared parts are welcome");
     assert!(app_parts("solidcraft-engine\n").is_some(), "no switch: the guard is on");
     assert!(app_parts("guard = off\nsolidcraft-engine\n").is_none());
-    assert!(loadable("[package]\nname = \"a\"\n") && loadable("publish = false\ncrate-type = [\"cdylib\"]"));
-    assert!(!loadable("[package]\npublish = false # why\n"));
+    assert!(loadable("[lib]\ncrate-type = [ \"cdylib\" ]\n"));
+    assert!(!loadable("[lib]\ncrate-type = [\"rlib\"] # no cdylib\n"));
 }

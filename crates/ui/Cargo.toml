@@ -1,5 +1,4 @@
 [package]
-publish = false
 name = "camcraft-ui"
 description = "egui shell: docked panels, entity tree, ribbon, 3D viewport."
 version.workspace = true

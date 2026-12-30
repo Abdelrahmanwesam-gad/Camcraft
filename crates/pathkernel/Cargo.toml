@@ -1,5 +1,4 @@
 [package]
-publish = false
 name = "camcraft-pathkernel"
 description = "The path kernel: the stage types of one 2D path planner (region, guide curves, load control, order, link, entry and exit) and their laws. Depends on geometry only. Clean-room implementation, public sources only."
 version.workspace = true
