@@ -320,7 +320,7 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
     };
     let there: Option<CutAt<'_>> = Some(&there);
     let plunges = copies.plunges.then(|| super::plunge_copies::judge(path, cx, bodies, (&copies.places, there), near.as_ref(), &all_in_it, warns)).flatten();
-    let rapids = rapids(path, cx, bodies, (&copies.places, there, first), near.as_ref(), &all_in_it, warns);
+    let rapids = rapids(path, cx, bodies, (&copies.places, there, first, Some(highest(copies.uncut.as_deref()) + rise)), near.as_ref(), &all_in_it, warns);
     let feeds = super::feed_copies::judge(path, cx, bodies, (&copies.places, there, first), near.as_ref(), &all_in_it, warns);
     let there = There { places: &copies.places, unproved, uncut: copies.uncut.as_deref(), cuts: copies.cuts.as_ref(), plunges: copies.plunges, rise };
     let beside = stands_there::judge(path, cx, bodies, &there, warns);
@@ -328,7 +328,7 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
 }
 
 /// Each rapid of the whole tool at each copy, against the solids `near`; `None` where they cannot be read.
-pub(super) fn rapids(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Range<usize>], (places, cuts, first): (&[(u32, V)], Option<CutAt<'_>>, &[Triangle]), near: Option<&AtCopies>, all_in_it: &dyn Fn(&[usize]) -> bool, warns: &mut Vec<Warning>) -> Option<String> {
+pub(super) fn rapids(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Range<usize>], (places, cuts, first, high): (&[(u32, V)], Option<CutAt<'_>>, &[Triangle], Option<f64>), near: Option<&AtCopies>, all_in_it: &dyn Fn(&[usize]) -> bool, warns: &mut Vec<Warning>) -> Option<String> {
     let low = verify::rapid_suspects(path, cx, None, Reads::Whole);
     if low.is_empty() {
         return None;
@@ -369,13 +369,17 @@ pub(super) fn rapids(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ra
         }
         if warns.len() > before && said.is_none() {
             let whose = whose(places, *n, *at);
-            said = Some(format!(
-                "{whose}: a rapid goes into stock that stands there, up to Z{:.3} at most, and not at the first place - raise the R plane or the Retract over it, or cut that stock ahead at each copy",
-                exact.stock_top_z
-            ));
+            // `None`: the reading of the uncut blocks, where a cut ahead does not end the hold at an edge (#10200).
+            let (top, way) = high.map_or((exact.stock_top_z, "the uncut block"), |h| (exact.stock_top_z.max(h), "it, or cut that stock ahead at each copy"));
+            said = Some(format!("{whose}: a rapid goes into stock that stands there, up to Z{top:.3} at most, and not at the first place - raise the R plane or the Retract over {way}"));
         }
     }
     said
+}
+
+/// The top of the highest uncut block beside a copy: no note of a rapid names a lower one.
+fn highest(uncut: Result<&[Uncut], &String>) -> f64 {
+    uncut.unwrap_or_default().iter().flat_map(|u| &u.solid).flat_map(|t| [t.a.z, t.b.z, t.c.z]).fold(f64::NEG_INFINITY, f64::max)
 }
 
 /// How a note starts for a path that is read at its own place only, beside a block of another folder.

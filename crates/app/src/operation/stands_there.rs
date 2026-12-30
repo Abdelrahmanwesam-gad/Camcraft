@@ -100,7 +100,7 @@ pub(super) fn judge(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Ran
     let layers = there.unproved.as_ref().filter(|_| !unknown && error.is_finite()).and_then(|blocks| layers((there.places, uncut), blocks, swept(path, cx, &all)));
     let mut read = |near: Option<&AtCopies>, cuts: Option<CutAt<'_>>| {
         let no = |_: &[usize]| false;
-        let rapids = super::rapid_copies::rapids(path, cx, bodies, (there.places, cuts, &[]), near, &no, warns);
+        let rapids = super::rapid_copies::rapids(path, cx, bodies, (there.places, cuts, &[], None), near, &no, warns);
         let plunges = there.plunges.then(|| super::plunge_copies::judge(path, cx, bodies, (there.places, cuts), near, &no, warns)).flatten();
         let feeds = super::feed_copies::judge(path, cx, bodies, (there.places, cuts, &[]), near, &no, warns);
         rapids.into_iter().chain(plunges).chain(feeds).collect::<Vec<String>>()

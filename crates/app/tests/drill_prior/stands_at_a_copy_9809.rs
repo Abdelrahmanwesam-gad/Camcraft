@@ -379,5 +379,7 @@ fn the_note_has_the_height_of_the_uncut_block_one_time() {
     let notes = model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Op").expect("op")).expect("path").path.notes.clone();
     let high = format!("up to Z{:.3} at most", b.max.z + 45.0);
     assert!(notes.iter().any(|n| n.contains(&high)), "{high}: {notes:?}");
+    // A cut ahead does not end such a hold at an edge (#10200), so the note does not offer it.
+    assert!(notes.iter().any(|n| n.ends_with("over the uncut block")) && !notes.iter().any(|n| n.contains("cut that stock ahead")), "{notes:?}");
     assert!(answer(&d, "Op", "high").1.is_err());
 }
