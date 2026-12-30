@@ -273,3 +273,87 @@ fn a_half_turn_about_x_is_read_on_the_letters_of_its_poses_both_ways() {
     assert_eq!(ways_about_x(axis_a(150.0), axis_a(-60.0)).len(), 2, "off A 90 the letter B says where the axis is");
     assert_eq!(ways_about_x(axis_a(-89.0), axis_a(89.0)), vec![], "178 degrees: one way");
 }
+
+/// #10007: X and Z of the first wall; the second wall has the opposite signs. B then turns by a
+/// half turn with A, and each of the two letters can go either way round.
+const OPPOSITE: [(f64, f64); 10] = [
+    (0.0, 1e-9),
+    (0.0, -1e-9),
+    (0.0, 1.5e-6),
+    (0.0, -1.5e-6),
+    (1.5e-6, 0.0),
+    (-1.5e-6, 0.0),
+    (3e-6, 3e-6),
+    (3e-6, -3e-6),
+    (-3e-6, 3e-6),
+    (-3e-6, -3e-6),
+];
+
+/// #10007: what law (d7) says of a turn in place at Z 100 between two Y walls, from the axis
+/// `(x, y, z)` to the opposite one, beside a column of 2 x 2 mm up to Z 70 at `column`. The other
+/// stock is at Z 0, 2 mm under the holder where it hangs straight down. The holder is long and slim.
+fn past_a_column((x, z): (f64, f64), y: f64, column: Option<(f64, f64)>) -> Vec<Warning> {
+    let t = ToolGeom { holder_radius: 10.0, holder_len: 60.0, shank_len: 30.0, ..tool(20.0) };
+    let solid = cube(Point3::new(-80.0, -80.0, 0.0), Point3::new(80.0, 80.0, 70.0));
+    let ring = [(-80.0, -80.0), (80.0, -80.0), (80.0, 80.0), (-80.0, 80.0)].map(|(x, y)| Point2::new(x, y));
+    let outline = Region::new(vec![Loop::new(ring.to_vec()).expect("loop")]).expect("region");
+    let mut prior = Dexel::block(-80.0, -80.0, 80.0, 80.0, 70.0, 0.5).expect("block");
+    for k in 0..prior.nx * prior.ny {
+        let p = prior.center(k % prior.nx, k / prior.nx);
+        if !column.is_some_and(|(cx, cy)| (p.x - cx).abs() <= 1.0 && (p.y - cy).abs() <= 1.0) {
+            prior.lower(k, 0.0);
+        }
+    }
+    let path = Toolpath::new(turn_at(100.0, [x, y, z], [-x, -y, -z]));
+    let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &t, mode: Mode::Boundary, stock_top_z: 70.0, clearance_z: 150.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
+    let columns = Columns::of_grid(&prior);
+    let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: Some(&columns) };
+    let mut w = Vec::new();
+    leaning_stack_hits(&path, &cx, &[], &leaning_stack_suspects(&path, &cx), &stock, &mut w);
+    w
+}
+
+/// #10007: the sign of the rounding in Z decides which of the four ways goes past which column.
+/// With one way left out, one of the four columns is not named.
+#[test]
+fn a_half_turn_in_a_and_b_meets_a_column_at_each_corner_whatever_the_signs() {
+    for (y, z) in [(1.0, 1e-9), (1.0, -1.5e-6), (-1.0, 1.5e-6), (-1.0, -1e-9)] {
+        for column in [(45.7, 65.2), (45.7, -65.2), (-45.7, 65.2), (-45.7, -65.2)] {
+            assert_eq!(past_a_column((0.0, z), y, Some(column)), hit(1), "Y {y}, Z {z}: the column at {column:?}");
+        }
+    }
+    assert_eq!(past_a_column((0.0, 1e-9), 1.0, None), vec![], "no column");
+}
+
+/// #10007: each combination of the ways of A and B is read, for each pair of opposite signs. The
+/// walk of the law adds the two ways of B with the canonical A to those of [`ways_about_x`].
+#[test]
+fn a_half_turn_in_a_and_b_is_read_on_each_combination_of_the_ways() {
+    let at = |x: f64, z: f64| go(MoveKind::Rapid, (0.0, 0.0, 100.0), (0.0, 0.0, 100.0), Some([x, -1.0, z]));
+    for (x, z) in OPPOSITE {
+        let (a, b) = ([x, 1.0, z], [-x, -1.0, -z]);
+        assert!(half_turn_in_b(unit(Some(a)).unwrap(), unit(Some(b)).unwrap()), "X {x}, Z {z}: a row of this test turns B");
+        let (read, _) = places(&at(-x, -z), (Some(a), Some(b)), 98.0, 0.01).expect("a turn that can be read");
+        let (la, lb) = (crate::cl::axis_to_angles(a), crate::cl::axis_to_angles(b));
+        for (da, db) in [(180.0, 180.0), (180.0, -180.0), (-180.0, 180.0), (-180.0, -180.0)] {
+            for s in [0.25, 0.5, 0.75] {
+                let want = midpose::pose(la, [la[0] + da, la[1] + db, lb[2]], s);
+                let near = |v: [f64; 3]| v.iter().zip(want).all(|(v, w)| (v - w).abs() < 0.01);
+                assert!(read.iter().any(|(_, v)| near(*v)), "X {x}, Z {z}: A by {da} and B by {db}, at {s}: {want:?}");
+            }
+        }
+    }
+}
+
+/// #10007: the walls of [`past_the_sides`], with opposite signs of the rounding at the two ends.
+#[test]
+fn a_half_turn_with_opposite_rounding_meets_a_wall_on_each_side() {
+    let named = |(x, z): (f64, f64), cut: &dyn Fn(Point2) -> bool| {
+        alone(turn_at(52.0, [x, 1.0, z], [-x, -1.0, -z]), &tool(50.0), Mode::Boundary, Some(&grid(cut)))
+    };
+    for at in [(0.0, 1e-9), (0.0, -1.5e-6), (1.5e-6, 0.0), (-1.5e-6, 0.0), (3e-6, -3e-6)] {
+        assert_eq!(named(at, &|p| p.x < 29.0), hit(1), "X and Z {at:?}: a wall at +X");
+        assert_eq!(named(at, &|p| p.x > -29.0), hit(1), "X and Z {at:?}: a wall at -X");
+    }
+    assert_eq!(named((0.0, 1e-9), &|_| true), vec![], "no wall");
+}

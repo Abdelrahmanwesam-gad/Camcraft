@@ -36,7 +36,9 @@ fn half_turn_about_x(a: [f64; 3], b: [f64; 3]) -> Option<(f64, f64)> {
 /// B held at 0 goes over the tip or under it. Where the two poses are at A 90 and A -90, B does
 /// not move the axis, and the sign of a rounding error in X makes it 90 or -90 (#10007). So the
 /// turn is read past each side in X too (B 90), and with the letters of the poses themselves and
-/// A the other way round.
+/// A the other way round. Where the rounding differs at the two ends, B makes a half turn too, and
+/// each of the two letters can go either way: A the other way round is read with each way of B.
+/// The caller reads the two ways of B with the canonical A.
 pub(super) fn ways_about_x(a: [f64; 3], b: [f64; 3]) -> Vec<([f64; 3], [f64; 3])> {
     let Some((from, to)) = half_turn_about_x(a, b) else { return Vec::new() };
     let round = |from: f64, to: f64| if to >= from { to - 360.0 } else { to + 360.0 };
@@ -45,7 +47,11 @@ pub(super) fn ways_about_x(a: [f64; 3], b: [f64; 3]) -> Vec<([f64; 3], [f64; 3])
     if [from, to].iter().all(|a| (a.abs() - 90.0).abs() <= TURN_STEP) {
         ways.extend(held(90.0));
         let (la, lb) = (axis_to_angles(a), axis_to_angles(b));
-        ways.push((la, [round(la[0], lb[0]), lb[1], lb[2]]));
+        let a_round = round(la[0], lb[0]);
+        ways.push((la, [a_round, lb[1], lb[2]]));
+        if half_turn_in_b(a, b) {
+            ways.push((la, [a_round, round(la[1], lb[1]), lb[2]]));
+        }
     }
     ways
 }
