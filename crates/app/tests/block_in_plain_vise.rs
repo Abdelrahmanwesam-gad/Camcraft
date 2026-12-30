@@ -1,0 +1,221 @@
+//! #9674: a block whose footprint stands in the steel of a plain vise jaw
+//! holds the post, and the text names the block. A block wholly inside the
+//! opening gives no finding, also when it is turned across the jaws. The
+//! table rows of the issue are held for both built-in vises, on both sides;
+//! the row with no stock over it is read for its place before anything
+//! drops it, and it says nothing of how high the part lies (#9536).
+//! Provenance: our own fixtures over plain vise practice.
+//! Gate map: covers app::seat_check, app::accessory, app::vise_grip,
+//! app::posting.
+
+use flecs_ecs::prelude::World;
+
+use camcraft_app::accessory::Accessory;
+use camcraft_app::commands::{
+    AccessoryPlacement, AddTool, CreateOperation, GenerateOperation, History, InsertAccessory, InsertVise, SetStock, VisePlacement,
+};
+use camcraft_app::drilling::{CycleChoice, Hole};
+use camcraft_app::geo2d::Point2;
+use camcraft_app::geometry::Point3;
+use camcraft_app::operation::{Height, OpParams, SrcRef};
+use camcraft_app::posting;
+use camcraft_app::schema::Location;
+use camcraft_app::seat_check::{self, Level};
+use camcraft_app::stock::StockShape;
+use camcraft_app::tools::catalog;
+use camcraft_app::vise;
+use camcraft_app::world::new_world;
+
+const FIXED: &str = "6 in";
+const CENTRED: &str = "125 mm self-centering";
+/// The stock: 60 x 44 x 15 on Z0, and the opening of the vise is its 44 mm.
+const TALL: f64 = 15.0;
+/// The floor of the vise stands this far under the stock: a block of this
+/// height stands on the floor and carries the stock.
+const UNDER: f64 = 15.0;
+
+struct Job {
+    world: World,
+    h: History,
+    vise: String,
+}
+
+/// The stock in a plain vise of `size`: no soft jaws, the opening is the
+/// 44 mm of the stock, and the frame stands 15 under the stock, at its
+/// fixed jaw for FIXED and at its middle for CENTRED.
+fn job(size: &str) -> Job {
+    let world = new_world();
+    let mut h = History::default();
+    let at = Location { pos: Point3::ZERO, ..Default::default() };
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 44.0, dz: TALL }, at).expect("stock"));
+    let p = vise::size(size).expect(size).half_open().with_opening(44.0);
+    // The frame of a vise with a fixed jaw is at that jaw.
+    let y = if size == FIXED { 22.0 } else { 0.0 };
+    let mut j = Job { world, h, vise: String::new() };
+    let cmd = InsertVise::new(&j.world, &p, None, VisePlacement::At(j.spot(0.0, y, 0.0, 0.0))).expect("vise");
+    j.vise = cmd.name().to_owned();
+    j.h.execute(&j.world, cmd);
+    j
+}
+
+impl Job {
+    /// `x` along the jaws from the middle of the stock, `y` across them,
+    /// `up` over the floor of the vise, turned by `deg`.
+    fn spot(&self, x: f64, y: f64, up: f64, deg: f64) -> Location {
+        let z = up - UNDER;
+        let half = 0.5 * deg.to_radians();
+        Location { pos: Point3::new(x, y, z), rot: [0.0, 0.0, half.sin(), half.cos()] }
+    }
+
+    /// A block of `length` x `width` on the floor of the vise, as high as
+    /// the stock stands over the floor.
+    fn block(&mut self, length: f64, width: f64, at: Location) -> String {
+        self.block_h(length, width, UNDER, at)
+    }
+
+    /// A block of `length` x `width` x `height` on the floor of the vise.
+    fn block_h(&mut self, length: f64, width: f64, height: f64, at: Location) -> String {
+        let what = Accessory::Block { length, width, height };
+        let cmd = InsertAccessory::new(&self.world, &what, None, AccessoryPlacement::At(at)).expect("accessory");
+        let name = cmd.name().to_owned();
+        self.h.execute(&self.world, cmd);
+        name
+    }
+
+    fn found(&self) -> Vec<(Level, String)> {
+        seat_check::findings(&self.world).into_iter().map(|f| (f.level, f.what)).collect()
+    }
+
+    /// What the post says of a 6 mm through hole at `x`, `y` over the stock.
+    fn hole(&mut self, x: f64, y: f64) -> Result<String, String> {
+        let tool = catalog().into_iter().find(|(n, _)| *n == "DR-0600").map(|(_, t)| t).expect("catalog");
+        self.h.execute(&self.world, AddTool::new(&self.world, "DR-0600", tool).expect("tool"));
+        let params = OpParams::Drill {
+            break_through: Some(0.5),
+            break_through_from: Default::default(),
+            clearance_z: Height::fixed(TALL + 30.0),
+            retract_z: Some(Height::fixed(TALL + 4.0)),
+            top_z: Height::fixed(TALL),
+            bottom_z: None,
+            cycle: CycleChoice::Drill,
+            peck: 0.0,
+            dwell: 0.0,
+            feed: 180.0,
+            plunge_feed: 180.0,
+            holes: vec![Hole { xy: Point2::new(x, y), radius: 3.0, entry_z: TALL, floor_z: 0.0, through: true, stepped: false }],
+            cross: Vec::new(),
+            picks: Default::default(),
+            deep_peck: None,
+        };
+        self.h.execute(&self.world, CreateOperation::new(&self.world, "Drill1", "DR-0600", SrcRef::Stock, params).expect("drill"));
+        self.h.execute(&self.world, GenerateOperation::new(&self.world, "Drill1").expect("path"));
+        posting::post_setup_unwritten(&self.world).map(|p| p.program)
+    }
+}
+
+/// The job of the issue: the block stands 16 mm in the steel of one jaw,
+/// and the hole goes where the block is not. The post is held, and the
+/// text names the block and the depth.
+#[test]
+fn a_block_in_a_plain_vise_jaw_holds_the_post() {
+    for size in [FIXED, CENTRED] {
+        let mut j = job(size);
+        let block = j.block(30.0, 50.0, j.spot(0.0, 13.0, 0.0, 0.0));
+        let found = j.found();
+        assert!(
+            found.iter().any(|(l, what)| *l == Level::Hold && what.contains(&block) && what.contains("16.000 mm in a jaw")),
+            "{size}: {found:?}"
+        );
+        let why = j.hole(22.0, 0.0).expect_err("{size}: the post went through with the block in a jaw");
+        assert!(why.contains(&block) && why.contains("in a jaw"), "{size}: {why}");
+    }
+}
+
+/// A block turned 45 degrees: its corners reach past the jaw faces, and
+/// the reading follows the footprint of the block, not its middle.
+#[test]
+fn a_turned_block_in_a_plain_vise_jaw_is_read_by_its_footprint() {
+    for size in [FIXED, CENTRED] {
+        let mut j = job(size);
+        let block = j.block(40.0, 40.0, j.spot(0.0, 0.0, 0.0, 45.0));
+        let found = j.found();
+        assert!(
+            found.iter().any(|(l, what)| *l == Level::Hold && what.contains(&block) && what.contains("in a jaw")),
+            "{size}: {found:?}"
+        );
+    }
+}
+
+/// The right place: a block wholly inside the opening gives no finding,
+/// also when it is turned, and a hole beside it posts.
+#[test]
+fn a_block_inside_the_opening_is_no_finding() {
+    for size in [FIXED, CENTRED] {
+        for (length, width, deg) in [(30.0, 8.0, 0.0), (30.0, 8.0, 90.0)] {
+            let case = format!("{size}, {length} x {width} at {deg}");
+            let mut j = job(size);
+            j.block(length, width, j.spot(0.0, 0.0, 0.0, deg));
+            assert!(j.found().is_empty(), "{case}: {:?}", j.found());
+            if deg == 0.0 {
+                assert!(j.hole(0.0, 15.5).expect("{case}: the post refused clear of the block").contains("M30"), "{case}");
+            }
+        }
+    }
+}
+
+/// Every row of the table in the issue, for the two vises and on both
+/// sides: the stock stands on an 8 x 8 block at the middle, and the row
+/// block (30 x 8) stands at `y` across the jaws. The faces of both vises
+/// stand at the same place, so a row gives the same depth on both. The row
+/// at Y30 has no stock over it: its place is read before anything drops it
+/// (#9674), and no row gives a finding of the height of the part.
+#[test]
+fn the_table_rows_of_the_issue_hold_for_both_vises() {
+    // (y across the jaws, depth in a jaw in mm; None = no finding)
+    let rows = [(18.0, None), (20.0, Some(2.0)), (21.9, Some(3.9)), (22.1, Some(4.1)), (24.0, Some(6.0)), (30.0, Some(12.0)), (-24.0, Some(6.0))];
+    for size in [FIXED, CENTRED] {
+        for (y, deep) in rows {
+            let case = format!("{size}, row block at Y{y}");
+            let mut j = job(size);
+            j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+            let row = j.block(30.0, 8.0, j.spot(0.0, y, 0.0, 0.0));
+            let found = j.found();
+            match deep {
+                None => assert!(found.is_empty(), "{case}: {found:?}"),
+                Some(d) => {
+                    let word = format!("{:.3} mm in a jaw", d);
+                    assert!(
+                        found.iter().any(|(l, what)| *l == Level::Hold && what.contains(&row) && what.contains(&word)),
+                        "{case}: {found:?}"
+                    );
+                    // The row says nothing of how high the part lies (#9536).
+                    assert!(
+                        !found.iter().any(|(_, what)| what.contains("starts") || what.contains("reaches")),
+                        "{case}: {found:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A block that is only kept for the check of its place does not say how
+/// high the part lies (#9536): a taller block in the jaw steel holds the
+/// post, and the part keeps its own height reading.
+#[test]
+fn a_taller_block_in_a_jaw_says_nothing_of_the_height() {
+    for size in [FIXED, CENTRED] {
+        let mut j = job(size);
+        j.block(8.0, 8.0, j.spot(0.0, 0.0, 0.0, 0.0));
+        let tall = j.block_h(30.0, 8.0, 25.0, j.spot(0.0, 30.0, 0.0, 0.0));
+        let found = j.found();
+        assert!(
+            found.iter().any(|(l, what)| *l == Level::Hold && what.contains(&tall) && what.contains("12.000 mm in a jaw")),
+            "{size}: {found:?}"
+        );
+        assert!(
+            !found.iter().any(|(_, what)| what.contains("starts") || what.contains("reaches")),
+            "{size}: {found:?}"
+        );
+    }
+}
