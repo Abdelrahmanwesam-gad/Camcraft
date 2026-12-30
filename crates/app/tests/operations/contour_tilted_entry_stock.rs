@@ -296,7 +296,7 @@ fn the_tilted_first_level_names_its_engagement_over_the_stepdown() {
         let named = named_engagement(&note).unwrap_or_else(|| panic!("stock Z{stock}: the note names no engagement: {note}"));
         assert!(named > STEP, "stock Z{stock}: the first level engages {named:.3} mm over a stepdown of {STEP:.3} and the note does not say so: {note}");
         assert!(note.contains(&format!("stepdown of {STEP:.3}")), "stock Z{stock}: the note does not name the stepdown: {note}");
-        assert!(note.contains(&format!("stock box top Z")), "stock Z{stock}: the note does not say what is measured: {note}");
+        assert!(note.contains("stock box top Z"), "stock Z{stock}: the note does not say what is measured: {note}");
         // The upright control names its own finding instead: the engagement
         // row above is the tilted frame's answer.
         let (up, _) = generate(stock, 2.0, None);

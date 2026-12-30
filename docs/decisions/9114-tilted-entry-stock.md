@@ -265,3 +265,68 @@ stock, so the salt covers the kind the note arm reaches); a pin that pins
 the exact engagement number (dropped as brittle: the number reads the
 frame's cap, a fixture reading - the pin asserts the law: over the
 stepdown, and named).
+
+## #9114 review fix, round 2 (the gate at 3fc2f18491, ORDER 226468)
+
+**What was decided.** The quick gate on `3fc2f18491` came back red on 3 of
+218 steps; the mutation check passed on the same head. The three red steps
+and their answers:
+
+1. `clippy -D warnings`: one `useless_format` in the new app pin
+   (`format!("stock box top Z")` with no arguments) - the string literal
+   goes in directly.
+2. `app suites: first_4axis_part` (`the_committed_project_posts_the_committed_program`,
+   "inputs moved since generation"): the salt moves the stamps of the
+   project's three tilted-face operations. Renewed with the test's own
+   documented command (`WRITE_GOLDEN=1 cargo test -p camcraft-app --test
+   first_4axis_part the_first_4axis_part_posts_its_indexed_program`). The
+   posted program `examples/first-4axis-part.nc` came back byte-identical:
+   the salt moves the stamps, not the output. The A0 faces carry no tilt
+   basis, so three of the five stamps move. The site guide page is not
+   touched: its excerpts are runs of the `.nc`, and the `.nc` did not move.
+3. `app suites: example_catalog` (`posts_two_single_axis_indexes_and_one_tilted_pocket`,
+   "Front pocket saved cache: Stale"): the catalog's tilted Pocket takes
+   the salt. Its saved stamp is renewed in
+   `examples/catalog/multiaxis/indexed/indexed.camproj` - the #9360
+   precedent (`783018b45e`) renewed three stamps the same way, "only the
+   stamps change". The output does not change: the case's `regenerates`
+   and `rebuilds` tests were green on `3fc2f18491` with the salt in place.
+
+**Why.** The salt's purpose is to make a saved project read Stale when the
+output moves; a stamp that moves with no output change is renewed, not
+reverted - the two precedents above did exactly that. The regeneration
+measured the output identity for both fixtures (the `.nc` byte-identical,
+the catalog's rebuild green), so no program or page changes with this
+round.
+
+**Comparison with the reference repair.** tank-tbob posted a takeover on
+the PR (the PR record read idle > 1 h; the repair was on disk and in the
+gate), stated the facts before standing down, and released (PR comment
+01:09:13Z, ownership release on #9114). Their fork commit
+(`6e3ce767127f`, no gate) compares on three points:
+
+- The note's depth: they read `raw_top` over `contour_travel::reach` and
+  fall back to the corner; this repair names the frame's cap
+  (`lk.approach.stock_top`). Kept: the cap is the read the fixed rapids
+  themselves use, the review's smaller option is the note naming the depth,
+  and the cap's limit (it can read over the travel region) is disclosed in
+  the PR body's "Not exercised". The reach-based read stays a possible
+  refinement if the reviewer asks for it.
+- The salt's scope: they salt `OpParams::Contour { tilt: Some(_), .. }`
+  only; this repair salts every tilted mill operation. Kept, with the
+  measurement: the catalog's tilted Pocket stamp moved under the wider
+  scope - the review's Contour ask is a subset of it.
+- Side Inside (`contour_bore.rs` takes `entry_top()`) and the later bands
+  of `wall_ramp`: not covered by either version. Recorded as an observation
+  for a follow-up, outside this review fix (the later bands are already
+  recorded above as a measured observation).
+
+**What was considered and dropped.** Adopting the reach-based note read
+(dropped for this round: a larger change the review does not ask for, the
+limit is disclosed, and the pin asserts the law, not the number); salting
+only the Contour (dropped: the catalog's Pocket proves the wider scope is
+real, and the note text moves for every tilted mill kind); widening this
+round to Side Inside or the later bands (dropped: outside the review's six
+points, recorded as observations); reverting the salt instead of renewing
+the stamps (dropped: the salt is the review's own SHOULD-FIX 3, and the
+output did not move).
