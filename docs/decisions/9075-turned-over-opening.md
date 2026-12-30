@@ -30,22 +30,29 @@ the uncut stock".
   the version or write a scoped salt so affected caches read Stale and cannot
   post before regeneration", stamp.rs). The salt
   `turned-over-opening-reads-air-9075` is written into the digest of exactly the
-  operations whose reading this fix moves, derived from the same setup-entry walk
-  that judges the floor (the `stamp_9351` pattern): back from the operation's
-  setup to the last new block or re-read carry, a flipping lattice turn stands in
-  between. `Body::display` differs from the raw tops only when the floor is
-  judged, and a floor is judged only by a turn (`floor_judged || turn.flips()`,
-  carry.rs), so the walk reaches exactly the changed reading and nothing more:
-  a same-hold own-stock clip behind such a turn keeps the judged floor and is
-  salted (its `standing_stock` reading changed too, though the setup declares its
-  own stock); an unturned or Z-rotated carried setup, a side-on carried setup
-  (the re-read clears the judged floor), and a new block after a turn keep their
-  stamps. An operation of the first setup, of a setup with its own stock, or of a
-  document without setups keeps its stamp bit-for-bit (the implicit-setup law;
-  #8206 refuses a setup that is not in the document). Every salted operation
-  reads Stale once and cannot post before regeneration. A cache saved with the
-  false `ShankHit` warning reads Ok today because a verify warning does not move
-  the stamp; the salt is what moves it.
+  operations whose reading this fix moves. The salt reads the turns that the
+  stock really takes, not the turns between neighbour setups: the block of the
+  operation's setup - back to the last new block, crossing the carries and the
+  same-hold clips that hand the block and its judged floor across - and salts
+  when the composed turn of any two setups of the block flips.
+  `Body::display` differs from the raw tops only when the floor is judged, and
+  a floor is judged only by a turn (`floor_judged || turn.flips()`, carry.rs).
+  The stock passes a setup that states no stock of its own in one carry
+  (`stock_sim_route::carries_past`, #8770), so a flipping turn can stand between
+  two setups that are no neighbours; the rule can salt too much (a false Stale,
+  one re-read), never too little: a same-hold own-stock clip behind such a turn
+  keeps the judged floor and is salted (its `standing_stock` reading changed
+  too, though the setup declares its own stock); an unturned or Z-rotated
+  carried setup, a side-on carried setup (the re-read clears the judged floor,
+  and a side-on turn never flips), and a new block after a turn keep their
+  stamps. A setup behind a side-on re-read can salt although its own neighbour
+  step does not flip - a false Stale, one re-read; that is the sanctioned
+  direction of the rule. An operation of the first setup, of a setup with its
+  own stock, or of a document without setups keeps its stamp bit-for-bit (the
+  implicit-setup law; #8206 refuses a setup that is not in the document). Every
+  salted operation reads Stale once and cannot post before regeneration. A
+  cache saved with the false `ShankHit` warning reads Ok today because a verify
+  warning does not move the stamp; the salt is what moves it.
 
 **The rework, on the coordinator's decision.** The first head of this PR
 (coor ORDER, seq 221723, 2026-12-29: "no version bump, a stamp salt with its
@@ -82,6 +89,28 @@ document); and the reader table below was re-read against live code, correcting
 rows 2, 3, 7 and 8 and recording the two carried-body readers that keep the raw
 tops.
 
+**The third rework, on the review of the second** (review 6554298653,
+2026-12-30). One blocker and two should-fixes, all closed in this head. The
+blocker: the salt walk went from neighbour to neighbour and stopped at the first
+re-read carry, but the stock does not. A setup that states no stock of its own
+is passed by the stock in one carry (`stock_sim_route::carries_past`, #8770),
+and the flipping turn then stands between setups that are no neighbours. Measured
+on a project with Setup1 (cut), Setup2 `[90,0,0]` empty, Setup3 `[180,0,0]`: a
+`Probe work offset` in Setup4, of its own stock and the same hold as Setup3,
+stayed `Ok` touching Z 30 in the air of the opening, with the same stamp before
+and after the PR - a cache saved before the PR keeps the unsafe `Ok` and nothing
+tells the user that its height is in air. The fix is the rule above: the salt
+reads the composed turn of any two setups of the block, which can salt too much,
+never too little. Two pins stand for the row, in `stamp_9075.rs`:
+`an_empty_side_on_setup_does_not_hide_the_turn_across_it` (the carried setup
+behind the empty side-on setup) and
+`an_empty_side_on_setup_does_not_hide_the_turn_from_a_clip_behind_it` (the
+own-stock setup behind it). The two should-fixes: the caller table below gained
+the tenth caller (row 10), and the PR body now names the present scope and the
+present head. The review also notes that `stamp_9351.rs` has the same
+neighbour-between-setups walk, untested; it can need its own issue, and it is
+outside this PR's scope.
+
 **The lesson of the dropped re-stamp path (kept as a record).** The first
 head's re-stamp wrote fresh-load live digests - what `operation::op_stamp`
 computes on a freshly loaded document ("the old value is the digest without
@@ -115,10 +144,12 @@ crates/app/tests/drill_prior/slot_stack_9000.rs):
   as the post-fix one: the fix changes no finding they name. They are not this
   issue's, and the pin does not touch them.
 
-**Every reader of the changed grid** (the nine production callers of `into_tops`),
+**Every reader of the changed grid** (the ten production callers of `into_tops`),
 with what changes for it. The table was re-read against live code for the second
 rework head: rows 2, 3, 7 and 8 are `Held::Plain`-only calls the fix does not
-move (the review of the first rework head reported them as changed).
+move (the review of the first rework head reported them as changed). Row 10 came
+in with the third rework head: #9900 added it, and it reached this branch when
+main merged in.
 
 1. `rest.rs:311` `PriorPlan::sweep_batch` - the "program ahead" grid the laws read,
    and the Carried arm's `into_tops` the fix moves. Cut-through columns read air
@@ -151,6 +182,12 @@ move (the review of the first rework head reported them as changed).
    Carried arm.
 9. `operation/standing_way.rs:339` - the pattern-copy standing way. Air columns read
    air now.
+10. `rest/standing.rs:167` `standing_from` - the stock the program sim enters a
+    setup with when another part lies in `from` (#9854), via `route::route` and
+    `carry::walk` into `into_tops`. It feeds `setup_stock_probe::top_of_other`
+    (setup_stock_probe.rs:69). It came in with #9900. The change is on the safe
+    side: a column that is now air gives "no material stands there", and the
+    post stays held.
 
 **Two carried-body readers that keep the raw tops.** They read the carried `Body`
 directly, never through `into_tops`, and the second rework head keeps them raw on
@@ -214,9 +251,16 @@ the grid agree with its own doc ("The tops standing") and with `empty_at`.
   the raw reading, refused under the judged one, with `stamp_moved == false`).
   Over: an unturned, Z-rotated or side-on carried setup got the salt although
   its floor is not judged and its reading does not change (#8184170493,
-  #8187482273). The second rework head derives the salt from the carry walk
-  instead (above), which is exactly the condition under which `display` can
-  differ from the raw tops.
+  #8187482273). The second rework head derived the salt from the carry walk
+  instead; the third rework head corrected its reach (above, and the record
+  there): the walk between neighbour setups is not the condition, because the
+  stock passes an empty setup in one carry.
+- The salt from the reader chain (`rest::carried_turns`, and the segments behind
+  a clip that `standing_stock` walks), the review of the second head's other
+  option: the chain drops every setup whose operations are not sim steps
+  (#9143) and stops at a clip, so a document whose setups carry no operations -
+  and the own-stock setup behind a flip that the review's row asked for - reads
+  no turn at all. The composed-turn rule above covers both. Dropped.
 
 **What it would cost to change later.** Going back to the raw tops brings the false
 refusal back (a turned-over opening reads as stock again), and a cache saved under
