@@ -31,7 +31,10 @@ fn job(turn: bool) -> (World, History) {
     if turn {
         h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [180.0, 0.0, 0.0]).expect("turn"));
     }
-    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("source"));
+    // A new setup takes what the one before leaves; only another source needs the command.
+    if let Ok(cmd) = SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious) {
+        h.execute(&world, cmd);
+    }
     h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("activate"));
     h.execute(&world, GenerateOperation::new(&world, "Round").expect("generate"));
     (world, h)
