@@ -22,6 +22,11 @@
      leaning tool on the way must thus be over the stock and the fixtures, at each X and
      Y. The finding is `HeadTurnHit` again. The two reviews of #9905 at `c8d11c4484`
      measured such a job 1.5 mm deep in the block with no finding.
+- There is a third order of the first blocks since #9963. At the first section in a new
+  work offset, the two posts cross X and Y at the lift height, and then go down to the
+  clearance and turn the head. X and Y are then known. The law still takes them as not
+  known, so it is on the strict side there: it can hold such a job that has air. It
+  does not read the offset, and no form of its own is necessary.
 - The start is the end of the first rapid, not its first point: a post writes only the
   end of a move. The two are one point where the path starts on the clearance plane. A
   first rapid that goes down ends at a height that no clearance moves, so the search for
