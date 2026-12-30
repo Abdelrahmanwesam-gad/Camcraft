@@ -33,7 +33,7 @@ or the stock.
   while the post is held.
 
 **Why.** The fixture walk starts move 1 at its own pose. It says nothing about
-the turn to that pose. On the measured job, a clamp 25 mm off the end of the
+the turn to that pose. On the measured job, a clamp 40 mm off the end of the
 bar was struck 15 mm deep, and the program posted with no finding.
 
 **Considered and dropped.**
