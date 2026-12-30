@@ -24,7 +24,7 @@ fn opened(tag: &str, seeded: bool, recipes: &[&str]) -> H {
     let mut h = Harness::builder().with_size(Vec2::new(1366.0, 768.0)).build_ui_state(frame, shell);
     set_test_library_path(&h.ctx, path.clone());
     for name in recipes {
-        let recipe = CutRecipe { name: (*name).into(), tool: "T1".into(), material: None, params: seed_params(OpType::Contour.ordinal()), spindle_rpm: None };
+        let recipe = CutRecipe { name: (*name).into(), tool: "T1".into(), material: None, params: seed_params(OpType::Contour.ordinal()), spindle_rpm: None, open_feeds: Default::default() };
         cut_recipe::add(&path, recipe, false).expect("a recipe in the library");
     }
     h.run_steps(3);
