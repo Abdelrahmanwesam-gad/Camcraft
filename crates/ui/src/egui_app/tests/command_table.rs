@@ -229,7 +229,7 @@ fn file_and_edit_menus_list_their_groups_in_order() {
         vec![
             vec!["setup.setups", "setup.stock", "setup.origin"],
             vec!["operation.run", "operation.regenerate_stale", "operation.regenerate_all", "operation.apply_cut_recipe"],
-            vec!["inspect.simulate", "inspect.paths", "inspect.deviate"],
+            vec!["inspect.simulate", "inspect.deviate"],
         ]
     );
     assert_eq!(groups(panes::Menu::Window), vec![vec!["setup.tools"]]);
