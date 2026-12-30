@@ -25,7 +25,7 @@ fn job(turn: bool) -> (World, History) {
     h.execute(&world, AddTool::new(&world, TOOL, camcraft_app::tools::Tool { flute_len: 40.0, ..catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("tool") }).expect("tool"));
     let mut p = camcraft_app::operation::seed_params(OpType::Contour.ordinal());
     let OpParams::Contour { top_z, bottom_z, .. } = &mut p else { panic!("contour") };
-    (*top_z, *bottom_z) = (Height::fixed(13.0), Height::fixed(-6.0));
+    (*top_z, *bottom_z) = (Height::fixed(10.0), Height::fixed(-6.0));
     h.execute(&world, CreateOperation::new(&world, "Round", TOOL, SrcRef::Entity("part".into()), p).expect("contour"));
     h.execute(&world, CreateSetup::new(&world, Some("Setup2"), None).expect("Setup2"));
     if turn {
