@@ -26,7 +26,7 @@
 use super::midpose::{self, Pose};
 use super::probe::{Atom, Cutter, Frame};
 use super::rest::Rest;
-use super::swept::{Body, pen};
+use super::swept::{Body, pen_over};
 use super::upright::is_upright;
 
 use crate::cl::{Move, Toolpath, normalize_axis};
@@ -162,7 +162,7 @@ impl PosedCuts {
             let a = Atom { z1: a.z1.min(top), ..*a };
             corners.iter().all(|&p| {
                 let at = s.frame.seg(p, p).map(|[x, y, z]| [x, y, z - s.stray]);
-                pen(&Body::from_edge(&at, s.way), &a, s.need, s.need, 0.0, pts) >= s.need - SAME
+                pen_over(&Body::from_edge(&at, s.way), &a, s.need, s.need, pts) >= s.need - SAME
             })
         })
     }

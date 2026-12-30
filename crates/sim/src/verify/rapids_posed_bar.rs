@@ -31,7 +31,7 @@ use super::rapids_capsule::{Islands, MIN_HALF, STOP_EVERY, clear_of_island, max_
 use super::rapids_posed::Piece;
 use super::rest::Rest;
 use super::round_bar::RoundBar;
-use super::swept::{Body, pen, pen_3d};
+use super::swept::{Body, over_3d, pen_over};
 use super::upright::is_upright;
 
 use crate::cl::{MoveKind, Toolpath, normalize_axis};
@@ -59,17 +59,17 @@ impl Swept {
             let seg = fr.seg(Point3::new(p.x, p.y, lo), Point3::new(p.x, p.y, hi));
             let column = Body::from_edge(&seg, *d);
             if reach > 0.0 {
-                return atoms.iter().any(|a| pen_3d(&column, a, reach, *allow, pts) > *allow);
+                return atoms.iter().any(|a| over_3d(&column, a, reach, *allow, pts));
             }
             // The depth of `pen` is the one to the side. Near the pole of a ball that is far more than the true
             // depth. What is deeper than the allowance is still in the cutter when it moves by the allowance to
             // the tip, or half to the tip and half to the side.
             let mut moved = |down: f64, side: f64| {
                 let column = Body::from_edge(&seg.map(|[x, y, z]| [x, y, z - down]), *d);
-                atoms.iter().any(|a| pen(&column, a, 0.0, side, 0.0, pts) >= side - 1e-9)
+                atoms.iter().any(|a| pen_over(&column, a, 0.0, side, pts) >= side - 1e-9)
             };
             let part = *allow * std::f64::consts::FRAC_1_SQRT_2;
-            moved(*allow, 0.0) && moved(part, part) && atoms.iter().any(|a| pen(&column, a, *allow, *allow, 0.0, pts) > *allow)
+            moved(*allow, 0.0) && moved(part, part) && atoms.iter().any(|a| pen_over(&column, a, *allow, *allow, pts) > *allow)
         })
     }
 
