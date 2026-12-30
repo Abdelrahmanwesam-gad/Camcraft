@@ -1,23 +1,25 @@
-## #10002 - The cutter on a rapid after a leaning cut
+## #10002 - A rapid after a leaning cut
 
-**Decided.** Law (d) "rapid in stock" reads each earlier cut as an upright disc: all metal over the line of the tip is gone. A leaning tool leaves the metal on the side that it leans away from. A later rapid went through that metal with no finding, and the program posted. A new reading (`crates/sim/src/verify/rapid_stack_lean_cutter.rs`) puts the cutter itself on the stock lattice of law (d7), for each rapid that has a leaning cut before it. An upright rapid is read too. A finding is a `RapidInStock`, as in law (d).
+**Decided.** Laws (d) and (d6) read each earlier cut as an upright disc: all metal over the line of the tip is gone. A leaning tool leaves the metal on the side that it leans away from. A later rapid went through that metal with no finding, and the program posted. #9395 brought the flutes of the **leaning** rapids into law (d7), against the place that each leaning cut really took. This change gives the same law the **upright** rapids after a leaning cut. The flutes are thus read in one place.
 
-**Why.** Law (d7) reads the shank and the holder against the place of the flutes of each leaning cut since #9769. The cutter had no such reading.
+**Why.** The order on PR #10055 asks for one law and not a second pass beside it. The first version of this PR was such a pass (`rapid_stack_lean_cutter.rs`), written before #9395 was on `main`.
 
 **Choices.**
 
-1. **It only adds findings.** The engine of law (d) is not changed, and what it names stays named. *Dropped:* a change of `Rest`, which many other laws read as upright columns.
-2. **It names only what is sure to be metal.** The cutter goes back through its own cuts all the time, and a correct program must post. Thus each doubt about a cut makes the cut larger, the other way round from the shank and the holder:
-   - the tip is a stack of 8 slices. The rapid has the slices inside the tip, less the tolerance that law (d) grants a leaning rapid. The cut has the slices round the tip. A ball that cuts is exact;
-   - a piece of an arc or of a turn is larger by the most that the real tool stands off it;
-   - the steps of a turning cut are those of the farthest corner of each slice, its radius included. The first version took the height of the slice alone. A thin slice at the tip was then one piece for the whole turn, millimetres too large, and it hid 1.44 mm of metal (bull nose of radius 6 with the corner 1, a turn from -40 to 40 degrees in place);
-   - each cut is larger by the gouge tolerance. A cusp that is thinner is no metal.
-3. **The grid of the program ahead is read as the lowest of a cell and the eight round it.** The grid bounds each cell from above, so a line where two cuts meet stands there as a wall one cell wide. The first version read the cell alone, and it refused the correct program of `leaning_leave_9418::an_edge_after_two_cuts_that_only_meet_posts`.
-   The raw stock is read in the same way: the highest of each cell stands too high on the slope of a round bar, and a rapid 0.05 mm over that slope was named. For the same reason the law gets the mesh of a round stock, which is in the round, and not the cover round it.
-4. **A turn that a machine can make either way round clears the tool at its two ends alone,** as in #9769. This is the one doubt that makes a cut smaller. A rapid through the middle of such a turn can be named when it is clear. *Dropped:* the two ways as cut, which hides metal that stands.
-5. **A rapid that can not be read is named.** A long rapid is read in parts of 40 places, so that its length alone is no reason.
-6. **Stale stamp `leaning-cut-rapid-cutter-10002`,** with the scope of #9056. Saved leaning operations are checked again one time.
+1. **One law.** `leaning_stack_suspects` also takes each rapid after the first leaning cut of the path. *Dropped:* the separate pass and its own shapes of the tip.
+2. **An upright rapid is read only for the metal that the discs hide** (`Rapid::discs`). At a point where the discs of the earlier cuts leave metal over the tool, laws (d) and (d6) have the reading. The first version of the one law read all metal, and it named a clear rapid over a lying bar, far from each leaning cut. For the same reason the doubt rule of #9812 is for the leaning rapids only.
+3. **A long upright rapid is read in parts of 128 bands,** so that its length alone is no reason to name it.
+4. **The one true solid of a carried stock stands, not the box round it,** when no grid of the program ahead is there. Its mesh error is added to the tool. *Dropped:* two or more solids, and copies of a pattern folder: these keep the box.
+5. **Stale stamp `leaning-cut-rapid-cutter-10002`,** with the scope of #9056. Saved leaning operations are checked again one time.
 
-**Not seen.** Metal in the rapid that is thinner than a slice of the tip, or than half a step of a turn (0.25 mm at the far end of the flutes); the outer cell of what the program ahead left; a sliver between the lines of the lattice.
+**Known limits, all on the safe side: the post is refused.**
 
-**Cost to change later.** Low: one module, one call in `crates/app/src/operation/rapid_stack.rs`, one stamp.
+- A cut of an **earlier setup** is not seen in a carried stock, because that stock has no sure grid. A low rapid in the air of such a slot is named.
+- A raw stock whose **chord is not known** (its source model is deleted) stands whole up to the stock top. A low rapid in a channel of it is named.
+- A **leaning** rapid that goes back through a turning cut can be named (the limit that #9395 records). The first version of this PR did not name three such cases, and its tests for them are gone.
+
+The way round for each: a Retract over the stock, or, for the first one, the operation in the setup that cut the slot. *Dropped:* no finding where the air is not proved. That brings the silent miss back.
+
+**Not seen.** A sliver between the lines of the lattice, as for all of law (d7).
+
+**Cost to change later.** Low: one filter and one field in law (d7), one branch in `crates/app/src/operation/rapid_stack.rs`, one stamp.

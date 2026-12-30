@@ -1,8 +1,9 @@
 //! #10002: a short cut that turns far, and a raw stock that is round. Our own synthetic
 //! jobs; no vendor material consulted.
 
-use super::tests::{TOP, go, lean, named_by, named_in, tool};
-use super::*;
+use super::{TOP, go, lean, named_by, named_by_law_d, named_in, tool};
+use crate::cl::MoveKind;
+use crate::verify::probe::Cutter;
 use crate::geo2d::{Loop, Point2, Region};
 use crate::geometry::{Mesh, Point3, Triangle};
 
@@ -71,11 +72,12 @@ fn bar() -> (Mesh, Region) {
     (Mesh { facets: facets.into(), ..Mesh::new() },Region::new(vec![Loop::new(ring.to_vec()).expect("loop")]).expect("region"))
 }
 
-/// A rapid close over the side of a lying bar is clear, and one in the bar is named. The
-/// heights of a sloping raw stock are the highest of each cell, and round a corner of the
-/// lattice the highest of four: read so, the air over the slope was metal.
+/// An upright rapid close over the side of a lying bar is clear, and one in the metal over the
+/// leaning cut is named. The heights of a sloping raw stock are the highest of each cell, and
+/// round a corner of the lattice the highest of four: so the air over the slope reads as metal
+/// there. Law (d) reads that slope exactly, and this law leaves it to that one.
 #[test]
-fn a_rapid_close_over_the_side_of_a_lying_bar_is_clear_and_one_in_it_is_named() {
+fn a_rapid_close_over_the_side_of_a_lying_bar_is_clear_and_one_over_the_cut_is_named() {
     let t = tool(3.0);
     let up = Some([0.0, 0.0, 1.0]);
     let over = |y: f64, gap: f64| {
@@ -101,18 +103,26 @@ fn a_rapid_close_over_the_side_of_a_lying_bar_is_clear_and_one_in_it_is_named() 
     for e in [15.0, 25.0, 33.0] {
         let named = |gap: f64| named_in(along(e, gap), &t, Some(Cutter::flat(&t)), bar());
         assert_eq!(named(0.05), Vec::<usize>::new(), "down the slope, clear by 0.05 mm at Y{e}");
-        assert!(named(-1.5).contains(&3), "down the slope, 1.5 mm in the bar at Y{e}");
     }
     for y in [10.0, 25.0, 35.0, 42.0] {
         let named = |gap: f64| named_in(over(y, gap), &t, Some(Cutter::flat(&t)), bar());
         assert_eq!(named(0.05), Vec::<usize>::new(), "clear by 0.05 mm at Y{y}");
-        assert_eq!(named(-1.5), vec![2], "1.5 mm in the bar at Y{y}");
     }
+    // The top of the bar is at Z 40 there, and the flutes of a cut at Z 20 lean away under it.
+    let over = |z: f64| {
+        vec![
+            go(MoveKind::Feed, (-20.0, -30.0, 20.0), (20.0, -30.0, 20.0), Some(lean(60.0))),
+            go(MoveKind::Rapid, (20.0, -30.0, 200.0), (30.0, -30.0, 200.0), up),
+            go(MoveKind::Rapid, (50.0, -30.0, z), (-10.0, -30.0, z), up),
+        ]
+    };
+    let named = |z: f64| named_in(over(z), &t, Some(Cutter::flat(&t)), bar());
+    assert_eq!(named(35.0), vec![2], "in the metal over the cut");
+    assert_eq!(named(43.0), Vec::<usize>::new(), "over the bar");
 }
 
 /// An upright rapid in the slot of two cuts that lean 5 degrees to each side, moved to its side by
-/// less than a cell of the lattice. The metal is in the outer cells of the lattice alone, and the
-/// stock goes on past them.
+/// less than a cell of the lattice. No upright disc hides that metal, so law (d) has it.
 #[test]
 fn a_rapid_that_scrapes_the_side_of_a_slot_is_named() {
     let t = tool(3.0);
@@ -121,7 +131,9 @@ fn a_rapid_that_scrapes_the_side_of_a_slot_is_named() {
         let over = |axis: Option<[f64; 3]>| go(MoveKind::Rapid, (0.0, 0.0, 200.0), (0.0, 0.0, 200.0), axis);
         let slot = |deg: f64| go(MoveKind::Feed, (-20.0, 0.0, 47.0), (20.0, 0.0, 47.0), Some(lean(deg)));
         let moves = vec![over(Some(lean(5.0))), slot(5.0), over(Some(lean(-5.0))), slot(-5.0), over(up), go(MoveKind::Rapid, (15.0, y, 47.6), (-15.0, y, 47.6), up)];
-        named_by(moves, &t, Some(Cutter::flat(&t)))
+        let mut all = named_by(moves.clone(), &t, Some(Cutter::flat(&t)));
+        all.extend(named_by_law_d(moves, &t, Some(Cutter::flat(&t))));
+        all
     };
     assert_eq!(named(0.0), Vec::<usize>::new(), "in the slot");
     for side in [-0.3, 0.3] {

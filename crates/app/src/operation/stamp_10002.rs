@@ -1,5 +1,5 @@
-//! The scoped salt of #10002. The cutter on a rapid after a leaning cut is now
-//! read against the metal that the leaning cut left, not against an upright
+//! The scoped salt of #10002. The whole tool on an upright rapid after a leaning
+//! cut is now read against the metal that the leaning cut left, not against an upright
 //! column over its tip. A cache made before can hold a rapid through that metal
 //! with a clean verdict, so it reads Stale once and cannot post. The scope is
 //! that of #9056: each operation that can lean its tool.

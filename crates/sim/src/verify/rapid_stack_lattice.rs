@@ -3,13 +3,77 @@
 use super::super::rapid_stack::StandingStock;
 use super::super::tilt_band::{self, LineMeet};
 use super::super::traverse_solids::top_over;
-use super::Placed;
+use super::flutes::Flutes;
+use super::Band;
 
 use crate::geo2d::Point2;
-use crate::geometry::Triangle;
+use crate::geometry::{Point3, Triangle};
 
 /// The most lattice points one rapid is read at; past it the rapid is named.
 const MAX_POINTS: f64 = 4_000_000.0;
+
+/// One band at one place: the plan circle `c`, `r` holds all of it.
+pub(super) struct Placed<'f> {
+    pub(super) tip: Point3,
+    pub(super) a: [f64; 3],
+    pub(super) band: Band,
+    /// The flutes inside the band, where it is their cylinder.
+    pub(super) flutes: Option<&'f Flutes>,
+    pub(super) c: Point2,
+    pub(super) r: f64,
+}
+
+impl Placed<'_> {
+    /// The lowest point of the band's rim ([`tilt_band`]'s `w = -h`), which is
+    /// a corner that falls between the points of a lattice. `None` upright,
+    /// where the whole disc is that low.
+    pub(super) fn lowest(&self) -> Option<Point3> {
+        if let Some(f) = self.flutes {
+            return f.lowest((self.tip, self.a));
+        }
+        let ([ax, ay, az], (above, r, len)) = (self.a, self.band);
+        let h = ax.hypot(ay);
+        let s = if az >= 0.0 { above } else { above + len };
+        // h = (Z - az a) / sin: its plan part is -az (ax, ay) / sin.
+        let out = s + r * az / h;
+        let p = Point3::new(self.tip.x + ax * out, self.tip.y + ay * out, self.tip.z + s * az - r * h);
+        (h > 0.0 && p.is_finite()).then_some(p)
+    }
+
+    /// The heights at which the band stands on `q`, `None` beside it.
+    pub(super) fn span(&self, q: Point2) -> Option<(f64, f64)> {
+        let (above, r, len) = self.band;
+        let (dx, dy) = (q.x - self.tip.x, q.y - self.tip.y);
+        if let Some(f) = self.flutes {
+            return f.span(&self.a, dx, dy).map(|(lo, hi)| (self.tip.z + lo, self.tip.z + hi));
+        }
+        let col = tilt_band::lean(&self.a, above, r, len);
+        let low = match tilt_band::line_meets(&self.a, above, r, len, dx, dy) {
+            LineMeet::Miss => return None,
+            LineMeet::Hit { z_min } => z_min,
+            LineMeet::Enclosure { .. } => col.lo - col.dip,
+        };
+        // The band upside down: its lowest point is the band's highest.
+        let down = [self.a[0], self.a[1], -self.a[2]];
+        let high = match tilt_band::line_meets(&down, above, r, len, dx, dy) {
+            LineMeet::Hit { z_min } => -z_min,
+            _ => col.hi + col.dip,
+        };
+        Some((self.tip.z + low, self.tip.z + high))
+    }
+
+    /// The top of the whole band.
+    pub(super) fn top(&self) -> f64 {
+        let col = tilt_band::lean(&self.a, self.band.0, self.band.1, self.band.2);
+        self.tip.z + col.hi + col.dip
+    }
+
+    /// The highest that the band stands over its own lowest point `low`. That
+    /// point is at the border, so the line can miss the band there: `low` alone.
+    pub(super) fn high_over(&self, low: Point3) -> f64 {
+        self.span(Point2::new(low.x, low.y)).map_or(low.z, |s| s.1.max(low.z))
+    }
+}
 
 /// The lattice that a rapid is read on: `nx` by `ny` cells of side `cell`, the
 /// first with its corner at `(x0, y0)`. `(ix, iy)` is the place of that cell on
@@ -28,8 +92,8 @@ impl Lattice {
     /// The lattice under the `placed` bands; `Ok(None)` is off the grid of the
     /// program ahead, and an error is a lattice that can not be read. `cell` is
     /// [`cell_of`] the bands.
-    pub(super) fn under<'p>(placed: impl Iterator<Item = &'p Placed> + Clone, stock: &StandingStock<'_>, cell: f64) -> Result<Option<Self>, ()> {
-        let span = |f: &dyn Fn(&Placed) -> f64| placed.clone().map(f).fold(f64::INFINITY, f64::min);
+    pub(super) fn under<'p, 'f: 'p>(placed: impl Iterator<Item = &'p Placed<'f>> + Clone, stock: &StandingStock<'_>, cell: f64) -> Result<Option<Self>, ()> {
+        let span = |f: &dyn Fn(&Placed<'_>) -> f64| placed.clone().map(f).fold(f64::INFINITY, f64::min);
         let (x0, x1) = (span(&|p| p.c.x - p.r), -span(&|p| -(p.c.x + p.r)));
         let (y0, y1) = (span(&|p| p.c.y - p.r), -span(&|p| -(p.c.y + p.r)));
         // The grid of the program ahead on its own cells, else the bands' own box.
@@ -54,6 +118,12 @@ impl Lattice {
         }
         Ok(Some(Self { x0: ox + ix * cell, y0: oy + iy * cell, cell, nx: nx as usize, ny: ny as usize, ix: ix as usize, iy: iy as usize }))
     }
+
+    /// The corners of the plan box that holds each point.
+    pub(super) fn plan(&self) -> (Point2, Point2) {
+        let far = |o: f64, n: usize| o + (n as f64 + 1.0) * self.cell;
+        (Point2::new(self.x0 - self.cell, self.y0 - self.cell), Point2::new(far(self.x0, self.nx), far(self.y0, self.ny)))
+    }
 }
 
 /// The side of a cell: that of the program ahead, else an eighth of the radius of the
@@ -69,15 +139,11 @@ pub(super) struct Tops<'s> {
     /// The raw solid's, without a program ahead.
     raw: Option<Vec<f64>>,
     cap: f64,
-    /// Read what surely stands (#10002): each cell has the highest of its stock. So a line where
-    /// two cuts meet stands there one cell wide, and the slope of a round stock stands too high.
-    least: bool,
 }
 
 impl<'s> Tops<'s> {
-    pub(super) fn new(stock: &'s StandingStock<'s>, l: &'s Lattice, cap: f64, least: bool) -> Self {
-        let raw = stock.solid.map(|s| if least { least_tops(s, l) } else { cell_tops(s, l) });
-        Self { stock, l, raw, cap, least }
+    pub(super) fn new(stock: &'s StandingStock<'s>, l: &'s Lattice, cap: f64) -> Self {
+        Self { stock, l, raw: stock.solid.map(|s| cell_tops(s, l)), cap }
     }
 
     /// Over cell `(ix, iy)`: `-inf` beside the lattice, and no number is not read.
@@ -87,7 +153,6 @@ impl<'s> Tops<'s> {
             return f64::NEG_INFINITY;
         }
         match (self.stock.prior, &self.raw) {
-            (Some(p), _) if self.least => least_round((p.nx(), p.ny()), (l.ix + ix, l.iy + iy), |x, y| p.top_at(x, y)),
             (Some(p), _) => p.top_at(l.ix + ix, l.iy + iy),
             (None, Some(tops)) => tops.get(iy * l.nx + ix).copied().unwrap_or(f64::NAN),
             (None, None) => self.cap,
@@ -100,30 +165,6 @@ impl<'s> Tops<'s> {
         let of = |dx: usize, dy: usize| ix.checked_sub(dx).zip(iy.checked_sub(dy)).map_or(f64::NEG_INFINITY, |(x, y)| self.cell(x, y));
         [of(0, 0), of(1, 0), of(0, 1), of(1, 1)].into_iter().map(|z| if z.is_nan() { f64::INFINITY } else { z }).fold(f64::NEG_INFINITY, f64::max)
     }
-}
-
-/// The lowest `top` of the cell `(ix, iy)` of `nx` by `ny` cells and of the eight round it; past
-/// the grid is air. A cell with no number stays one: it is stock to the cap.
-fn least_round((nx, ny): (usize, usize), (ix, iy): (usize, usize), top: impl Fn(usize, usize) -> f64) -> f64 {
-    let own = top(ix, iy);
-    if own.is_nan() {
-        return own;
-    }
-    let near = |v: usize| [v.checked_sub(1), Some(v), v.checked_add(1)];
-    let at = |x: Option<usize>, y: Option<usize>| match (x, y) {
-        (Some(x), Some(y)) if x < nx && y < ny => top(x, y),
-        _ => f64::NEG_INFINITY,
-    };
-    near(ix).into_iter().flat_map(|x| near(iy).map(|y| at(x, y))).fold(own, f64::min)
-}
-
-/// [`cell_tops`], each the lowest of its cell and the eight round it. The lattice is that of the
-/// rapid and the stock goes on past it, so the cells round its edge are read too.
-fn least_tops(solid: &[Triangle], l: &Lattice) -> Vec<f64> {
-    let wide = Lattice { x0: l.x0 - l.cell, y0: l.y0 - l.cell, nx: l.nx + 2, ny: l.ny + 2, ..*l };
-    let tops = cell_tops(solid, &wide);
-    let top = |x: usize, y: usize| tops.get(y * wide.nx + x).copied().unwrap_or(f64::NAN);
-    (0..l.ny).flat_map(|iy| (0..l.nx).map(move |ix| (ix + 1, iy + 1))).map(|at| least_round((wide.nx, wide.ny), at, top)).collect()
 }
 
 /// The points of a lattice, `shift` cells in from its corner: the corners of
@@ -148,33 +189,19 @@ impl Points {
         Point2::new(self.x0 + ix as f64 * self.cell, self.y0 + iy as f64 * self.cell)
     }
 
-    /// Lay `p` over the points; `tops` also keeps the highest heights.
-    pub(super) fn lay(&mut self, p: &Placed, tops: bool) {
-        let (above, r, len) = p.band;
+    /// Lay `p` over the points.
+    pub(super) fn lay(&mut self, p: &Placed<'_>) {
         let range = |c: f64, o: f64, n: usize| {
             let lo = ((c - p.r - o) / self.cell).ceil().max(0.0);
             let hi = ((c + p.r - o) / self.cell).floor().min(n as f64 - 1.0);
             if hi < lo { 0..0 } else { lo as usize..hi as usize + 1 }
         };
         let (xs, ys) = (range(p.c.x, self.x0, self.nx), range(p.c.y, self.y0, self.ny));
-        // The band upside down: its lowest point is the band's highest.
-        let down = [p.a[0], p.a[1], -p.a[2]];
-        let col = tilt_band::lean(&p.a, above, r, len);
         for iy in ys {
             for ix in xs.clone() {
-                let q = self.at(ix, iy);
-                let (dx, dy) = (q.x - p.tip.x, q.y - p.tip.y);
-                let low = match tilt_band::line_meets(&p.a, above, r, len, dx, dy) {
-                    LineMeet::Miss => continue,
-                    LineMeet::Hit { z_min } => z_min,
-                    LineMeet::Enclosure { .. } => col.lo - col.dip,
-                };
-                let high = match tops.then(|| tilt_band::line_meets(&down, above, r, len, dx, dy)) {
-                    Some(LineMeet::Hit { z_min }) => -z_min,
-                    _ => col.hi + col.dip,
-                };
+                let Some((low, high)) = p.span(self.at(ix, iy)) else { continue };
                 if let Some(s) = self.span.get_mut(iy * self.nx + ix) {
-                    *s = (s.0.min(p.tip.z + low), s.1.max(p.tip.z + high));
+                    *s = (s.0.min(low), s.1.max(high));
                 }
             }
         }
