@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 /// The built-in tilt head's file with B outside A, the travel of A `a` each
 /// way and of B 720 degrees. `rapids`: the rates of Z (mm/min) and of the
 /// rotaries (deg/min).
-fn b_outside(a_travel: f64, rapids: Option<[f64; 2]>) -> String {
+pub(super) fn b_outside(a_travel: f64, rapids: Option<[f64; 2]>) -> String {
     let mut m: Value = serde_json::from_str(include_str!("../../../../assets/machines/tilthead.mch")).expect("mch");
     let column = &mut m["kinematics"]["default"]["parts"][0]["parts"][1]["parts"];
     let mut a = column[0].clone();
@@ -33,7 +33,7 @@ fn b_outside(a_travel: f64, rapids: Option<[f64; 2]>) -> String {
     m.to_string()
 }
 
-fn round_bar(r: f64, half: f64) -> Vec<Triangle> {
+pub(super) fn round_bar(r: f64, half: f64) -> Vec<Triangle> {
     let v = |j: usize, x: f64| {
         let th = std::f64::consts::TAU * (j % 64) as f64 / 64.0;
         Point3::new(x, r * th.cos(), r * th.sin())
@@ -48,7 +48,7 @@ fn round_bar(r: f64, half: f64) -> Vec<Triangle> {
 }
 
 /// A mounted machine: its file, its post, and whether its table turns.
-struct Mount<'a>(String, &'a str, bool);
+pub(super) struct Mount<'a>(pub(super) String, pub(super) &'a str, pub(super) bool);
 
 fn tilting(rapids: Option<[f64; 2]>) -> Mount<'static> {
     Mount(b_outside(720.0, rapids), "Fanuc", false)
@@ -58,7 +58,7 @@ fn horizontal() -> Mount<'static> {
     Mount(posting::builtin_machine_text("Horizontal 5-axis A/B (G550-style, MMS2)").expect("shipped").to_owned(), "Fanuc", true)
 }
 
-fn mount(world: &World, h: &mut History, m: &Mount<'_>) {
+pub(super) fn mount(world: &World, h: &mut History, m: &Mount<'_>) {
     let file = tempfile::Builder::new().suffix(".mch").tempfile().expect("temp file");
     std::fs::write(file.path(), &m.0).expect("write mch");
     h.execute(world, LoadMachine::from_file(world, file.path()).expect("mount"));
@@ -94,7 +94,7 @@ fn job(r: f64, m: &Mount<'_>, late: bool, ops: &[(&str, OpParams)]) -> World {
 }
 
 /// A contour round the bar of radius `r`, its clearance at radius `clear`.
-fn contour(r: f64, clear: f64) -> OpParams {
+pub(super) fn contour(r: f64, clear: f64) -> OpParams {
     let mut op = params(Kind::Contour, clear);
     let OpParams::RotaryContour { top_z, bottom_z, stated_axis, .. } = &mut op else { unreachable!("the contour params") };
     (*top_z, *bottom_z) = (Height::fixed(r), Height::fixed(-r));
@@ -103,7 +103,7 @@ fn contour(r: f64, clear: f64) -> OpParams {
 }
 
 /// Passes along the bar of radius 7.5, down to Z1.
-fn parallel() -> OpParams {
+pub(super) fn parallel() -> OpParams {
     let mut op = params(Kind::Parallel, 17.5);
     let OpParams::RotaryParallel { top_z, max_tilt_deg, stated_axis, .. } = &mut op else { unreachable!("the parallel params") };
     (*top_z, *max_tilt_deg) = (Height::fixed(7.5), 180.0);
@@ -112,7 +112,7 @@ fn parallel() -> OpParams {
 }
 
 /// The findings of this law, by their kind.
-fn first_turns(world: &World) -> Vec<String> {
+pub(super) fn first_turns(world: &World) -> Vec<String> {
     let report = posting::verification_report(world);
     let kinds = report.kind_names();
     let ours = report.problems.iter().zip(kinds).filter(|(p, k)| *k == Some("rotary_turn") && p.contains(": move 1: "));
@@ -144,8 +144,8 @@ fn a_first_pose_under_the_bar_holds_the_post() {
 fn the_way_out_that_is_named_can_be_done() {
     let short = Mount(b_outside(30.0, None), "Fanuc", false);
     let jobs = [
-        (7.5, tilting(None), "but a first pose at A-35 B180 is"),
-        (60.0, horizontal(), "but a first pose at A80 B180 is"),
+        (7.5, tilting(None), "but a first pose at A-35 B180 is, and this operation has no setting for it: cut this side in a second setup"),
+        (60.0, horizontal(), "but a first pose at A85 B0 is"),
         (7.5, short, "but a first pose at A-30 B0 is"),
     ];
     for (r, m, way_out) in jobs {

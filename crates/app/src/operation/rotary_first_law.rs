@@ -20,12 +20,12 @@ use crate::geometry::Point3;
 use crate::machine::tilt_chain::JointTrack;
 use crate::machine::{AxisLimits, Machine};
 use crate::model;
-use crate::schema::Operation;
+use crate::schema::{Operation, PostRef};
 use crate::verify::{self, FirstTurn, FirstTurnLaw, TurnWay};
 
 use super::avoid::ScriptOf;
 use super::rotary_turn_law::{solves_joints, Named};
-use super::{first_traverse_posed, rotary_law};
+use super::{first_traverse_posed, rotary_law, stock_top_law, OpParams};
 
 /// The most that the search for a clear height goes up, mm.
 const MOST_RAISE: u32 = 1024;
@@ -61,7 +61,9 @@ pub(super) fn judge(world: &World, script: Option<&ScriptOf<'_>>) -> Named {
         let Some(joints) = joints_at(&machine, first) else { continue };
         // A mounted post that cannot be read is refused by its own name;
         // here it takes the strict reading.
-        let mounted = crate::posting::script_of(&crate::setup_mount::post_of(world, op.setup.as_deref())).map_or(true, |(_, text)| turns_going_down(&text));
+        let post = crate::setup_mount::post_of(world, op.setup.as_deref());
+        let own = crate::posting::script_of(&post);
+        let mounted = own.as_ref().map_or(true, |(_, text)| turns_going_down(text));
         let judged = match script {
             None => mounted,
             Some(f) => !mounted && f(op.setup.as_deref()).is_none_or(|text| turns_going_down(&text)),
@@ -69,7 +71,17 @@ pub(super) fn judge(world: &World, script: Option<&ScriptOf<'_>>) -> Named {
         if !judged {
             continue;
         }
-        if let Some(why) = problem(world, &name, &op, first, joints, &machine) {
+        // The mounted post is read also where a script is given (as for #9876),
+        // so the finding says which of the two writes the turn.
+        let writer = match (&own, &post) {
+            _ if script.is_some() => "the given post".to_owned(),
+            (Ok((label, _)), PostRef::Builtin | PostRef::Named(_)) => format!("the selected post, {label},"),
+            _ => "the selected post".to_owned(),
+        };
+        if let Some(mut why) = problem(world, (&name, &op), &writer, first, joints, &machine) {
+            if script.is_none() {
+                why.push_str(". If a different post writes the program, select that post first");
+            }
             out.1.push((out.0.len(), vec![name]));
             out.0.push(why);
         }
@@ -101,17 +113,66 @@ fn as_written(machine: &Machine, joints: [f64; 2]) -> [f64; 2] {
     [word("A", joints[0]), word("B", joints[1])]
 }
 
-/// The ways of the turn at the rapid rates that the machine states.
-fn ways(machine: &Machine, turn: &FirstTurn) -> Vec<TurnWay> {
+/// The rapid rates of Z, A and B that the machine states.
+fn rates(machine: &Machine) -> [Option<f64>; 3] {
     let rate = |rotary: bool, k: usize, letter: &str| {
         let along = |a: &&AxisLimits| a.rotary == rotary && a.axis.map_or(a.name.eq_ignore_ascii_case(letter), |v| v[k].abs() > 0.9);
         machine.axes.iter().find(along).and_then(|a| a.rapid)
     };
-    let travel = [turn.to.z - turn.from_z, turn.joints[0], turn.joints[1]];
-    verify::turn_ways(travel, [rate(false, 2, "Z"), rate(true, 0, "A"), rate(true, 1, "B")])
+    [rate(false, 2, "Z"), rate(true, 0, "A"), rate(true, 1, "B")]
 }
 
-fn problem(world: &World, name: &str, op: &Operation, first: &Move, joints: [f64; 2], machine: &Machine) -> Option<String> {
+/// The ways of the turn at the rapid rates that the machine states.
+fn ways(machine: &Machine, turn: &FirstTurn) -> Vec<TurnWay> {
+    verify::turn_ways(travel(turn), rates(machine))
+}
+
+fn travel(turn: &FirstTurn) -> [f64; 3] {
+    [turn.to.z - turn.from_z, turn.joints[0], turn.joints[1]]
+}
+
+/// The axes of the turn whose rapid rate the machine does not state, by name.
+fn unstated(machine: &Machine, turn: &FirstTurn) -> String {
+    let (travel, rates) = (travel(turn), rates(machine));
+    let missing = |k: &usize| travel[*k].abs() > NO_TURN && !rates[*k].is_some_and(|r| r.is_finite() && r > 0.0);
+    let names: Vec<&str> = (0..3).filter(missing).map(|k| ["Z", "A", "B"][k]).collect();
+    names.join(" and ")
+}
+
+/// The words of a point of the document in the program: from the work zero,
+/// on the flipped axes. A zero that is turned is not carried here: the words
+/// are then those of the document, and the text says so.
+struct Words {
+    origin: [f64; 3],
+    sign: [f64; 3],
+    /// What the text adds after the numbers.
+    from: &'static str,
+}
+
+impl Words {
+    fn of(world: &World, setup: Option<&str>) -> Self {
+        let carried = crate::posting_program_z::program_z(world, setup, 0.0).is_some() && crate::posting::wcs_yaw(world, setup).is_none();
+        if !carried {
+            return Self { origin: [0.0; 3], sign: [1.0; 3], from: " (from the zero of the model)" };
+        }
+        let flip = crate::setup_wcs_flip::of_setup(world, setup);
+        Self { origin: crate::posting::wcs_context(world, setup).1, sign: flip.map(|f| if f { -1.0 } else { 1.0 }), from: "" }
+    }
+
+    /// The sum with 0.0 takes the sign off a zero.
+    fn at(&self, p: [f64; 3]) -> [f64; 3] {
+        [0, 1, 2].map(|k| (p[k] - self.origin[k]) * self.sign[k] + 0.0)
+    }
+
+    /// A height of the document as the user can type it, and as the program
+    /// writes it where that is a different number.
+    fn height(&self, z: f64) -> String {
+        let word = self.at([0.0, 0.0, z])[2];
+        if (word - z).abs() < NO_TURN { format!("Z{z}") } else { format!("Z{word:.3} of the program (Z{z} from the zero of the model)") }
+    }
+}
+
+fn problem(world: &World, (name, op): (&str, &Operation), writer: &str, first: &Move, joints: [f64; 2], machine: &Machine) -> Option<String> {
     let refused = |why: &str| Some(format!("{name}: move 1: the turn to its first pose on this machine cannot be judged: {why}"));
     let job = match super::collect_job(world, op, name) {
         Ok(job) => job,
@@ -125,7 +186,9 @@ fn problem(world: &World, name: &str, op: &Operation, first: &Move, joints: [f64
         return refused("its clearance height is not known");
     }
     let tolerance = rotary_law::rotary_tolerance(&op.params)?;
-    let (part, stock) = (&job.material.facets, job.stock_facets.as_deref());
+    let (part, mesh) = (&job.material.facets, job.stock_facets.as_deref());
+    // The true round of a declared bar, as `rotary_turn_law` gives it (#9852).
+    let stock = (mesh, stock_top_law::round_bar(job.analytic_stock, stock_top_law::kerf_stock(mesh, &job.src, part)));
     let Some(ax) = rotary_law::axis_or_fit(job.rotary_axis.0.as_ref(), part) else {
         return refused("its axis cannot be read");
     };
@@ -147,20 +210,20 @@ fn problem(world: &World, name: &str, op: &Operation, first: &Move, joints: [f64
         Ok(Some(part)) => part,
         Err(why) => return refused(why),
     };
-    let start = Start { read: &read, machine, turn, axis, clearance };
+    let start = Start { read: &read, machine, turn, axis, clearance, zero: crate::posting::wcs_context(world, op.setup.as_deref()).1[2] };
+    let words = Words::of(world, op.setup.as_deref());
+    let ([x, y, from_z], [.., z]) = (words.at([turn.to.x, turn.to.y, turn.from_z]), words.at([0.0, 0.0, turn.to.z]));
     let [a, b] = as_written(machine, joints);
-    let cure = start.clear_height().map(|z| format!("a clearance height at Z{z} is clear on that turn"));
-    let cure = cure.or_else(|| start.clear_pose().map(|pose| as_written(machine, pose)).map(|[a, b]| format!("no clearance height is clear on that turn, but a first pose at A{a} B{b} is: start the passes there")));
-    let cure = cure.unwrap_or_else(|| "no clearance height is clear on that turn: cut this side in a second setup with the part turned over".into());
+    let work = if hit { "part" } else { "stock" };
+    let mut cure = start.cure(&words, matches!(op.params, OpParams::RotaryFlow { .. }));
+    // A turn in proportion that is clear can be clear at the true rates too.
+    let missing = unstated(machine, &turn);
+    if !missing.is_empty() && read.strikes(&turn, &[TurnWay::Stops(vec![[1.0; 3]])]) == Ok(None) {
+        cure = format!("the machine states no rapid rate for {missing}, so each order of the axes is read: state it in the machine file, or: {cure}");
+    }
     Some(format!(
-        "{name}: move 1: the post goes to X{:.3} Y{:.3} Z{:.3} with the tool at A0 B0, then one rapid goes to Z{:.3} and turns the rotaries to A{} B{}, and the tool goes through the {} on that turn - {cure}",
-        turn.to.x,
-        turn.to.y,
-        turn.from_z,
-        turn.to.z,
-        a,
-        b,
-        if hit { "part" } else { "stock" },
+        "{name}: move 1: {writer} goes to X{x:.3} Y{y:.3} Z{from_z:.3} with the tool at A0 B0, then one rapid goes to Z{z:.3} and turns the rotaries to A{a} B{b}, and the tool goes through the {work} on that turn{} - {cure}",
+        words.from,
     ))
 }
 
@@ -172,11 +235,28 @@ struct Start<'a> {
     turn: FirstTurn,
     axis: [f64; 3],
     clearance: f64,
+    /// The Z of the work zero in the document.
+    zero: f64,
 }
 
 impl Start<'_> {
     fn clear(&self, turn: &FirstTurn) -> bool {
         matches!(self.read.strikes(turn, &ways(self.machine, turn)), Ok(None))
+    }
+
+    /// What the user can do. No kind has a setting for its first pose
+    /// (`start_exit` of `list_operation_types`): the climb flag and the order of
+    /// the two edges move it in Rotary Flow (`flow`), and nothing in the others.
+    fn cure(&self, words: &Words, flow: bool) -> String {
+        if let Some(z) = self.clear_height() {
+            return format!("a clearance height at {} is clear on that turn", words.height(z));
+        }
+        let turned = "cut this side in a second setup with the part turned over";
+        match self.clear_pose().map(|pose| as_written(self.machine, pose)) {
+            Some([a, b]) if flow => format!("no clearance height is clear on that turn, but a first pose at A{a} B{b} is: change Climb or the order of the two edges, so that the passes start on that side, or {turned}"),
+            Some([a, b]) => format!("no clearance height is clear on that turn, but a first pose at A{a} B{b} is, and this operation has no setting for it: {turned}"),
+            None => format!("no clearance height is clear on that turn: {turned}"),
+        }
     }
 
     /// The first clearance height, in whole mm, that is clear in a search that
@@ -185,7 +265,8 @@ impl Start<'_> {
     fn clear_height(&self) -> Option<f64> {
         let base = self.clearance.floor();
         let reach = self.machine.axis(2).and_then(AxisLimits::program_travel).map_or(f64::INFINITY, |(lo, hi)| lo.max(hi));
-        let fits = |up: &u32| base + f64::from(*up) <= reach;
+        // The travel is that of the program, from the work zero (`check_path`).
+        let fits = |up: &u32| base + f64::from(*up) - self.zero <= reach;
         let clear = |up: &u32| {
             let z = base + f64::from(*up);
             let out = z - self.clearance;

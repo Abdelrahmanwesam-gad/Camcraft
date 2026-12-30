@@ -32,14 +32,14 @@ fn read() -> FirstTurnLaw {
     let cutter = Cutter { radius: 3.0, corner_r: 3.0, tip_angle: 0.0, flute_len: 10.0, shank_radius: 3.0, shank_len: 40.0, holder_radius: 10.0, holder_len: 20.0, body: None, neck: None, undercut: None, pilot: None, outline: None };
     let ax = RotaryAxis { origin: Point3::ZERO, dir: [1.0, 0.0, 0.0] };
     let law = RotaryLaw { cell: 0.5, step: 0.25, allow: 0.01, rapid_allow: 0.1 };
-    FirstTurnLaw::new(&ax, Some(&bar(7.0)), &bar(6.0), &cutter, &law).unwrap_or_else(|e| panic!("{e}"))
+    FirstTurnLaw::new(&ax, (Some(&bar(7.0)), None), &bar(6.0), &cutter, &law).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The turn to A `deg` with the tip at radius 12, from the clearance Z30.
 fn start<'a>(read: &'a FirstTurnLaw, machine: &'a Machine, deg: f64) -> Start<'a> {
     let axis = crate::cl::tilt_chain::chain_axis([deg, 0.0]);
     let to = Point3::new(0.0, 12.0 * axis[1], 12.0 * axis[2]);
-    Start { read, machine, turn: FirstTurn { to, from_z: 30.0, joints: [deg, 0.0], a_outer: true }, axis, clearance: 30.0 }
+    Start { read, machine, turn: FirstTurn { to, from_z: 30.0, joints: [deg, 0.0], a_outer: true }, axis, clearance: 30.0, zero: 0.0 }
 }
 
 #[test]
@@ -48,7 +48,7 @@ fn z_that_arrives_first_strikes_where_the_slow_z_is_clear() {
     let (fast, slow, silent) = (machine(Some(60000.0), 1000.0), machine(Some(1000.0), 60000.0), machine(None, 60000.0));
     assert!(!start(&read, &fast, 130.0).clear(&start(&read, &fast, 130.0).turn));
     assert!(start(&read, &slow, 130.0).clear(&start(&read, &slow, 130.0).turn));
-    assert_eq!(ways(&silent, &start(&read, &silent, 130.0).turn).len(), 3, "a rate that is not stated reads the two ends");
+    assert_eq!(ways(&silent, &start(&read, &silent, 130.0).turn).len(), 4, "a rate that is not stated reads the two ends and the places between them");
     assert!(!start(&read, &silent, 130.0).clear(&start(&read, &silent, 130.0).turn));
 }
 
@@ -72,6 +72,21 @@ fn no_height_is_named_past_the_travel_of_z() {
         a.travel = Some((-500.0, z - 1.0));
     }
     assert_eq!(start(&read, &m, 130.0).clear_height(), None);
+}
+
+/// The travel is that of the program: a work zero that is 40 mm up gives
+/// 40 mm more of the document, and one that is 40 mm down takes them.
+#[test]
+fn the_travel_of_z_is_read_from_the_work_zero() {
+    let (read, mut m) = (read(), machine(Some(4000.0), 1000.0));
+    let z = start(&read, &m, 130.0).clear_height().expect("clear with the full travel");
+    for (top, zero, want) in [(z - 40.0, 40.0, Some(z)), (z - 41.0, 40.0, None), (z + 1.0, -40.0, None), (z + 40.0, -40.0, Some(z))] {
+        for a in m.axes.iter_mut().filter(|a| a.name == "Z") {
+            a.travel = Some((-500.0, top));
+        }
+        let got = Start { zero, ..start(&read, &m, 130.0) }.clear_height();
+        assert_eq!(got, want, "travel to Z{top}, work zero at Z{zero}");
+    }
 }
 
 #[test]
