@@ -8,7 +8,9 @@
 //! nothing else: the block is measured in a second document that starts there ([`Metal::of_the_pick`]). Each other
 //! job that posts against the metal is a fault, picked or not.
 //!
-//! A refused fit is a job too. The line of each job is compared with the one of the build before the change.
+//! A refused fit is a job too, with its reason. Where the simulation has the metal, of the whole job or of the setups
+//! on the machine of the vise alone, the reason is one of [`NO_FIT`]. The line of each job is compared with the one of
+//! the build before the change.
 //! Provenance: our own tests.
 
 use super::*;
@@ -19,6 +21,14 @@ mod jobs;
 use jobs::{Dice, Does, HIGH, LAST, Link, Made, Metal, job, link};
 
 const JAW: f64 = 6.0;
+
+/// Why a fit can be refused on a metal that is known.
+const NO_FIT: [&str; 3] = [
+    "its side faces are read to",
+    "does not lie flat",
+    // The setup before is on another machine, so nothing can be taken over.
+    "into setup 'Last': the setups are on different machines",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Way {
@@ -72,11 +82,11 @@ fn compare(r: &Metal, floor: Option<f64>, steel: Option<([f64; 3], [f64; 3])>, b
     Some((is, format!("{deep:.3} mm deep in the metal")))
 }
 
-fn vise(m: &mut Made) -> Option<f64> {
-    let cmd = InsertVise::new(&m.w, &low_vise(JAW), Some(LAST), VisePlacement::FitStockTurned(0.0)).ok()?;
+fn vise(m: &mut Made) -> Result<f64, String> {
+    let cmd = InsertVise::new(&m.w, &low_vise(JAW), Some(LAST), VisePlacement::FitStockTurned(0.0)).map_err(|e| e.to_string())?;
     let z = cmd.location().pos.z;
     m.h.execute(&m.w, cmd);
-    Some(z)
+    Ok(z)
 }
 
 /// The first face goes 1 mm deeper, and each path is made again.
@@ -112,7 +122,7 @@ fn ask(seed: u64) -> Option<Said> {
     let kinds: Vec<String> = chain.iter().map(Link::kind).collect();
     let said = |is: Is, posts: bool, for_the_pick: bool, what: String, why: String| {
         let kind = format!("{way:?}{}", if into_jaws { " into the jaws" } else { "" });
-        let why: String = why.chars().take(170).collect::<String>().replace('\n', " ");
+        let why: String = why.chars().take(260).collect::<String>().replace('\n', " ");
         let what = if for_the_pick { format!("{what}, right for the picked block") } else { what };
         Some(Said { line: format!("JOB {seed} | {kind} | {} | {is:?} | posts {posts} | {what} | {why}", kinds.join(" > ")), kind, is, posts, for_the_pick })
     };
@@ -144,9 +154,12 @@ fn ask(seed: u64) -> Option<Said> {
         }
         steel = Some((low, high));
     } else {
-        floor = vise(&mut m);
-        if floor.is_none() {
-            return said(Is::NoBody, false, false, "the fit is refused".into(), String::new());
+        match vise(&mut m) {
+            Ok(z) => floor = Some(z),
+            Err(why) => {
+                let metal = if Metal::of(&m).is_some() { ", the metal is known" } else if Metal::on_its_machine(&m, n).is_some() { ", the metal is known on its machine" } else { "" };
+                return said(Is::NoBody, false, false, format!("the fit is refused{metal}"), why);
+            }
         }
         let e = fixture::tagged(&m.w, Some(LAST)).first()?.1;
         // All digits: a job that was right keeps them.
@@ -217,6 +230,8 @@ fn judge(seeds: std::ops::Range<u64>) -> usize {
     }
     let wrong: Vec<&str> = all.iter().filter(|s| s.posts && matches!(s.is, Is::Wrong | Is::NoBody) && !s.for_the_pick).map(|s| s.line.as_str()).collect();
     assert!(wrong.is_empty(), "{} of {} post, and the metal says no:\n{}", wrong.len(), all.len(), wrong.iter().take(12).copied().collect::<Vec<_>>().join("\n"));
+    let refused: Vec<&str> = all.iter().map(|s| s.line.as_str()).filter(|l| l.contains("the fit is refused, the metal is known") && !NO_FIT.iter().any(|why| l.contains(why))).collect();
+    assert!(refused.is_empty(), "{} fits are refused, and the metal is known:\n{}", refused.len(), refused.iter().take(12).copied().collect::<Vec<_>>().join("\n"));
     let posted = all.iter().filter(|s| s.posts).count();
     let held = all.iter().filter(|s| !s.posts && s.is == Is::Wrong).count();
     assert!(posted * 10 > all.len() && held * 10 > all.len(), "{posted} posted and {held} held of {}", all.len());

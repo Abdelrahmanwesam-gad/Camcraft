@@ -9,7 +9,8 @@
 //! setup that takes the part over, the cuts end
 //!
 //! - at a new block: an own stock in another hold;
-//! - at an own stock that somebody **picked**: another part lies there, also in the same hold (#9854);
+//! - at an own stock that somebody **picked**: another part lies there, also in the same hold (#9854). Not where
+//!   that setup is on another machine than the next cut: its part is not in this vise;
 //! - at a clip into a setup that cuts on a machine where no setup before it cut: no cut goes with the part to
 //!   another machine (#404).
 //!
@@ -77,8 +78,10 @@ pub(super) fn from(world: &World, cuts: &[String], origin: &str, name: &str) -> 
         let way: Vec<String> = std::iter::once(Some((*last).to_owned())).chain(route::route(world, Some(last), Some(to))).flatten().collect();
         for step in way.windows(2).rev() {
             let (before, at) = (step[0].as_str(), step[1].as_str());
-            // The simulation steps over an empty setup with the same block, picked or not.
-            if let Some(picked) = names.get(rank(before) + 1..=rank(at)).and_then(|passed| passed.iter().rfind(|s| own(s))) {
+            // The simulation steps over an empty setup with the same block, picked or not. One on another machine than
+            // `at` has its part in the vise of that machine.
+            let lies_here = |s: &&String| own(s) && carry::one_machine(world, s, at).is_ok();
+            if let Some(picked) = names.get(rank(before) + 1..=rank(at)).and_then(|passed| passed.iter().rfind(lies_here)) {
                 return Start { setup: picked.clone(), whole: true };
             }
             let ends = match carry::entry(world, Some(before), Some(at)) {
@@ -164,4 +167,10 @@ pub(super) fn first_open(world: &World, ops: &OpList) -> Option<String> {
 #[must_use]
 pub fn waits(world: &World, name: &str) -> Option<String> {
     first_open(world, &ahead(world, of(world, name).map(|s| s.setup).as_deref(), name))
+}
+
+/// The same from the first setup on: such an operation can be before a picked block, and the simulation has no body
+/// for `name` then.
+pub(crate) fn waits_from_the_start(world: &World, name: &str) -> Option<String> {
+    first_open(world, &ahead(world, None, name))
 }

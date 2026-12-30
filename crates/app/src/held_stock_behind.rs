@@ -119,7 +119,9 @@ impl<'w> Program<'w> {
             let planned = stock_sim::plan_ops(world, &ops)?;
             if planned.is_empty() && !start.whole { Ok(None) } else { start.bring(world, &planned, setup, finest).map(|b| Some(Arc::new(b))) }
         };
-        memo::body_or(memo::sum(world, &start.setup, setup, &ops).map(|sum| (sum ^ memo::machines(world, &start.setup, setup), finest.to_bits())), read)
+        // An uncut block has a body only where the stock is made of it, so that is in the key.
+        let key = memo::sum(world, &start.setup, setup, &ops).map(|sum| (sum ^ memo::machines(world, &start.setup, setup), finest.to_bits(), start.whole));
+        memo::body_or(key, read)
     }
 }
 

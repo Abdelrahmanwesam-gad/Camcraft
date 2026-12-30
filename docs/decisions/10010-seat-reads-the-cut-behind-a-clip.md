@@ -10,7 +10,8 @@
   `stock_sim::carry::entry` says how the stock enters each one. There is one function for it
   (`held_stock_begins`), and the walk of the simulation makes the body.
 - An own stock that somebody picked stays a whole block, also when its setup is empty (#9854). The walk starts
-  on that block, also when its first cut is in a later setup.
+  on that block, also when its first cut is in a later setup. A picked setup on another machine than the next
+  cut is passed over: its part is in the vise of that machine.
 - No cut goes with the part to another machine (#404): an own stock starts there, where that setup cuts and no
   setup before it cut on that machine. Back on a machine that cut before, the stock is not known: the same part
   can still be in the vise.
@@ -24,6 +25,7 @@
 - **An operation with no path yet** in the setup of the vise, or in a later one, is no reason for that hold: the seat
   check sizes the grid by the tools alone. While a cut before the vise has no path, the seat is not known. The note
   says so, alone, and no program is written until that path is there. The post reads the paths, as before.
+  The same is said where that cut is before a picked block. A hold never goes without the note.
 - **Another machine** asks the seat check again. The word of the user for a fixture that he looked at ends where the
   simulation does not bring the stock to that machine. The number that a project keeps for it did not change.
 - **A picked own stock with no cut, and an empty setup with another block after it:** the fit, the seat check and the

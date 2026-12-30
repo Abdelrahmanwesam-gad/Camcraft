@@ -15,6 +15,8 @@ mod chains;
 mod steel;
 #[path = "behind_clip_leads.rs"]
 mod leads;
+#[path = "behind_clip_machines.rs"]
+mod machines;
 #[path = "behind_clip_no_cut.rs"]
 mod no_cut;
 #[path = "behind_clip_steps.rs"]

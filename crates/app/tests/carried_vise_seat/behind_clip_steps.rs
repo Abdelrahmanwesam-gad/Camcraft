@@ -1,5 +1,7 @@
 //! #10010: the ordinary way of working behind an own stock in the same hold: fit the vise, make an operation, give it
-//! its path, change it, put it off, and undo. What the seat check and the post say at each step.
+//! its path, change it, put it off, and undo. What the seat check and the post say at each step. A row `off+P` posts
+//! because no operation is in Setup3 there: a hold counts in a setup that the program cuts in. With one in it nothing
+//! posts (`a_wrong_vise_under_an_operation_never_posts`).
 //! Provenance: our own fixtures.
 
 use super::steel::hole;
@@ -50,8 +52,8 @@ fn says(world: &World, vise: &str) -> String {
 }
 
 /// The answers at: the fit, a new operation in setup `at` with no path, its path, a change, the path again, the
-/// operation off, and three times undo. `wrong`: the vise stands at the uncut block, as before.
-fn steps(mid: Mid, at: &str, wrong: bool) -> Vec<String> {
+/// operation off, and three times undo. `wrong`: the vise stands at the uncut block, as before. `used`: an outline is in Setup3 already.
+fn steps(mid: Mid, at: &str, wrong: bool, used: bool) -> Vec<String> {
     let (world, mut h) = job_with(mid);
     let cmd = fit3(&world).expect("fits");
     let name = cmd.name().to_owned();
@@ -59,6 +61,9 @@ fn steps(mid: Mid, at: &str, wrong: bool) -> Vec<String> {
     let was = pose(&world, &name);
     let to = if wrong { -3.0 } else { low(&world) };
     h.execute(&world, MoveFixture::new(&world, &name, super::super::at(was.x, was.y, to)).expect("its place"));
+    if used {
+        outline(&world, &mut h, 13.0);
+    }
     if at == "Setup4" {
         h.execute(&world, CreateSetup::new(&world, Some("Setup4"), Some("Setup3")).expect("Setup4"));
     }
@@ -95,15 +100,20 @@ fn each_step_of_the_work_has_its_answer() {
             for wrong in [false, true] {
                 let job = format!("{mid:?} {at} {}", if wrong { "wrong" } else { "right" });
                 let (_, main, now) = rows.next().filter(|r| r.0 == job).expect("a row");
-                let says = steps(mid, at, wrong).join(" ");
+                let says = steps(mid, at, wrong, false).join(" ");
                 println!("STEP {job} | {main} | {says}");
                 if says != *now {
                     other.push(format!("{job}: {says}, not {now}"));
                 }
+                // Steps 1, 3 and 7 have no path yet, and the step after each has it. Held there is held or a note here.
+                let now: Vec<&str> = now.split(' ').collect();
+                for i in [1, 3, 7] {
+                    assert!(now[i + 1].starts_with(['P', 'x']) || !now[i].starts_with('x'), "{job}: {now:?}");
+                }
                 // A hold of `main` ends only for the vise that stands right, or while the seat waits for a path. Then
                 // nothing posts. Under a picked block the right place is the one of that block.
                 let right = !wrong && mid != Mid::Picked;
-                for (was, is) in main.split(' ').zip(now.split(' ')) {
+                for (was, is) in main.split(' ').zip(now) {
                     assert!(right || !was.contains("off") || is.contains("off") || is == "waits+x", "{job}: {was}, now {is}");
                 }
             }
@@ -175,8 +185,36 @@ fn a_vise_at_a_picked_block_is_right_while_a_path_is_missing() {
         activate(&world, &mut h, at);
         let (tool, src, cut) = if at == "Setup1" { ("DR-0400", SrcRef::Stock, hole(2.0, 10.0, (29.0, 26.5))) } else { (TOOL, part(), contour(26.0, 13.0)) };
         h.execute(&world, CreateOperation::new(&world, "New", tool, src, cut).expect("an operation"));
-        assert_eq!(says(&world, &name), "x", "{at}");
+        // The simulation has no body then: that is said, and the vise is not held.
+        assert_eq!(says(&world, &name), if at == "Setup1" { "waits+x" } else { "x" }, "{at}");
     }
+}
+
+/// Setup2 is picked, 40 deep and empty, Setup3 is an empty copy of the first block, and a block stands in Setup4
+/// beside those 40 mm: in the metal of the simulation. With a new operation in Setup1 there is no such body. The hold
+/// does not go without a word.
+#[test]
+fn a_hold_that_goes_for_a_missing_path_leaves_the_note() {
+    use super::steel::{block_at, boxed, chain, face_in, hole, slab, takes, turned};
+    let mut j = chain(4, slab([30.0, 18.0], 0.0, 24.0), RAW);
+    turned(&mut j, "Setup4");
+    face_in(&mut j, "Setup1", "Top", 27.0);
+    block_at(&mut j, "Setup2", boxed(64.0, 40.0, 29.0), 0.0);
+    assert!(pick(&j.0, &mut j.1, "Setup2", StockSource::Own));
+    takes(&mut j, "Setup4");
+    let a = Accessory::Block { length: 20.0, width: 10.0, height: 8.0 };
+    let cmd = InsertAccessory::new(&j.0, &a, Some("Setup4"), AccessoryPlacement::At(super::super::at(0.0, 25.5, 2.0))).expect("a block");
+    let name = cmd.name().to_owned();
+    j.1.execute(&j.0, cmd);
+    activate(&j.0, &mut j.1, "Setup4");
+    op(&j.0, &mut j.1, "Last", part(), contour(24.0, 10.0));
+    let mut all = vec![says(&j.0, &name)];
+    activate(&j.0, &mut j.1, "Setup1");
+    j.1.execute(&j.0, CreateOperation::new(&j.0, "New", "DR-0400", SrcRef::Stock, hole(2.0, 10.0, (29.0, 26.5))).expect("a hole"));
+    all.push(says(&j.0, &name));
+    again(&j.0, &mut j.1);
+    all.push(says(&j.0, &name));
+    assert_eq!(all, ["in+x", "waits+x", "in+x"]);
 }
 
 /// The Face of Setup1 is edited and has no new path yet. The vise waits for it with the note alone, as it does for a cut
@@ -197,5 +235,55 @@ fn an_edited_face_of_the_first_setup_is_a_note_alone() {
         all.push(says(&world, &name));
         println!("EDITED {mid:?} {}", all.join(" "));
         assert_eq!(all, ["P", "waits+x", "P"], "{mid:?}");
+    }
+}
+
+#[test]
+fn a_wrong_vise_under_an_operation_never_posts() {
+    let says = |at: &str| steps(Mid::Copy, at, true, true).join(" ");
+    assert_eq!(says("Setup1"), "off+x waits+x off+x waits+x off+x off+x off+x waits+x off+x");
+    assert_eq!(says("Setup4"), "off+x off+x off+x off+x off+x off+x off+x off+x off+x");
+}
+
+/// Setup1 cuts, the own stock of Setup2 is picked and empty, Setup3 turns the part over and Setup4 back into its first
+/// hold, with a strap 1.5 mm in the block. The Face of Setup1 goes off and on again: nothing between the picked block
+/// and the strap changed, but the program does not start on that block any more. The answer is the one of the same
+/// project opened again, and the strap is held at each step.
+#[test]
+fn a_cut_that_goes_off_before_a_picked_block_asks_again() {
+    use super::steel::{answer, chain, face_in, slab};
+    let mut j = chain(4, slab([24.0, 24.0], 0.0, 26.0), RAW);
+    j.1.execute(&j.0, AlignPartToSetup::preset(&j.0, "Setup3", AlignPreset::FlipX).expect("turn"));
+    face_in(&mut j, "Setup1", "Top", 27.0);
+    assert!(pick(&j.0, &mut j.1, "Setup2", StockSource::Own));
+    let (world, mut h) = j;
+    h.execute(&world, ImportModel::from_mesh("strap", cube(Point3::new(30.5, -5.0, 5.0), Point3::new(40.0, 5.0, 6.0))));
+    h.execute(&world, TagFixture::new(&world, "strap", Some("Setup4")).expect("a strap"));
+    let mut j = (world, h);
+    face_in(&mut j, "Setup4", "Last", 27.5);
+    let (world, mut h) = j;
+    let all = |world: &World| {
+        let mut all = posting::verification_report(world).problems;
+        all.extend(seat_check::findings(world).iter().map(|f| f.text()));
+        all.push(format!("{:?}", posting::post_setup_unwritten(world).err().map(|e| e.to_string())));
+        all
+    };
+    // A new world drops the kept stocks, so all three are asked before the first one is opened.
+    let mut asked = Vec::new();
+    for (off, expect) in [(false, "in the carried stock, in the uncut stock"), (true, "in the uncut stock"), (false, "in the carried stock, in the uncut stock")] {
+        if off || !asked.is_empty() {
+            h.execute(&world, EditOperationParams::with_suppressed(&world, "Top", off).expect("on or off"));
+        }
+        again(&world, &mut h);
+        println!("KEPT off {off} | {} | {:?}", answer(&world), all(&world));
+        asked.push((off, expect, all(&world), answer(&world), project::save_text(&world).expect("save")));
+    }
+    for (off, expect, live, word, text) in asked {
+        let opened = new_world();
+        project::open(&opened, &text).expect("open");
+        again(&opened, &mut History::default());
+        assert_eq!(live, all(&opened), "off {off}");
+        assert_eq!(word, expect, "off {off}");
+        assert!(posting::post_setup_unwritten(&opened).is_err(), "off {off}");
     }
 }

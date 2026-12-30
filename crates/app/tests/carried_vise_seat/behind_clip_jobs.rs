@@ -232,33 +232,23 @@ impl Metal {
     /// simulation of a second document without the setups before `at`, where a Face over the block, in the air, makes
     /// that setup a step. `None`: that document cannot be made.
     pub(super) fn of_the_pick(m: &Made, at: usize, setups: usize) -> Option<Self> {
-        use camcraft_app::commands::{DeleteEntity, DeleteSetup};
-        let mut other = Made { w: new_world(), h: History::default(), cuts: Vec::new() };
-        project::open(&other.w, &project::save_text(&m.w).ok()?).ok()?;
-        // A folder of an operation that goes away: a member is not deleted alone.
-        for (key, def) in camcraft_app::pattern_folder::folders(&other.w) {
-            if (0..at).any(|i| def.members.iter().any(|m| m == &format!("Op{}", i + 1))) {
-                other.h.execute(&other.w, camcraft_app::commands::DeletePatternFolder::new(&other.w, &key).ok()?);
-            }
-        }
-        for i in 0..at {
-            let op_name = format!("Op{}", i + 1);
-            if model::find_by_name(&other.w, &op_name).is_some() {
-                other.h.execute(&other.w, DeleteEntity::new(&other.w, &op_name).ok()?);
-            }
-            other.h.execute(&other.w, DeleteSetup::new(&other.w, &setup_name(i, setups)).ok()?);
-        }
+        let mut other = without(m, setups, &(0..at).collect::<Vec<_>>())?;
         if m.cuts.iter().all(|(i, _)| *i != at) {
             let name = setup_name(at, setups);
             activate(&other.w, &mut other.h, &name);
             let z = setup_stock::effective_stock_aabb(&other.w, Some(&name))?.max.z;
             face_op(&mut other, "Air", z).then_some(())?;
         }
-        for (op_name, _) in camcraft_app::setup::operation_order(&other.w) {
-            if let Ok(path) = GenerateOperation::new(&other.w, &op_name) {
-                other.h.execute(&other.w, path);
-            }
-        }
+        generate(&mut other);
+        Self::of(&other)
+    }
+
+    /// The metal in the program of the machine of the last setup: the same job without the setups on the other ones.
+    pub(super) fn on_its_machine(m: &Made, setups: usize) -> Option<Self> {
+        let machine = |i: usize| camcraft_app::setup_mount::machine_of(&m.w, Some(&setup_name(i, setups)));
+        let away: Vec<usize> = (0..setups).filter(|i| machine(*i) != machine(setups - 1)).collect();
+        let mut other = without(m, setups, &away)?;
+        generate(&mut other);
         Self::of(&other)
     }
 
@@ -287,4 +277,33 @@ impl Metal {
         }
         deep
     }
+}
+
+fn generate(m: &mut Made) {
+    for (op_name, _) in camcraft_app::setup::operation_order(&m.w) {
+        if let Ok(path) = GenerateOperation::new(&m.w, &op_name) {
+            m.h.execute(&m.w, path);
+        }
+    }
+}
+
+/// The job without the setups `away` and their operations.
+fn without(m: &Made, setups: usize, away: &[usize]) -> Option<Made> {
+    use camcraft_app::commands::{DeleteEntity, DeleteSetup};
+    let mut other = Made { w: new_world(), h: History::default(), cuts: Vec::new() };
+    project::open(&other.w, &project::save_text(&m.w).ok()?).ok()?;
+    // A folder of an operation that goes away: a member is not deleted alone.
+    for (key, def) in camcraft_app::pattern_folder::folders(&other.w) {
+        if away.iter().any(|i| def.members.iter().any(|m| m == &format!("Op{}", i + 1))) {
+            other.h.execute(&other.w, camcraft_app::commands::DeletePatternFolder::new(&other.w, &key).ok()?);
+        }
+    }
+    for i in away {
+        let op_name = format!("Op{}", i + 1);
+        if model::find_by_name(&other.w, &op_name).is_some() {
+            other.h.execute(&other.w, DeleteEntity::new(&other.w, &op_name).ok()?);
+        }
+        other.h.execute(&other.w, DeleteSetup::new(&other.w, &setup_name(*i, setups)).ok()?);
+    }
+    Some(other)
 }

@@ -42,6 +42,7 @@ mod bar;
 #[path = "held_stock_begins.rs"]
 mod begins;
 pub use begins::{untouched, waits};
+pub(crate) use begins::waits_from_the_start;
 use begins::first_open;
 #[path = "held_stock_behind.rs"]
 mod behind;
@@ -153,7 +154,9 @@ pub fn rough(world: &World, declared: Option<&str>) -> Result<Option<Held>, Stri
         }
         piece::keep(world, &name, &from, first.bring(world, &planned, &name, finest)?, planned.is_empty().then_some(None))
     };
-    let kept = memo::or_read(memo::Key::of(world, &first.setup, &name, &ops).map(|k| k.on(finest)), read).map_err(unknown)??;
+    // `whole` is in the key too. No job shows a difference: with no cut both read the uncut block, and with one the walk
+    // starts on the same block, only by another step.
+    let kept = memo::or_read(memo::Key::of(world, &first.setup, &name, &ops).map(|k| k.on(finest, first.whole)), read).map_err(unknown)??;
     Ok(Some(Held { tol: tol_of(&kept.body), own: false, pieces: kept.pieces, kept, from, raw_low: raw.min.z }))
 }
 
