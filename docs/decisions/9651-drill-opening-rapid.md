@@ -282,8 +282,8 @@ itself (pullrequestreview at 2026-12-30T01:35:55Z).
 
 ## Review round 5 (PR #9923, head 158b8ef65b)
 
-The two counted reviews of this head: tank-agy's `pullrequestreview
-6555327501` (3 BLOCKER, 2 SHOULD-FIX, 3 NIT) and rock-mk's
+The two counted reviews of this head: the first reviewer's `pullrequestreview
+6555327501` (3 BLOCKER, 2 SHOULD-FIX, 3 NIT) and the second reviewer's
 `pullrequestreview 6555383936` (1 BLOCKER, 2 SHOULD-FIX, 1 NIT). Both name
 the same Klartext BLOCKER. This section records the response to each row;
 the gate table and the rows of both reviews go on the PR.
@@ -293,7 +293,7 @@ the gate table and the rows of both reviews go on the PR.
   rapid has no length, and the dump opens the hole group with it
   (`[CYCLE]`, the zero-length rapid, the plunge, the lift). The Klartext post
   read that first rapid as a chain break and refused every native cycle kind
-  ("the hole chain is not the motion of cycle 200/206/207"); rock-mk's run
+  ("the hole chain is not the motion of cycle 200/206/207"); the second reviewer's run
   (Picomax 55, stock top Z20, R 22, Spot/Drill/Peck/Deep, one plunge)
   refused at clearance 22 and 21 and wrote at 27. **Chosen: the post consumes
   the opening rapid.** In `holeMove`
@@ -334,7 +334,7 @@ the gate table and the rows of both reviews go on the PR.
   and job fixtures). The round-2 deferral stands superseded: the
   coordinator's round-5 order names the split a BLOCKER. The split moved no
   verified assertion - the test names and bodies are unchanged.
-- **rock-mk's SHOULD-FIX: pin the cut helper and the acquittal.**
+- **the second reviewer's SHOULD-FIX: pin the cut helper and the acquittal.**
   **Chosen: both pins, in their own crates.** `Cycle::cut` now has its unit
   tests (`crates/cl/src/cl/cycle.rs`): at R (the zero-length opening rapid
   inside the group, `first_move` at it - the cut steps past it to the plunge),
@@ -350,20 +350,20 @@ the gate table and the rows of both reviews go on the PR.
   The mutation the review ran (the helper not skipping the opening rapid)
   reddens the unit test and this row; before the round it reddened only the
   Haas fine-bore row.
-- **rock-mk's SHOULD-FIX: the tinyg refusal that went away.** Recorded in the
+- **the second reviewer's SHOULD-FIX: the tinyg refusal that went away.** Recorded in the
   bullet "One helper gives the cut place" above: the `startXY` check does not
   run when the chain opens with a rapid, and the unsafe job is held by the
   first-traverse law and the machine's own check. **Chosen: the record, not a
   post-side guard** - the guard would refuse a job the laws already judge,
   and the matrix row covers tinyg's new line.
-- **rock-mk's NIT: the viewer mark at `first_move`.** The viewer maps the
+- **the second reviewer's NIT: the viewer mark at `first_move`.** The viewer maps the
   canned-cycle line at the group's first move; at or under R that is now the
   R plane (the opening rapid of hole 1). **Noted, no change:** it is a viewer
   mark, not posted text, and the mark stands where the tool enters the cycle.
-- **tank-agy's SHOULD-FIX 4: the targeted heavy record.** The PR body names
+- **the first reviewer's SHOULD-FIX 4: the targeted heavy record.** The PR body names
   the P1 targeted heavy step (`app heavy: drill_prior`) with the final head
   sha and its result (the gate record goes on the PR at the push).
-- **tank-agy's SHOULD-FIX 5: the two suite files past 400**
+- **the first reviewer's SHOULD-FIX 5: the two suite files past 400**
   (`fine_bore_cycle.rs` 418, `first_traverse.rs` 430). **Chosen: recorded
   deferral, by the review's own alternative.** The at-R rows are pinned to
   their own suite harness (the clamp fixture of `first_traverse`, the G76 job
@@ -371,14 +371,14 @@ the gate table and the rows of both reviews go on the PR.
   fixtures and push `support.rs` past the law. The review allows "keep under
   ~400 when next touched". The new at-R rows of this round are in the #9651
   module, as the review allows.
-- **tank-agy's NIT 6: the "red for all six" claim.** False for centroid-mill:
+- **the first reviewer's NIT 6: the "red for all six" claim.** False for centroid-mill:
   its first op already opens with a rapid (the generator's known-position
   approach), and its feed-first reading appears on the second op of a
   same-tool two-op job. **Chosen:** the test doc and the row above now say
   five of the six.
-- **tank-agy's NIT 7: the PR body's `Fixes #9651` line.** Moved to the last
+- **the first reviewer's NIT 7: the PR body's `Fixes #9651` line.** Moved to the last
   line of the body at the push.
-- **tank-agy's NIT 8: the missing trailing newlines** (`stamp_9651.rs`,
+- **the first reviewer's NIT 8: the missing trailing newlines** (`stamp_9651.rs`,
   `tests_opening_rapid.rs`, `drill_saved_before_9651.rs`). **Chosen:** each
   file ends with its newline now.
 - **Considered and dropped:** keeping the tinyg `startXY` check for this case
