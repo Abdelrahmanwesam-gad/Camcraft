@@ -56,11 +56,20 @@ impl Swept {
     fn meets(&mut self, p: Point2, (lo, hi): (f64, f64), reach: f64) -> bool {
         let Self { atoms, ways, allow, pts } = self;
         ways.iter().any(|(fr, d)| {
-            let column = Body::from_edge(&fr.seg(Point3::new(p.x, p.y, lo), Point3::new(p.x, p.y, hi)), *d);
-            atoms.iter().any(|a| {
-                let deep = if reach > 0.0 { pen_3d(&column, a, reach, *allow, pts) } else { pen(&column, a, *allow, *allow, 0.0, pts) };
-                deep > *allow
-            })
+            let seg = fr.seg(Point3::new(p.x, p.y, lo), Point3::new(p.x, p.y, hi));
+            let column = Body::from_edge(&seg, *d);
+            if reach > 0.0 {
+                return atoms.iter().any(|a| pen_3d(&column, a, reach, *allow, pts) > *allow);
+            }
+            // The depth of `pen` is the one to the side. Near the pole of a ball that is far more than the true
+            // depth. What is deeper than the allowance is still in the cutter when it moves by the allowance to
+            // the tip, or half to the tip and half to the side.
+            let mut moved = |down: f64, side: f64| {
+                let column = Body::from_edge(&seg.map(|[x, y, z]| [x, y, z - down]), *d);
+                atoms.iter().any(|a| pen(&column, a, 0.0, side, 0.0, pts) >= side - 1e-9)
+            };
+            let part = *allow * std::f64::consts::FRAC_1_SQRT_2;
+            moved(*allow, 0.0) && moved(part, part) && atoms.iter().any(|a| pen(&column, a, *allow, *allow, 0.0, pts) > *allow)
         })
     }
 
@@ -241,3 +250,7 @@ pub(super) fn in_bar(
     }
     false
 }
+
+#[cfg(test)]
+#[path = "rapids_posed_bar_tests.rs"]
+mod tests;
