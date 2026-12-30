@@ -28,6 +28,9 @@ mod tilted_way_out;
 #[path = "fixture_fixed_lone.rs"]
 mod fixture_fixed_lone;
 
+#[path = "fixture_table_way.rs"]
+mod fixture_table_way;
+
 /// The twisted bar (laid on X) as ASCII STL.
 fn write_bar_stl(path: &std::path::Path) {
     let mut s = String::from("solid bar\n");
@@ -231,14 +234,18 @@ fn guided_by_a_head(tag: &str, k: u32) -> (Vec<Value>, Option<String>) {
     (held, err.then(|| body.to_string()))
 }
 
-/// #9847: a pass that ends with the tool under the bar is held, and it is the
-/// only thing that holds this job; a pass along the top corner posts.
+/// #9847: a pass that ends with the tool under the bar is held on its way up.
+/// It also starts there, so the turn to its first pose is held too (#9914).
+/// A pass along the top corner posts.
 #[test]
 fn a_bar_that_the_head_walks_from_below_is_held() {
     let (held, why) = guided_by_a_head("rotary-guided-below", 4);
-    assert!(held.len() == 1 && held[0]["kind"] == json!("tilted_retract"), "{held:?}");
-    let text = held[0]["message"].as_str().unwrap_or_default();
+    let [up, turn] = &held[..] else { panic!("two holds: {held:?}") };
+    assert!(up["kind"] == json!("tilted_retract") && turn["gate_kind"] == json!("rotary_turn"), "{held:?}");
+    let text = up["message"].as_str().unwrap_or_default();
     assert!(text.contains("past upright") && text.contains("through the part"), "{text}");
-    assert!(why.is_some_and(|w| w.contains("G1") && w.contains("straight up")));
+    let why = why.expect("the post is refused");
+    // The post names the turn first; `verify` names the two.
+    assert!(why.contains("G1") && why.contains("goes through the part on that turn"), "{why}");
     assert_eq!(guided_by_a_head("rotary-guided-above", 1), (Vec::new(), None));
 }
