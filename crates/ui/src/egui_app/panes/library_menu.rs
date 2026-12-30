@@ -131,12 +131,12 @@ pub(in crate::egui_app) fn close_gone_owners(state: &mut State) {
     if let Some(first) = camcraft_app::setup::first(&state.world) {
         state.adopt_unnamed_owners(&first);
     }
-    if let Some(owner) = state.fixture_lib.as_ref().map(|d| d.setup().to_owned()) {
-        if !owner_stays(state, Some(owner), "Fixtures") {
-            state.fixture_lib = None;
-            let said = state.status.to_string();
-            *state.status = format!("{said} - its draft is dropped");
-        }
+    if let Some(owner) = state.fixture_lib.as_ref().map(|d| d.setup().to_owned())
+        && !owner_stays(state, Some(owner), "Fixtures")
+    {
+        state.fixture_lib = None;
+        let said = state.status.to_string();
+        *state.status = format!("{said} - its draft is dropped");
     }
     if state.machines_pane.window.is_some() && !owner_stays(state, state.machines_pane.window.clone(), "Machines") {
         state.machines_pane.window = None;

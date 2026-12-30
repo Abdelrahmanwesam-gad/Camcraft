@@ -91,6 +91,7 @@ fn a_library_window_of_a_gone_setup_closes_and_the_row_opens_it_for_the_active_s
 fn the_search_and_the_menu_row_leave_an_open_library_window_alone() {
     let mut h = shell();
     let st = &mut h.state_mut().state;
+    st.run(CommandKind::AddSetup { carry: false });
     st.open_fixture_library_insert("Setup1".into());
     let marked = |st: &State| matches!(&st.fixture_lib, Some(crate::state::FixtureLibDialog::Insert(d)) if d.setup == "marked 9962");
     if let Some(crate::state::FixtureLibDialog::Insert(d)) = st.fixture_lib.as_mut() {

@@ -93,10 +93,17 @@ fn the_setup_click_gives_each_holder_of_the_unnamed_setup_to_setup1() {
 fn a_redo_gives_each_holder_of_the_unnamed_setup_to_setup1() {
     for holder in holders() {
         let mut h = shell();
+        // The editor opens by a history step of its own (the machine), which would end the redo:
+        // it opens first, and the redo must leave it with Setup1.
+        if holder.keeps_draft {
+            (holder.open)(&mut h.state_mut().state, "");
+        }
         panes::run_cmd(panes::Cmd::Setups, &mut h.state_mut().state);
         crate::actions::undo(&mut h.state_mut().state);
         frames(&mut h);
-        (holder.open)(&mut h.state_mut().state, "");
+        if !holder.keeps_draft {
+            (holder.open)(&mut h.state_mut().state, "");
+        }
         crate::actions::redo(&mut h.state_mut().state);
         frames(&mut h);
         assert_eq!(setup::names(&h.state().state.world), ["Setup1", "Setup2"], "{}: the input state", holder.name);
@@ -135,11 +142,12 @@ fn another_active_setup_or_a_delete_does_not_move_a_holder() {
 fn every_holder_of_a_setup_is_in_the_table() {
     // Structs with a `setup` field that are not a window or dialog that stands open: each is
     // built and used in one step, or is read at the moment of use against the document.
-    const NOT_A_WINDOW: [&str; 6] = [
+    const NOT_A_WINDOW: [&str; 7] = [
         "DxfUnitsPrompt",  // a held drawing: the answer imports into the setup that was active when it was dropped
         "TextDraft",       // text on a page of its setup; Setup and New setup wait while text is typed
         "PointsPick",      // lay-on-three-points of one setup, a viewport mode, not a window
         "PlanePick",       // lay-on-a-plane of one setup, a viewport mode
+        "CylinderPick",    // lay-on-a-cylinder of one setup, a viewport mode
         "AxisDraft",       // in-plane axis picks of one setup, a viewport mode
         "HoldingEdit",     // a number on its way to the queue, one frame
     ];
