@@ -15,6 +15,14 @@ pub(super) struct Threshold {
     probes: Cell<usize>,
 }
 
+#[cfg(test)]
+impl Threshold {
+    /// The search before #9327: each threshold halves the whole list.
+    pub(super) fn halving() -> Self {
+        Self { tops: OnceCell::from(None), ..Self::default() }
+    }
+}
+
 impl Rest<'_, '_> {
     /// The first chord at or above q's island threshold. The island
     /// clause is a monotone threshold in z, not a scan (M2.5 E): `q`
@@ -29,7 +37,8 @@ impl Rest<'_, '_> {
     /// halving. The sections still decide: the start moves the cost only.
     /// Under an overhang they are not one step in z, and the answer would
     /// depend on the start, so there (and wherever [`ColumnTops`] is not
-    /// sure) the whole list is halved as before.
+    /// sure, and on each mesh that is not closed) the whole list is halved as
+    /// before.
     pub(super) fn island_threshold(&self, q: Point2) -> usize {
         let Some(f) = self.cx().model else { return 0 };
         match self.threshold_start(f, q) {

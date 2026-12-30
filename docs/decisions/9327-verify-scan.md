@@ -11,11 +11,16 @@ of heights. The check still reads each height. It reads less for each:
 - The search for the height at which the part ends over a point starts at the
   top of the part there (`ColumnTops`) and not in the middle of all heights.
   The sections still decide. Where the material over the point is not one plain
-  block, the full search is used as before.
+  block, the full search is used as before. A mesh that is not closed (a hole, a
+  crack, walls with no lids) always gets the full search: there a section can
+  hold a point that has no facet over it, and the short search lost a rapid in
+  the stock (review of #9980).
 - A search cell tests its tool positions on compact data beside their numbers.
 - The cells of the cut index are as wide as the tool's radius, not its diameter.
 
-**Why.** Each part leaves the findings and their order as they were. The
+**Why.** Each part leaves the findings and their order as they were. On a mesh
+that is not closed no other plane is read than before, so a plane that can not
+be read is named as before. The
 measured job (a part of 7,248 triangles, 74,618 moves, 33,173 heights) gives
 the same output. The generation takes about 10 minutes, measured beside other
 builds. Before it was about 28 minutes, estimated from the first 1,200 heights.

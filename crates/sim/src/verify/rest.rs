@@ -270,10 +270,11 @@ impl<'c, 'a> Rest<'c, 'a> {
     }
 
     /// This rest with every plane sectioned on its own, as before #3831:
-    /// the reference the tests compare the slab reading against.
+    /// the reference the tests compare the slab reading against. It halves the
+    /// whole list for each island threshold also, as before #9327.
     #[cfg(test)]
     pub(super) fn plane_exact(self) -> Self {
-        Self { slabs: OnceCell::from(None), ..self }
+        Self { slabs: OnceCell::from(None), threshold: Threshold::halving(), ..self }
     }
 
     /// The model's section strictly above plane `z` (cached).

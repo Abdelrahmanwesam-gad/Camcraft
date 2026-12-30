@@ -47,7 +47,17 @@ fn a_point_near_an_edge_or_an_open_mesh_is_not_placed() {
     }
     assert_eq!(over(&f, 10.0 + 3.0 * EDGE, 4.0), Over::Nothing);
     let lid: Vec<Triangle> = f.iter().filter(|t| t.normal().z > 0.0).copied().collect();
-    assert_eq!(over(&lid, 3.0, 4.0), Over::Unsure, "a top without a bottom");
+    assert!(ColumnTops::new(&lid).is_none(), "a top without a bottom");
+    let walls: Vec<Triangle> = f.iter().filter(|t| t.normal().z.abs() < 0.5).copied().collect();
+    assert!(walls.len() == 8 && ColumnTops::new(&walls).is_none(), "walls without lids");
+    for k in 0..f.len() {
+        let mut hole = f.clone();
+        hole.remove(k);
+        assert!(ColumnTops::new(&hole).is_none(), "facet {k} is missing");
+        let mut flipped = f.clone();
+        flipped[k] = Triangle::new(f[k].a, f[k].c, f[k].b);
+        assert!(ColumnTops::new(&flipped).is_none(), "facet {k} is flipped");
+    }
     let mut bad = f.clone();
     bad[0].a.x = f64::NAN;
     assert!(ColumnTops::new(&bad).is_none() && ColumnTops::new(&[]).is_none());

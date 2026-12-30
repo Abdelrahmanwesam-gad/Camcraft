@@ -42,40 +42,38 @@ fn part(roof: bool) -> Vec<Triangle> {
     f
 }
 
-/// The answers of the search over a grid of points against 1,000 planes, next to
-/// the halving of the whole list, and the sections that each asked.
-fn both(model: &[Triangle]) -> (usize, usize, usize) {
+/// The answers of the search over a grid of points against 1,000 planes up from
+/// `z0`, next to the halving of the whole list on a rest of its own, and the
+/// sections that each asked. The first section that failed must be the same too.
+fn both(model: &[Triangle], z0: f64) -> (usize, usize, usize) {
     let ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)].map(|(x, y)| Point2::new(x, y));
     let region = Region::new(vec![Loop::new(ring.to_vec()).expect("loop")]).expect("region");
     let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 5.0, shank_radius: 3.0, shank_len: 20.0, holder_radius: 15.0, holder_len: 30.0 };
     let cx = VerifyContext { region: &region, model: Some(model), tool: &tool, stock_top_z: 31.0, clearance_z: 40.0, ..Default::default() };
     let moves = (0..1000)
-        .map(|k| f64::from(k) * 0.031)
+        .map(|k| z0 + f64::from(k) * 0.031)
         .map(|z| Move::new(MoveKind::Feed, Point3::new(-9.0, 0.0, z), Point3::new(-9.0, 9.0, z), Some(500.0)))
         .collect();
     let path = Toolpath { moves, ..Toolpath::default() };
-    let rest = Rest::new(&path, &cx, 0.01, &[]);
-    let (mut fast, mut slow, mut points) = (0, 0, 0);
+    let (rest, old) = (Rest::new(&path, &cx, 0.01, &[]), Rest::new(&path, &cx, 0.01, &[]));
+    let mut points = 0;
     for ix in 0..36 {
         for iy in 0..36 {
             let q = Point2::new(-3.13 + 2.97 * f64::from(ix), -3.29 + 2.99 * f64::from(iy));
-            rest.threshold.probes.set(0);
             let got = rest.island_threshold(q);
-            fast += rest.threshold.probes.replace(0);
-            assert_eq!(got, rest.threshold_halved(model, q), "{q:?}");
-            slow += rest.threshold.probes.get();
+            assert_eq!(got, old.threshold_halved(model, q), "{q:?}");
             points += 1;
         }
     }
-    assert!(!rest.law_failed(), "each plane slices");
-    (points, fast, slow)
+    assert_eq!(rest.failed_slice(), old.failed_slice());
+    (points, rest.threshold.probes.get(), old.threshold.probes.get())
 }
 
 /// #9327: the reported job read about 14 sections for each point, and each point
 /// of each plane asks. Over a plain part two or three sections are sufficient.
 #[test]
 fn a_plain_part_reads_three_sections_for_a_point_and_not_one_for_each_halving() {
-    let (points, fast, slow) = both(&part(false));
+    let (points, fast, slow) = both(&part(false), 0.0);
     assert!(fast <= 3 * points, "{fast} sections for {points} points");
     assert!(slow >= 9 * points, "the halving reads {slow}");
 }
@@ -84,6 +82,25 @@ fn a_plain_part_reads_three_sections_for_a_point_and_not_one_for_each_halving() 
 /// the answer depends on the planes that are read: it must stay the halving's.
 #[test]
 fn a_hanging_slab_keeps_the_answers_of_the_halving() {
-    let ((_, plain, _), (_, fast, slow)) = (both(&part(false)), both(&part(true)));
+    let ((_, plain, _), (_, fast, slow)) = (both(&part(false), 0.0), both(&part(true), 0.0));
     assert!(fast < slow && fast > plain + 1000, "the slab's columns are halved: {fast} of {slow}, {plain} without it");
+}
+
+/// Review of #9980: walls with no lids give solid sections with no facet over or
+/// under the points in them. The deepest cuts are below the part.
+#[test]
+fn an_open_mesh_keeps_the_answers_of_the_halving() {
+    let block = cube(Point3::new(20.0, 20.0, 0.0), Point3::new(80.0, 80.0, 20.0)).facets;
+    let walls: Vec<Triangle> = block.iter().filter(|t| t.normal().z.abs() < 0.5).copied().collect();
+    let no_lid: Vec<Triangle> = block.iter().filter(|t| t.normal().z < 0.5).copied().collect();
+    let no_floor: Vec<Triangle> = block.iter().filter(|t| t.normal().z > -0.5).copied().collect();
+    assert_eq!((walls.len(), no_lid.len(), no_floor.len()), (8, 10, 10));
+    let mut one_wall_facet_missing = block.to_vec();
+    one_wall_facet_missing.retain(|t| *t != walls[0]);
+    let mut pyramid = part(false);
+    pyramid.remove(0);
+    for (name, model) in [("walls", walls), ("no lid", no_lid), ("no floor", no_floor), ("a wall facet", one_wall_facet_missing), ("a side", pyramid)] {
+        let (points, fast, slow) = both(&model, -3.0);
+        assert_eq!(fast, slow, "{name}: an open mesh is halved at each of the {points} points");
+    }
 }
