@@ -77,5 +77,9 @@ samples on its axis only, as before this change. The first reading looks under t
 tip, so metal that only the leaning side of the tool meets, outside the footprint
 of the tip, is not in it. Both limits are older than this change.
 
+The rest model takes all metal over the tip line of a leaning cut for gone, on a bar as
+on a block. So metal that still stands beside the high side of that cut can be read as
+air, and a rapid through it can have no finding. This is older than this change (#10002).
+
 **Cost to change later.** Small: one enum in `rapids_capsule`, one module for the
 leaning tool, three functions on `RoundBar` and one word.

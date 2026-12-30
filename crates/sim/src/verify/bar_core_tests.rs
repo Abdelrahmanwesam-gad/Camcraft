@@ -297,3 +297,19 @@ fn the_low_side_of_a_leaning_tip_is_read_over_a_cut_floor() {
         assert_eq!(held_as(bar(), &cuts, way, lean(60.0, 90.0), Turn::Before), hit, "floor {floor}: the low side is at Z47.2");
     }
 }
+
+/// A leaning tool cuts 110 mm along the top of the bar, over its mesh, and goes back the same way. A way that is
+/// 0.05 mm deeper, or that goes on past the start of the cut, is not in it.
+#[test]
+fn a_long_rapid_back_along_its_own_leaning_cut_is_clean() {
+    let axis = lean(10.0, 90.0);
+    let p = |x: f64, z: f64| Point3::new(x, 0.0, z);
+    for (z, end, hit) in [(49.85, 5.0, false), (49.85, 30.0, false), (49.8, 5.0, true), (49.85, 2.0, true)] {
+        let moves = vec![
+            Move { axis, ..Move::new(MoveKind::Rapid, p(4.0, 90.0), p(5.0, 90.0), None) },
+            Move { axis, ..Move::new(MoveKind::Feed, p(5.0, 49.85), p(115.0, 49.85), Some(500.0)) },
+            Move { axis, ..Move::new(MoveKind::Rapid, p(115.0, z), p(end, z), None) },
+        ];
+        assert_eq!(held_at(bar(), moves, 2, true), hit, "back at Z{z} to X{end}");
+    }
+}

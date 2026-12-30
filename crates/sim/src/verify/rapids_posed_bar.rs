@@ -34,7 +34,7 @@ use super::round_bar::RoundBar;
 use super::swept::{Body, pen, pen_3d};
 use super::upright::is_upright;
 
-use crate::cl::Toolpath;
+use crate::cl::{MoveKind, Toolpath, normalize_axis};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
@@ -87,6 +87,28 @@ impl Swept {
     }
 }
 
+/// Whether one straight cut before the rapid `i`, at the one pose of the rapid, has the whole way of it: so a
+/// rapid back along its own cut. Its seams with the metal beside it are as long as the way, and no square there is
+/// dropped.
+fn went_there(pieces: &[Piece], (path, poses): (&Toolpath, &[(Pose, Pose)]), i: usize) -> bool {
+    let &[(a, b, axis)] = pieces else { return false };
+    let same = |p: Pose| p.and_then(normalize_axis).is_some_and(|p| (0..3).all(|k| (p[k] - axis[k]).abs() <= 1e-9));
+    path.moves.iter().zip(poses).take(i).any(|(m, &(from, to))| {
+        let on = |p: Point3| dist_to(p, m.from, m.to) <= 1e-6;
+        m.kind != MoveKind::Rapid && m.arc.is_none() && same(from) && same(to) && on(a) && on(b)
+    })
+}
+
+/// From `p` to the straight way `a -> b`. A number that is not finite is no way.
+fn dist_to(p: Point3, a: Point3, b: Point3) -> f64 {
+    let (u, v) = ([b.x - a.x, b.y - a.y, b.z - a.z], [p.x - a.x, p.y - a.y, p.z - a.z]);
+    let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+    let t = if dot(u, u) > 0.0 { (dot(u, v) / dot(u, u)).clamp(0.0, 1.0) } else { 0.0 };
+    let w = [0, 1, 2].map(|k| v[k] - t * u[k]);
+    let d = dot(w, w).sqrt();
+    if d.is_finite() { d } else { f64::INFINITY }
+}
+
 /// A height that no point of the posed cutter is under, along all `pieces`.
 fn lowest(pieces: &[Piece], cutter: &Cutter) -> f64 {
     let reach = cutter.atoms().iter().map(|a| a.z1).fold(0.0, f64::max);
@@ -124,6 +146,15 @@ pub(super) fn in_bar(
             (fr, fr.local(q))
         })
         .collect();
+    let mut atoms = atoms;
+    if cutter.undercut.is_none() && went_there(pieces, (path, poses), i) {
+        // What the cutting part meets there, that cut took. Its shank took nothing.
+        let top = cutter.flute_len + 1e-9;
+        atoms.retain(|a| a.z1 > top);
+        if atoms.is_empty() {
+            return false;
+        }
+    }
     let bottom = lowest(pieces, cutter);
     let mut tool = Swept { atoms, ways, allow: slack, pts: Vec::with_capacity(16) };
 
