@@ -30,7 +30,7 @@ use crate::posting::swing_pivot;
 use crate::operation;
 use crate::schema::Operation;
 use crate::tools::ToolGeom;
-use crate::verify::{HeadTilt, MachinePath, PartTurn, TablePose, Warning, machine_path, other_ways, part_turns, steel_stack};
+use crate::verify::{HeadTilt, InTheWay, MachinePath, PartTurn, TablePose, Warning, machine_path, other_ways, part_turns, steel_stack};
 
 /// `path` in the frame of the machine, when the op's machine has one
 /// rotary of the A/B pair under the part and the other over the head and
@@ -111,11 +111,11 @@ fn read(m: &Machine, tilt: HeadTilt, table: &AxisLimits, path: &Toolpath, pivot:
     if !leans(path) {
         return Ok(None); // the letters stay at zero
     }
-    let poses = posted_poses(m, tilt, path)?;
+    let poses = poses(m, tilt, path)?;
     if poses.iter().all(|p| p.table == 0.0) {
         return Ok(None);
     }
-    exact_lines(m, tilt, table)?;
+    level(m, tilt, table)?;
     if index_swing::off_origin(table) {
         return Err("the stated pivot or offset of its table rotary moves the line off the WCS origin".to_owned());
     }
@@ -130,23 +130,8 @@ fn read(m: &Machine, tilt: HeadTilt, table: &AxisLimits, path: &Toolpath, pivot:
     Ok(Some(runs))
 }
 
-/// `has_pair` takes a line that stands a little off X or Y; the readings of this module turn about the exact one.
-fn exact_lines(m: &Machine, tilt: HeadTilt, table: &AxisLimits) -> Result<(), String> {
-    let (table_on, head_on) = match tilt {
-        HeadTilt::A => (1, 0),
-        HeadTilt::B => (0, 1),
-    };
-    if !along(table, table_on) {
-        return Err("the line of its table rotary is not along +X or +Y".to_owned());
-    }
-    if !pair(m).is_some_and(|(a, b)| along(if tilt == HeadTilt::A { a } else { b }, head_on)) {
-        return Err("the line of its head rotary is not along +X or +Y".to_owned());
-    }
-    Ok(())
-}
-
-/// The angles of the table and the head that the post writes at the end of each move.
-fn posted_poses(m: &Machine, tilt: HeadTilt, path: &Toolpath) -> Result<Vec<TablePose>, String> {
+/// The angles of the table and of the head at the end of each move of `path`.
+fn poses(m: &Machine, tilt: HeadTilt, path: &Toolpath) -> Result<Vec<TablePose>, String> {
     let mut track = tilt_chain::JointTrack::new(m);
     if !track.has_pair() {
         return Err("its A and B rotaries do not turn about X and Y".to_owned());
@@ -168,6 +153,63 @@ fn posted_poses(m: &Machine, tilt: HeadTilt, path: &Toolpath) -> Result<Vec<Tabl
         poses.push(TablePose { table, head });
     }
     Ok(poses)
+}
+
+/// The lines of the pair stand on the X and the Y of the machine, as the pose of the table needs.
+///
+/// # Errors
+/// By name, for the table and for the head.
+fn level(m: &Machine, tilt: HeadTilt, table: &AxisLimits) -> Result<(), String> {
+    let (table_on, head_on) = match tilt {
+        HeadTilt::A => (1, 0),
+        HeadTilt::B => (0, 1),
+    };
+    if !along(table, table_on) {
+        return Err("the line of its table rotary is not along +X or +Y".to_owned());
+    }
+    // `has_pair` takes a line that stands a little off X or Y; `machine_path` leans the tool about the exact one.
+    if !pair(m).is_some_and(|(a, b)| along(if tilt == HeadTilt::A { a } else { b }, head_on)) {
+        return Err("the line of its head rotary is not along +X or +Y".to_owned());
+    }
+    Ok(())
+}
+
+/// #9847: up on the machine at the end of `path`, as a direction on the part.
+/// It is +Z until a table under a tilting head turns the part.
+///
+/// # Errors
+/// When the pose of the machine cannot be read: which repair helps, and why by name.
+pub(crate) fn up_at_end(m: &Machine, path: &Toolpath) -> Result<[f64; 3], (InTheWay, String)> {
+    const UP: [f64; 3] = [0.0, 0.0, 1.0];
+    if !leans(path) {
+        return Ok(UP);
+    }
+    if let Some(a) = half_stated(m) {
+        return Err((InTheWay::PoseNotRead, format!("{} does not state for {} whether it turns the part - load the machine again", m.model, a.name)));
+    }
+    // The machine says all of it from here on: to load it again changes nothing.
+    let not_read = |why: String| (InTheWay::LineNotRead, why);
+    let Some((tilt, table)) = table_and_head(m) else {
+        let turns = |a: &&AxisLimits| a.rotary && a.turns_part == Some(true) && index_swing::rotary_line(a) != RotaryLine::Vertical;
+        return match m.axes.iter().find(turns) {
+            Some(a) => Err(not_read(format!("{} turns the part on {}, and no head on A or B goes with it", m.model, a.name))),
+            None => Ok(UP),
+        };
+    };
+    let Some(turn) = poses(m, tilt, path).map_err(not_read)?.last().map(|p| p.table).filter(|t| *t != 0.0) else { return Ok(UP) };
+    level(m, tilt, table).map_err(not_read)?;
+    // The table takes the part round by minus the letter, so up goes the other way on the part.
+    let (s, c) = turn.to_radians().sin_cos();
+    Ok(match tilt {
+        HeadTilt::A => [s, 0.0, c],
+        HeadTilt::B => [0.0, -s, c],
+    })
+}
+
+/// #9847: a tilting rotary of `m` states nothing, as in a file from before that
+/// field. It is read as a head, and the first repair is the machine file.
+pub(crate) fn unstated(m: &Machine) -> bool {
+    m.axes.iter().any(|a| a.rotary && a.turns_part.is_none() && index_swing::rotary_line(a) != RotaryLine::Vertical)
 }
 
 /// A control that wraps an axis can show it one step short of a whole turn
@@ -283,10 +325,10 @@ pub(crate) fn riding_hits(
 fn riding_turns(m: &Machine, path: &Toolpath, reach: f64) -> Result<Vec<PartTurn>, String> {
     let Some((tilt, table)) = table_and_head(m).filter(|(_, table)| way_unknown(table)) else { return Ok(Vec::new()) };
     let read = || -> Result<Vec<PartTurn>, String> {
-        let posted = posted_poses(m, tilt, path)?;
+        let posted = poses(m, tilt, path)?;
         let ways = other_ways(&posted);
         if !ways.is_empty() {
-            exact_lines(m, tilt, table)?;
+            level(m, tilt, table)?;
         }
         ways.iter().map(|way| part_turns(path, &posted, way, tilt, reach)).collect()
     };
