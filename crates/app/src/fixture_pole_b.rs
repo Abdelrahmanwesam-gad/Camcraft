@@ -25,7 +25,8 @@ use crate::verify::{Warning, Workholding};
 /// steel that stands still read at the table angle where the table turns
 /// under a tilting head (#9778). Where the machine makes a swing to or from a
 /// pose along Y on a different way than the path states, that way is read
-/// too, and a strike on either one counts.
+/// too, and a strike on either one counts. `joints` says that the post writes
+/// the joints of the solver ([`crate::pole_swing::JointsOf`]).
 ///
 /// # Errors
 /// By name, when the pose of the machine cannot be read.
@@ -36,6 +37,7 @@ pub(crate) fn swept_hits(
     tool: (&ToolGeom, &HolderStack),
     wh: &Workholding<'_>,
     (spindle, meshes, swell): (Option<(f64, f64)>, &[MeshedFixture], f64),
+    joints: bool,
 ) -> Result<Vec<Warning>, String> {
     let laws = |path: &Toolpath, wh: &Workholding<'_>| padded_hits(path, tool, wh, spindle, meshes, (operation::GOUGE_TOL, swell));
     // A table that turns under a tilting head carries the part away from the
@@ -47,7 +49,7 @@ pub(crate) fn swept_hits(
     if let Some(run) = &run {
         add_new(&mut hits, standing_hits(run, tool, wh.fixed, spindle, meshes, swell));
     }
-    if let Some(swings) = machine::of_setup(world, op.setup.as_deref()).1.and_then(|m| crate::pole_swing::of(&m, path)) {
+    if let Some(swings) = machine::of_setup(world, op.setup.as_deref()).1.and_then(|m| crate::pole_swing::of(&m, path, joints)) {
         // The track of stacked rotaries has the joints of each move of the
         // whole path, not of the pieces: its steel is read above.
         let stacked = wh.chain.is_some_and(crate::verify::TurningChain::stacked);

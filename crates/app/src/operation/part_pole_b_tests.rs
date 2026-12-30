@@ -4,13 +4,13 @@
 
 use super::*;
 use crate::cl::{Move, angles_to_axis};
-use crate::commands::{History, ImportModel, SetStock};
+use crate::commands::{History, ImportModel, SelectPost, SetStock};
 use crate::fixture::a_turn_tests::{machine as a_table_with, seam_world};
 use crate::fixture_table_head::tests::endless_b_table;
 use crate::geometry::{Point3, cube};
 use crate::machine::Machine;
 use crate::pole_swing::tests::with_travel;
-use crate::schema::Location;
+use crate::schema::{Location, PostRef};
 use crate::stock::StockShape;
 
 const KINDS: [MoveKind; 2] = [MoveKind::Feed, MoveKind::Rapid];
@@ -50,7 +50,7 @@ fn cache(world: &World, m: &Machine, path: &Toolpath) {
 /// What the gate's clause says of `path` on `m`.
 fn said(world: &World, m: &Machine, path: &Toolpath) -> Vec<String> {
     cache(world, m, path);
-    problems(world)
+    problems(world, &|declared| crate::pole_swing::mounted(world, declared))
 }
 
 /// Whether the stated way enters the wall: the finding of generation.
@@ -62,7 +62,7 @@ fn stated(path: &Toolpath, wall: [f64; 3]) -> bool {
 }
 
 fn wall_at(says: &[String], at: usize) -> bool {
-    matches!(says, [one] if one.starts_with("OP: ") && one.contains("the part 'wall'") && one.contains(&format!("(move {at})")))
+    matches!(says, [one] if one.starts_with("OP: ") && one.contains("the part 'wall'") && one.contains(&format!("(move {})", at + 1)))
 }
 
 /// Row 1 of the issue: a wall in the way at B 0 is found for each stated B, feed and rapid.
@@ -209,7 +209,7 @@ fn a_rapid_through_the_raw_stock_on_the_two_ways_is_found() {
     let pos = Point3::new(lo.x + 7.5, lo.y + 1.0, lo.z);
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 15.0, dy: 2.0, dz: 2.0 }, Location { pos, ..Location::default() }).expect("stock"));
     let says = said(&world, &endless_b_table(), &swing(MoveKind::Rapid, &[[0.0, 0.0], [90.0, 90.0]]));
-    assert!(matches!(&says[..], [one] if one.contains("the rapid at move 1 goes through the raw stock")), "{says:?}");
+    assert!(matches!(&says[..], [one] if one.contains("the rapid at move 2 goes through the raw stock")), "{says:?}");
 }
 
 /// The raw stock holds a rapid only: a feed is there to cut it.
@@ -221,7 +221,7 @@ fn a_rapid_through_the_raw_stock_is_found() {
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 2.0, dy: 2.0, dz: 2.0 }, Location { pos, ..Location::default() }).expect("stock"));
     let m = endless_b_table();
     let says = said(&world, &m, &swing(MoveKind::Rapid, &[[0.0, 0.0], [90.0, 90.0]]));
-    assert!(matches!(&says[..], [one] if one.contains("the rapid at move 1 goes through the raw stock")), "{says:?}");
+    assert!(matches!(&says[..], [one] if one.contains("the rapid at move 2 goes through the raw stock")), "{says:?}");
     assert_eq!(said(&world, &m, &swing(MoveKind::Feed, &[[0.0, 0.0], [90.0, 90.0]])), Vec::<String>::new());
 }
 
@@ -231,8 +231,78 @@ fn the_post_gate_holds_the_program() {
     let (world, _h) = job(Some(HALF_WAY));
     cache(&world, &endless_b_table(), &swing(MoveKind::Feed, &[[0.0, 0.0], [90.0, 90.0]]));
     let gate = crate::posting::verification_report(&world);
-    let i = gate.problems.iter().position(|p| p.contains("the part 'wall' (move 1)")).unwrap_or_else(|| panic!("{:?}", gate.problems));
+    let i = gate.problems.iter().position(|p| p.contains("the part 'wall' (move 2)")).unwrap_or_else(|| panic!("{:?}", gate.problems));
     assert_eq!(gate.kind_of(i).map(|k| k.name()), Some("stock_sim"));
+}
+
+/// Over the upright: a turn from A 178 to A -178 passes it only when A turns back.
+const OVER: [f64; 3] = [0.0, 0.0, 20.0];
+
+/// An A table under a B head that cannot turn the tool over: the solver goes from A 178 to A -178.
+fn turns_back() -> Machine {
+    with_travel(a_table_with(Some("b_head")), "B", (-120.0, 120.0))
+}
+
+/// The refusals of the gate for `path` through the text of the script `given`, or through the mounted post.
+fn gate_says(world: &World, given: Option<&str>) -> Vec<String> {
+    let text = given.map(|name| crate::posting::builtin_post_text(name).expect("a built-in post"));
+    let gate = match text {
+        None => crate::posting::verification_report(world),
+        Some(text) => {
+            let voice = crate::post::dialect::script_voice(text).expect("loads");
+            crate::posting::verification_report_by(world, &|_| voice)
+        }
+    };
+    gate.problems.into_iter().filter(|p| p.contains("on a different way than the path states")).collect()
+}
+
+/// Haas and Tormach write A alone and count on through 180 (#9876). A script that is given at the post is read,
+/// and not the mounted one.
+#[test]
+fn a_post_that_counts_on_through_180_is_read_on_its_own_way() {
+    let (world, mut h) = job(Some(OVER));
+    for kind in KINDS {
+        let path = swing(kind, &[[2.0, 180.0], [-2.0, 180.0]]);
+        assert!(!stated(&path, OVER));
+        for (post, holds) in [("Haas", false), ("Tormach PathPilot", false), ("Fanuc", true)] {
+            h.execute(&world, SelectPost::new(&world, PostRef::Named(post.into())).expect("post"));
+            let says = said(&world, &turns_back(), &path);
+            assert_eq!((says.len(), wall_at(&says, 1)), (usize::from(holds), holds), "{kind:?} {post}: {says:?}");
+            assert_eq!(gate_says(&world, None), says, "{kind:?}: {post} is mounted");
+            assert_eq!(gate_says(&world, Some("Haas")), Vec::<String>::new(), "{kind:?}: Haas is given, {post} is mounted");
+            assert!(wall_at(&gate_says(&world, Some("Fanuc")), 1), "{kind:?}: Fanuc is given, {post} is mounted");
+        }
+    }
+}
+
+/// The same posts over A 90: the letters turn B there, and A goes through the tool along Y.
+#[test]
+fn a_post_that_writes_a_alone_is_held_for_a_wall_on_the_way_of_a() {
+    let along_y = [0.0, -20.0, 0.0];
+    let (world, mut h) = job(Some(along_y));
+    h.execute(&world, SelectPost::new(&world, PostRef::Named("Haas".into())).expect("post"));
+    for kind in KINDS {
+        let path = swing(kind, &[[70.0, 0.0], [110.0, 0.0]]);
+        assert!(!stated(&path, along_y));
+        let says = said(&world, &turns_back(), &path);
+        assert!(wall_at(&says, 1), "{kind:?}: {says:?}");
+    }
+}
+
+/// The 'Do not touch' law reads the way of the post too.
+#[test]
+fn a_protected_face_is_read_on_the_way_of_the_post() {
+    let (world, _h) = job(None);
+    let path = swing(MoveKind::Feed, &[[2.0, 180.0], [-2.0, 180.0]]);
+    let (_, tool) = crate::tools::catalog().into_iter().find(|(n, _)| *n == "BN-0600").expect("catalog ball");
+    let (lo, hi) = at(OVER, 1.0);
+    let item = verify::AvoidItem { label: "face".into(), tris: cube(lo, hi).facets.to_vec(), edges: vec![] };
+    let spec = verify::AvoidSpec { items: vec![item], cutter: Cutter::of(&tool), clearance: 0.5 };
+    cache(&world, &turns_back(), &path);
+    let op = model::operation_of(&world, &model::find_by_name(&world, "OP").expect("op")).expect("operation");
+    let said = |joints: bool| clearance_problems(&world, &op, &path, &spec, &move |_| joints);
+    assert_eq!(said(false), Vec::<String>::new(), "A alone");
+    assert!(matches!(&said(true)[..], [one] if one.contains("face at move 2")), "{:?}", said(true));
 }
 
 /// A protected face in the way at the held B. The stated way passes it.
@@ -247,7 +317,7 @@ fn a_protected_face_is_read_on_the_way_of_the_machine() {
     let said = |m: &Machine| {
         cache(&world, m, &path);
         let op = model::operation_of(&world, &model::find_by_name(&world, "OP").expect("op")).expect("operation");
-        clearance_problems(&world, &op, &path, &spec)
+        clearance_problems(&world, &op, &path, &spec, &|_| true)
     };
     let says = said(&endless_b_table());
     assert!(matches!(&says[..], [one] if one.contains("violates 'Do not touch' face at move 2")), "{says:?}");

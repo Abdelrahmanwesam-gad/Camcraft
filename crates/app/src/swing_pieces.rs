@@ -132,6 +132,12 @@ pub(crate) fn about_x(m: &Machine, path: &Toolpath) -> Option<Pieces> {
     if !path.moves.iter().any(|mv| mv.axis.is_some()) || !tilt_chain::posts_a_turn_short(m) {
         return None;
     }
+    short_about_x(path)
+}
+
+/// [`about_x`] for a post that writes A alone, whatever other rotaries the
+/// machine has: A takes the short way about X and counts on through 180.
+pub(crate) fn short_about_x(path: &Toolpath) -> Option<Pieces> {
     let mut out = Pieces::default();
     // The first move starts on its own pose (`verify::midpose`).
     let mut held = path.moves.first().and_then(|mv| mv.axis).unwrap_or(UP);

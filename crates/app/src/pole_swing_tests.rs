@@ -21,9 +21,14 @@ pub(crate) fn with_travel(mut m: Machine, name: &str, travel: (f64, f64)) -> Mac
     m
 }
 
-/// The tool axis half way through each swing that has a way of its own, with its move.
+/// The tool axis half way through each swing that has a way of its own, with its move, for a post that writes the
+/// joints of the solver.
 fn half_way(m: &Machine, poses: &[[f64; 2]]) -> Vec<(usize, [f64; 3])> {
-    let Some(swings) = of(m, &rapids(poses)) else { return Vec::new() };
+    half_way_by(m, poses, true)
+}
+
+fn half_way_by(m: &Machine, poses: &[[f64; 2]], joints: bool) -> Vec<(usize, [f64; 3])> {
+    let Some(swings) = of(m, &rapids(poses), joints) else { return Vec::new() };
     let mut out = Vec::new();
     for at in 0..poses.len() {
         let mid = 10.0 * at as f64 - 5.0;
@@ -98,6 +103,22 @@ fn a_lone_a_table_turns_about_x() {
     assert!(matches!(way[..], [(1, axis)] if near(axis, [0.0, -s, s])), "{way:?}");
 }
 
+/// Haas and Tormach write A alone on a machine that has a B too: A counts on through 180, and the joints of the
+/// solver turn back through the upright there (#9876).
+#[test]
+fn a_post_that_writes_a_alone_turns_about_x_on_each_machine_with_a_b() {
+    let over = [[0.0, 0.0], [2.0, 180.0], [-2.0, 180.0]];
+    for (what, m) in [("a B head", a_table_with(Some("b_head"))), ("a B table without end", endless_b_table())] {
+        // The letters go from A 2 B 180 to A -2 B 180, the way of these posts.
+        assert!(half_way_by(&m, &over, false).iter().all(|w| w.0 != 2), "{what}: over A 180");
+        // Over A 90 the letters turn B, and A alone goes through the pole.
+        let way = half_way_by(&m, &[[0.0, 0.0], [70.0, 0.0], [110.0, 0.0]], false);
+        assert!(matches!(way[..], [(2, axis)] if near(axis, [0.0, -1.0, 0.0])), "{what}: {way:?}");
+    }
+    let way = half_way(&with_travel(a_table_with(Some("b_head")), "B", (-120.0, 120.0)), &over);
+    assert!(way.iter().any(|w| w.0 == 2 && near(w.1, [0.0, 0.0, 1.0])), "the joints turn back: {way:?}");
+}
+
 #[test]
 fn a_swing_that_the_machine_makes_as_stated_has_no_second_way() {
     let endless = endless_b_table();
@@ -118,7 +139,7 @@ fn the_pieces_of_a_move_join_from_end_to_end() {
     let arc = ArcMove::xy(crate::geo2d::Point2::new(0.0, 0.0), true);
     for arc in [None, Some(arc)] {
         let lean = Move { axis: angles_to_axis([90.0, 45.0, 0.0]), arc, ..Move::new(MoveKind::Feed, p, q, Some(200.0)) };
-        let swings = of(&endless_b_table(), &Toolpath::new(vec![up, lean])).expect("a way of its own");
+        let swings = of(&endless_b_table(), &Toolpath::new(vec![up, lean]), true).expect("a way of its own");
         let (start, pieces) = swings.posted.path.moves.split_first().expect("moves");
         assert_eq!((swings.posted.source(0), start.to), (None, p));
         assert!(pieces.len() >= 90 && pieces.iter().all(|m| m.kind == MoveKind::Feed && m.feed == Some(200.0) && m.arc.is_none()));
@@ -171,7 +192,7 @@ fn the_letters_of_each_piece_follow_the_joints() {
     ];
     for (m, poses) in cases {
         let path = rapids(&poses);
-        let swings = of(m, &path).expect("a way of its own");
+        let swings = of(m, &path, true).expect("a way of its own");
         let mut track = tilt_chain::JointTrack::new(m);
         let solved = |mv: &Move| track.step(mv).or_else(|| track.step_upright(mv)).expect("posed").expect("solved").joints;
         let joints: Vec<[f64; 3]> = path.moves.iter().map(solved).collect();

@@ -13,6 +13,9 @@
 //!   and a B do not turn evenly then. The two ways part between the ends (#9954).
 //! - B 180 and B -180 are one pose. The table takes the near one.
 //! - A lone A table has no B ([`crate::swing_pieces`], #9863).
+//! - A post that does not write the joints of the solver (Haas, Tormach) writes
+//!   A alone, also on a machine that has a B. A takes the short way about X then
+//!   and counts on through 180, as on a lone A table.
 //!
 //! This module gives each such turn in short pieces along the joints, so that
 //! a law that reads a path reads the real way.
@@ -23,8 +26,11 @@
 
 use std::collections::BTreeSet;
 
+use flecs_ecs::prelude::World;
+
 use crate::cl::{Move, MoveKind, Toolpath};
 use crate::machine::{Machine, tilt_chain};
+use crate::post::dialect::solves_joints;
 use crate::swing_pieces::{self, Pieces, UP, differs};
 
 /// The turns that the machine makes on a different way than the path states.
@@ -36,24 +42,38 @@ pub(crate) struct Swings {
     pub stated: Pieces,
 }
 
+/// Whether the post that writes the program of a declared setup writes the
+/// joints of the solver (`post::dialect::solves_joints`).
+pub(crate) type JointsOf<'a> = dyn Fn(Option<&str>) -> bool + 'a;
+
+/// [`JointsOf`] for the post that a declared setup mounts. A post that cannot
+/// be read is refused by its own name; here it takes the reading by the joints.
+pub(crate) fn mounted(world: &World, declared: Option<&str>) -> bool {
+    crate::posting::script_of(&crate::setup_mount::post_of(world, declared)).map_or(true, |(_, text)| solves_joints(&text))
+}
+
 /// The turns of `path` that machine `m` makes on a different way than the
-/// letters of the path do. None when there is none. A pose that the solver
-/// refuses gives no turn: the post refuses it by name.
-pub(crate) fn of(m: &Machine, path: &Toolpath) -> Option<Swings> {
-    let posted = swing_pieces::about_x(m, path).or_else(|| by_joints(m, path))?;
+/// letters of the path do. None when there is none. `joints` says that the post
+/// writes the joints of the solver. A pose that the solver refuses gives no
+/// turn: the post refuses it by name.
+pub(crate) fn of(m: &Machine, path: &Toolpath, joints: bool) -> Option<Swings> {
+    if !path.moves.iter().any(|mv| mv.axis.is_some()) {
+        return None;
+    }
+    let track = tilt_chain::JointTrack::new(m);
+    let posted = match (track.has_pair(), joints) {
+        (true, true) => by_joints(track, path),
+        (true, false) => swing_pieces::short_about_x(path),
+        (false, _) => swing_pieces::about_x(m, path),
+    }?;
     let stated = as_stated(path, &posted);
     Some(Swings { posted, stated })
 }
 
-/// [`of`] on a machine with an A and a B, by the joint solver of the post.
-fn by_joints(m: &Machine, path: &Toolpath) -> Option<Pieces> {
-    if !path.moves.iter().any(|mv| mv.axis.is_some()) {
-        return None;
-    }
-    let mut track = tilt_chain::JointTrack::new(m);
-    if !track.has_pair() {
-        return None;
-    }
+/// [`of`] on a machine with an A and a B, by the joint solver of the post. A cut
+/// with no continuous branch is read too: the post refuses it by name, and this
+/// says what else is on its way.
+fn by_joints(mut track: tilt_chain::JointTrack, path: &Toolpath) -> Option<Pieces> {
     let mut out = Pieces::default();
     // The first move starts on its own pose (`verify::midpose`).
     let mut held: Option<([f64; 3], Option<[f64; 2]>)> = None;

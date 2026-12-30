@@ -28,7 +28,7 @@ use super::material::GOUGE_TOL;
 use crate::cl::{MoveKind, Toolpath};
 use crate::geometry::Triangle;
 use crate::model;
-use crate::pole_swing::Swings;
+use crate::pole_swing::{JointsOf, Swings};
 use crate::schema::Operation;
 use crate::swing_pieces::Pieces;
 use crate::verify::{self, Cutter, SolidLaw, Warning};
@@ -38,13 +38,15 @@ use crate::verify::{self, Cutter, SolidLaw, Warning};
 const STEP: f64 = 0.25;
 
 /// What the machine enters on a swing, by operation: the gate's refusals.
-pub(crate) fn problems(world: &World) -> Vec<String> {
+/// `joints` is of the script that writes the program: the mounted post, or one
+/// that is given at the post.
+pub(crate) fn problems(world: &World, joints: &JointsOf<'_>) -> Vec<String> {
     let mut out = Vec::new();
     for (name, e) in crate::setup::operation_order(world) {
         let Some(op) = model::operation_of(world, &e).filter(|op| !op.suppressed) else { continue };
         let Some(cache) = model::toolpath_of(world, &e) else { continue };
         let Some(m) = crate::machine::of_setup(world, op.setup.as_deref()).1 else { continue };
-        if let Some(swings) = crate::pole_swing::of(&m, &cache.path) {
+        if let Some(swings) = crate::pole_swing::of(&m, &cache.path, joints(op.setup.as_deref())) {
             out.extend(of_op(world, &name, &op, &swings));
         }
     }
@@ -73,7 +75,8 @@ fn of_op(world: &World, name: &str, op: &Operation, swings: &Swings) -> Vec<Stri
         match judge.entered(&facets, |_| true, true) {
             Ok(None) => {}
             Ok(Some(at)) => out.push(format!(
-                "{name}: this machine turns its rotaries on a different way than the path states, and on it the tool goes into the part '{part}' (move {at}) - move the tool away from the part before this turn"
+                "{name}: this machine turns its rotaries on a different way than the path states, and on it the tool goes into the part '{part}' (move {}) - move the tool away from the part before this turn",
+                at + 1
             )),
             Err(Unread) => out.push(unread(&format!("the tool or the part '{part}' gives no solid to check"))),
         }
@@ -84,7 +87,8 @@ fn of_op(world: &World, name: &str, op: &Operation, swings: &Swings) -> Vec<Stri
         match judge.entered(stock, |kind| kind == MoveKind::Rapid, false) {
             Ok(None) => {}
             Ok(Some(at)) => out.push(format!(
-                "{name}: this machine turns its rotaries on a different way than the path states, and on it the rapid at move {at} goes through the raw stock - move the tool away from the stock before this turn"
+                "{name}: this machine turns its rotaries on a different way than the path states, and on it the rapid at move {} goes through the raw stock - move the tool away from the stock before this turn",
+                at + 1
             )),
             Err(Unread) => out.push(unread("the tool or the stock gives no solid to check")),
         }
@@ -93,14 +97,14 @@ fn of_op(world: &World, name: &str, op: &Operation, swings: &Swings) -> Vec<Stri
 }
 
 /// The 'Do not touch' law of the post on a cached path: on the stated way, and
-/// then on the way that the machine turns.
-pub(super) fn clearance_problems(world: &World, op: &Operation, path: &Toolpath, spec: &verify::AvoidSpec) -> Vec<String> {
+/// then on the way that the machine turns (`joints` as in [`problems`]).
+pub(super) fn clearance_problems(world: &World, op: &Operation, path: &Toolpath, spec: &verify::AvoidSpec, joints: &JointsOf<'_>) -> Vec<String> {
     let problems = super::avoid::clearance_problems(path, spec, Some);
     if !problems.is_empty() {
         return problems;
     }
     let machine = crate::machine::of_setup(world, op.setup.as_deref()).1;
-    let swings = machine.and_then(|m| crate::pole_swing::of(&m, path));
+    let swings = machine.and_then(|m| crate::pole_swing::of(&m, path, joints(op.setup.as_deref())));
     swings.map_or(problems, |s| super::avoid::clearance_problems(&s.posted.path, spec, |at| s.posted.source(at)))
 }
 

@@ -55,7 +55,7 @@ pub(super) fn chain_not_checked(world: &World, e: &Entity, op: &Operation, path:
 /// adds to them and does not replace them.
 fn own_way_not_checked(world: &World, op: &Operation, path: &ClPath, label: &str) -> Option<String> {
     let m = crate::machine::of_setup(world, op.setup.as_deref()).1?;
-    crate::pole_swing::of(&m, path)?;
+    crate::pole_swing::of(&m, path, crate::pole_swing::mounted(world, op.setup.as_deref()))?;
     Some(format!("{label}: clearance on a turn that this machine makes on its own way is not computed (the post gate judges that way)"))
 }
 

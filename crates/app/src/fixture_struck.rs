@@ -54,6 +54,21 @@ pub fn op_hits_at(
     fixed: &[FixtureBox],
     meshes: &[MeshedFixture],
 ) -> Result<Vec<Warning>, String> {
+    let joints = crate::pole_swing::mounted(world, op.setup.as_deref());
+    op_hits_by(world, op_entity, op, path, (turning, fixed), meshes, joints)
+}
+
+/// [`op_hits_at`] for a program whose post writes the joints of the solver or
+/// not (`joints`, [`crate::pole_swing::JointsOf`]).
+pub(crate) fn op_hits_by(
+    world: &World,
+    op_entity: Option<&flecs_ecs::prelude::Entity>,
+    op: &Operation,
+    path: &ClPath,
+    (turning, fixed): (&[FixtureBox], &[FixtureBox]),
+    meshes: &[MeshedFixture],
+    joints: bool,
+) -> Result<Vec<Warning>, String> {
     let Some((tool_entity, tool)) = model::find_by_name(world, &op.tool)
         .and_then(|t| model::tool_of(world, &t).map(|d| (t, d)))
     else {
@@ -103,7 +118,7 @@ pub fn op_hits_at(
     // #9833: a table alone that cannot give the frame of the steel that stands still.
     crate::fixture_lone_table::judged(world, op, path, (&geom, &holder), &wh, spindle, (meshes, swell))?;
     // At the table angle (#9778) and at the B (#9840) that the post writes.
-    let mut hits = crate::fixture_pole_b::swept_hits(world, op, path, (&geom, &holder), &wh, (spindle, meshes, swell))?;
+    let mut hits = crate::fixture_pole_b::swept_hits(world, op, path, (&geom, &holder), &wh, (spindle, meshes, swell), joints)?;
     for w in operation::picked_tool_steel_hits(world, op, path, &tool, (turning, fixed))? {
         if !hits.contains(&w) { hits.push(w); }
     }
@@ -139,22 +154,23 @@ fn single_fixture_hits(
     op_entity: Option<&flecs_ecs::prelude::Entity>,
     op: &Operation,
     path: &ClPath,
-    b: &FixtureBox,
-    fixed: bool,
+    (b, fixed): (&FixtureBox, bool),
     mesh: Option<&MeshedFixture>,
+    joints: bool,
 ) -> Result<Vec<Warning>, String> {
     let one = slice::from_ref(b);
-    let (turning, fixed) = if fixed { (&[][..], one) } else { (one, &[][..]) };
-    op_hits_at(world, op_entity, op, path, turning, fixed, mesh.map_or(&[][..], slice::from_ref))
+    let steel = if fixed { (&[][..], one) } else { (one, &[][..]) };
+    op_hits_by(world, op_entity, op, path, steel, mesh.map_or(&[][..], slice::from_ref), joints)
 }
 
 /// Name the fixtures that reproduce each warning reported by the live gate.
-/// The setup selects the steel, which can come from a pattern folder.
+/// The setup selects the steel, which can come from a pattern folder. `joints`
+/// is that of the gate that found the hits ([`op_hits_by`]).
 pub(crate) fn live_messages(
     world: &World,
     (op_entity, op): (Option<&flecs_ecs::prelude::Entity>, &Operation),
     path: &ClPath,
-    setup: Option<&str>,
+    (setup, joints): (Option<&str>, bool),
     (turning, fixed): (&[FixtureBox], &[FixtureBox]),
     meshes: &[MeshedFixture],
     hits: &[Warning],
@@ -187,7 +203,7 @@ pub(crate) fn live_messages(
             (1, Some(mesh), None) => Some(mesh),
             _ => None,
         };
-        let Ok(single) = single_fixture_hits(world, op_entity, op, path, &b, is_fixed, mesh) else {
+        let Ok(single) = single_fixture_hits(world, op_entity, op, path, (&b, is_fixed), mesh, joints) else {
             return;
         };
         replayed += 1;
@@ -355,12 +371,13 @@ pub fn struck_by(world: &World, op_name: &str) -> Option<Struck> {
         return None;
     }
     let ctx = op.setup.as_deref();
+    let joints = crate::pole_swing::mounted(world, ctx);
     let mut fixtures = Vec::new();
     let mut covered: Vec<usize> = Vec::new();
     let mut judge = |name: String, b: FixtureBox, fixed: bool, mesh: Option<&MeshedFixture>| {
         // A tool body that no longer fits is the post gate's refusal, not
         // a fixture's: nothing is resolved through it.
-        let Ok(hits) = single_fixture_hits(world, Some(&e), &op, &cache.path, &b, fixed, mesh) else {
+        let Ok(hits) = single_fixture_hits(world, Some(&e), &op, &cache.path, (&b, fixed), mesh, joints) else {
             return;
         };
         let mine: Vec<usize> = warned_moves(&hits).into_iter().filter(|a| warned.binary_search(a).is_ok()).collect();
