@@ -235,6 +235,12 @@ impl Metal {
         use camcraft_app::commands::{DeleteEntity, DeleteSetup};
         let mut other = Made { w: new_world(), h: History::default(), cuts: Vec::new() };
         project::open(&other.w, &project::save_text(&m.w).ok()?).ok()?;
+        // A folder of an operation that goes away: a member is not deleted alone.
+        for (key, def) in camcraft_app::pattern_folder::folders(&other.w) {
+            if (0..at).any(|i| def.members.iter().any(|m| m == &format!("Op{}", i + 1))) {
+                other.h.execute(&other.w, camcraft_app::commands::DeletePatternFolder::new(&other.w, &key).ok()?);
+            }
+        }
         for i in 0..at {
             let op_name = format!("Op{}", i + 1);
             if model::find_by_name(&other.w, &op_name).is_some() {
