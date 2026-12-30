@@ -2,8 +2,8 @@
 //! whose head tilts. Between two operations and at the program end each
 //! shipped post but one sends Z home (`G28`, `G53` or its own word) while the
 //! head still has the angle of the operation, and only then turns the head
-//! back. No move of the toolpath shows it. So the whole tool is moved
-//! straight up from the last position here, against the part, the stock that
+//! back. No move of the toolpath shows it. So the whole tool, with the
+//! spindle nose where the machine states one (#10026), is moved straight up from the last position here, against the part, the stock that
 //! stands and the fixtures, and what it meets holds the post.
 //!
 //! The read is live, never kept with the path: an edit, an undo, a loaded
@@ -54,11 +54,11 @@ pub(super) fn judge(world: &World, op_name: &str, op: &Operation, path: &Toolpat
     let up = match machine.as_ref().map_or(Ok(UP), |m| crate::fixture_table_head::up_at_end(m, path)) {
         Ok(up) => up,
         Err((what, why)) => {
-            let from_z = WayOut { tip, axis, up: UP }.tilt_deg();
+            let from_z = WayOut { tip, axis, up: UP, nose: None }.tilt_deg();
             return vec![unread(op_name, at, what, from_z, &why)];
         }
     };
-    let way = WayOut { tip, axis, up };
+    let way = WayOut { tip, axis, up, nose: crate::fixture_struck::housing_of(machine.as_ref()) };
     if axis.iter().zip(up).map(|(a, u)| a * u).sum::<f64>() >= ALONG_ITSELF {
         return Vec::new();
     }
@@ -181,8 +181,12 @@ fn in_metal(world: &World, op_name: &str, op: &Operation, way: &WayOut) -> Resul
 /// leaves that place to the laws of the path. They hold it also where stock
 /// stands over the tool: `first_traverse_low` where a 3+2 clearance is under the
 /// stock top along the tool, and `rapid_in_stock` where a rapid is in the stock
-/// (pinned in `tilted_way_out`).
+/// (pinned in `tilted_way_out`). No law of the path reads the spindle nose against
+/// the stock, so the nose is always read here.
 fn in_stock(way: &WayOut, stock: &[Triangle], cutter: &Cutter, allow: f64) -> Option<bool> {
+    if way.nose_meets(stock, cutter, allow)? {
+        return Some(true);
+    }
     if !way.meets(stock, cutter, allow)? {
         return Some(false);
     }
@@ -271,3 +275,7 @@ fn box_round(points: &[Point3]) -> Option<Vec<Triangle>> {
     });
     Some(crate::geometry::cube(lo, hi).facets.to_vec())
 }
+
+#[cfg(test)]
+#[path = "tilted_retract_tests.rs"]
+mod tests;

@@ -21,6 +21,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "tilted_way_out_ahead.rs"]
 mod ahead;
+#[path = "tilted_way_out_nose.rs"]
+mod nose;
 #[path = "tilted_way_out_words.rs"]
 mod words;
 
