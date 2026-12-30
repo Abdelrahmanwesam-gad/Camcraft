@@ -1,6 +1,7 @@
 //! #10046: adding a row for another material must not put a lowered
 //! general feed back. The Drill that was refused stays refused. Editing
 //! the row of the document material still moves the running numbers.
+//! Editing only the stepdown of that row does not.
 //!
 //! Gate map: covers app::commands::tool (ChangeTool), app::mcp::tool_edit
 //! (edit_tool), app::cutting_rows (seeded_for), app::operation::feed_rating
@@ -175,6 +176,33 @@ fn adding_a_stainless_row_by_change_tool_keeps_the_lowered_feed_and_the_refusal(
         now.feed
     );
     assert!(now.cutting.iter().any(|r| r.material == Some(WorkMaterial::Stainless304) && r.rpm == 584.0 && r.feed == 29.0));
+}
+
+/// An edit of only the stepdown of the row in force is not a feed edit.
+/// The lowered general feed stays, and the refused Drill stays refused.
+#[test]
+fn editing_only_the_stepdown_of_the_row_in_force_keeps_the_lowered_feed() {
+    let dir = super::temp_dir("row-step");
+    let mut c = lowered_to_80(&dir);
+    let mut row = steel();
+    row.stepdown = Some(2.0);
+    let reply = c.ok("edit_tool", json!({ "name": "DR-0600", "patch": cutting_patch(vec![row]) }));
+    let feed = reply["definition"]["feed"].as_f64().unwrap_or(f64::NAN);
+    let rpm = reply["definition"]["rpm"].as_f64().unwrap_or(f64::NAN);
+    let step = reply["definition"]["cutting_data"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["material"] == "mild_steel"))
+        .and_then(|r| r["stepdown"].as_f64())
+        .unwrap_or(f64::NAN);
+    let nc = dir.join("out.nc");
+    let (refused, body) = c.call("post", json!({ "output": nc.display().to_string(), "post": "Fanuc" }));
+    let text = body.to_string();
+    let wrote = if nc.exists() { std::fs::read_to_string(&nc).unwrap_or_default() } else { String::new() };
+    assert!(
+        feed == 80.0 && rpm == 2000.0 && step == 2.0 && refused && text.contains("D: feeds 115 mm/min, above the 80 mm/min") && !nc.exists(),
+        "a stepdown edit put the general feed back: S{rpm} F{feed} step {step}; post refused={refused}: {text}\n{wrote}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The row of the document material still loads into the running numbers.

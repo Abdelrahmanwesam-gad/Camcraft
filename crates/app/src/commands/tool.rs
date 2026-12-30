@@ -304,11 +304,14 @@ impl ChangeTool {
         // numbers alone loads that row into them. An edit that states
         // rpm / feed itself keeps its own. #10046: a row for another
         // material is not the row in force, so a lowered feed stays.
+        // Only a change of that row's speed or feed loads it: a stepdown
+        // or stepover edit leaves the lowered numbers.
         let material = crate::cutting::material_of(world);
         if next.cutting != prev.cutting
             && next.rpm == prev.rpm
             && next.feed == prev.feed
-            && crate::cutting_rows::row_in(&prev, material) != crate::cutting_rows::row_in(&next, material)
+            && crate::cutting_rows::row_in(&prev, material).map(|r| (r.rpm, r.feed))
+                != crate::cutting_rows::row_in(&next, material).map(|r| (r.rpm, r.feed))
             && let Some(seeded) = crate::cutting_rows::seeded_for(&next, material)
         {
             next = seeded;
