@@ -220,6 +220,20 @@ pub(in crate::egui_app) fn hits(state: &State, query: &str) -> Vec<Hit> {
         .collect()
 }
 
+/// [`run`] for the bar: a library that is open comes to the front, as its menu row does it (one
+/// path with `library_menu::open`), and every library says "the window is open".
+pub(in crate::egui_app) fn run_in(ctx: &egui::Context, state: &mut State, hit: &Hit) -> bool {
+    let Some(library) = hit.library else { return run(state, hit) };
+    if let Some(why) = super::library_menu::refusal(state, library) {
+        *state.status = format!("{}: {why}", hit.name);
+        return false;
+    }
+    if super::library_menu::open(ctx, state, library) {
+        *state.status = format!("{}: the window is open", hit.name);
+    }
+    true
+}
+
 /// Run a result through the command path of its button. A command
 /// that cannot run now does not run: the status line names why. Returns
 /// whether the command ran.

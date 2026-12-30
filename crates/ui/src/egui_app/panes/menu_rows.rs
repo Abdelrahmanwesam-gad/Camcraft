@@ -102,7 +102,9 @@ impl Rows {
             Some(Act::Run(c)) => run_cmd(c, state),
             Some(Act::Layout(r)) => state.layout_request = Some(r),
             Some(Act::PanelSetups) => state.panel_setups_open = true,
-            Some(Act::Library(l)) => super::library_menu::open(ui.ctx(), state, l),
+            Some(Act::Library(l)) => {
+                super::library_menu::open(ui.ctx(), state, l);
+            }
             Some(Act::DeleteSetup(name)) => state.panel_setup_ask = Some(crate::state::PanelSetupAsk::Delete(name)),
             Some(Act::AutoLoad) => state.set_setup_auto_load(!state.panel_setups.auto_load),
             Some(Act::LoadSetup(name)) => state.panel_setup_ask = Some(crate::state::PanelSetupAsk::Load(name)),

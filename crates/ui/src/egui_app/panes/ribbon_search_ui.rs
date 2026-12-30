@@ -110,7 +110,7 @@ pub(super) fn search_field(ui: &mut Ui, state: &mut State, pal: &Tokens, icons: 
         if enter {
             ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
         }
-        ribbon_search::run(state, &hit);
+        ribbon_search::run_in(ui.ctx(), state, &hit);
         if let Some(f) = hit.field {
             super::op_field_search::request(ui.ctx(), f);
         }

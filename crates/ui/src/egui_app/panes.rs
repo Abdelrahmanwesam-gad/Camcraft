@@ -71,7 +71,7 @@ pub(super) use cmd::Cmd;
 #[cfg(test)]
 pub(super) use op_field_search::FIELDS as OP_FIELDS;
 #[cfg(test)]
-pub(super) use ribbon_search::{hits as search_hits, run as search_run};
+pub(super) use ribbon_search::{hits as search_hits, run as search_run, run_in as search_run_in};
 #[cfg(test)]
 pub(super) use ribbon_fold::OPEN_NAME;
 #[cfg(test)]

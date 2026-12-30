@@ -65,6 +65,7 @@ impl State {
         self.machine_editor = None; // nor a draft over its machine's numbers
         self.post_dialog = None;
         self.post_window = None; // nor a window for a setup of the old document
+        self.machines_pane.window = None; self.fixture_lib = None; // nor these
         self.post_last_dir = None; self.post_last_name = None;
         self.rename_draft = None;
         self.operation_clipboard = None; // #8880: nor the places of its operation

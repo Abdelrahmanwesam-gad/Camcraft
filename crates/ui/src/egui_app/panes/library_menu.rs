@@ -31,7 +31,7 @@ pub(in crate::egui_app) enum Library {
 
 /// Open `library` for the active setup (the implicit one when the document has none): the
 /// Library menu row. The search goes through the same function (`open_in`).
-pub(in crate::egui_app) fn open(ctx: &egui::Context, state: &mut State, library: Library) {
+pub(in crate::egui_app) fn open(ctx: &egui::Context, state: &mut State, library: Library) -> bool {
     use crate::egui_app::browser_pane::cut_recipe_dialog;
     // A cut recipes window is open already, maybe with a draft in it: it is only brought to the
     // front (its own open keeps what it has).
@@ -42,6 +42,7 @@ pub(in crate::egui_app) fn open(ctx: &egui::Context, state: &mut State, library:
     if library == Library::Recipes {
         open_in(state, library);
     }
+    stays
 }
 
 /// The one way into a library window (the menu row and the command search): a window that is
@@ -51,6 +52,10 @@ pub(in crate::egui_app) fn open(ctx: &egui::Context, state: &mut State, library:
 /// as the Browser's menu does; its window keeps its own draft.
 pub(in crate::egui_app) fn open_in(state: &mut State, library: Library) -> bool {
     let setup = camcraft_app::setup::active(&state.world).unwrap_or_default();
+    // A window of the unnamed setup belongs to the first one once the document names setups.
+    if let Some(first) = camcraft_app::setup::first(&state.world) {
+        state.adopt_unnamed_owners(&first);
+    }
     match library {
         Library::Tools => {
             if state.tool_library.is_some() {
@@ -77,8 +82,11 @@ pub(in crate::egui_app) fn open_in(state: &mut State, library: Library) -> bool 
                 *state.status = format!("{FIXTURES}: {why}");
                 return false;
             }
-            if state.fixture_lib.is_some() {
-                return true;
+            if let Some(owner) = state.fixture_lib.as_ref().map(|d| d.setup().to_owned()) {
+                if owner_stays(state, Some(owner), "Fixtures") {
+                    return true;
+                }
+                state.fixture_lib = None;
             }
             state.open_fixture_library_insert(setup);
         }
@@ -106,10 +114,13 @@ fn fixtures_refusal(state: &State, setup: &str) -> Option<&'static str> {
 fn owner_stays(state: &mut State, owner: Option<String>, what: &str) -> bool {
     let Some(owner) = owner else { return false };
     let names = camcraft_app::setup::names(&state.world);
-    if owner.is_empty() || names.contains(&owner) {
+    // The unnamed setup is the owner only while the document names no setup (a second guard: the
+    // sweep and `open_in` rewrite it to the first setup before this is asked).
+    if owner.is_empty() && names.is_empty() || names.contains(&owner) {
         return true;
     }
-    *state.status = format!("{what}: the window of {owner} closed, the setup is gone");
+    let of = if owner.is_empty() { "the unnamed setup".to_owned() } else { owner };
+    *state.status = format!("{what}: the window of {of} closed, the setup is gone");
     false
 }
 
@@ -117,6 +128,16 @@ fn owner_stays(state: &mut State, owner: Option<String>, what: &str) -> bool {
 /// acts on another setup or on none. (The machine editor keeps its draft: its Apply refuses by
 /// name.)
 pub(in crate::egui_app) fn close_gone_owners(state: &mut State) {
+    if let Some(first) = camcraft_app::setup::first(&state.world) {
+        state.adopt_unnamed_owners(&first);
+    }
+    if let Some(owner) = state.fixture_lib.as_ref().map(|d| d.setup().to_owned()) {
+        if !owner_stays(state, Some(owner), "Fixtures") {
+            state.fixture_lib = None;
+            let said = state.status.to_string();
+            *state.status = format!("{said} - its draft is dropped");
+        }
+    }
     if state.machines_pane.window.is_some() && !owner_stays(state, state.machines_pane.window.clone(), "Machines") {
         state.machines_pane.window = None;
     }

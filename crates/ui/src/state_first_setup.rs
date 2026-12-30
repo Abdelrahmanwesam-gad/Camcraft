@@ -78,8 +78,7 @@ impl State {
         // page are, but it cannot be applied by itself: the setup waits, and says why. Never a
         // silent loss of what was typed (#9962).
         if self.sketch_ui.text.as_ref().is_some_and(|d| !d.options.text.trim().is_empty() || d.edits.is_some()) {
-            *self.status = "setup not created: the text on this page is not placed yet - place it or close it first".into();
-            return;
+            return self.refuse(ErrorScope::Setup, "setup not created: the text on this page is not placed yet - place it or close it first".into());
         }
         let unnamed = setup::names(&self.world).is_empty();
         self.history.begin_group("New setup");
@@ -128,22 +127,21 @@ impl State {
         }
     }
 
-    /// The unnamed setup got its name (`first`): what stood open for it belongs to `first` from
-    /// now on, not to the setup that is active (the owner rule, #9962).
-    fn adopt_unnamed_owners(&mut self, first: &str) {
-        let unnamed = |s: &String| s.is_empty();
+    /// A document that names setups has no unnamed one: what stood open for the unnamed setup
+    /// (`""`, `None`) belongs to `first` from now on, never to the setup that is active (the owner
+    /// rule, #9962). Run by the Setup step and, for each other way that a first setup appears
+    /// (redo, an agent), by the sweep of each frame.
+    pub(crate) fn adopt_unnamed_owners(&mut self, first: &str) {
         for owner in [&mut self.machines_pane.window, &mut self.post_window] {
-            if let Some(o) = owner.as_mut().filter(|o| unnamed(o)) {
+            if let Some(o) = owner.as_mut().filter(|o| o.is_empty()) {
                 *o = first.to_owned();
             }
         }
         if let Some(editor) = self.machine_editor.as_mut().filter(|e| e.setup.is_none()) {
             editor.setup = Some(first.to_owned());
         }
-        match self.fixture_lib.as_mut() {
-            Some(crate::state::FixtureLibDialog::Save(d)) if unnamed(&d.setup) => d.setup = first.to_owned(),
-            Some(crate::state::FixtureLibDialog::Insert(d)) if unnamed(&d.setup) => d.setup = first.to_owned(),
-            _ => {}
+        if let Some(d) = self.fixture_lib.as_mut().filter(|d| d.setup().is_empty()) {
+            *d.setup_mut() = first.to_owned();
         }
     }
 

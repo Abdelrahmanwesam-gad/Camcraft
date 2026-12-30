@@ -104,3 +104,85 @@ fn a_machine_type_question_of_the_unnamed_document_asks_again_after_the_setup_cl
     assert!(machine::of_setup(&st.world, Some("Setup2")).1.is_none_or(|m| machine::kind(Some(&m)) != machine::Kind::Lathe), "Setup2 was not switched");
     assert_eq!(st.mode_prompt.as_ref().map(|p| p.facts.target.clone()), Some(Some("Setup2".into())), "it asks again, for Setup2");
 }
+
+/// The Save dialog of the Fixtures library, opened for the unnamed setup (review 2: its own test).
+#[test]
+fn a_fixtures_save_dialog_of_the_unnamed_setup_belongs_to_setup1_after_the_setup_click() {
+    let mut h = shell();
+    h.state_mut().state.open_fixture_library_save(String::new());
+    setup_click(&mut h);
+    let Some(crate::state::FixtureLibDialog::Save(d)) = h.state().state.fixture_lib.as_ref() else { panic!("the dialog stays open") };
+    assert_eq!(d.setup, "Setup1");
+}
+
+/// Setups that appear while a window stands open, and not by the Setup step: the redo of a Setup
+/// click, with the windows opened for the unnamed setup in between.
+#[test]
+fn a_window_of_the_unnamed_setup_belongs_to_setup1_after_a_redo() {
+    let mut h = shell();
+    setup_click(&mut h);
+    crate::actions::undo(&mut h.state_mut().state);
+    h.run_steps(3);
+    let st = &mut h.state_mut().state;
+    assert!(setup::names(&st.world).is_empty(), "the input state: no setup");
+    st.open_machines_window("");
+    st.open_post_window("");
+    st.open_fixture_library_insert(String::new());
+    crate::actions::redo(st);
+    h.run_steps(3);
+    let st = &h.state().state;
+    assert_eq!(setup::names(&st.world), ["Setup1", "Setup2"], "the input state: redo made them");
+    assert_eq!(st.machines_pane.window.as_deref(), Some("Setup1"));
+    assert_eq!(st.post_window.as_deref(), Some("Setup1"));
+    assert_eq!(st.fixture_lib.as_ref().map(|d| d.setup().to_owned()), Some("Setup1".into()));
+}
+
+/// Second guard: setups that an agent makes (no Setup step) while the editor stands open for the
+/// unnamed setup: Apply lands on the first setup, never on the active one.
+#[test]
+fn the_machine_editor_of_the_unnamed_setup_never_applies_to_the_active_setup() {
+    use camcraft_app::commands::CreateSetup;
+    let mut h = shell();
+    let st = &mut h.state_mut().state;
+    st.run(CommandKind::LoadBuiltinMachine("Doosan DNM 5700".into()));
+    st.run(CommandKind::EditMachineDialog);
+    let editor = st.machine_editor.as_mut().expect("open");
+    editor.machine.model = "Edited unnamed".into();
+    let (path, edited) = (editor.path.clone(), editor.machine.clone());
+    st.execute_edit(CreateSetup::new(&st.world, None, None).expect("Setup1"));
+    st.execute_edit(CreateSetup::new(&st.world, None, Some("Setup1")).expect("Setup2"));
+    assert_eq!(setup::names(&st.world), ["Setup1", "Setup2"], "the input state");
+    assert_eq!(setup::active(&st.world).as_deref(), Some("Setup2"), "the input state: Setup2 is active");
+    st.run(CommandKind::EditMachineApply { path, machine: Box::new(edited) });
+    assert_eq!(machine::of_setup(&st.world, Some("Setup1")).1.map(|m| m.model), Some("Edited unnamed".into()), "Setup1 has the edit");
+    assert_ne!(machine::of_setup(&st.world, Some("Setup2")).1.map(|m| m.model), Some("Edited unnamed".into()), "Setup2 does not");
+}
+
+/// Second guard: the row never keeps a window of the unnamed setup once the document names setups
+/// (made without the Setup step): it belongs to the first setup, not to the active one.
+#[test]
+fn the_library_row_does_not_keep_an_unnamed_window_once_setups_exist() {
+    use camcraft_app::commands::CreateSetup;
+    let mut h = shell();
+    let st = &mut h.state_mut().state;
+    st.open_machines_window("");
+    st.execute_edit(CreateSetup::new(&st.world, None, None).expect("Setup1"));
+    st.execute_edit(CreateSetup::new(&st.world, None, Some("Setup1")).expect("Setup2"));
+    library_menu::open_in(st, Library::Machines);
+    assert_eq!(st.machines_pane.window.as_deref(), Some("Setup1"), "the first setup, not the unnamed one and not the active one");
+}
+
+/// A New document ends the windows of the old one: a same name in the new document is not the same
+/// setup.
+#[test]
+fn a_new_document_ends_the_windows_of_the_old_one() {
+    let mut h = shell();
+    setup_click(&mut h);
+    let st = &mut h.state_mut().state;
+    st.open_machines_window("Setup1");
+    st.open_fixture_library_insert("Setup1".into());
+    st.new_document();
+    st.drain_actions();
+    assert!(st.machines_pane.window.is_none(), "the Machines window is gone");
+    assert!(st.fixture_lib.is_none(), "the fixture dialog is gone");
+}

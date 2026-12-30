@@ -125,6 +125,7 @@ impl State {
 
     /// [`Self::route_machine`] to the setup `target` (`None`: the document's machine).
     fn route_machine_for(&mut self, target: Option<String>, verb: MachineVerb<'_>, done: &str, refused: &str) -> bool {
+        let edited = target.clone();
         let executed: Result<(), CommandError> = match target {
             Some(s) => match verb {
                 MachineVerb::Builtin(n) => SetSetupMachine::builtin(&self.world, &s, n),
@@ -143,7 +144,7 @@ impl State {
             Ok(()) => {
                 self.doc_version += 1;
                 self.machine_editor = None;
-                let whose = self.machine_owner().map_or_else(String::new, |s| format!(" ({s})"));
+                let whose = edited.or_else(|| self.machine_owner()).map_or_else(String::new, |s| format!(" ({s})"));
                 *self.status = format!("{done}{whose}");
                 true
             }
@@ -179,7 +180,9 @@ impl State {
         // The editor that queued this Apply was opened for ONE setup: the edit lands there, not
         // on the setup that is active when the command runs (#9962). A setup that is gone is
         // refused by name, and the editor keeps its draft.
-        if let Some(owner) = self.machine_editor.as_ref().filter(|e| e.path == path).and_then(|e| e.setup.clone()) {
+        // An editor of the unnamed setup counts only while the document names no setup; else it is
+        // the first one's (the one that took the unnamed setup over), never the active one's.
+        if let Some(owner) = self.machine_editor.as_ref().filter(|e| e.path == path).and_then(|e| e.setup.clone().or_else(|| setup::first(&self.world))) {
             if !setup::names(&self.world).contains(&owner) {
                 self.refuse(ErrorScope::Setup, format!("machine edit refused: the setup {owner} is gone"));
                 return;

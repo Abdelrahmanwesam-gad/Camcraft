@@ -111,5 +111,8 @@ impl State {
         self.geo_hover_drawn = None;
         self.geo_row_marked.clear();
         self.layout_request = None;
+        // A window or dialog of a setup belongs to its document: a same name in another is not it.
+        self.machines_pane.window = None;
+        self.fixture_lib = None;
     }
 }
