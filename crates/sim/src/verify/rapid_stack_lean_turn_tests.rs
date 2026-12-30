@@ -298,7 +298,7 @@ fn past_a_column((x, z): (f64, f64), y: f64, column: Option<(f64, f64)>) -> Vec<
     let solid = cube(Point3::new(-80.0, -80.0, 0.0), Point3::new(80.0, 80.0, 70.0));
     let ring = [(-80.0, -80.0), (80.0, -80.0), (80.0, 80.0), (-80.0, 80.0)].map(|(x, y)| Point2::new(x, y));
     let outline = Region::new(vec![Loop::new(ring.to_vec()).expect("loop")]).expect("region");
-    let mut prior = Dexel::block(-80.0, -80.0, 80.0, 80.0, 70.0, 0.5).expect("block");
+    let mut prior = Dexel::block(-80.0, -80.0, 80.0, 80.0, 70.0, 1.0).expect("block");
     for k in 0..prior.nx * prior.ny {
         let p = prior.center(k % prior.nx, k / prior.nx);
         if !column.is_some_and(|(cx, cy)| (p.x - cx).abs() <= 1.0 && (p.y - cy).abs() <= 1.0) {
