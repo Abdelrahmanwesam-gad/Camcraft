@@ -80,7 +80,15 @@ impl core::fmt::Display for Warning {
             }
             // #9272: a start on the top of the stock that stands: the raise
             // is a step over it, because the same height again is no remedy.
-            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted } if is_on_top(*height_mm, *top_mm) => {
+            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, lathe: true, .. } if is_on_top(*height_mm, *top_mm) => {
+                let what = if *fixture { "fixture" } else { "stock" };
+                write!(
+                    f,
+                    "the first rapid (move {at}) moves directly to X0 Z{height_mm:.3} from the standing tool position, on the {what} \
+                     top at Z{top_mm:.3} - raise the R plane above Z{top_mm:.3}"
+                )
+            }
+            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted, .. } if is_on_top(*height_mm, *top_mm) => {
                 let what = if *fixture { "fixture" } else { "stock" };
                 let why = "the posted number is rounded and can go under it";
                 if *tilted {
@@ -100,7 +108,13 @@ impl core::fmt::Display for Warning {
                     )
                 }
             }
-            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted: false } => write!(
+            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, lathe: true, .. } => write!(
+                f,
+                "the first rapid (move {at}) moves directly to X0 Z{height_mm:.3} from the standing tool position, under the {} \
+                 top at Z{top_mm:.3} - raise the R plane above Z{top_mm:.3}",
+                if *fixture { "fixture" } else { "stock" }
+            ),
+            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted: false, .. } => write!(
                 f,
                 "the first rapid (move {at}) comes from an unknown X/Y at the clearance height Z{height_mm:.3}, under the {} \
                  top at Z{top_mm:.3} - raise the clearance height above Z{top_mm:.3}",
@@ -109,7 +123,7 @@ impl core::fmt::Display for Warning {
             // #2991: a 3+2 plane measures its heights along the tilted
             // tool axis, so a Z value would not be one the user can find.
             // The raise is the same in each frame.
-            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted: true } => write!(
+            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted: true, .. } => write!(
                 f,
                 "the first rapid (move {at}) comes from an unknown position at the clearance height {height_mm:.3} \
                  mm, under the {} top at {top_mm:.3} mm (both measured along the tilted tool axis) - raise the clearance height by at least {:.3} mm",

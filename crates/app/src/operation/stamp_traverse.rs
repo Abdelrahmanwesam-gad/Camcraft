@@ -42,6 +42,13 @@ pub(super) fn write(world: &World, setup: Option<&str>, params: &OpParams, h: &m
     if super::super::first_traverse::newly_judged_on(crate::machine::kind_of_setup(world, setup), params) {
         h.write(b"first-traverse-mill-turn-3083");
     }
+    // #9950: a lathe axial drill's first rapid goes straight to `R` and
+    // is judged against fixtures. Pre-fix caches hold no verdict for it.
+    if crate::part_in_spindle::work_kind(world, setup) == crate::machine::Kind::Lathe
+        && matches!(params, super::OpParams::Drill { cross, .. } if cross.is_empty())
+    {
+        h.write(b"first-traverse-lathe-drill-9950");
+    }
     // #3096: a rotary kind on a lathe or a mill-turn setup, likewise.
     if super::super::rotary_traverse::newly_judged_on(crate::machine::kind_of_setup(world, setup), params) {
         h.write(b"live-traverse-rotary-3096");

@@ -99,7 +99,7 @@ fn a_far_clamp_over_the_clearance_plane_holds_the_post_by_name() {
     assert_eq!(status, OpStatus::Ok);
     let m = path.moves[0];
     assert!((m.from.x - 150.0).abs() > 20.0 && m.from.x < 100.0, "the path stays far from the clamp: {m:?}");
-    let want = Warning::FirstTraverseLow { at: 0, height_mm: CLEAR, top_mm: 40.0, fixture: true, tilted: false };
+    let want = Warning::FirstTraverseLow { at: 0, height_mm: CLEAR, top_mm: 40.0, fixture: true, tilted: false, lathe: false };
     assert_eq!(warns, vec![want], "only the first-traverse verdict: no struck move, no routed link");
     let err = posting::post_setup_unwritten(&world).expect_err("the program must not post");
     for text in ["Face1", "clearance height Z30.000", "under the fixture top at Z40.000", "raise the clearance height above Z40.000"] {
@@ -145,7 +145,7 @@ fn a_3_2_plane_reads_the_stock_top_along_its_tool_axis() {
         let (status, path, warns) = generate(&world, &mut h, face(clear, Some(tilt), 19.5));
         assert_eq!(status, OpStatus::Ok);
         let low = warns.iter().find_map(|w| match *w {
-            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted } => Some((at, height_mm, top_mm, fixture, tilted)),
+            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted, .. } => Some((at, height_mm, top_mm, fixture, tilted)),
             _ => None,
         });
         if refused {

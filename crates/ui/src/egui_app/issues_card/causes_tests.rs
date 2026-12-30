@@ -206,11 +206,11 @@ fn a_clearance_finding_names_its_limit_and_two_that_exclude_each_other_say_so() 
     let under = Warning::FirstTraverseUnderTable { at: 1, height_mm: 400.0, limit_mm: 389.667 };
     let g = &group(&[under], &[], &em(), Unit::Millimeters)[0];
     assert!(g.sentence.contains("400 mm") && g.remedy.contains("389.66 mm or under"), "{} / {}", g.sentence, g.remedy);
-    let low = Warning::FirstTraverseLow { at: 1, height_mm: 200.0, top_mm: 235.981, fixture: false, tilted: false };
+    let low = Warning::FirstTraverseLow { at: 1, height_mm: 200.0, top_mm: 235.981, fixture: false, tilted: false, lathe: false };
     let low_only = &group(&[low], &[], &em(), Unit::Millimeters)[0];
     assert!(low_only.remedy.contains("235.99 mm or over"), "{}", low_only.remedy);
     // #9272: on the top, the remedy is a step over it and not the same height.
-    let on = Warning::FirstTraverseLow { at: 1, height_mm: 80.0, top_mm: 80.0, fixture: false, tilted: false };
+    let on = Warning::FirstTraverseLow { at: 1, height_mm: 80.0, top_mm: 80.0, fixture: false, tilted: false, lathe: false };
     let g = &group(&[on], &[], &em(), Unit::Millimeters)[0];
     assert!(g.sentence.contains("at 80 mm, on the stock top at 80 mm") && g.remedy.contains("80.01 mm or over"), "{} / {}", g.sentence, g.remedy);
     let tight = Warning::FirstTraverseUnderTable { at: 2, height_mm: 220.0, limit_mm: 213.064 };

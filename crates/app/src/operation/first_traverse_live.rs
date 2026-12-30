@@ -59,7 +59,8 @@ fn live_over(
     let opframe = OpFrame::of(op);
     let frame = opframe.checked_frame().ok()?;
     let mill = if frame.is_some() { mill_order } else { mill_order || mill_post_cross };
-    if !answers(&op.params, mill) {
+    let lathe_axial = frame.is_none() && super::first_traverse::lathe_axial(machine_kind, lathe_tool, &op.params);
+    if !answers(&op.params, mill) && !lathe_axial {
         return Some(Live::default());
     }
     let hs = super::resolve_params_folded(world, setup, Some(&op.src), &op.params, frame.as_ref()).ok()?;
@@ -170,6 +171,7 @@ fn live_over(
     // The note says that the mounted machine gives no table to judge: the
     // live read then has no table verdict, safe or unsafe.
     let table_unjudged = judge(judged_path, &op.params, mill, frame.as_ref(), &over, &mut warns);
+    super::first_traverse::judge_lathe_axial(judged_path, machine_kind, lathe_tool, &op.params, frame.as_ref(), &over, &mut warns);
     let posed = super::first_traverse_posed::Posed {
         turn: posed_turn,
         rides: &rides,
