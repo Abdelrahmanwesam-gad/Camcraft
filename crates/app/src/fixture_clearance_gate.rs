@@ -59,14 +59,19 @@ pub(crate) fn own_way_not_checked(world: &World, op: &Operation, path: &ClPath, 
     Some(format!("{label}: clearance on a turn that this machine makes on its own way is not computed (the post gate judges that way)"))
 }
 
-/// Why the post gate does not judge the steel that rides the part on `path`,
-/// or None (#9934, #10211): the record of the machine does not permit it. The
-/// distances here are those of the letters, so they are not an answer.
-pub(crate) fn riding_not_read(world: &World, op: &Operation, path: &ClPath, label: &str) -> Option<String> {
+/// Why the post gate does not judge the steel that rides the part, or that
+/// `stands` still, on `path`, or None (#9934, #10211): the record of the machine
+/// does not permit it. The distances here are those of the letters, so they are
+/// not an answer.
+pub(crate) fn steel_not_read(world: &World, op: &Operation, path: &ClPath, label: &str, stands: bool) -> Option<String> {
     let m = crate::machine::of_setup(world, op.setup.as_deref()).1?;
     let joints = crate::pole_swing::mounted(world, op.setup.as_deref());
-    let swings = crate::pole_swing::of(&m, path, joints);
-    crate::fixture_posted_turn::readable(&m, path, swings.as_ref(), joints).err().map(|why| format!("{label}: {why}"))
+    let read = if stands {
+        crate::fixture_lean_line::standing_readable(&m, path, joints)
+    } else {
+        crate::fixture_posted_turn::readable(&m, path, crate::pole_swing::of(&m, path, joints).as_ref(), joints)
+    };
+    read.err().map(|why| format!("{label}: {why}"))
 }
 
 /// Run the non-mill workholding laws (`picked_tool_steel_hits` and
@@ -192,9 +197,9 @@ pub(super) fn eval_path(
     let mut op_incomplete: Option<String> = None;
     let mut op_collision = false;
     // First, so that the row of the operation gives this reason.
-    let rides = fix.named_boxes.iter().any(|(_, _, is_fixed)| !is_fixed);
-    let not_read = rides.then(|| riding_not_read(world, ev.op, ev.path, ev.label)).flatten();
-    for reason in not_read.into_iter().chain(own_way_not_checked(world, ev.op, ev.path, ev.label)) {
+    let not_read = [false, true].into_iter().filter(|stands| fix.named_boxes.iter().any(|(_, _, is_fixed)| is_fixed == stands));
+    let not_read = not_read.filter_map(|stands| steel_not_read(world, ev.op, ev.path, ev.label, stands));
+    for reason in not_read.chain(own_way_not_checked(world, ev.op, ev.path, ev.label)) {
         acc.not_checked.push(ClearanceNotChecked {
             setup: fix.target.clone(),
             op_key: Some(ev.key.to_owned()),

@@ -7,10 +7,14 @@
 //! each other pair that the solver cannot read and that is not known to have B outside. While each move uses
 //! one letter, the letters are right on each chain that such a record can be.
 //!
+//! A rotary that is held counts as not used only where the tool stands as it is read, and a line that leans out
+//! of level is asked on each pose ([`crate::fixture_lean_line`]).
+//!
 //! Provenance: the product of rotations along a serial chain (J. J. Craig, "Introduction to Robotics",
 //! ch. 2-3), through our own pose law and joint solver; no vendor source consulted.
 
 use crate::cl::{Toolpath, axis_to_angles, tilt_chain::lattice_angle};
+use crate::fixture_lean_line::{exact_or_unused, poses_read};
 use crate::fixture_table_head::{along, leans, pair, poses, table_and_head, way_unknown};
 use crate::machine::tilt_chain::{self, TiltNest, tilt_nest};
 use crate::machine::{AxisLimits, Machine};
@@ -28,13 +32,18 @@ use crate::verify::{HeadTilt, TablePose, other_ways};
 pub(crate) fn readable(m: &Machine, path: &Toolpath, swings: Option<&Swings>, joints: bool) -> Result<(), String> {
     let Some((a, b)) = pair(m).filter(|_| leans(path)) else { return Ok(()) };
     let has_pair = tilt_chain::JointTrack::new(m).has_pair();
-    if let Some(open) = left_open(a, b) {
+    let open = left_open(a, b);
+    if let Some(open) = &open {
         // A post that writes A alone takes the short way about X, and with a pair `swings` has that way.
         let unread = if joints { letters_part(path, true) || goes_another_way(a, b, path) } else { !has_pair && letters_part(path, false) };
-        return if unread { Err(format!("a fixture that rides the part is not judged: {} {open} - load the machine again", m.model)) } else { Ok(()) };
+        if unread {
+            return Err(format!("a fixture that rides the part is not judged: {} {open} - load the machine again", m.model));
+        }
     }
     let table = table_and_head(m).filter(|(tilt, _)| *tilt == HeadTilt::B).map(|(_, table)| table);
-    let read = if has_pair {
+    let read = if open.is_some() {
+        Ok(()) // the letters are right on each chain
+    } else if has_pair {
         table.zip(swings).map_or(Ok(()), |(table, s)| lines_in_use(m, table, path, s, joints))
     } else if !(joints && b_outside(m)) && letters_part(path, joints) {
         let unstated = [a, b].into_iter().find(|r| r.axis.is_none());
@@ -42,7 +51,7 @@ pub(crate) fn readable(m: &Machine, path: &Toolpath, swings: Option<&Swings>, jo
     } else {
         Ok(())
     };
-    read.map_err(|why| {
+    read.and_then(|()| poses_read(m, path, joints)).map_err(|why| {
         let chain = table.map_or_else(String::new, |t| format!(" turns the table on {} and tilts the head", t.name));
         format!("a fixture that rides the part is not judged: {why} ({}{chain})", m.model)
     })
@@ -88,18 +97,18 @@ fn lines_in_use(m: &Machine, table: &AxisLimits, path: &Toolpath, swings: &Swing
         let along_x = matches!(rotary_line(table), RotaryLine::Horizontal(u) if u[0].abs() >= 1.0 - 1e-9);
         return if along_x { Ok(()) } else { Err("the line of its table rotary is not along X".to_owned()) };
     }
+    let head = pair(m).map(|(_, head)| head);
     // A pose that the solver refuses hides the angles after it: each line then counts as used.
-    let (mut turned, mut tilted) = (true, true);
+    let (mut turned, mut tilted) = (!along(table, 0), !head.is_some_and(|head| along(head, 1)));
     if let Ok(poses) = poses(m, HeadTilt::B, path) {
         let turns = || (0..swings.posted.path.moves.len()).filter_map(|at| swings.posted.source(at)).filter_map(|at| Some((poses.get(at.checked_sub(1)?)?, poses.get(at)?)));
-        turned = turns().any(|(from, to)| from.table != 0.0 || to.table != 0.0);
-        // Half a turn about each level line stands the tool on its head: a head held there is as good as one at zero.
-        tilted = turns().any(|(from, to)| from.head != to.head || to.head % 180.0 != 0.0);
+        turned = turns().any(|(from, to)| !exact_or_unused(table, 0, false, (from.table, to.table)));
+        tilted = turns().any(|(from, to)| !head.is_some_and(|head| exact_or_unused(head, 1, true, (from.head, to.head))));
     }
-    if turned && !along(table, 0) {
+    if turned {
         return Err("the line of its table rotary is not along +X".to_owned());
     }
-    if tilted && !pair(m).is_some_and(|(_, head)| along(head, 1)) {
+    if tilted {
         return Err("the line of its head rotary is not along +Y".to_owned());
     }
     Ok(())

@@ -73,3 +73,97 @@ this change, those 3,000 open records let 98 strikes pass.
 
 **Cost to change later.** Low: `fixture_posted_turn` (app), and one call in
 `fixture_clearance_gate`. No stored field and no file format changes.
+
+### A rotary that is held, on a line that leans out of level
+
+Added in the second round, for the finding of the two reviews of #9964
+([5103420811](https://github.com/NeoTech/Camcraft/pull/9964#discussion_r5103420811),
+[5103411813](https://github.com/NeoTech/Camcraft/pull/9964#discussion_r5103411813)).
+
+**What was decided.** The solver takes a line up to about 2.6 degrees off X or Y
+as if it were exact. #9934 read a head that is held at B180 as "not used", for
+each such line. That is right for a level line only. Now one rule decides it, and
+there is no list of angles: **a rotary is not used on a turn or a held pose only
+when its stated line and the exact line put the tool on the same axis, at each
+angle that the rotary goes through** (`fixture_lean_line::stands`, 33 angles from
+the start to the end).
+
+- Zero and a whole turn follow for each line. Half a turn follows only for a level
+  line, and only for the rotary that carries the upright tool itself (the head
+  under the table). The table carries a tool that leans, so there half a turn is not
+  nothing.
+- **How far the two may lie apart** is `SAME_WAY` of `swing_pieces`, 0.001 degrees:
+  the step of an angle in a program. The laws already call two ways that stay that
+  close one way (#9863, #9846). No new number was made.
+
+**A line that leans out of level is asked on each pose** (`poses_read`), not only on
+a move with a way of its own. The index swing law refuses such a line for a rotary
+that turns the part. Nothing read it for a head. So these places read the letters as
+the pose of the machine, and now they ask first:
+
+| Place | What it took as nothing |
+|---|---|
+| `lines_in_use`, the turn of an A table and its head | the head held at B180 |
+| `readable`, a path with no turn of its own | each held tilt. With a limited travel of A, the machine holds the tilt A-60 at A120 B180 |
+| `readable` for a B table under an A head, for two tables and for two heads | the line was not read |
+| `readable` on an open record (the first part of this file) | the same, where the letters are right on each chain |
+| `fixture_table_head::read`, steel that stands still | a table that stays at zero: the line of the head was not read |
+| the clearance report | the two kinds of steel: the row now has the text of the gate |
+
+These places were read and did not change: `riding_turns` and `level` (they need the
+two exact lines for each turn), `machine_path` (only after `level`), and `up_at_end` (a
+table at zero gives straight up for each head line; a table at a whole turn on a line
+that is off is refused there, which holds a right job and passes no wrong one).
+
+**Checked.** A judge with its own inverse of the chain, its own choice inside the travel
+and a rotation about each stated line, on random machines with lines up to 2.5
+degrees off, held poses and limited travels of A. 20,000 jobs of each kind; the same
+jobs on each version. In about 6 of 100 the travel permits no program.
+
+| Lines, steel | `main` | first round | Now |
+|---|---|---|---|
+| lean, rides: strikes that pass with no message | 40 | 38 | **0** |
+| lean, stands still: the same | 8 | 8 | **0** |
+| level and off X or Y, or exact | - | - | each verdict is that of the first round |
+
+**Right jobs that are held now.** The tool does not touch the steel, and the laws of
+`main` pass the job. New in this round, of the 20,000 with steel that rides the part:
+
+| Kind | Rides | Stands still |
+|---|---|---|
+| a table leans: the index swing law refuses the whole post on `main` too | 1,532 | 385 |
+| a head leans, and it alone is tilted | 318 | 195 |
+| a head leans, and it is tilted with the other rotary | 375 | - |
+| a head leans, and it is held at half a turn, alone | 249 | 173 |
+| a head leans, and it is held at half a turn with the other rotary | 52 | - |
+
+They are held because the tool really stands up to 5 degrees off the pose that is
+read. No machine file in `assets/machines` states such a line. A line that leans by 0.0005 degrees
+or less at B180 is inside the step and holds nothing.
+
+**One verdict of a level line can change:** a rotary that is held within about 0.02
+degrees of zero, on a line that is 2.5 degrees off. The tool is then right to the step
+of the program, and the job is no longer refused.
+
+**Considered and dropped.**
+
+- The repair of the reviews (B180 counts only when the line is level). It closes the
+  turn. It does not close a held tilt at A120 B180, a B table under an A head, or steel
+  that stands still.
+- To read the tool about the stated lines and to judge the job. The program itself has
+  the wrong tool axis then, and a clear jaw would let it pass.
+
+**Limits that stay.**
+
+- **The case of the note on #9964**
+  ([5103411819](https://github.com/NeoTech/Camcraft/pull/9964#discussion_r5103411819)): a
+  machine with a solver pair, a head held at B180 and a head line that is a little off
+  level. #9964 alone passes it with no message. This change refuses it. If #9964 is
+  in a release without this change, the case is open there.
+- A level line that is a little off X or Y, up to 2.6 degrees: one rotary that tilts
+  alone, and a held tilt of the two letters, are read about the exact line, as on
+  `main`. In the random run 4 (rides) and 3 (stands still) of 20,000 strikes pass by
+  this (#10231).
+- A rotary kind that holds the tool on its head (A0 B180) on an A table under a B head:
+  a clamp that stands still is read with the table at A180. The lines are exact, and the
+  laws of `main` have the same (#10232).
