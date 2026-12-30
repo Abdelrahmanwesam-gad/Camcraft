@@ -220,7 +220,8 @@ fn the_mach4_post_asks_after_an_upright_section_too() {
     let table = post(script, mch, &[], &both);
     assert!(table.warnings.is_empty(), "the control posts: {:?}", table.warnings);
     assert!(a_words(&table.program).iter().any(|a| a.abs() > 1.0), "{}", table.program);
-    let cases: [(&[(&str, Option<bool>)], &str); 3] = [
+    type Side = (&'static str, Option<bool>);
+    let cases: [(&[Side], &str); 3] = [
         (&[("A", None)], "A"),
         (&[("C", None)], "C"),
         (&[("A", None), ("C", None)], "A"),
@@ -305,13 +306,16 @@ fn an_a_head_above_a_b_table_refuses_a60_b180() {
         let out = post(script, TILT_HEAD, &[("A", Some(false)), ("B", Some(true))], &pose);
         refused(name, "A", &out);
         assert!(!a_words(&out.program).iter().any(|a| a.abs() > 1.0), "{name}:\n{}", out.program);
+        // The A that the post would write is asked for, not the B of the letters.
+        asked(name, "A", &post(script, TILT_HEAD, &[("A", None), ("B", Some(true))], &pose));
         let ok = post(script, TILT_HEAD, &[("A", Some(true)), ("B", Some(true))], &pose);
         assert!(ok.warnings.is_empty() && a_words(&ok.program).contains(&120.0), "{name}: {:?}\n{}", ok.warnings, ok.program);
     }
 }
 
-/// A tilted record that states only B (without A) is still refused on 3-axis
-/// and A-only posts, and refuses a B in the head by name.
+/// A stream record that states only a B: the reader gives the script A0 and C0
+/// with it, so it is the pose A0 B30. Each post refuses it, and names a B in
+/// the head.
 #[test]
 fn a_b_only_tilt_without_a_is_refused() {
     let b_only = "; HSMW-CNC v1\nPARAM OperationName Face\nPARAM SpindleSpeed 6000\nPARAM WorkOffset G54\n\

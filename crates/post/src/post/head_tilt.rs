@@ -23,9 +23,11 @@
 //! The use, from a post script: `headTilt(p, post, where)` gives the refusal
 //! text, or `""`. `post` is the name of the post, `where` the words that name
 //! the operation (or `""`). The script counts it with its own `msg`.
-//! `turnUnstated(letter)` gives the second text alone, or `""`, for a script
-//! that turns a table by a rotary that this law does not read (the C of an
-//! A C trunnion, the part turn of a setup).
+//! `turnUnstated(letter)` gives the second text alone, or `""`. A script that
+//! turns a table by two rotaries asks it for each one that it writes, whatever
+//! the letters of the pose are: an A C trunnion makes the pose A0 B30 with its
+//! A and its C, and an A B trunnion makes the part turn of a setup and each
+//! solved simultaneous move with its A and its B.
 
 /// Appended to [`super::js::PRELUDE`]: plain JS, no host calls.
 pub const HEAD_TILT_JS: &str = r#"
