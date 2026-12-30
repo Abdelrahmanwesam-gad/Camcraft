@@ -39,7 +39,10 @@
   clears the nose too.
 
 **Why.** At B160 and B170 with a short tool the nose went 1.7 to 20.8 mm through the
-block, and the job posted with no finding.
+block, and the job posted with no finding. The law of the first rapids (#9727) now holds the
+jobs of that review for a clearance that is not over the block. It does not read the way up:
+at B165 and B170, with a clearance of 65 to 100 mm over a block of 60 mm, the first rapids are
+clear and the nose still goes 3 to 20 mm through the block. The tests use those jobs.
 
 The wide run then found right jobs that were held: a plate of 600 mm with a folder of
 five slots, and a disc in its front at A90. The nose goes up 67 to 177 mm in front of the

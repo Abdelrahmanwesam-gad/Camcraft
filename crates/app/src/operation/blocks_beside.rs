@@ -33,9 +33,17 @@ const UNREAD: &str = "cannot be read, so the height of the block at a second pla
 /// # Errors
 /// The program ahead is refused, or the block that stands cannot be read, so the blocks are not known.
 pub(super) fn points(world: &World, op_name: &str, setup: Option<&str>, carried: Option<&(Vec<Triangle>, (Point3, Point3))>) -> Result<Vec<Point3>, String> {
+    Ok(by_place(world, op_name, setup, carried)?.concat())
+}
+
+/// [`points`], one list for each block (#9727: the box round two blocks holds the air between them).
+///
+/// # Errors
+/// As [`points`].
+pub(super) fn by_place(world: &World, op_name: &str, setup: Option<&str>, carried: Option<&(Vec<Triangle>, (Point3, Point3))>) -> Result<Vec<Vec<Point3>>, String> {
     let places = blocks_past_the_first(world, op_name, setup)?;
     let (block, apart) = read(world, op_name, setup, carried, &places)?;
-    Ok(apart.iter().flat_map(|v| block.iter().map(|p| Point3::new(p.x + v[0], p.y + v[1], p.z + v[2]))).collect())
+    Ok(apart.iter().map(|v| block.iter().map(|p| Point3::new(p.x + v[0], p.y + v[1], p.z + v[2])).collect()).collect())
 }
 
 /// The places past the first one that show a block of their own, for a law that reads the solid at each of them (#10026). A place that is
