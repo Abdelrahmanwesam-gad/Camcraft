@@ -56,7 +56,7 @@ fn an_import_over_a_body_with_no_tag_asks_where_the_fixture_stands() {
 }
 
 /// The operation of `casting` as another kind, from Z10 down to a typed Z6.
-fn typed_heights(world: &World, kind: OpType) {
+pub(super) fn typed_heights(world: &World, kind: OpType) {
     let e = model::find_by_name(world, "Slot").expect("the operation");
     if kind == OpType::Slot {
         return floor(world, 6.0);
