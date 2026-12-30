@@ -18,10 +18,12 @@
 //! straight to the posts the issue names (`MUST_WRITE`), and one row posts
 //! the same group through the app's own path at heights a user can post.
 //!
-//! The last row is the #9923 review fix: the native Heidenhain cycles post
-//! on the qualified machine at every clearance - the opening rapid the
+//! The Klartext row is the #9923 review fix: the native Heidenhain cycles
+//! post on the qualified machine at every clearance - the opening rapid the
 //! generator states at or below R is the cycle's own opening, never a
-//! refusal of the hole chain.
+//! refusal of the hole chain. The last two rows are #10162: the matrix
+//! comparison at R against over R (plain drill, deep group, tap), and TinyG
+//! of the issue's case through the app's posting path.
 //!
 //! Provenance: our own tests over our own posts and stream format; the
 //! posted-program law of #690.
@@ -41,10 +43,13 @@ mod support;
 mod words;
 #[path = "drill_opening_rapid/klartext.rs"]
 mod klartext;
+#[path = "drill_opening_rapid/tap.rs"]
+mod tap;
 
 use support::*;
 use words::*;
-use klartext::{post_klartext, tap_tool};
+use klartext::post_klartext;
+use tap::{tap_matrix, tap_tool};
 
 #[test]
 fn the_deep_hole_with_the_clearance_at_r_opens_with_a_rapid_on_every_mill_post() {
@@ -191,5 +196,101 @@ fn the_native_klartext_cycles_post_at_r_and_below_r_as_over_r() {
                 "{label} at clearance {clearance}: the program never writes {word}:\n{under}"
             );
         }
+    }
+}
+
+/// #10162 point 3: the matrix of all posts compared at R against over R, for
+/// a plain drill, the deep group and a tap - not the deep group only. For
+/// every post, a job that posts over R also posts at R: the opening rapid of
+/// #9923 never turns a job that posts cleanly into a refusal at or below R.
+/// The comparison is stronger than `assert_law` (a refusal of any text
+/// satisfies that law): the at-R row must be Ok wherever the over-R row is
+/// Ok. Red with the old reading (the chain before #9923): at R the chain then
+/// opened with the plunge, and the posts that check the first cutting move
+/// (tinyg's `startXY`) refused the job at R while it posted over R.
+///
+/// The plain drill and the deep group run the world route. The tap runs the
+/// generator route (`tap_matrix`): the app's command door refuses a tap on
+/// solid stock without a pilot hole (#5180, the tap gate), and the
+/// comparison's world builds that stock - the same reason the issue's own
+/// chain and the Klartext row go straight from `drilling::drill` to the
+/// dump.
+#[test]
+fn every_post_that_posts_over_r_also_posts_at_r_for_drill_deep_and_tap() {
+    let mut bad: Vec<String> = Vec::new();
+    for (label, cycle) in [("plain drill", CycleChoice::Drill), ("deep group", CycleChoice::Deep)] {
+        let over = matrix(&mill_world_cycle(STOCK_TOP + 10.0, cycle), MILL_POSTS);
+        let at_r = matrix(&mill_world_cycle(STOCK_TOP, cycle), MILL_POSTS);
+        collect_refusals(&mut bad, label, &over, &at_r);
+    }
+    collect_refusals(
+        &mut bad,
+        "tap",
+        &tap_matrix(STOCK_TOP + 10.0, MILL_POSTS),
+        &tap_matrix(STOCK_TOP, MILL_POSTS),
+    );
+    assert!(
+        bad.is_empty(),
+        "a job that posts over R must post at R too (#9923, #10162 point 3):\n{}",
+        bad.join("\n")
+    );
+}
+
+/// One comparison of the point-3 matrix: every post whose over-R row wrote
+/// the job must write it at R too; a post that refuses both rows satisfies
+/// the law.
+fn collect_refusals(bad: &mut Vec<String>, label: &str, over: &[Row], at_r: &[Row]) {
+    for ((stem_over, over_row), (stem_r, at_row)) in over.iter().zip(at_r.iter()) {
+        debug_assert_eq!(stem_over, stem_r, "the two matrices list the same posts in the same order");
+        if over_row.is_ok() {
+            if let Err(e) = at_row {
+                bad.push(format!(
+                    "{stem_r} ({label}): the job posts over R but is refused at R - the \
+                     opening rapid turned a clean job into a refusal (#9923): {e}"
+                ));
+            }
+        }
+    }
+}
+
+/// #10162 point 2 and the Tests row: TinyG on the EMCO VMC-200 - a machine
+/// with a safe retract, the issue's case - through the app's own posting
+/// path. At clearance = R = stock top the post writes the job and it opens
+/// with the rapid of #9923 (`main` held it by `startXY` ("the first cutting
+/// move must start above the stock"), which the opening rapid bypasses, and
+/// the first-traverse law permits the traverse at the stock-top height).
+/// Under the stock top the same law refuses the post by name: a Drill is
+/// read at its clearance (#9585, `crates/app/src/operation/first_traverse.rs`),
+/// so a clearance under the stock top puts the first traverse under the
+/// stock. The matrix route bypasses that law (the recorded open risk of the
+/// redesign, the decision file), so this row reads the app path; the clamp
+/// row of `crates/app/tests/first_traverse.rs` pins the same refusal shape.
+#[test]
+fn tinyg_posts_at_r_and_is_refused_under_the_stock_top() {
+    // At R = stock top: the app path posts, and the program opens with the
+    // rapid.
+    let at_r = tinyg_world(STOCK_TOP);
+    let path = std::env::temp_dir().join(format!("camcraft_drill_10162_tinyg_{}_at_r.nc", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let posted = posting::post_setup(&at_r, &path).expect("TinyG at clearance = R = stock top must post, it refused");
+    assert!(path.exists(), "the posted file is written");
+    let _ = std::fs::remove_file(&path);
+    let line = first_motion(&posted.program).expect("the TinyG program carries a motion line");
+    assert!(
+        opens_with_a_rapid(&line),
+        "TinyG at clearance = R = stock top opens with a rapid (#9651, #9923): {line}"
+    );
+    // Under the stock top: the app's first-traverse law refuses the post,
+    // and the refusal names the operation, the clearance and the stock top.
+    let under = tinyg_world(STOCK_TOP - 5.0);
+    let err =
+        posting::post_setup_unwritten(&under).expect_err("TinyG under the stock top must be refused by name, it posted");
+    for text in [
+        "Deep Hole",
+        "clearance height Z45.000",
+        "under the stock top at Z50.000",
+        "raise the clearance height above Z50.000",
+    ] {
+        assert!(err.contains(text), "{text}: {err}");
     }
 }
