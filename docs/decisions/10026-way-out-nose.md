@@ -8,7 +8,13 @@
   (`fixture_housing::housing_of`). `verify::WayOut` holds it, so each copy of a way
   (a place of a pattern, a step further out along the tool) has it too.
 - **No size is assumed.** A machine that does not state the diameter and the length of
-  its spindle body is read as before. Nothing is said about its nose.
+  its spindle body is read as before: the tool, the shank and the holder go up, and the
+  nose does not. A job there can still post with the nose in the block.
+- **The coverage line names this gap.** `fixture_housing::housing_not_judged` said only
+  that the housing was not checked against the workholding. Where one of its operations
+  leans, it now adds that a Z retract with the head tilted is read without the nose (or
+  without the head above a stated nose) against the part and the stock. A job that does
+  not lean keeps its words. The line holds no post.
 - **The nose is read also where the tool stands in the uncut stock.** For a tool at 90
   degrees or less that stands in the uncut stock, the law leaves the tool to the laws of
   the path. No law of the path reads the nose against the stock, so this way round is
@@ -34,10 +40,18 @@ block, and the job posted with no finding.
 **Limits**
 
 - A machine that states the nose only (`spindle.body_nose_only`, #7251) has a wider head
-  over it. That head is not read here. The fixture check names it as not checked.
+  over it. That head is not read here. The coverage line names it as not checked.
+- The coverage line is the one of the fixture check. A setup with no workholding, on a
+  machine whose table is not known, has no such line.
 - The nose is read against the part and the stock on the way up only, and not on the
-  cuts and rapids of the operation.
+  cuts, the rapids and the turns of the operation. The law of #9846 (a turn that the
+  machine makes on its own way) reads the tool, the shank and the holder.
 - A leaning operation ahead in the same setup makes the stock grid unreadable. Then
   nothing clears the uncut stock for the nose, and a job that is right can be held.
+
+**With #9841 and #9846.** The way up has one reader, `tilted_retract::judge`, and it puts
+the nose on the way one time. The part, the uncut stock, the stock grids and the length
+of the rise take it from there. The fixture law has the nose by its own reading (#5775),
+on each way round of a table (#9841), and `judge` makes at most one finding of it.
 
 **Cost to change later:** low. One field of `WayOut`, and one call that fills it.

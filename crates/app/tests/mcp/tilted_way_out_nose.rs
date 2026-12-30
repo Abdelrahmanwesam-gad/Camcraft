@@ -128,6 +128,80 @@ fn a_clearance_that_takes_the_nose_out_posts() {
     assert_eq!(slot(160.0, 60.0, false).assert_posts("Fanuc"), bare, "the program does not change");
 }
 
+/// The coverage line of `verify`.
+fn not_judged(job: &mut Job) -> String {
+    let v = job.c.ok("verify", json!({}));
+    v["gate"]["not_judged"].as_str().unwrap_or_default().to_owned()
+}
+
+/// A machine that states no nose is read as before, and the line says what was not read.
+#[test]
+fn a_way_up_that_is_read_without_the_nose_is_named() {
+    const WAY_UP: &str = "a Z retract with the head tilted is also read without the spindle nose against the part and the stock";
+    let bare = not_judged(&mut slot(170.0, 25.0, true));
+    assert!(bare.contains("spindle housing not checked against the workholding") && bare.contains(WAY_UP), "{bare}");
+    let stated = not_judged(&mut slot(160.0, 60.0, false));
+    assert!(!stated.contains("Z retract"), "the nose was read: {stated}");
+    // The same machine with an operation that does not lean.
+    let upright = not_judged(&mut slot(0.0, 15.0, true));
+    assert!(upright.contains("spindle housing not checked") && !upright.contains("Z retract"), "{upright}");
+}
+
+/// The slot at B160 with its clearance out of the block, and a clamp that only the far
+/// end of the nose comes to: at the end of the holder's own rise it is not there yet.
+#[test]
+fn a_high_clamp_that_only_the_end_of_the_nose_meets_holds_the_post() {
+    let clamp = |x: f64, bare: bool| {
+        let mut job = slot_in("stock", 160.0, 62.0, bare);
+        let stl = job.dir.join("clamp.stl");
+        write_box(&stl, [x, -10.0, 75.0], [x + 20.0, 10.0, 95.0]);
+        job.c.ok("import_model", json!({ "path": stl.display().to_string() }));
+        job.c.ok("add_fixture", json!({ "model": "clamp" }));
+        job.c.ok("generate", json!({ "name": "P1" }));
+        job
+    };
+    let tip = last_posted(&clamp(143.0, true).assert_posts("Fanuc"));
+    assert!((tip[0] - 51.2).abs() < 0.5 && (tip[2] + 58.3).abs() < 1.5, "fixture: the last tip {tip:?}");
+    let found = clamp(143.0, false).found();
+    assert!(found.len() == 1 && found[0].1.contains("strikes a fixture"), "{found:?}");
+    assert_eq!(clamp(143.0, true).found(), Vec::new(), "only the nose is in the way");
+    assert_eq!(clamp(181.0, false).found(), Vec::new(), "the clamp is past the nose");
+}
+
+/// A side slot at B90 deep in a wide block: the tool stands in the uncut stock, and the
+/// nose is over the floor that three upright slots ahead leave. Its lowest line is at
+/// Z 17. Other laws hold the two jobs too, so only the finding of this law is read.
+#[test]
+fn a_nose_over_the_floor_of_a_cut_ahead_is_read_where_the_tool_stands_in_the_block() {
+    let found = |floor: f64| {
+        let mut job = slot_in("stock", 90.0, 5.0, false);
+        job.c.ok("delete_operation", json!({ "name": "P1" }));
+        job.c.ok("set_stock", json!({ "box": { "dx": 120.0, "dy": 60.0, "dz": 70.0 }, "origin": [0.0, 0.0, 0.0] }));
+        job.tool_with("T9", 90.0);
+        let at = |z: f64| json!({ "reference": "fixed", "offset": z });
+        // From the wall at X -45 out over the +X side of the block, each over the next.
+        for (name, x) in [("W1", -25.0), ("W2", 9.5), ("W3", 44.5)] {
+            let params = json!({
+                "a": [x, -34.0], "b": [x, 34.0], "width": 40.0, "stepdown": 10.0, "stepover": 6.0,
+                "top_z": at(71.0), "bottom_z": at(floor), "clearance_z": at(100.0), "retract_z": at(90.0)
+            });
+            job.c.ok("add_operation", json!({ "kind": "slot", "tool": "T9", "name": name, "source": "stock", "params": params }));
+            job.c.ok("generate", json!({ "name": name }));
+        }
+        let params = json!({
+            "tilt": { "basis_version": 1, "a_deg": 0.0, "b_deg": 90.0, "origin": [-45.0, 0.0, 62.0] },
+            "a": [-10.0, 0.0], "b": [10.0, 0.0], "width": 11.0, "stepdown": 2.0,
+            "top_z": at(62.0), "bottom_z": at(60.0), "clearance_z": at(67.0), "retract_z": at(67.0)
+        });
+        job.c.ok("add_operation", json!({ "kind": "slot", "tool": "T10", "name": "P1", "source": "stock", "params": params }));
+        job.c.ok("generate", json!({ "name": "P1" }));
+        job.found()
+    };
+    let held = found(25.0);
+    assert!(held.len() == 1 && held[0].0.contains("P1") && held[0].1.contains("goes through the stock that stands"), "{held:?}");
+    assert_eq!(found(10.0), Vec::new(), "the cuts ahead clear the nose");
+}
+
 /// The part is read before the stock, so the text names the part.
 #[test]
 fn a_nose_that_goes_up_through_the_part_holds_the_post() {

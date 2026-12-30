@@ -3,8 +3,9 @@
 //! shipped post but one sends Z home (`G28`, `G53` or its own word) while the
 //! head still has the angle of the operation, and only then turns the head
 //! back. No move of the toolpath shows it. So the whole tool, with the
-//! spindle nose where the machine states one (#10026), is moved straight up from the last position here, against the part, the stock that
-//! stands and the fixtures, and what it meets holds the post.
+//! spindle nose where the machine states one (#10026), is moved straight up
+//! from the last position here, against the part, the stock that stands and
+//! the fixtures, and what it meets holds the post.
 //!
 //! The read is live, never kept with the path: an edit, an undo, a loaded
 //! file and a path from before this law all go through it. The Klartext post
