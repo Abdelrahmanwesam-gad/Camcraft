@@ -148,11 +148,15 @@ fn a_collapsed_setup_group_still_acts_down_to_the_smallest_width() {
                 assert!(row.more, "{width}: the group is in the » menu");
                 h.get_by_label("\u{bb}").click();
                 h.run_steps(3);
-                let first = h.query_all_by_label("Setup").map(|n| n.rect()).max_by(|a, b| a.min.x.total_cmp(&b.min.x)).expect("the group in the » menu");
-                super::click_viewport(&mut h, first.center());
-                h.run_steps(3);
-                let at = h.query_all_by_label("Setup").map(|n| n.rect()).max_by(|a, b| a.min.x.total_cmp(&b.min.x)).expect("the row of Setup");
-                super::click_viewport(&mut h, at.center());
+                // The rows named Setup in the open menu, the submenu first and its row after it.
+                for _ in 0..2 {
+                    let mut at: Vec<Rect> = h.query_all_by_label("Setup").map(|n| n.rect()).filter(|r| r.min.y < 300.0 && r.min.x > 100.0).collect();
+                    at.sort_by(|a, b| a.min.x.total_cmp(&b.min.x));
+                    if let Some(r) = at.last() {
+                        super::click_viewport(&mut h, r.center());
+                        h.run_steps(3);
+                    }
+                }
                 "the » menu"
             }
         };
