@@ -29,7 +29,7 @@ fn rotary_mut<'m>(m: &'m mut Machine, letter: &str) -> &'m mut AxisLimits {
 
 /// The joints of the tables in each answer, the nearest to the part first.
 fn joints(m: &Machine, t: &FirstTurn) -> Vec<Vec<usize>> {
-    let read = frames(m, t, PIVOT).expect("readable");
+    let read = frames(m, t, Some(PIVOT)).expect("readable");
     assert!(read.iter().flatten().all(|t| t.line.origin == PIVOT), "{read:?}");
     read.iter().map(|tables| tables.iter().map(|t| t.joint).collect()).collect()
 }
@@ -69,9 +69,12 @@ fn a_table_that_cannot_be_read_is_refused_by_name() {
     let why = |edit: fn(&mut Machine)| {
         let mut m = with([Some(true); 2]);
         edit(&mut m);
-        frames(&m, &both, PIVOT).expect_err("refused")
+        frames(&m, &both, Some(PIVOT)).expect_err("refused")
     };
-    assert!(why(|m| rotary_mut(m, "B").axis = Some([0.0, 0.7, 0.7])).contains("the line of B is not along Y"));
+    assert!(why(|m| rotary_mut(m, "B").axis = Some([0.0, 0.7, 0.7])).contains("the line of B is not along +Y"));
+    // A line that is stated the other way round is not read as this one.
+    assert!(why(|m| rotary_mut(m, "A").axis = Some([-1.0, 0.0, 0.0])).contains("the line of A is not along +X"));
+    assert!(why(|m| rotary_mut(m, "B").axis = Some([0.0, -1.0, 0.0])).contains("the line of B is not along +Y"));
     assert!(why(|m| rotary_mut(m, "A").offset = Some([0.0, 0.0, 40.0])).contains("the stated pivot or offset of A"));
     assert!(why(|m| m.axes.retain(|a| a.name != "B")).contains("has no rotary B"));
     // The part cannot stand on a table that a head carries.
@@ -80,6 +83,19 @@ fn a_table_that_cannot_be_read_is_refused_by_name() {
     let mut head = with([Some(false); 2]);
     rotary_mut(&mut head, "A").offset = Some([0.0, 0.0, 40.0]);
     assert_eq!(joints(&head, &both), [Vec::<usize>::new()]);
+}
+
+/// The WCS origin does not stand in for a pivot that nobody stated, also where
+/// the machine does not say that the rotary is a table: the gate has no other
+/// refusal there. Under a head no pivot is used.
+#[test]
+fn a_table_with_no_stated_pivot_is_refused() {
+    let both = turn([30.0, 40.0], true);
+    for turns in [[Some(true); 2], [None; 2], [None, Some(false)]] {
+        let why = frames(&with(turns), &both, None).expect_err("refused");
+        assert!(why.contains(swing_pivot::PIVOT_NOT_STATED) && why.contains("set_setup_wcs_from_pivot"), "{turns:?}: {why}");
+    }
+    assert_eq!(frames(&with([Some(false); 2]), &both, None).expect("a head").len(), 1);
 }
 
 /// A table that can wrap goes to B180 on two ways, and a head on one.
@@ -109,7 +125,7 @@ fn a_clamp_on_the_other_way_round_is_struck_and_the_way_is_named() {
         fixed: false,
     };
     let stack = [(Flute, 0.0, 40.0, 3.0), (Holder, 40.0, 80.0, 20.0)].map(|(part, lo, hi, r)| SteelBand { part, lo, hi, r });
-    let mut on = Fixtures { all: vec![block("left", -60.0)], meshes: Vec::new(), stack: stack.to_vec(), pad: 0.0, pivot: Point3::ZERO };
+    let mut on = Fixtures { all: vec![block("left", -60.0)], meshes: Vec::new(), stack: stack.to_vec(), pad: 0.0, pivot: None };
     let read = |on: &Fixtures, m: &Machine| on.struck(m, &turn, &|_| vec![TurnWay::Stops(vec![[1.0; 3]])]).expect("readable");
     rotary_mut(&mut m, "B").rollover = Some(false);
     assert_eq!(read(&on, &m), Struck::default());

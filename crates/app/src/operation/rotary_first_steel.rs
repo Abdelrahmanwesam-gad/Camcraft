@@ -41,8 +41,9 @@ pub(super) struct Fixtures {
     stack: Vec<SteelBand>,
     /// What the control can leave the path by (#5773), mm.
     pad: f64,
-    /// A point of the lines of the tables.
-    pivot: Point3,
+    /// A point of the lines of the tables. None: the setup does not state its
+    /// WCS origin from the rotary pivot.
+    pivot: Option<Point3>,
 }
 
 /// The fixtures that a turn goes through.
@@ -76,9 +77,11 @@ impl Fixtures {
             return Ok(None);
         }
         let stack = crate::fixture_struck::steel_stack_of(world, op, machine)?.ok_or_else(|| format!("tool {} is not there", op.tool))?;
-        let [x, y, z] = swing_pivot::about(world, setup).point;
+        // The WCS origin in place of a pivot that nobody stated is no reading.
+        let about = swing_pivot::about(world, setup);
+        let pivot = about.stated.then(|| Point3::new(about.point[0], about.point[1], about.point[2]));
         let (meshes, pad) = (fixture::meshes_for(world, setup), crate::smoothing::deviation_of(world, op));
-        Ok(Some(Self { all, meshes, stack, pad, pivot: Point3::new(x, y, z) }))
+        Ok(Some(Self { all, meshes, stack, pad, pivot }))
     }
 
     /// The fixtures that the tool goes through on `turn`. `ways` gives the
@@ -129,7 +132,11 @@ fn rotary<'m>(machine: &'m Machine, letter: &str) -> Option<&'m AxisLimits> {
 /// The tables that carry the part on `turn`, the one nearest to the part
 /// first. More than one answer: the machine does not state for a rotary that
 /// turns whether it turns the part, and the steel must be clear in each.
-fn frames(machine: &Machine, turn: &FirstTurn, pivot: Point3) -> Result<Vec<Vec<TurnTable>>, String> {
+///
+/// # Errors
+/// A table with no line that can be read: also one that is stated along -X or
+/// -Y (as in `fixture_table_head`), and one with no stated pivot.
+fn frames(machine: &Machine, turn: &FirstTurn, pivot: Option<Point3>) -> Result<Vec<Vec<TurnTable>>, String> {
     // The outer factor of the tool axis is the rotary nearest to the part.
     let order = if turn.a_outer { [0, 1] } else { [1, 0] };
     // Each answer has its tables, and if a head turned already.
@@ -139,8 +146,15 @@ fn frames(machine: &Machine, turn: &FirstTurn, pivot: Point3) -> Result<Vec<Vec<
         let Some(axis) = rotary(machine, letter) else { return Err(format!("{} has no rotary {letter}", machine.model)) };
         let line = match index_swing::rotary_line(axis) {
             _ if index_swing::off_origin(axis) => Err(format!("the stated pivot or offset of {letter} moves its line off the WCS origin")),
-            RotaryLine::Horizontal(u) if (0..3).map(|k| u[k] * dir[k]).sum::<f64>().abs() >= 1.0 - 1e-9 => Ok(RotaryAxis { origin: pivot, dir }),
-            _ => Err(format!("the line of {letter} is not along {}", if joint == 0 { "X" } else { "Y" })),
+            RotaryLine::Horizontal(u) if (0..3).map(|k| u[k] * dir[k]).sum::<f64>() >= 1.0 - 1e-9 => {
+                pivot.map(|origin| RotaryAxis { origin, dir }).ok_or_else(|| {
+                    format!(
+                        "the place of the line of {letter} is not known ({}): state the WCS origin from the rotary pivot on the setup's Machine page (or set_setup_wcs_from_pivot)",
+                        swing_pivot::PIVOT_NOT_STATED
+                    )
+                })
+            }
+            _ => Err(format!("the line of {letter} is not along +{}", if joint == 0 { "X" } else { "Y" })),
         };
         let mut next = Vec::new();
         for (tables, head) in out {

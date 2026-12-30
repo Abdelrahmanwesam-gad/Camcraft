@@ -8,7 +8,7 @@
 
 use super::first_turn::{b_outside, contour, first_turns, job, mount, Mount};
 use super::*;
-use camcraft_app::commands::{SetFixtureFixed, TagFixture};
+use camcraft_app::commands::{SetFixtureFixed, SetSetupWcsFromPivot, TagFixture};
 use camcraft_app::geometry::feature;
 use camcraft_app::multiaxis::{RotaryLead, RotaryLinkStyle};
 use camcraft_app::operation::{FeatureSel, GeoSel};
@@ -188,4 +188,29 @@ fn a_table_carries_the_clamp_that_rides_it_through_the_tool() {
     assert!(matches!(riding.as_slice(), [w] if w.contains("(clamp)") && w.contains(" B180, ")), "{:?}", first_turns(&world));
     h.execute(&world, SetFixtureFixed::new(&world, "clamp", true).expect("fixed"));
     assert_eq!(on_the_clamp(&world), Vec::<String>::new());
+}
+
+/// A setup that does not state its pivot gives the table no place, so steel
+/// that stands still is not judged there. No report says that all is clear,
+/// and the finding about the part names no height that a fixture was not read
+/// for.
+#[test]
+fn a_fixed_clamp_with_no_stated_pivot_is_not_judged() {
+    let mms = posting::builtin_machine_text("Horizontal 5-axis A/B (G550-style, MMS2)").expect("shipped").to_owned();
+    let world = job(103.9, &Mount(mms, "Fanuc", true), false, &[("OP", contour(103.9, 113.9))]);
+    let mut h = History::default();
+    clamp(&world, &mut h, "clamp", [[40.0, -60.0, -200.0], [100.0, 60.0, -150.0]]);
+    h.execute(&world, SetFixtureFixed::new(&world, "clamp", true).expect("fixed"));
+    let unjudged = |world: &World| {
+        let read = posting::fixture_findings(world).expect("read").unjudged;
+        read.iter().filter(|u| format!("{u:?}").contains("rotary pivot not stated")).count()
+    };
+    assert_eq!(unjudged(&world), 0, "the pivot is stated");
+    h.execute(&world, SetSetupWcsFromPivot::new(&world, "Setup1", None).expect("no pivot"));
+    assert_eq!(unjudged(&world), 1, "{:?}", posting::fixture_findings(&world));
+    let found = first_turns(&world);
+    let said = "clamp stands still, and the place of the line of B is not known (rotary pivot not stated)";
+    assert!(found.iter().any(|w| w.contains(said)), "{found:?}");
+    let part: Vec<_> = found.iter().filter(|w| w.contains("through the part")).collect();
+    assert!(matches!(part.as_slice(), [w] if w.contains("only when each fixture can be read") && !w.contains("is clear on that turn")), "{found:?}");
 }

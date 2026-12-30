@@ -26,6 +26,13 @@ or the stock.
 - A fixture that cannot be read on this turn is refused by name, with the
   reason. It never passes. Examples: no body, or a table with its line off the
   work zero.
+- A table needs a stated pivot (`wcs_from_pivot`). Without one, steel that
+  stands still is refused: the WCS origin does not stand in for the pivot. The
+  gate has its own refusal for a rotary that turns the part, but none for a
+  rotary that does not state what it turns, and `get_fixture_findings` has none
+  at all. A line that is stated along -X or -Y is refused too, as for #9778.
+- While a fixture is not read, the finding about the work names no height and
+  no pose: it could be a height that goes through that fixture.
 - The finding names a clearance height only if it is clear of the work and of
   the fixtures. The advice of #9914 for the work obeys the same rule.
 - `get_fixture_findings` has the strike too, as a hit of the rapid at move 1,

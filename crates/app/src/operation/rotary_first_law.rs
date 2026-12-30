@@ -27,6 +27,7 @@ use crate::verify::{self, FirstTurn, FirstTurnLaw, TurnWay};
 
 use super::avoid::ScriptOf;
 use super::rotary_first_steel::{Fixtures, Struck};
+use super::rotary_first_words::{as_written, Words};
 use super::rotary_turn_law::{solves_joints, Named};
 use super::{first_traverse_posed, rotary_law, stock_top_law, OpParams};
 
@@ -154,18 +155,6 @@ fn joints_at(machine: &Machine, mv: &Move) -> Option<[f64; 2]> {
     joints.iter().any(|v| v.abs() > NO_TURN).then_some(joints)
 }
 
-/// The A and B words that the post writes for `joints`: a table that states
-/// `table_rh` turns against the angle of the tool (`angleWord`).
-fn as_written(machine: &Machine, joints: [f64; 2]) -> [f64; 2] {
-    let word = |letter: &str, v: f64| {
-        let rotary = machine.axes.iter().find(|a| a.rotary && a.name.eq_ignore_ascii_case(letter));
-        let against = rotary.is_some_and(|a| a.sign_convention.unwrap_or_default().word() == "table_rh");
-        // The sum with 0.0 takes the sign off a zero.
-        if against { 0.0 - v } else { v + 0.0 }
-    };
-    [word("A", joints[0]), word("B", joints[1])]
-}
-
 /// The rapid rates of Z, A and B that the machine states.
 fn rates(machine: &Machine) -> [Option<f64>; 3] {
     let rate = |rotary: bool, k: usize, letter: &str| {
@@ -190,39 +179,6 @@ fn unstated(machine: &Machine, turn: &FirstTurn) -> String {
     let missing = |k: &usize| travel[*k].abs() > NO_TURN && !rates[*k].is_some_and(|r| r.is_finite() && r > 0.0);
     let names: Vec<&str> = (0..3).filter(missing).map(|k| ["Z", "A", "B"][k]).collect();
     names.join(" and ")
-}
-
-/// The words of a point of the document in the program: from the work zero,
-/// on the flipped axes. A zero that is turned is not carried here: the words
-/// are then those of the document, and the text says so.
-struct Words {
-    origin: [f64; 3],
-    sign: [f64; 3],
-    /// What the text adds after the numbers.
-    from: &'static str,
-}
-
-impl Words {
-    fn of(world: &World, setup: Option<&str>) -> Self {
-        let carried = crate::posting_program_z::program_z(world, setup, 0.0).is_some() && crate::posting::wcs_yaw(world, setup).is_none();
-        if !carried {
-            return Self { origin: [0.0; 3], sign: [1.0; 3], from: " (from the zero of the model)" };
-        }
-        let flip = crate::setup_wcs_flip::of_setup(world, setup);
-        Self { origin: crate::posting::wcs_context(world, setup).1, sign: flip.map(|f| if f { -1.0 } else { 1.0 }), from: "" }
-    }
-
-    /// The sum with 0.0 takes the sign off a zero.
-    fn at(&self, p: [f64; 3]) -> [f64; 3] {
-        [0, 1, 2].map(|k| (p[k] - self.origin[k]) * self.sign[k] + 0.0)
-    }
-
-    /// A height of the document as the user can type it, and as the program
-    /// writes it where that is a different number.
-    fn height(&self, z: f64) -> String {
-        let word = self.at([0.0, 0.0, z])[2];
-        if (word - z).abs() < NO_TURN { format!("Z{z}") } else { format!("Z{word:.3} of the program (Z{z} from the zero of the model)") }
-    }
 }
 
 const UNJUDGED: &str = "the turn to its first pose on this machine cannot be judged: ";
@@ -312,7 +268,12 @@ fn problems(world: &World, t: &Turning) -> Vec<String> {
     let zero = crate::posting::wcs_context(world, op.setup.as_deref()).1[2];
     let start = read.as_ref().map(|read| Start { read, steel: steel.as_ref(), machine, turn, axis, clearance, zero });
     if let (Some(part), Some(start)) = (hit, &start) {
-        let cure = start.cure(&words, matches!(op.params, OpParams::RotaryFlow { .. }));
+        // A height or a pose that a fixture was not read for is no advice.
+        let cure = if unread.is_empty() {
+            start.cure(&words, matches!(op.params, OpParams::RotaryFlow { .. }))
+        } else {
+            "a start that is clear can be named only when each fixture can be read: do the step of that finding first".to_owned()
+        };
         let clear = start.read.strikes(&turn, &in_proportion) == Ok(None);
         out.push(said(if part { "the part" } else { "the stock" }, &with_rates(clear, cure)));
     }
