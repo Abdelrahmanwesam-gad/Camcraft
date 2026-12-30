@@ -300,13 +300,16 @@ impl ChangeTool {
         if let Some(number) = crate::tool_numbers::number_of(world, name) {
             crate::tool_reservations::for_tool(world, name, next.kind, number).map_err(CommandError::Invalid)?;
         }
-        // #890: an edit of the per-material table that leaves the
-        // running numbers alone loads the document material's row into
-        // them; an edit that states rpm / feed itself keeps its own.
+        // #890: an edit of the row in force that leaves the running
+        // numbers alone loads that row into them. An edit that states
+        // rpm / feed itself keeps its own. #10046: a row for another
+        // material is not the row in force, so a lowered feed stays.
+        let material = crate::cutting::material_of(world);
         if next.cutting != prev.cutting
             && next.rpm == prev.rpm
             && next.feed == prev.feed
-            && let Some(seeded) = crate::cutting_rows::seeded_for(&next, crate::cutting::material_of(world))
+            && crate::cutting_rows::row_in(&prev, material) != crate::cutting_rows::row_in(&next, material)
+            && let Some(seeded) = crate::cutting_rows::seeded_for(&next, material)
         {
             next = seeded;
         }
