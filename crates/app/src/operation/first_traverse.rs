@@ -176,9 +176,15 @@ fn column_read(params: &OpParams, mill: bool) -> bool {
 
 /// Whether the path of this operation can open under its clearance height, so
 /// that [`as_posted`] changes what the laws read: the stamp of #10187. A Multi-Axis
-/// Contour with a Retract does. Each other kind opens at its clearance.
+/// Contour with a Retract does, and a cross drill, which stands beside the
+/// work at the height of its hole. The other kinds open at their clearance.
 pub(super) fn opens_low(params: &OpParams) -> bool {
-    column_read(params, true) && matches!(params, OpParams::MultiAxisContour { retract_z: Some(_), .. })
+    let low = match params {
+        OpParams::MultiAxisContour { retract_z, .. } => retract_z.is_some(),
+        OpParams::Drill { cross, .. } => !cross.is_empty(),
+        _ => false,
+    };
+    low && column_read(params, true)
 }
 
 /// The rotary kinds' law (#2965): the path's first point and its tool

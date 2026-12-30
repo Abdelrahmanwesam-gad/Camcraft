@@ -1,9 +1,8 @@
 //! The scoped salt of #10187. The first rapid of a path is now read from the
 //! clearance height down, as the post sends it. A path that opens with a rapid of no
-//! length at its Retract height, inside the stock, had a clean verdict before. A cache
-//! made then reads Stale once and cannot post. The parameters do not state how a path
-//! opens. So the scope is each operation that the reading is for and that has a Retract
-//! of its own: without one, a path opens at the clearance height.
+//! length under it, inside the stock, had a clean verdict before. A cache made then
+//! reads Stale once and cannot post. Two operations open that way: a Multi-Axis Contour
+//! with a Retract of its own, and a cross drill, at the height of its hole.
 //!
 //! Provenance: our own staleness design (`stamp`, `#3704`, the `#10002` pattern);
 //! no vendor material.
@@ -37,6 +36,7 @@ const fn skip_salt() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geometry::Point3;
     use crate::operation::{Height, KIND_COUNT, OpType, seed_params};
 
     /// Whether the salt changes the digest of `params`.
@@ -59,9 +59,14 @@ mod tests {
     }
 
     #[test]
-    fn only_a_contour_with_a_retract_of_its_own_reads_stale() {
+    fn a_contour_with_a_retract_and_a_cross_drill_read_stale_and_no_other_operation() {
         assert!(salted(&contour(Some(Height::fixed(42.0)))));
         assert!(!salted(&contour(None)), "it opens at its clearance");
+        let mut drill = seed_params(OpType::Drill.ordinal());
+        assert!(!salted(&drill), "an upright drill opens at its clearance");
+        let OpParams::Drill { cross, .. } = &mut drill else { panic!("Drill") };
+        cross.push(crate::drilling::CrossHole { origin: Point3::new(10.0, 0.0, 0.0), dir: Point3::new(-1.0, 0.0, 0.0), radius: 2.0, entry_d: 0.0, floor_d: -6.0, through: false });
+        assert!(salted(&drill));
         let others = (0..KIND_COUNT).filter(|k| *k != OpType::MultiAxisContour.ordinal());
         assert!(others.map(seed_params).all(|p| !salted(&p)));
     }

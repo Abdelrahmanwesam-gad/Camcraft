@@ -11,12 +11,15 @@
 3. **One place for each operation** whose post goes to the clearance height first (`first_traverse::answers`), upright and on a 3+2 plane.
 4. **A leaning first rapid is left to the law of the leaning tool.** Law (d) reads a rapid down as an upright disc under the highest point of the stock, and the re-read against the true shape of the raw stock is for an upright tool only. So a right job in a channel of the raw stock was held. Law (d7) reads the tool as it leans, against the raw stock, the program ahead and a carried stock, and it has the last word on move 0. A stock of unknown shape stands whole for it, so nothing is dropped without a second reading. *Dropped:* the same for each leaning rapid down. That changes findings that `main` gives today.
 5. **A first rapid that goes across under the clearance height stays as the path states it.** The laws read it at its lowest height along its whole length, which is stricter.
-6. **Stale stamp `first-rapid-from-the-clearance-10187`** for a Multi-Axis Contour with a Retract. Such a saved operation is checked again one time. The other operations that were run open at their clearance.
+6. **Stale stamp `first-rapid-from-the-clearance-10187`** for a Multi-Axis Contour with a Retract and for a cross drill, which stands beside the work at the height of its hole. Such a saved operation is checked again one time. The other milling and hole operations that were run open at their clearance.
 
 **Known limits.**
 
 - The rotary operations (`Mode::Rotary`) also open under their clearance height. They are not in this change: their stock turns, and laws of their own read their opening (#2965, #9914, #9993).
 - The laws of the fixtures read the path as it is stated. The end of the first rapid is judged there, the way down to it is not. This was read in the code and not run.
+- The way down is read along Z of the part, as the post with tool centre control sends it. On a machine whose table alone turns, the last part of the way is along the tool. The place at its end is the same.
+- A cross drill whose first rapid goes across is read as its path states it, as before (choice 5).
+- The way down of a Slot Undercut is in its path, so this change does not touch it. No law names it in uncut stock: #10218.
 - A slot of an **earlier setup** is not seen in a carried stock (#10114), so a first rapid in the air of such a slot is held. The way round is a Retract over the stock.
 
 **Cost to change later.** Low: one function in `camcraft-sim`, one gate in `first_traverse.rs`, the calls in `generate.rs`, one stamp.
