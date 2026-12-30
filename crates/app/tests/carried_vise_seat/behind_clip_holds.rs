@@ -118,6 +118,10 @@ fn an_empty_new_block_before_a_narrow_clip() {
     jaw(&mut j, "Setup5", [30.5, -5.0, 5.0], [40.0, -3.0, 15.0]);
     face_in(&mut j, "Setup5", "Last", 27.5);
     is_held("1", &j);
+    // The fit reads the wide block of Setup2 too, and not the narrow one that is cut first.
+    let held = held_stock::rough(&j.0, Some("Setup5")).expect("known").expect("taken over").whole().expect("a box");
+    let body = setup_stock::incoming(&j.0, "Setup5").expect("a body");
+    assert!(near(held.max.x, 32.0) && near(held.max.x, body.max[0]) && near(held.max.z, body.max[2]), "{held:?}, {body:?}");
 }
 
 /// The clip of Setup2 is cut on the grid, and the drill of Setup4 makes that grid finer.
