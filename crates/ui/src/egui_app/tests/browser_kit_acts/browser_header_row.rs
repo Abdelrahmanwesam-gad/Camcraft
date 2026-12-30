@@ -72,7 +72,7 @@ fn disabled_view_switches_keep_their_hover_reasons_in_the_display_menu() {
     let mut h = h;
     super::super::open_view_menu(&mut h);
     for name in [crate::egui_app::display_menu::ENVELOPE, crate::operator_side::SWITCH, crate::machine_view::LABEL] {
-        assert!(h.get_by_label(name).accesskit_node().is_disabled(), "{name} is drawn off");
+        assert!(super::super::view_row(&h, name).accesskit_node().is_disabled(), "{name} is drawn off");
     }
 }
 

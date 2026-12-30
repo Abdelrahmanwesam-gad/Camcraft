@@ -2925,7 +2925,7 @@ fn tips_match_the_imgui_table() {
         (Cmd::Run, &run_tip),
         (Cmd::Delete, "Delete the selection\tDel"),
         (Cmd::Frame, "Frame all\tF"),
-        (Cmd::Paths, "Show every cached toolpath"),
+        (Cmd::Paths, "Show the toolpaths of all operations"),
         (Cmd::Simulate, &sim_tip),
         (Cmd::Deviate, "Judge the program's stock against the model (deviation map)"),
         (Cmd::View, "Open the View menu: the panels, the panel setups, reset the layout"),
