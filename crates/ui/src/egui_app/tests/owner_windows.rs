@@ -140,7 +140,7 @@ fn the_search_hit_of_each_library_is_dark_where_its_menu_row_is() {
     assert!(st.fixture_lib.is_none(), "nothing opened");
 }
 
-/// Review 2, BLOCKER 3: a fixture dialog of a setup that is gone closes with a word (its draft is
+/// a fixture dialog of a setup that is gone closes with a word (its draft is
 /// dropped), and the next Library row opens it for the active setup.
 #[test]
 fn a_fixtures_dialog_of_a_gone_setup_closes_and_the_row_opens_it_for_the_active_setup() {
@@ -161,7 +161,7 @@ fn a_fixtures_dialog_of_a_gone_setup_closes_and_the_row_opens_it_for_the_active_
     assert_eq!(st.fixture_lib.as_ref().map(|d| d.setup().to_owned()), Some("Setup2".into()), "it opens for the active setup");
 }
 
-/// Review 2, SHOULD-FIX 4: the status of an edit names the setup that was edited, not the active one.
+/// the status of an edit names the setup that was edited, not the active one.
 #[test]
 fn a_machine_edit_names_the_setup_that_was_edited() {
     let mut h = shell();
@@ -179,7 +179,7 @@ fn a_machine_edit_names_the_setup_that_was_edited() {
     assert!(st.status.contains("(Setup1)") && !st.status.contains("(Setup2)"), "{}", *st.status);
 }
 
-/// Review 2, SHOULD-FIX 5: a pick in the command search of a library that is open says so, for each
+/// a pick in the command search of a library that is open says so, for each
 /// library (the window comes to the front, as the menu row does it).
 #[test]
 fn a_search_pick_of_an_open_library_says_that_the_window_is_open() {

@@ -105,7 +105,7 @@ fn a_machine_type_question_of_the_unnamed_document_asks_again_after_the_setup_cl
     assert_eq!(st.mode_prompt.as_ref().map(|p| p.facts.target.clone()), Some(Some("Setup2".into())), "it asks again, for Setup2");
 }
 
-/// The Save dialog of the Fixtures library, opened for the unnamed setup (review 2: its own test).
+/// The Save dialog of the Fixtures library, opened for the unnamed setup.
 #[test]
 fn a_fixtures_save_dialog_of_the_unnamed_setup_belongs_to_setup1_after_the_setup_click() {
     let mut h = shell();
