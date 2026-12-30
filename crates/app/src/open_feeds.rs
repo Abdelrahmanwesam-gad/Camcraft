@@ -195,6 +195,12 @@ fn most(p: &OpParams, s: States) -> Option<f64> {
     s.row.or_else(|| s.general.map(|f| f.clamp(LEAST, MOST)))
 }
 
+/// The feed that `tool` states for the operation `op`, for the words of its page. `None`: it states none.
+pub(crate) fn from_tool(world: &World, op: &Operation, tool: &Tool) -> Option<f64> {
+    let s = states(tool, crate::stock_material::in_force(world, op.setup.as_deref()));
+    s.row.or(s.general)
+}
+
 /// The feeds that `p` runs. A tool that states no feed leaves the start values; a Face runs its stored ones.
 fn runs(p: &OpParams, stored: (f64, f64), open: OpenFeeds, s: States) -> (f64, f64) {
     let face = matches!(p, OpParams::Face { .. });

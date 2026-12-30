@@ -17,6 +17,9 @@ use super::*;
 use crate::egui_app::op_tabs::{SEC_FEEDS, adv};
 use crate::state::State;
 
+#[path = "feeds_page_words.rs"]
+mod feeds_page_words;
+
 /// Two pockets made by the window on a mill of S4000 F400 with a row for brass, S2000 F150. The stock
 /// is mild steel.
 pub(super) fn document() -> State {
