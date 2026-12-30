@@ -23,4 +23,17 @@ a new Generate posted too, with the tool through the jaw.
 strike check reads the fixture. The import asks there as well, and two answers for one jaw
 are worse than one question too many.
 
+**Two forms of one question too many** (decision of the coordinator, comment 8232007012: the rule stays). The raw
+block of a setup is read, not the stock that its cuts leave.
+
+| What is put in for Setup2, after the part is turned over | Asks |
+|---|---|
+| a support block under the faced side, with a cut of Setup2 there | that cut of Setup2 |
+| jaw blocks on the milled sides of Setup1 (`PlaceModVisePair`) | the two cuts of Setup1 (`Top`, `Sides` in the pre-read) |
+| a three-jaw, four-jaw or collet chuck on a bar that Setup1 milled (`OnStock`) | the two cuts of Setup1 |
+| parallels or a three-jaw and four-jaw chuck, with a cut of Setup2 there already | that cut of Setup2 too |
+
+Each of these is a right job that is held until the review, and nothing gets free. The table is that of the pre-read 8231970879.
+They are rows for the count of #10170 (one check at the post in place of a question for each operation).
+
 **Cost to change later.** Low: one function, no stored field and no file format.

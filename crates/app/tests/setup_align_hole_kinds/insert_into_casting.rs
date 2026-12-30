@@ -123,12 +123,14 @@ fn a_redo_of_the_insert_asks_again() {
 #[test]
 fn each_other_insert_asks_what_its_move_asks() {
     let to = |x| Location { pos: Point3::new(x, 0.0, -7.0), ..Default::default() };
-    let steel = Accessory::Block { length: 8.0, width: 8.0, height: 14.0 };
-    for (x, asks) in [(IN_THE_SLOT, true), (BESIDE, false)] {
+    let block = Accessory::Block { length: 8.0, width: 8.0, height: 14.0 };
+    // A chuck asks with the shells of its own reading, not with the drawn facets.
+    let chuck = Accessory::default_of("three_jaw_chuck").expect("a chuck");
+    for (steel, x, asks) in [(&block, IN_THE_SLOT, true), (&block, BESIDE, false), (&chuck, 0.0, true), (&chuck, 400.0, false)] {
         let (world, mut h) = casting();
         reviewed(&world, &mut h);
-        h.execute(&world, InsertAccessory::new(&world, &steel, Some("Setup2"), AccessoryPlacement::At(to(x))).expect("the block"));
-        assert_eq!(!own_notes(&world, "Slot").is_empty(), asks, "a block at X{x}");
+        h.execute(&world, InsertAccessory::new(&world, steel, Some("Setup2"), AccessoryPlacement::At(to(x))).expect("the accessory"));
+        assert_eq!(!own_notes(&world, "Slot").is_empty(), asks, "{steel:?} at X{x}");
     }
     let (world, mut h) = casting();
     reviewed(&world, &mut h);
