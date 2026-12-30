@@ -171,6 +171,34 @@ fn an_empty_setup_on_another_machine_is_no_way_for_the_cut() {
     }
 }
 
+/// Setup2 cuts its own stock on another machine, and Setup3 is there too: another part starts on that machine, and
+/// the vise fits to it. Back on the first machine nobody knows which part lies there, and the fit says so.
+#[test]
+fn a_cut_on_another_machine_starts_there_and_a_way_back_is_not_known() {
+    for back in [false, true] {
+        let (world, mut h) = job_with(Mid::Two);
+        let there: &[&str] = if back { &["Setup2"] } else { &["Setup2", "Setup2b", "Setup3"] };
+        for s in there {
+            h.execute(&world, SetSetupMachine::builtin(&world, s, "Tormach 770M").expect("a machine"));
+        }
+        for (s, name) in [("Setup2", "Second"), ("Setup2b", "Third")] {
+            activate(&world, &mut h, s);
+            op(&world, &mut h, name, SrcRef::Stock, face(26.0));
+        }
+        activate(&world, &mut h, "Setup3");
+        match fit3(&world) {
+            Ok(cmd) => assert!(!back && near(seat(&cmd).0, 0.0), "{back}: {}", seat(&cmd).0),
+            Err(why) => assert!(back && why.to_string().contains("different machines"), "{back}: {why}"),
+        }
+        if back {
+            // The way out: the own stock of that setup is picked, so another part lies there.
+            assert!(pick(&world, &mut h, "Setup2b", StockSource::Own));
+            h.execute(&world, GenerateOperation::new(&world, "Third").expect("again"));
+            assert!(near(seat(&fit3(&world).expect("fits")).0, 0.0));
+        }
+    }
+}
+
 /// A project that was saved with the vise under the uncut block of Setup2.
 #[test]
 fn a_saved_vise_at_the_wrong_height_is_named_and_one_press_seats_it() {
@@ -240,6 +268,45 @@ fn a_strap_in_the_air_of_the_cut_posts_and_one_in_the_metal_does_not() {
             assert!(posted.is_none_or(|why| why.contains("strap") && why.contains("inside")), "{mid:?}");
         }
     }
+}
+
+/// The block of Setup2 is narrower than the part that Setup1 leaves: the clip takes nothing off beside it. The gate
+/// read the narrow block only, and a strap in the metal beside it posted.
+#[test]
+fn a_strap_in_the_metal_beside_a_narrow_block_is_held() {
+    let (world, mut h) = job_with(Mid::Copy);
+    activate(&world, &mut h, "Setup2");
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 50.0, dy: 53.72, dz: 29.0 }, Location::default()).expect("a block"));
+    activate(&world, &mut h, "Setup3");
+    let body = setup_stock::incoming(&world, "Setup3").expect("a body");
+    assert!(near(body.max[0], 32.0), "the metal is there: {body:?}");
+    let strap = cube(Point3::new(30.5, -5.0, 5.0), Point3::new(60.0, 5.0, 6.0));
+    h.execute(&world, ImportModel::from_mesh("strap", strap));
+    h.execute(&world, TagFixture::new(&world, "strap", Some("Setup3")).expect("a strap"));
+    outline(&world, &mut h, 12.5);
+    let why = posting::post_setup_unwritten(&world).expect_err("held").to_string();
+    assert!(why.contains("fixture 'strap' stands inside the stock carried from setup 'Setup2'"), "{why}");
+}
+
+/// Only a probe is before the setup: the block is whole, and a strap in it is held.
+#[test]
+fn a_probe_makes_no_room_for_a_strap() {
+    let (world, mut h) = job_with(Mid::Probe);
+    h.execute(&world, EditOperationParams::with_suppressed(&world, "Top", true).expect("off"));
+    let strap = cube(Point3::new(30.5, -5.0, 5.0), Point3::new(60.0, 5.0, 6.0));
+    h.execute(&world, ImportModel::from_mesh("strap", strap));
+    h.execute(&world, TagFixture::new(&world, "strap", Some("Setup3")).expect("a strap"));
+    assert!(holds(&world).iter().any(|f| f.fixture == "strap"), "{:?}", seat_check::findings(&world));
+}
+
+/// The word of the user for a seat ends when the cut before the clip changes.
+#[test]
+fn the_sum_of_the_stock_has_the_cut_before_the_clip() {
+    let (world, mut h) = job_with(Mid::Copy);
+    let before = held_stock::signature(&world, "Setup3").expect("a sum");
+    h.execute(&world, EditOperationParams::new(&world, "Top", face(26.0)).expect("deeper"));
+    h.execute(&world, GenerateOperation::new(&world, "Top").expect("again"));
+    assert_ne!(Some(before), held_stock::signature(&world, "Setup3"));
 }
 
 /// The part is turned over in Setup2 and back again in Setup3: that is the hold where it was cut. The gate read
