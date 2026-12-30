@@ -982,6 +982,7 @@ pub fn verification_report_by(world: &World, voice: &dyn Fn(Option<&str>) -> pos
     // precedent: what the room is made of is verified now, never baked
     // into a digest).
     gate.add(K::Fixture, fixture_problems(world, &joints));
+    crate::probe_10170::count(world);
     let in_work = crate::fixture_in_work::judge(world); // #9034: steel drawn inside the part or the whole block
     gate.add(K::FixtureInWork, in_work.problems);
     // #321: a carried setup's fixtures against the body it is entered
