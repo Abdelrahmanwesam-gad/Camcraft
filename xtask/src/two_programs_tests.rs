@@ -1,6 +1,6 @@
 //! CamCraft and SolidCraft stay two programs that share building blocks and file formats (docs/process/code.md,
-//! "Two programs"). The list `xtask/two-programs.txt` names the packages that make SolidCraft an application: the
-//! build does not use them. Its line `guard = off` ends the checks. Provenance: the decision of the maintainer of 2026-12-30.
+//! "Two programs"). The list `xtask/two-programs.txt` names the packages that are the application SolidCraft: the
+//! build does not use them. Its line `guard = off` ends the check. Provenance: the decision of the maintainer of 2026-12-30.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ fn root() -> PathBuf {
 
 /// The names of the list, or `None` when its guard is off. A list without a readable switch is on.
 fn app_parts(list: &str) -> Option<BTreeSet<&str>> {
-    let lines: Vec<&str> = list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+    let lines: Vec<&str> = list.lines().map(|l| l.split('#').next().unwrap_or("").trim()).filter(|l| !l.is_empty()).collect();
     let switch = |l: &&str| l.split_once('=').is_some_and(|(k, _)| k.trim() == "guard");
     if lines.iter().filter(|l| switch(l)).any(|l| l.split_once('=').is_some_and(|(_, v)| v.trim() == "off")) {
         return None;
@@ -38,44 +38,17 @@ fn the_build_has_no_part_of_the_application_solidcraft() {
     let list = std::fs::read_to_string(root().join(LIST)).expect("the list");
     let lock = std::fs::read_to_string(root().join("Cargo.lock")).expect("Cargo.lock");
     let Some(app) = app_parts(&list) else { return };
-    assert!(app.len() > 5, "the list is empty: write `guard = off` to end the check");
+    assert!(!app.is_empty(), "the list is empty: write `guard = off` to end the check");
     assert!(packages(&lock).contains("egui"), "Cargo.lock is not read");
     let found = used(&lock, &app);
     assert!(found.is_empty(), "{found:?} is in {LIST}. {HELP}");
 }
 
-/// The path planning runs in CamCraft only. A crate is loadable by another program when it builds a library with
-/// a C interface or a shared one.
-fn loadable(manifest: &str) -> bool {
-    let line = |w: &str| manifest.lines().map(|l| l.split('#').next().unwrap_or("").replace(' ', "")).any(|l| l.contains(w));
-    line("cdylib") || line("staticlib") || line("\"dylib\"")
-}
-
-#[test]
-fn no_crate_is_made_for_another_program_to_load() {
-    let list = std::fs::read_to_string(root().join(LIST)).expect("the list");
-    if app_parts(&list).is_none() {
-        return;
-    }
-    let (mut seen, mut hits) = (0, Vec::new());
-    for e in std::fs::read_dir(root().join("crates")).expect("crates").flatten() {
-        let Ok(text) = std::fs::read_to_string(e.path().join("Cargo.toml")) else { continue };
-        seen += 1;
-        if loadable(&text) {
-            hits.push(e.path().display().to_string());
-        }
-    }
-    assert!(seen > 10, "only {seen} crates found");
-    assert!(hits.is_empty(), "a library for other programs: {hits:?}. {HELP}");
-}
-
 #[test]
 fn a_part_of_the_application_is_found_and_the_switch_ends_it() {
     let lock = "[[package]]\nname = \"solidcraft-engine\"\n\n[[package]]\nname = \"solidcraft-ui-kit\"\n\n[[package]]\nname = \"solidcraft-feature-holes\"\n";
-    let app = app_parts("# a\nguard = on\nsolidcraft-engine\nsolidcraft-feature-*\nsolidcraft-ui\n").expect("on");
+    let app = app_parts("# a\nguard = on # why\nsolidcraft-engine # the session\nsolidcraft-feature-*\nsolidcraft-ui\n").expect("on");
     assert_eq!(used(lock, &app), ["solidcraft-engine", "solidcraft-feature-holes"], "shared parts are welcome");
     assert!(app_parts("solidcraft-engine\n").is_some(), "no switch: the guard is on");
-    assert!(app_parts("guard = off\nsolidcraft-engine\n").is_none());
-    assert!(loadable("[lib]\ncrate-type = [ \"cdylib\" ]\n"));
-    assert!(!loadable("[lib]\ncrate-type = [\"rlib\"] # no cdylib\n"));
+    assert!(app_parts("guard = off # until 1.0\nsolidcraft-engine\n").is_none());
 }

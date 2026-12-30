@@ -120,8 +120,8 @@ the fonts. The UI must render them: each panel's draw code must use them.
   program contains the other. The path planning of CamCraft (toolpaths,
   simulation, posts) runs in CamCraft only. A plugin of SolidCraft may ask
   CamCraft and show its answer. A test holds the list
-  `xtask/two-programs.txt`; a change of the list, also `guard = off`, needs
-  the word of the maintainer.
+  `xtask/two-programs.txt`. A PR that changes the list, also `guard = off`,
+  gets `needs-maintainer` and waits for the word of the maintainer.
 
 ## Knowledge Graph
 
