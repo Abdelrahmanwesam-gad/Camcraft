@@ -726,6 +726,14 @@ function startPreamble() {
     toolNote();
     if (optStr("showSequenceNumbers", "off") === "tool-change") seqNextForce = true;
     block(["T" + ni(tNo), "M6"]);
+    // #9963: the lift again, because Z can have moved at M1 or in the change
+    // and the program goes across at this height. Before the G43: a G28
+    // retract cancels the length offset (#4531).
+    if (wcsNew && wcsLifted) {
+      retractHome(false);
+      if (optStr("safeRetract", "G28") !== "G53") block(["G90"]);
+      zUp = false;
+    }
     block(["G43", "H" + ni(tNo)]);
     xyUnknown = true;          // #1633: the first traverse states its height again
     toolWait = false;

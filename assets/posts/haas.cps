@@ -1671,6 +1671,9 @@ function startPreamble() {
       toolChangePlace();
       block(["T" + ni(tNo), "M6"]);
     }
+    // #9963: with no stated safe Z the first traverse in a new offset is at the preamble's lift. Z can have moved at M1 or
+    // in the change, so the lift is written again, before the G43.
+    if (wcsNew && wcsLifted && (typeof machine === "undefined" || !has(machine.safeRetractZ))) { retractHome(false); zUp = false; }
     block(["G43", "H" + ni(tNo)]);
     xyUnknown = true;          // #1633: the first traverse states its height again
     toolWait = false;

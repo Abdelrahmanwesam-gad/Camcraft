@@ -633,6 +633,7 @@ function startPreamble() {
       if (!sameTool) block(["T" + ni(tNo), "M6"]);
       loadedTool = tNo;
       block(["G43", "H" + ni(tNo)]);
+      if (wcsNew) wcsLifted = safeRetractBlock();  // #9963: again, Z can have moved in the change
       xyUnknown = true;
       toolWait = false;
       if (sRpm > 0) spindleWait = true;

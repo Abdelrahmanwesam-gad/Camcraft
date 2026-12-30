@@ -16,7 +16,19 @@ https://github.com/NeoTech/Camcraft/issues/9963#issuecomment-8204599515):
 - **The trigger is the offset word** (`G54` to `G55`). A program with one
   offset keeps each block.
 - **The lift is written again** when an operator stop or a tool change came
-  after the first lift, because Z can have moved there.
+  after the first lift, because Z can have moved there. In Fanuc, Doosan,
+  Mazak, and Haas with no stated safe Z, it comes after `T M6` and before
+  `G43`; in Mach4 after the `G43 H` block, which has no Z word. The 810M
+  writes it again after `M1`, not after `T M6`. On the Centroid, `M06` moves Z
+  home first (the manual page that the post cites).
+- **AI contour control waits for that `G43`** (Fanuc `aiContourControl`,
+  Doosan `smoothing`): `G05.1 Q1` comes after the `G43` block, as it does
+  inside one offset.
+- **A first move with no stated start is refused** in Fanuc and Doosan: a
+  feed, an arc or a probe move that is first in the new offset, in a section
+  that does not state `StartX`, `StartY` and `StartZ`. The engine fills them
+  with the end of the section before, a point of the old datum. The stream of
+  the application states the start of each path (`post::dump`).
 - **A post or a machine with no machine lift** keeps its text here. #10000
   refuses the change of offset there.
 

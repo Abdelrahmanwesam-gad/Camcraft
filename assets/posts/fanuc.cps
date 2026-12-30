@@ -781,6 +781,7 @@ function offsetWord(value) {
 function onParameter(name, value) {
   if (name === "RetractPlane") hopZ = has(value) ? Number(value) : null;  // #1028
   if (name === "ClearancePlane") clearZ = has(value) ? Number(value) : null;  // #1633
+  if (name === "StartX" || name === "StartY" || name === "StartZ") statedStart[name] = has(value);  // #9963
   if (name === "Smoothing") { smoothTol = Number(value) || 0; return; }
   if (name === "SmoothingMode") { smoothMode = String(value || ""); return; }
   commentParam(name, value);
@@ -964,8 +965,10 @@ function startPreamble() {
     // #6510 review: the G43 block rapids Z (#6320), so a probe's stop
     // comes first - right after the tool change, before any axis moves.
     if (probeStop) { block(["M5"]); spindleOn = false; stopped = true; }
-    if (wcsNew && wcsLifted) g43Wait = true;  // #9963: after the X/Y traverse (acrossFirst)
-    else lengthOffsetOn();     // #6320: G43 H with its Z word
+    if (wcsNew && wcsLifted) {  // #9963: after the X/Y traverse (acrossFirst)
+      liftAgain();
+      g43Wait = true;
+    } else lengthOffsetOn();   // #6320: G43 H with its Z word
     xyUnknown = true;          // #1633: the first traverse states its height again
     toolWait = false;
   }
@@ -987,7 +990,9 @@ function startPreamble() {
     block(["G68", "X0.", "Y0.", "R" + fa(wcsYaw)]);
     wcsRotActive = true;
   }
-  aiccOn();                  // #2603: after G68, so G68 / G69 stay outside AICC
+  // #2603: after G68, so G68 / G69 stay outside AICC. #9963: a G43 block that
+  // waits is written with AICC off, as in one offset; acrossFirst arms it then.
+  if (!g43Wait) aiccOn();
 }
 
 // #4511 review: a bare G49 can move the tool by its offset when TCPM is
@@ -1106,7 +1111,7 @@ function endPreamble() {
 }
 
 function onSection() { seatKnown = false; manualGuideBlank(); startPreamble(); }
-function onSectionEnd() { endPreamble(); hopZ = null; clearZ = null; }  // #1028, #1633: the next section states its own planes
+function onSectionEnd() { endPreamble(); hopZ = null; clearZ = null; statedStart = {}; }  // #1028, #1633: the next section states its own planes
 
 // ------------------------------------------------------------- motions
 // While a canned-cycle group is open its expanded hole chain (rapid,
@@ -1216,14 +1221,36 @@ function offsetSeen() {
   if (wcsLast !== "" && wcsLast !== wcsWord) wcsNew = true;
   wcsLast = wcsWord;
 }
-function acrossFirst(x, y) {
-  if (!wcsNew) return;
+// The lift again after M1 and T M6: Z can have moved at the stop or in the
+// change, and the program goes across at this height. G49 is in force here.
+function liftAgain() {
+  retractHome(false);
+  if (optStr("safeRetract", "G28") !== "G53") block(["G90"]);
+  zUp = false;
+}
+// The engine fills StartX/Y/Z with the end of the section before when the
+// section states none: a point of the old datum. A feed, an arc or a probing
+// move (`from`) that is first in the new offset is then refused by name.
+var statedStart = {};         // which of StartX, StartY and StartZ this section states
+var startRefused = false;     // once per program
+// False when refused: the caller writes nothing for its move, and the offset
+// stays new, so each later move is judged the same way.
+function acrossFirst(x, y, from) {
+  if (!wcsNew) return true;
+  if (!has(x) || !has(y) || (from && !(statedStart.StartX && statedStart.StartY && statedStart.StartZ))) {
+    if (!startRefused) {
+      startRefused = true;
+      msg(coolantWho() + "the first move after the work offset changed to " + wcsWord + " has no stated start point (StartX, StartY, StartZ) - the post will not go to a point of the offset before; state the start or begin with a rapid");
+    }
+    return false;
+  }
   wcsNew = false;
-  if (wcsLifted && has(x) && has(y)) {
+  if (wcsLifted) {
     block(["G00", wo("X", x, orgX), wo("Y", y, orgY)]);
     crossed = true;
   }
-  if (g43Wait) { g43Wait = false; lengthOffsetOn(); }
+  if (g43Wait) { g43Wait = false; lengthOffsetOn(); aiccOn(); }
+  return true;
 }
 // Any later block that moves (a motion code, an incremental or machine
 // frame, or a Z word) leaves the G43 height: the first traverse states
@@ -1275,7 +1302,7 @@ function xyFirst(x, y, z, descend) {
 function onRapid() {
   startPreamble();
   compRefuse("a rapid");
-  acrossFirst(properties.X, properties.Y);  // #9963
+  if (!acrossFirst(properties.X, properties.Y, false)) return;  // #9963
   var tw = tilt(properties);
   if (tw === null || chainRapid()) return;
   if (!xyFirst(properties.X, properties.Y, properties.Z, false)) return;  // #1633: refused - the move is not written
@@ -1316,7 +1343,7 @@ function heldAngles(p, tw) {
 }
 function onLinear() {
   startPreamble();
-  acrossFirst(properties.StartX, properties.StartY);  // #9963
+  if (!acrossFirst(properties.StartX, properties.StartY, true)) return;  // #9963: refused - the move is not written
   var tw = tilt(properties, true);
   if (tw === null || chainCut()) return;
   if (spindleStopped("feed move G01")) return;
@@ -1410,7 +1437,7 @@ function onCircular() {
   // #3442: an arc whose written ends coincide is no arc block (arcFate, PRELUDE).
   var fate = arcFate(arcWord, arcIncOf(fu));  // #3474: I J K are increments from the start
   if (fate !== "arc") { if (fate === "linear") onLinear(); return; }
-  acrossFirst(properties.StartX, properties.StartY);  // #9963
+  if (!acrossFirst(properties.StartX, properties.StartY, true)) return;  // #9963: refused - the move is not written
   var tw = tilt(properties, true);
   if (tw === null || chainCut()) return;
   if (spindleStopped("arc move " + (properties.CircularDirection === "CW" ? "G02" : "G03"))) return;
@@ -1612,7 +1639,7 @@ function onCycle() {
       " posts as Q0. - refused: the control reads Q0 as no peck and would tap the hole in one cut");
     return;
   }
-  acrossFirst(p.X, p.Y);     // #9963
+  if (!acrossFirst(p.X, p.Y, false)) return;  // #9963
   if (!xyFirst(p.X, p.Y, p.R, false)) return;  // #1633: refused - the move is not written
   cycleSeat(p);
   aiccOff();                 // #2603: no canned cycle under AI contour control
@@ -1671,7 +1698,7 @@ function onProbeMove() {
   startPreamble();
   probeSeat();               // #1028
   compRefuse("a probing move");
-  acrossFirst(properties.StartX, properties.StartY);  // #9963
+  if (!acrossFirst(properties.StartX, properties.StartY, true)) return;  // #9963: refused - the move is not written
   if (!xyFirst(properties.StartX, properties.StartY, properties.StartZ, true)) return;  // #1633: refused - the move is not written
   var p = properties;
   aiccOff();                 // #3321: no G31 skip under AI contour control
@@ -1705,7 +1732,7 @@ function onProbeGuard() {
   startPreamble();
   probeSeat();               // #1028
   compRefuse("a protected probe move");
-  acrossFirst(properties.StartX, properties.StartY);  // #9963
+  if (!acrossFirst(properties.StartX, properties.StartY, true)) return;  // #9963: refused - the move is not written
   if (!xyFirst(properties.StartX, properties.StartY, properties.StartZ, true)) return;  // #1633: refused - the move is not written
   var p = properties;
   var to = [p.X, p.Y, p.Z], from = [p.StartX, p.StartY, p.StartZ], org = [orgX, orgY, orgZ];

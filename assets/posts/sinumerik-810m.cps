@@ -482,6 +482,7 @@ function startPreamble() {
     if (idx > 0 && optBool("optionalStop", false)) {
       retractSafeZ();
       block(["M1"]);
+      if (frameChanged) zAtSafe = false;  // #9963: the operator can have moved Z at the stop
     }
     toolNote();
     retractSafeZ();

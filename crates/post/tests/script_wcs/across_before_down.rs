@@ -10,6 +10,8 @@
 //! Gate map (#9963): covers assets/posts/*.cps (each mill post with a machine
 //! lift), camcraft_post::post::engine.
 
+mod openings; // stops, AICC, no stated start, G43.4, G68, three parts, a probe first
+
 use super::work_offset_modal_reset::{has_val, line_tokens, machine_for, mv, opts_for, read, section_params};
 use camcraft_post::cl::{CycleKind, MoveKind};
 use camcraft_post::post::cnc::{self, CycleRec, Record};
@@ -22,6 +24,17 @@ const LIFT_ALWAYS: &[&str] = &["fanuc", "doosan-dnm", "mazak", "mach4", "haas", 
 /// Without it they are #10000.
 const LIFT_STATED: &[&str] =
     &["linuxcnc", "tormach", "mach3", "grbl", "grblhal", "fluidnc", "tinyg", "sinumerik-810m"];
+
+/// Posts that write no lift after the tool change itself: on the Centroid
+/// `M06` moves Z home first (the manual page that the post cites); the 810M
+/// keeps its order of #9793, and its tool change is not judged here.
+const NO_LIFT_AFTER_M6: &[&str] = &["centroid-mill", "sinumerik-810m"];
+
+/// The program for the walk, with no tool change line for those posts.
+fn walked(stem: &str, program: &str) -> String {
+    let keep = |l: &&str| !(NO_LIFT_AFTER_M6.contains(&stem) && has_val(&line_tokens(l), 'M', 6.0));
+    program.lines().filter(keep).collect::<Vec<_>>().join("\n")
+}
 
 /// The machine height of each lift in the walk; the datums are far below it.
 const LIFT: f64 = 500.0;
@@ -53,6 +66,11 @@ fn set(recs: &mut [Record], key: &str, to: f64) {
 }
 
 fn stream(wcs2: u32, tool: Tool, first: First) -> String {
+    cnc::serialize(&[op1(), part("Op2", wcs2, tool, first, PART2)].concat())
+}
+
+/// The first part, in G54 with T1. It ends in the cut, at X10 Y10 Z-2.
+fn op1() -> Vec<Record> {
     let mut recs = section_params("Op1", "S1", 1, true, 20.0);
     recs.extend([
         Record::Section { begin: true },
@@ -60,17 +78,26 @@ fn stream(wcs2: u32, tool: Tool, first: First) -> String {
         mv(MoveKind::Feed, 10.0, 10.0, -2.0, Some(300.0)),
         Record::Section { begin: false },
     ]);
-    let mut op2 = section_params("Op2", "S1", wcs2, false, 20.0);
-    set(&mut op2, "StartX", PART2.0);
-    set(&mut op2, "StartY", PART2.1);
-    recs.extend(op2);
+    recs
+}
+
+/// The parameters and the TOOL record of a later part that starts at `at`.
+fn opening(op: &str, wcs: u32, tool: Tool, at: (f64, f64)) -> Vec<Record> {
+    let mut recs = section_params(op, "S1", wcs, false, 20.0);
+    set(&mut recs, "StartX", at.0);
+    set(&mut recs, "StartY", at.1);
     match tool {
         Tool::Same => recs.push(Record::Tool { number: 1, name: "T1".into() }),
         Tool::New => recs.push(Record::Tool { number: 2, name: "T2".into() }),
         Tool::NoRecord => {}
     }
+    recs
+}
+
+fn part(op: &str, wcs: u32, tool: Tool, first: First, at: (f64, f64)) -> Vec<Record> {
+    let mut recs = opening(op, wcs, tool, at);
     recs.push(Record::Section { begin: true });
-    let (x, y) = PART2;
+    let (x, y) = at;
     match first {
         First::RapidHigh => recs.push(mv(MoveKind::Rapid, x, y, 46.0, None)),
         First::RapidLow => recs.push(mv(MoveKind::Rapid, x, y, 5.0, None)),
@@ -88,7 +115,7 @@ fn stream(wcs2: u32, tool: Tool, first: First) -> String {
         recs.push(mv(MoveKind::Feed, x, y, -5.0, Some(300.0)));
     }
     recs.push(Record::Section { begin: false });
-    cnc::serialize(&recs)
+    recs
 }
 
 fn machine_with(stem: &str, stated: bool) -> Value {
@@ -105,21 +132,29 @@ fn lifting_posts() -> Vec<(&'static str, bool)> {
     always.chain(LIFT_STATED.iter().map(|s| (*s, true))).collect()
 }
 
-/// Walks the program in machine Z. From the `G55` word until X and Y stand at
-/// the second part, no block may leave the lift height. Gives the lowest
-/// machine Z over the first part after the change, or the fault.
 fn lowest_over_the_first_part(program: &str, datum2: f64) -> Result<f64, String> {
+    lowest_at_change(program, datum2, 1, PART2)
+}
+
+/// Walks the program in machine Z. From the `nth` change of the offset word
+/// until X and Y stand at `to`, no block may leave the lift height. Gives the
+/// lowest machine Z over the old part after that change, or the fault. The
+/// height is not known after a stop or a tool change.
+fn lowest_at_change(program: &str, datum2: f64, nth: usize, to: (f64, f64)) -> Result<f64, String> {
     let (mut z, mut datum, mut lowest) = (f64::NAN, 0.0, f64::INFINITY);
     let (mut x, mut y) = (f64::NAN, f64::NAN);
-    let mut changed = false;
+    let (mut offset, mut changes, mut changed) = (54.0, 0, false);
     for line in program.lines() {
         let t = line_tokens(line);
-        if has_val(&t, 'G', 54.0) {
-            datum = 0.0;
+        for (word, its_datum) in [(54.0, 0.0), (55.0, datum2)] {
+            if has_val(&t, 'G', word) && offset != word {
+                (offset, datum) = (word, its_datum);
+                changes += 1;
+                changed = changes == nth;
+            }
         }
-        if has_val(&t, 'G', 55.0) {
-            datum = datum2;
-            changed = true;
+        if [0.0, 1.0, 6.0].iter().any(|m| has_val(&t, 'M', *m)) {
+            z = f64::NAN;
         }
         let word = |a: char| t.iter().find(|(c, _)| *c == a).map(|(_, v)| *v);
         let (wx, wy, wz) = (word('X'), word('Y'), word('Z'));
@@ -143,12 +178,12 @@ fn lowest_over_the_first_part(program: &str, datum2: f64) -> Result<f64, String>
                 return Err(format!("`{line}` moves at an unknown height"));
             }
             lowest = lowest.min(z);
-            if (x, y) == PART2 {
+            if (x, y) == to {
                 return Ok(lowest);
             }
         }
     }
-    Err("X/Y never reach the second part in G55".into())
+    Err("X/Y never reach the next part in its offset".into())
 }
 
 #[test]
@@ -167,7 +202,7 @@ fn at_a_new_work_offset_each_post_goes_across_at_the_lift_height_and_then_down()
                     continue;
                 }
                 for datum2 in [-20.0, 0.0, 20.0] {
-                    match lowest_over_the_first_part(&out.program, datum2) {
+                    match lowest_over_the_first_part(&walked(stem, &out.program), datum2) {
                         Ok(low) if low == LIFT => {}
                         Ok(low) => faults.push(format!("{tag} datum {datum2}: down to {low} over the first part")),
                         Err(e) => faults.push(format!("{tag} datum {datum2}: {e}")),
@@ -190,6 +225,8 @@ fn the_walk_sees_a_clearance_that_goes_down_over_the_first_part() {
     assert_eq!(lowest_over_the_first_part(new, -20.0), Ok(LIFT));
     let one = "G54\nG53 G0 Z0\nG55\nG0 X40 Y10 Z26\n";
     assert!(lowest_over_the_first_part(one, -20.0).is_err());
+    let stop = "G54\nG53 G0 Z0\nM1\nT2 M6\nG55\nG0 X40 Y10\nG0 Z26\n";
+    assert!(lowest_over_the_first_part(stop, -20.0).is_err(), "no lift after the stop");
 }
 
 /// In one offset the order of #1614 stays: Z to the clearance, then X/Y.
