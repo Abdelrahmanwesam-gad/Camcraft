@@ -17,6 +17,9 @@
 //! (stored_solid, #6853).
 
 mod common;
+// #9716: a neck in stock over the flutes, in a path of short moves.
+#[path = "drill_prior/neck_short_moves_9716.rs"]
+mod neck_short_moves_9716;
 // #2443: Auto reads the depth in material over the stock the program
 // ahead leaves.
 #[path = "drill_prior/auto_material.rs"]
@@ -39,6 +42,12 @@ mod low_hop_stack_8959;
 // #9056: a leaning link whose tip rides over the stock and whose holder does not.
 #[path = "drill_prior/leaning_link_9056.rs"]
 mod leaning_link_9056;
+// #9103: a drill beside the stock in a setup turned 30 degrees about Z.
+#[path = "drill_prior/r_plane_turn_9103.rs"]
+mod r_plane_turn_9103;
+
+#[path = "drill_prior/half_turn_9729.rs"]
+mod half_turn_9729;
 
 #[path = "drill_prior/slot_stack_9000.rs"]
 mod slot_stack_9000;
@@ -80,12 +89,18 @@ mod faced_side_9365;
 // #9392: the same, where cusps or a slope stand at that side.
 #[path = "drill_prior/cusped_side_9392.rs"]
 mod cusped_side_9392;
+// #9670: steep flanks, thin crossing teeth, fine cusps, and non-quarter thin posts.
+#[path = "drill_prior/edge_cases_9670.rs"]
+mod edge_cases_9670;
 // #9373: a low rapid through a rib of a carried model that no grid column shows.
 #[path = "drill_prior/carried_rib_9373.rs"]
 mod carried_rib_9373;
 // #9406, #9415: a strip that a cut leaves of a post, and a post with a sloped top.
 #[path = "drill_prior/carried_strip_9406.rs"]
 mod carried_strip_9406;
+// #9539: a lateral rapid at copy 3 through a wall of a carried model stock.
+#[path = "drill_prior/lateral_wall_copies_9539.rs"]
+mod lateral_wall_copies_9539;
 // #7436: a drill on a stock-only setup reads the stock through an earlier Face.
 #[path = "drill_prior/r_plane_stock_source.rs"]
 mod r_plane_stock_source;
