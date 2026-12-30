@@ -45,10 +45,10 @@ Safety first, then the work that is already written, so that the number of open 
 - Train 35-28 (safety): V2 path planner: complete 2D Contour [2D] (4)
 - Train 35-29 (safety): Added after the plan [simulation, other] (11)
 - Train 35-30: Added after the plan [other, simulation, app] (12)
-- Train 35-31 (safety): Added after the plan [G-code, simulation, build, 2D, app, other] (7)
+- Train 35-31 (safety): Added after the plan [G-code, simulation, build, 2D, app, other] (8)
 - Train 35-32: Added after the plan [other] (3)
 - Train 35-33 (safety): Added after the plan [G-code] (8)
-- Train 35-34 (safety): Added after the plan [multi-axis] (4)
+- Train 35-34 (safety): Added after the plan [multi-axis] (3)
 
 ## Cut 0.36.0
 
@@ -80,10 +80,10 @@ The 2D operations are the most used ones, and V2 (#4023) blocks the 3D, turning 
 - Train 36-24 (safety): Old path planner: drop what V2 replaces [2D] (2)
 - Train 36-26: More of the UI of #8719, one by one in this order [app] (9)
 - Train 36-27 (safety): Added after the plan [simulation] (12)
-- Train 36-28 (safety): Added after the plan [simulation, G-code, 2D, app, MCP, build] (13)
+- Train 36-28 (safety): Added after the plan [simulation, G-code, 2D, app, MCP, build] (9)
 - Train 36-29 (safety): Added after the plan [simulation] (8)
 - Train 36-30 (safety): Added after the plan [G-code, multi-axis, 2D] (7)
-- Train 36-31: Added after the plan [other] (4)
+- Train 36-31: Added after the plan [other] (8)
 
 ## Cut 0.37.0
 
@@ -114,9 +114,9 @@ With correct 2D paths and safe G-code, a user must next be able to trust the sim
 - Train 37-23: The rest of the UI of #8719, one by one in this order [app] (8)
 - Train 37-24: The later UI drafts of #8719, one by one in this order [app] (10)
 - Train 37-25: The last UI drafts of #8719, one by one in this order [app] (3)
-- Train 37-26 (safety): Added after the plan [G-code] (11)
+- Train 37-26 (safety): Added after the plan [G-code] (7)
 - Train 37-27: Added after the plan [other, G-code] (12)
-- Train 37-28: Added after the plan [other] (1)
+- Train 37-28: Added after the plan [other] (5)
 - Train 37-29 (safety): Added after the plan [simulation, G-code] (8)
 - Train 37-30 (safety): Added after the plan [G-code, 2D] (3)
 
@@ -146,11 +146,11 @@ These need the kernel stages of the cuts before.
 - Train 38-20: MCP, build and process [build] (11)
 - Train 38-21: MCP, build and process [build] (12)
 - Train 38-22: MCP, build and process [build] (1)
-- Train 38-23 (safety): Added after the plan [multi-axis, 2D, simulation, app, build] (12)
+- Train 38-23 (safety): Added after the plan [multi-axis, 2D, simulation, app, build] (8)
 - Train 38-24 (safety): Added after the plan [simulation, G-code] (8)
 - Train 38-25 (safety): Added after the plan [3D, 2D, G-code] (8)
 - Train 38-26 (safety): Added after the plan [2D] (4)
-- Train 38-27: Added after the plan [other] (3)
+- Train 38-27: Added after the plan [other] (7)
 
 ## Later: in no cut yet
 
