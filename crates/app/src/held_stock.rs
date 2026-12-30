@@ -40,6 +40,9 @@ use crate::vise_fit::FitRefusal;
 
 #[path = "held_stock_bar.rs"]
 mod bar;
+#[path = "held_stock_begins.rs"]
+mod begins;
+pub(crate) use begins::{Behind, behind_a_clip};
 #[path = "held_stock_bodies.rs"]
 mod bodies;
 #[path = "held_stock_faces.rs"]
@@ -131,7 +134,9 @@ pub fn rough(world: &World, declared: Option<&str>) -> Result<Option<Held>, Stri
             .unwrap_or_else(|| "no setup before it has a stock - set the stock first (Stock page)".into());
         return Err(unknown(why));
     };
-    let ops = ahead(world, Some(&origin), &name);
+    // #10010: the cuts in the block of `origin` start before it, where it does not move the part.
+    let first = begins::from(world, &origin, &name);
+    let ops = ahead(world, Some(&first), &name);
     if let Some(op) = first_open(world, &ops) {
         return Err(unknown(format!("{op} has no current toolpath - generate it first")));
     }
@@ -145,7 +150,7 @@ pub fn rough(world: &World, declared: Option<&str>) -> Result<Option<Held>, Stri
         let w = stock_sim::carry::walk(world, &planned, Vec::new(), (Some(&name), stock_sim::TiltRead::Exact), false, f64::INFINITY)?;
         piece::keep(world, &name, &from, w.held.into_carried(world, w.origin.as_deref())?.into_body()?, None)
     };
-    let kept = memo::or_read(memo::Key::of(world, &origin, &name, &ops), read).map_err(unknown)??;
+    let kept = memo::or_read(memo::Key::of(world, &first, &name, &ops), read).map_err(unknown)??;
     Ok(Some(Held { tol: tol_of(&kept.body), own: false, pieces: kept.pieces, kept, from, raw_low: raw.min.z }))
 }
 
@@ -228,13 +233,12 @@ fn tol_of(body: &Body) -> f64 {
     if body.has_continuous_history() { TOL } else { TOL + body.dex.cell }
 }
 
-/// Does setup `name` start from a stock that no operation of the program cut?
+/// Does setup `name` start from a stock that no operation of the program cut? A probe cuts nothing.
 #[must_use]
 pub fn untouched(world: &World, name: &str) -> bool {
     let declared = (!name.is_empty()).then_some(name);
     let Some((name, _)) = taken(world, declared) else { return true };
-    let origin = setup_stock::carried_origin_stock(world, Some(&name)).map(|(o, _, _)| o);
-    ahead(world, origin.as_deref(), &name).is_empty()
+    !ahead(world, begins::of(world, &name).as_deref(), &name).iter().any(|(_, e)| begins::cuts(world, e))
 }
 
 /// Two numbers that change with the stock of setup `name` and with all that
@@ -242,8 +246,8 @@ pub fn untouched(world: &World, name: &str) -> bool {
 #[must_use]
 pub fn signature(world: &World, name: &str) -> Option<[f64; 2]> {
     let key = if taken(world, Some(name)).is_some() {
-        let (origin, _, _) = setup_stock::carried_origin_stock(world, Some(name))?;
-        memo::sum(world, &origin, name, &ahead(world, Some(&origin), name))?
+        let first = begins::of(world, name)?;
+        memo::sum(world, &first, name, &ahead(world, Some(&first), name))?
     } else {
         memo::sum(world, name, name, &crate::active_program::OpList::default())?
     };
@@ -360,7 +364,7 @@ pub fn boxed(x: Range, y: Range, z: Range) -> Aabb {
     Aabb { min: Point3::new(x.0, y.0, z.0), max: Point3::new(x.1, y.1, z.1) }
 }
 
-/// The setup and the one before it, when it takes over that one's stock.
+/// The setup and the one before it, when it takes that stock over.
 #[must_use]
 pub fn taken(world: &World, declared: Option<&str>) -> Option<(String, String)> {
     let name = setup::effective(world, declared)?;
@@ -392,6 +396,5 @@ fn first_open(world: &World, ops: &crate::active_program::OpList) -> Option<Stri
 /// waits for. The post holds that operation itself, and names it.
 #[must_use]
 pub fn waits(world: &World, name: &str) -> Option<String> {
-    let origin = setup_stock::carried_origin_stock(world, Some(name)).map(|(o, _, _)| o);
-    first_open(world, &ahead(world, origin.as_deref(), name))
+    first_open(world, &ahead(world, begins::of(world, name).as_deref(), name))
 }

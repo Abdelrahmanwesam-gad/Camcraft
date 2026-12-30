@@ -312,14 +312,13 @@ pub fn carried_fixture_verdicts_with(world: &World, mut work: ScanWork) -> Carri
             .and_then(|t| model::tool_of(world, &t))
             .map_or(0.0, |t| t.diameter * 0.5);
         // A refused carry is refused by every op's own generation.
-        let Ok(Some((origin, body))) =
-            crate::rest::entered_body(world, &name, setup.as_deref(), tool_r)
-        else {
+        let Some(stock) = super::stock::Stock::of(world, &name, setup.as_deref(), tool_r) else {
             continue;
         };
         let to = setup.as_deref().unwrap_or_default();
         for (fname, fe) in fixtures {
-            let judge = fixture_judge(world, &fname, &fe, &body, &mut work);
+            let judge = |body: &Body| fixture_judge(world, &fname, &fe, body, &mut work);
+            let Some((judge, body, origin)) = stock.read(judge, |j| matches!(j.read, HoldRead::Clear)) else { continue };
             if work.spent() {
                 problems.push(format!(
                     "setup '{to}': fixture '{fname}' {FIXTURE_HOLD_NOT_JUDGED} setup '{origin}': the hold check spent its \
