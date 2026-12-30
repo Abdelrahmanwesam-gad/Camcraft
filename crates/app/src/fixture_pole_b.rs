@@ -56,11 +56,17 @@ pub(crate) fn swept_hits(
             hits.push((w, other));
         }
     }
-    if let Some(swings) = machine::of_setup(world, op.setup.as_deref()).1.and_then(|m| crate::pole_swing::of(&m, path, joints)) {
+    let m = machine::of_setup(world, op.setup.as_deref()).1;
+    if let Some((m, swings)) = m.and_then(|m| crate::pole_swing::of(&m, path, joints).map(|s| (m, s))) {
         // The track of stacked rotaries has the joints of each move of the
         // whole path, not of the pieces: its steel is read above.
         let stacked = wh.chain.is_some_and(crate::verify::TurningChain::stacked);
-        let on_swing = Workholding { fixed: if stacked { &[] } else { in_part_frame.fixed }, chain: wh.chain.filter(|_| !stacked), ..in_part_frame };
+        // Where the table turns, `runs` has the steel that stands still, on the
+        // joints of each move. A post that writes A alone leaves a B table at
+        // zero: the frame of the part is that of the machine on its own way.
+        let b_stands = !joints && crate::fixture_table_head::a_head_over_b_table(&m);
+        let fixed = if b_stands { wh.fixed } else { in_part_frame.fixed };
+        let on_swing = Workholding { fixed: if stacked { &[] } else { fixed }, chain: wh.chain.filter(|_| !stacked), ..in_part_frame };
         for w in laws(&swings.posted.path, &on_swing) {
             // A piece of a turn reports the move of the path that it is from.
             let Warning::FixtureHit { at, fixture_part } = w else { continue };

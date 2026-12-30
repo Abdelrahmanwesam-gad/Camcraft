@@ -82,7 +82,7 @@ fn of_op(world: &World, name: &str, op: &Operation, swings: &Swings) -> Vec<Stri
         }
     }
     if out.is_empty()
-        && let Some(stock) = job.stock_facets.as_deref().filter(|f| !f.is_empty())
+        && let Some(stock) = super::stock_top_law::kerf_stock(job.stock_facets.as_deref(), &job.src, &job.material.facets).filter(|f| !f.is_empty())
     {
         match judge.entered(stock, |kind| kind == MoveKind::Rapid, false) {
             Ok(None) => {}

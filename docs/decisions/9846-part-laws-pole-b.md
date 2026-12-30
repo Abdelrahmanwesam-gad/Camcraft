@@ -45,6 +45,22 @@ report measures the stated way only, so it adds "not computed" to an operation
 with such a swing, and does not pass it. Its distances are those of the stated
 way, and a strike on that way is still a collision in the report.
 
+**Steel that stands still.** Under a turning table with a tilting head, this
+steel is read on the path in the frame of the machine, at the joints of the
+solver. On a move where the table stands at zero, that path had the axis as
+the letters of the path say it. Along Y these letters can say a B that the
+table is not at, so a clamp on the way to A 90 was not found when the table
+turned in a different move. `sim::verify::machine_path` now gives each such
+move the axis of the head. A post that writes A alone never turns a B table,
+so there this steel is read on the way of A too, in the frame of the part.
+Dropped: a second machine path for the pieces of each turn, with a solver that
+starts at each piece. It does not know the B that the table held, and it does
+not repair the cause.
+
+**The raw stock when it is the source.** An operation on the stock has no
+separate stock to judge: its source is the stock. The law reads that one
+(`stock_top_law::kerf_stock`), as generation does.
+
 **The pieces.** A law turns the letters from one end of a piece to the other,
 so the letters have to stay on the way inside each piece. No piece goes over a
 pole or over B 180. Beside a pole, where a small turn of the joints is a large
@@ -95,7 +111,10 @@ stock or the part. No new kind.
   Metal that an operation ahead cut away still counts, so a correct job can
   be held. The message tells the user to move the tool away before the turn.
 - Steel that stands still under a turning table with a tilting head is read at the
-  joints of the solver, also for a post that writes A alone. The other way round
+  joints of the solver, also for a post that writes A alone. For a B table under
+  an A head the way of A is read too. For an A table under a B head it is not: a
+  turn that such a post counts on through 180 is read the long way round only,
+  unless the table can wrap. The other way round
   of the table (#9841) is read for the fixtures only, not for the parts.
 - A script of the user that does not call the solver is read as one that writes A
   alone, and the stated way is read as always. If it writes other letters, that
@@ -117,6 +136,11 @@ gate leaves these to generation, and they say nothing about the new reading.
 **Cost.** In a debug build the turns of 50,000 moves are found in 0.3 seconds.
 The check of a part takes 0.4 to 0.8 ms for each move that turns 2 degrees on
 its own way, and 4 to 6 ms for one that turns 20 degrees.
+On the saved catalog job `multiaxis/five-axis` (3542 moves, 1004 of them turn on
+their own way, no finding) the check of the part takes 2.2 seconds of the 2.9
+seconds of the whole gate in a release build, and 5.4 of 6.2 seconds in a debug
+build. The time is in the solid law, which reads about 16,000 pieces two times. It
+stays as it is here: a faster reading of that law is a change of its own.
 
 **Cost to change later.** Low: `pole_swing` and `operation::part_pole_b` in the
 app crate, and one line in the post gate.

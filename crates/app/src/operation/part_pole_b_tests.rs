@@ -225,6 +225,23 @@ fn a_rapid_through_the_raw_stock_is_found() {
     assert_eq!(said(&world, &m, &swing(MoveKind::Feed, &[[0.0, 0.0], [90.0, 90.0]])), Vec::<String>::new());
 }
 
+/// An operation whose source is the stock reads the raw stock too (review 6555076859 of #9880).
+#[test]
+fn a_rapid_through_the_raw_stock_is_found_when_the_source_is_the_stock() {
+    let (world, mut h) = job(None);
+    let (lo, _) = at(HALF_WAY, 1.0);
+    let pos = Point3::new(lo.x + 1.0, lo.y + 1.0, lo.z);
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 2.0, dy: 2.0, dz: 2.0 }, Location { pos, ..Location::default() }).expect("stock"));
+    let e = model::find_by_name(&world, "OP").expect("op");
+    let mut op = model::operation_of(&world, &e).expect("operation");
+    op.src = crate::operation::SrcRef::Stock;
+    e.entity_view(&world).set(op);
+    let m = endless_b_table();
+    let says = said(&world, &m, &swing(MoveKind::Rapid, &[[0.0, 0.0], [90.0, 90.0]]));
+    assert!(matches!(&says[..], [one] if one.contains("the rapid at move 2 goes through the raw stock")), "{says:?}");
+    assert_eq!(said(&world, &m, &swing(MoveKind::Feed, &[[0.0, 0.0], [90.0, 90.0]])), Vec::<String>::new(), "a feed cuts it");
+}
+
 /// The post gate holds the program, with the kind of a gouge.
 #[test]
 fn the_post_gate_holds_the_program() {
