@@ -89,7 +89,7 @@ the compass has them (a tip looks along its axis, a second click turns to the op
 place. `SEARCH_ONLY` is empty. The search finds the switch by "paths", "toolpaths" and "show
 paths" and names its place "Display > Show > All toolpaths".
 
-## The owner rule (hostile read of the head `9b64f844ff`)
+## The owner rule
 
 A window or a question that stands open belongs to a thing (a setup, a model); the new doors
 (Setup, New setup, the Library menu, the command search, undo) change that thing under it. The
