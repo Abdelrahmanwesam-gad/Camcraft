@@ -58,11 +58,11 @@ fn held_at(bar: RoundBar, moves: Vec<Move>, at: usize, modelled: bool) -> bool {
 
 /// [`held_at`] with a cutter that is not the plain one of the tool.
 fn held_with(bar: RoundBar, moves: Vec<Move>, at: usize, modelled: bool, shape: Option<fn(&ToolGeom) -> Cutter>) -> bool {
-    held_by(bar, moves, at, modelled, (400.0, shape))
+    held_by(bar, moves, at, modelled, 400.0, shape)
 }
 
 /// [`held_with`] with a tool whose cutting part is `flute_len` long.
-fn held_by(bar: RoundBar, moves: Vec<Move>, at: usize, modelled: bool, (flute_len, shape): (f64, Option<fn(&ToolGeom) -> Cutter>)) -> bool {
+fn held_by(bar: RoundBar, moves: Vec<Move>, at: usize, modelled: bool, flute_len: f64, shape: Option<fn(&ToolGeom) -> Cutter>) -> bool {
     let part = crate::geometry::cube(Point3::new(55.0, -2.0, -10.0), Point3::new(65.0, 2.0, 0.0));
     let pts = [(0.0, -MESH), (120.0, -MESH), (120.0, MESH), (0.0, MESH)].map(|(x, y)| Point2::new(x, y));
     let outline = Region::new(vec![Loop::new(pts.to_vec()).expect("loop")]).expect("region");
@@ -346,7 +346,7 @@ fn a_rapid_back_along_its_cut_is_held_for_its_shank_and_for_a_new_lean() {
             Move { axis: rapid, ..Move::new(MoveKind::Feed, over(115.0), p(115.0), Some(500.0)) },
             Move { axis: rapid, ..Move::new(MoveKind::Rapid, p(115.0), p(5.0), None) },
         ];
-        held_by(bar(), moves, 6, true, (flute_len, None))
+        held_by(bar(), moves, 6, true, flute_len, None)
     };
     let (small, large) = (lean(10.0, 90.0), lean(30.0, 90.0));
     assert!(!back(small, small, 400.0), "the same way at the same lean");
