@@ -132,15 +132,17 @@ fn an_upright_rapid_is_read_for_the_metal_over_a_leaning_cut_alone() {
     assert_eq!(named(vec![over, back(0.0), cut(30.0, 60.0)], 0.0), Vec::<usize>::new(), "the cut comes later");
     assert_eq!(named(vec![cut(30.0, 0.0), back(0.0)], 0.0), Vec::<usize>::new(), "an upright cut");
     assert_eq!(named(vec![cut(30.0, 60.0), over, back(20.0)], 0.0), Vec::<usize>::new(), "far from the cut");
+    let wide = ToolGeom { flute_len: 5.0, shank_radius: 6.0, holder_radius: 6.0, ..tool(3.0) };
+    assert_eq!(named_by(vec![cut(30.0, 60.0), over, back(20.0)], &wide, Some(Cutter::flat(&wide))), Vec::<usize>::new(), "law (d6) has its shank");
 }
 
-/// The length of an upright rapid is no reason to name it: 700 mm over a slot that upright cuts
+/// The length of an upright rapid is no reason to name it: 1400 mm over a slot that upright cuts
 /// opened, on a lattice that would be too large in one part.
 #[test]
 fn a_long_upright_rapid_in_air_is_clear() {
     let up = Some([0.0, 0.0, 1.0]);
-    let line = |kind: MoveKind, z: f64| go(kind, (-250.0, -250.0, z), (250.0, 250.0, z), up);
-    let lift = go(MoveKind::Rapid, (250.0, 250.0, 30.0), (-20.0, 0.0, 200.0), up);
+    let line = |kind: MoveKind, z: f64| go(kind, (-500.0, -500.0, z), (500.0, 500.0, z), up);
+    let lift = go(MoveKind::Rapid, (500.0, 500.0, 30.0), (-20.0, 0.0, 200.0), up);
     let moves = vec![line(MoveKind::Feed, 30.0), lift, cut(40.0, 45.0), lift, line(MoveKind::Rapid, 31.0)];
     assert_eq!(named(moves, 0.0), Vec::<usize>::new());
 }

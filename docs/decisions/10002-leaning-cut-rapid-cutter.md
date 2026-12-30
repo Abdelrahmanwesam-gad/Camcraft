@@ -7,14 +7,14 @@
 **Choices.**
 
 1. **One law.** `leaning_stack_suspects` also takes each rapid after the first leaning cut of the path. *Dropped:* the separate pass and its own shapes of the tip.
-2. **An upright rapid is read only for the metal that the discs hide** (`Rapid::discs`). At a point where the discs of the earlier cuts leave metal over the tool, laws (d) and (d6) have the reading. The first version of the one law read all metal, and it named a clear rapid over a lying bar, far from each leaning cut. For the same reason the doubt rule of #9812 is for the leaning rapids only.
+2. **An upright rapid is read only for the metal that the discs hide** (`Rapid::discs`). At a point where the discs of the earlier cuts leave metal over the tool, laws (d) and (d6) have the reading. The first version of the one law read all metal, and it named a clear rapid over a lying bar, far from each leaning cut. The doubt rule of #9812 reads the metal under the discs, so it can find nothing on an upright rapid. It is not run there, to save time.
 3. **A long upright rapid is read in parts of 128 bands,** so that its length alone is no reason to name it.
 4. **The one true solid of a carried stock stands, not the box round it,** when no grid of the program ahead is there. Its mesh error is added to the tool. *Dropped:* two or more solids, and copies of a pattern folder: these keep the box.
 5. **Stale stamp `leaning-cut-rapid-cutter-10002`,** with the scope of #9056. Saved leaning operations are checked again one time.
 
 **Known limits, all on the safe side: the post is refused.**
 
-- A cut of an **earlier setup** is not seen in a carried stock, because that stock has no sure grid. A low rapid in the air of such a slot is named.
+- A cut of an **earlier setup** is not seen in a carried stock, because that stock has no sure grid. A low rapid in the air of such a slot is named (#10114).
 - A raw stock whose **chord is not known** (its source model is deleted) stands whole up to the stock top. A low rapid in a channel of it is named.
 - A **leaning** rapid that goes back through a turning cut can be named (the limit that #9395 records). The first version of this PR did not name three such cases, and its tests for them are gone.
 
