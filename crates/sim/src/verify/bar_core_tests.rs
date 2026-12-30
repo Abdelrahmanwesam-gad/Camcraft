@@ -9,7 +9,7 @@
 use super::*;
 use crate::cl::{Move, MoveKind, Toolpath};
 use crate::geo2d::{Loop, Region};
-use crate::verify::{ToolGeom, VerifyContext, Warning, verify};
+use crate::verify::{Cutter, ToolGeom, VerifyContext, Warning, verify};
 
 /// The tool's radius.
 const R: f64 = 3.0;
@@ -53,6 +53,11 @@ fn held_as(bar: RoundBar, cuts: &[(Point3, Point3)], rapid: (Point3, Point3), le
 
 /// Whether the rapid `at` of the program is held. `modelled`: with the part of [`held_as`].
 fn held_at(bar: RoundBar, moves: Vec<Move>, at: usize, modelled: bool) -> bool {
+    held_with(bar, moves, at, modelled, None)
+}
+
+/// [`held_at`] with a cutter that is not the plain one of the tool.
+fn held_with(bar: RoundBar, moves: Vec<Move>, at: usize, modelled: bool, shape: Option<fn(&ToolGeom) -> Cutter>) -> bool {
     let part = crate::geometry::cube(Point3::new(55.0, -2.0, -10.0), Point3::new(65.0, 2.0, 0.0));
     let pts = [(0.0, -MESH), (120.0, -MESH), (120.0, MESH), (0.0, MESH)].map(|(x, y)| Point2::new(x, y));
     let outline = Region::new(vec![Loop::new(pts.to_vec()).expect("loop")]).expect("region");
@@ -68,6 +73,7 @@ fn held_at(bar: RoundBar, moves: Vec<Move>, at: usize, modelled: bool) -> bool {
         gouge_tol: 0.01,
         z_tol: 1e-6,
         round_bar: Some(bar),
+        cutter: shape.map(|f| f(&tool)),
         ..VerifyContext::default()
     };
     verify(&Toolpath { moves, ..Toolpath::default() }, &cx).contains(&Warning::RapidInStock { at })
@@ -310,6 +316,8 @@ fn a_long_rapid_back_along_its_own_leaning_cut_is_clean() {
             Move { axis, ..Move::new(MoveKind::Feed, p(5.0, 49.85), p(115.0, 49.85), Some(500.0)) },
             Move { axis, ..Move::new(MoveKind::Rapid, p(115.0, z), p(end, z), None) },
         ];
-        assert_eq!(held_at(bar(), moves, 2, true), hit, "back at Z{z} to X{end}");
+        for ball in [None, Some((|t| Cutter { corner_r: R, ..Cutter::flat(t) }) as fn(&ToolGeom) -> Cutter)] {
+            assert_eq!(held_with(bar(), moves.clone(), 2, true, ball), hit, "back at Z{z} to X{end}, ball {}", ball.is_some());
+        }
     }
 }

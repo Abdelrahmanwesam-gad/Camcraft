@@ -44,8 +44,9 @@ again with the part and with samples on the axis of the tool. That reading knows
 the mesh of the bar only, so it cleared a rapid through a thin web. Now
 `rapids_posed_bar` asks about the bar before the finding is dropped:
 
-- The rapid stays held when the posed tool goes through metal of the true bar, over
-  the height of an upright tip, that no earlier cut took. It is asked only about a
+- The rapid stays held when the posed tool goes through metal of the true bar that no
+  earlier cut took. The tool alone decides which part of a column it meets: the low
+  side of a leaning tip is under its centre, so no height of an upright tip is used. It is asked only about a
   rapid that the first reading held, so it adds no new kind of finding.
 - It reads the exact top and the exact underside of the bar. The air under the side
   of a bar is air, so a tool that leans away from the bar stays clean.
@@ -54,7 +55,14 @@ the mesh of the bar only, so it cleared a rapid through a thin web. Now
   in it. A rapid that left such a cut was then held for no reason. A piece of metal
   is gone only where one earlier cut, at the pose that the tool had, went through all
   of it, deeper than the tolerance. Only the cutting part of the tool gives that
-  credit, and an undercut tool gives none.
+  credit, and an undercut tool gives none. Where the tool turns along the cut, the
+  credit is smaller by the most that the tool strays from the pose that is read. A turn
+  from or to a tool that is level or points up can go either way round (#9729), so only
+  its end gives credit.
+- A rapid straight back along its own cut is clean at each length: a square that one
+  cut took as a whole is not read in smaller ones.
+- The whole way is read in coarse squares first. A hit at the end of a long way is found
+  soon. The order does not change the answer.
 - The read has the limit of squares of the second read. Past it, the rapid stays held.
 - The stamp needs no change: `stamp_9335` covers the operations with a tilted tool.
 
@@ -69,7 +77,7 @@ the mesh of the bar only, so it cleared a rapid through a thin web. Now
 sliver of an *upright* round is still read by the march only (#9318, #9289).
 
 Metal that two or more cuts of a leaning tool took together, and no one of them alone,
-is read in pieces of 0.01 mm of height. Past the limit of reads it stands. So a rapid can
+is read in pieces of 0.01 mm of height, at the middle of each. Past the limit of reads it stands. So a rapid can
 be held there for no reason, but none is cleared.
 
 A leaning tool on a stock that is not a lying bar still has the second reading with
@@ -79,7 +87,13 @@ of the tip, is not in it. Both limits are older than this change.
 
 The rest model takes all metal over the tip line of a leaning cut for gone, on a bar as
 on a block. So metal that still stands beside the high side of that cut can be read as
-air, and a rapid through it can have no finding. This is older than this change (#10002).
+air, and this read can miss a rapid through it. This is older than this change (#10002).
+Law (d7) reads the cutting part of a leaning rapid against the place that the leaning
+cuts really took (#9395), so it is the law for that metal.
+
+Where the pose turns along the rapid itself, each piece of the way is read at the pose
+of its middle, with no allowance for the turn in the piece, and in one way round. The
+older second reading does the same.
 
 **Cost to change later.** Small: one enum in `rapids_capsule`, one module for the
 leaning tool, three functions on `RoundBar` and one word.

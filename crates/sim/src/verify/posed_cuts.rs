@@ -12,7 +12,8 @@
 //!   starts at the pose where the cut ended has no contact in what that cut took.
 //! - Where the pose changes along the cut, a piece of the way is read at the pose of
 //!   its middle, and it needs more depth by the most that the pose strays from it. The
-//!   pose at the end of each piece is exact.
+//!   pose at the end of each piece is exact. A turn from or to a tool that is level or
+//!   points up can go either way round (#9729): only the pose at its end gives credit.
 //! - That stray (and the one of a chord of an arc) can move the tool along its axis
 //!   too. So a point is read that much lower on the tool, where it is thinner, and the
 //!   cutting part ends that much lower.
@@ -39,6 +40,8 @@ const MOST_SWEEPS: usize = 1 << 15;
 const MOST_READS: usize = 1 << 25;
 /// Two depths nearer than this (mm) are one.
 const SAME: f64 = 1e-6;
+/// The least Z of a pose over the level: between two of those a machine has one way round.
+const OVER_LEVEL: f64 = 1e-6;
 
 /// The tool along one straight piece of a cut, in one pose.
 struct Sweep {
@@ -105,7 +108,7 @@ impl PosedCuts {
             for (p, q) in m.segments3(tol) {
                 self.push((p, q), a1, (allow, chord), cutter);
             }
-        } else {
+        } else if a0[2] > OVER_LEVEL && a1[2] > OVER_LEVEL {
             for iv in midpose::intervals(m, a0, a1, cutter.flute_len, tol) {
                 self.push((iv.p0, iv.p1), iv.am, (allow, chord + iv.swing * far), cutter);
                 self.push((iv.p1, iv.p1), iv.a1, (allow, chord), cutter);

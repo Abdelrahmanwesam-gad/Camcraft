@@ -35,3 +35,26 @@ fn the_depth_to_the_side_of_a_ball_is_no_credit_for_its_stray() {
     assert!(!took(3.0, (0.98, 0.175), 0.01), "the true depth is under the stray and the allowance");
     assert!(took(3.0, (0.98, 0.25), 0.01), "deeper");
 }
+
+/// The program cuts along a tool that turns from `from` to `to` degrees off the upright. Is the point `up` along the axis at `at`
+/// degrees taken? The tip stays at the origin.
+fn took_in_turn((from, to): (f64, f64), at: f64) -> bool {
+    let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 10.0, shank_radius: 3.0, shank_len: 30.0, holder_radius: 3.0, holder_len: 30.0 };
+    let cutter = Cutter::flat(&tool);
+    let axis = |deg: f64| [deg.to_radians().sin(), 0.0, deg.to_radians().cos()];
+    let mut cuts = PosedCuts { atoms: cutter.atoms().into_iter().filter(|a| a.z1 <= 10.0 + 1e-9).collect(), sweeps: Vec::new(), last: 0, reads: 0, pts: Vec::new() };
+    let m = Move { axis: Some(axis(to)), ..Move::new(crate::cl::MoveKind::Feed, Point3::ZERO, Point3::ZERO, Some(100.0)) };
+    cuts.add(&m, (Some(axis(from)), Some(axis(to))), &cutter, (0.01, 0.01));
+    let a = axis(at);
+    cuts.took(&[Point3::new(a[0] * 8.0, 0.0, a[2] * 8.0)])
+}
+
+/// From one level pose to the other a machine can turn over the top or under the tip, and past the level too.
+#[test]
+fn a_turn_that_can_go_either_way_round_gives_credit_at_its_end_only() {
+    assert!(took_in_turn((-60.0, 60.0), 0.0) && took_in_turn((-60.0, 60.0), 60.0), "one way round");
+    for (from, to) in [(-90.0, 90.0), (-100.0, 100.0), (30.0, 95.0)] {
+        assert!(!took_in_turn((from, to), 0.5 * (from + to)), "{from} to {to}: in the turn");
+        assert!(took_in_turn((from, to), to), "{from} to {to}: at its end");
+    }
+}

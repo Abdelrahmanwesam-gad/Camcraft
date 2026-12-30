@@ -21,7 +21,7 @@
 //! Provenance: our own rest-model geometry; the test of the cutter against a
 //! column is that of [`super::swept`] (Minkowski sweep, textbook).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use super::laws::dist2_seg;
 use super::midpose::Pose;
@@ -34,12 +34,14 @@ use super::round_bar::RoundBar;
 use super::swept::{Body, over_3d, pen_over};
 use super::upright::is_upright;
 
-use crate::cl::{MoveKind, Toolpath, normalize_axis};
+use crate::cl::Toolpath;
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
 /// A piece of a column that is shorter than this (mm) is read at its middle.
 const FINE: f64 = 0.01;
+/// Squares larger than this part of the radius of the footprint are read first.
+const COARSE: f64 = 0.1;
 
 /// The posed cutter along one rapid: its atoms, and each piece of the way.
 struct Swept {
@@ -121,28 +123,6 @@ impl Swept {
     }
 }
 
-/// Whether one straight cut before the rapid `i`, at the one pose of the rapid, has the whole way of it: so a
-/// rapid back along its own cut. Its seams with the metal beside it are as long as the way, and no square there is
-/// dropped.
-fn went_there(pieces: &[Piece], (path, poses): (&Toolpath, &[(Pose, Pose)]), i: usize) -> bool {
-    let &[(a, b, axis)] = pieces else { return false };
-    let same = |p: Pose| p.and_then(normalize_axis).is_some_and(|p| (0..3).all(|k| (p[k] - axis[k]).abs() <= 1e-9));
-    path.moves.iter().zip(poses).take(i).any(|(m, &(from, to))| {
-        let on = |p: Point3| dist_to(p, m.from, m.to) <= 1e-6;
-        m.kind != MoveKind::Rapid && m.arc.is_none() && same(from) && same(to) && on(a) && on(b)
-    })
-}
-
-/// From `p` to the straight way `a -> b`. A number that is not finite is no way.
-fn dist_to(p: Point3, a: Point3, b: Point3) -> f64 {
-    let (u, v) = ([b.x - a.x, b.y - a.y, b.z - a.z], [p.x - a.x, p.y - a.y, p.z - a.z]);
-    let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
-    let t = if dot(u, u) > 0.0 { (dot(u, v) / dot(u, u)).clamp(0.0, 1.0) } else { 0.0 };
-    let w = [0, 1, 2].map(|k| v[k] - t * u[k]);
-    let d = dot(w, w).sqrt();
-    if d.is_finite() { d } else { f64::INFINITY }
-}
-
 /// A height that no point of the posed cutter is under, along all `pieces`.
 fn lowest(pieces: &[Piece], cutter: &Cutter) -> f64 {
     let reach = cutter.atoms().iter().map(|a| a.z1).fold(0.0, f64::max);
@@ -180,15 +160,6 @@ pub(super) fn in_bar(
             (fr, fr.local(q))
         })
         .collect();
-    let mut atoms = atoms;
-    if cutter.undercut.is_none() && went_there(pieces, (path, poses), i) {
-        // What the cutting part meets there, that cut took. Its shank took nothing.
-        let top = cutter.flute_len + 1e-9;
-        atoms.retain(|a| a.z1 > top);
-        if atoms.is_empty() {
-            return false;
-        }
-    }
     let bottom = lowest(pieces, cutter);
     let mut tool = Swept { atoms, ways, allow: slack, pts: Vec::with_capacity(16) };
 
@@ -204,12 +175,15 @@ pub(super) fn in_bar(
     let half = 0.5 * (hi.x - lo.x).max(hi.y - lo.y).max(min_half * 2.0);
     let mut islands: Islands = HashMap::new();
     let below = bar.upside_down();
-    let mut stack = vec![(Point2::new(0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y)), half, chords)];
+    // The whole way in coarse squares first, then each of them to its end: a hit at the end of a long way is
+    // found soon, and the list stays short. The order does not change the answer.
+    let coarse = d * COARSE;
+    let mut open = VecDeque::from([(Point2::new(0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y)), half, chords)]);
     let limit = max_squares((b.x - a.x).hypot(b.y - a.y));
     let mut squares = 0_usize;
     // Read only where the cutter meets a square.
     let mut posed: Option<PosedCuts> = None;
-    while let Some((p, half, chords)) = stack.pop() {
+    while let Some((p, half, chords)) = if open.front().is_some_and(|s| s.1 > coarse) { open.pop_front() } else { open.pop_back() } {
         if squares.is_multiple_of(STOP_EVERY) && crate::stop::requested() {
             return false; // the job is refused as a whole
         }
@@ -272,7 +246,7 @@ pub(super) fn in_bar(
         for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
             let q = Point2::new(p.x + sx * half, p.y + sy * half);
             let near = chords.iter().copied().filter(|&k| cuts.get(k).is_some_and(|c| dist2_seg(q, c.0, c.1) <= reach * reach)).collect();
-            stack.push((q, half, near));
+            open.push_back((q, half, near));
         }
     }
     false
