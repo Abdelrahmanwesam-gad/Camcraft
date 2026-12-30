@@ -7,7 +7,7 @@
 use flecs_ecs::prelude::World;
 
 use camcraft_app::cl::ThreadHand;
-use camcraft_app::commands::{AddTool, CreateOperation, CreatePatternFolder, CreateSetup, EditOperationLinks, GenerateOperation, History};
+use camcraft_app::commands::{AddTool, CreateOperation, CreatePatternFolder, CreateSetup, EditOperationLinks, EditOperationParams, GenerateOperation, History};
 use camcraft_app::drilling::CycleChoice;
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, Triangle};
@@ -325,6 +325,87 @@ fn each_copy_of_a_pattern_folder_is_read_at_its_own_hole() {
         generate(&world, &mut h, "Drill1");
         assert_eq!(own(&world) > 0, held, "copy 2 at r {second}");
     }
+}
+
+/// Two ears on one axis, with holes of the radii `upper` (z 12 to 20) and
+/// `lower` (z 0 to 5), and an air gap between them.
+fn ears(upper: f64, lower: f64) -> Vec<Triangle> {
+    let ring = |r: f64, lo: f64, hi: f64| {
+        let p = |r: f64, k: usize, z: f64| {
+            let a = std::f64::consts::TAU * (k % 96) as f64 / 96.0;
+            Point3::new(r * a.cos(), r * a.sin(), z)
+        };
+        let line = [(r, lo), (18.0, lo), (18.0, hi), (r, hi), (r, lo)];
+        let mut f = Vec::new();
+        for k in 0..96 {
+            for w in line.windows(2) {
+                let ((r0, z0), (r1, z1)) = (w[0], w[1]);
+                let (a, b, c, d) = (p(r0, k, z0), p(r0, k + 1, z0), p(r1, k + 1, z1), p(r1, k, z1));
+                f.extend([Triangle::new(a, b, c), Triangle::new(a, c, d)]);
+            }
+        }
+        f
+    };
+    [ring(upper, 12.0, TOP), ring(lower, BOTTOM, 5.0)].concat()
+}
+
+/// A drill of `diameter` through the two `ears`, and the thread down to `low`.
+fn eared(part: Vec<Triangle>, by: By, diameter: f64, low: f64) -> (World, History) {
+    let (world, mut h) = job(part, &[Threaded { at: [0.0, 0.0], by }], diameter, -3.0);
+    set_floor(&world, &mut h, low);
+    generate(&world, &mut h, "Drill1");
+    generate(&world, &mut h, "Thread0");
+    (world, h)
+}
+
+/// The thread's hole ends at `low`.
+fn set_floor(world: &World, h: &mut History, low: f64) {
+    let e = model::find_by_name(world, "Thread0").expect("Thread0");
+    let mut params = model::operation_of(world, &e).expect("Thread0").params;
+    if let OpParams::Drill { holes, .. } | OpParams::Thread { holes, .. } = &mut params {
+        holes[0].floor_z = low;
+    }
+    h.execute(world, EditOperationParams::new(world, "Thread0", params).expect("the floor of the thread"));
+}
+
+#[test]
+fn a_second_ear_that_has_no_thread_is_refused() {
+    let (insert, m8) = (By::Insert(3.0, 0.5, STI), By::Tap(8.0, 1.25));
+    // (the job, its holes, the thread, the drill, the thread's floor, refused)
+    for (what, r, by, drill, low, held) in [
+        ("an insert in the upper ear", 1.5, insert, 3.15, 12.0, true),
+        ("an M8 tap through the upper ear", R_M8, m8, 6.8, 8.0, true),
+        ("an M8 tap through the two ears", R_M8, m8, 6.8, 0.0, false),
+    ] {
+        let (world, _) = eared(ears(r, r), by, drill, low);
+        if held { assert_refused(&world, what) } else { assert_posts(&world, what) }
+        assert_eq!(blocking(&world, "Drill1") > 0, held, "{what}: the drill's own verdict");
+    }
+}
+
+#[test]
+fn a_lower_ear_that_is_drawn_for_the_drill_posts() {
+    let (world, _) = eared(ears(R_M8, 3.4), By::Tap(8.0, 1.25), 6.8, 8.0);
+    assert_posts(&world, "the lower hole has the size of the drill");
+}
+
+#[test]
+fn a_blind_hole_at_d1_that_is_deeper_than_its_thread_posts() {
+    // The thread ends at 8, 4 mm above the floor of the hole.
+    for by in [By::Tap(8.0, 1.25), By::Mill(R_M8)] {
+        assert_eq!(FLOOR - DRILL_FLOOR, 4.0);
+        assert_posts(&one(&straight(R_M8), by, 6.8, DRILL_FLOOR), &format!("{by:?}"));
+    }
+}
+
+#[test]
+fn a_change_of_the_depth_of_the_thread_asks_the_drill_again() {
+    let (world, mut h) = eared(ears(R_M8, R_M8), By::Tap(8.0, 1.25), 6.8, 0.0);
+    assert_eq!((drill_status(&world), blocking(&world, "Drill1")), (OpStatus::Ok, 0));
+    set_floor(&world, &mut h, 8.0);
+    assert_eq!(drill_status(&world), OpStatus::Stale, "the tap ends in the gap now");
+    generate(&world, &mut h, "Drill1");
+    assert!(blocking(&world, "Drill1") > 0, "the lower ear has no thread");
 }
 
 #[test]

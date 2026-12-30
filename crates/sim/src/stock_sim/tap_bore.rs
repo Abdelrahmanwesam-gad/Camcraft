@@ -15,6 +15,9 @@
 //!   about the axis ([`ThreadWall`]), and no other wall that the drill cuts.
 //!   A hole that is drawn wider (a pilot hole at its real size) gets no
 //!   credit: a drill wider than that wall cuts the part;
+//! - the thread goes into each feature that draws that wall and that the drill
+//!   cuts ([`unthreaded_wall`], #10070): a second ear under the threaded one
+//!   is a hole of its own;
 //! - the column's centre lies in the ring from `reach` to the drill;
 //! - the model's top there is the mouth of that wall (or the chamfer or
 //!   fillet round it, up to one pitch high), above the wall's foot.
@@ -49,6 +52,10 @@ const OTHER_LEAN: f64 = 0.05;
 /// Two crossings of one column nearer than this are one surface, mm.
 const SAME_Z: f64 = 1e-6;
 
+/// Two pieces of a wall nearer than this in Z are one feature, mm: more than
+/// the noise of an import, and less than a gap that a person draws.
+const SAME_FEATURE: f64 = 1e-3;
+
 /// A radius the model may draw a thread's hole at.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ThreadWall {
@@ -61,11 +68,26 @@ pub struct ThreadWall {
     /// The thread's pitch: the most the mouth (or the foot) of the hole may
     /// rise (or fall) from the wall inside the drill's ring.
     pub pitch: f64,
+    /// #10070: the lowest and the highest Z that the thread is cut at. The
+    /// top is `+inf` for a tap: it cuts all that it goes through.
+    pub thread: [f64; 2],
 }
 
 impl ThreadWall {
     fn has(&self, r: f64) -> bool {
         (r - self.r).abs() <= self.fit
+    }
+
+    /// The same wall in a frame that stands `dz` lower.
+    #[must_use]
+    pub fn raised(self, dz: f64) -> Self {
+        Self { thread: self.thread.map(|z| z + dz), ..self }
+    }
+
+    /// Whether the thread goes at least one pitch into the feature from `lo`
+    /// to `hi`, or through all of a thinner one.
+    fn threads(&self, [lo, hi]: [f64; 2]) -> bool {
+        self.thread[1].min(hi) - self.thread[0].max(lo) >= self.pitch.min(hi - lo) - SAME_FEATURE
     }
 }
 
@@ -103,7 +125,8 @@ impl TapBore {
     #[must_use]
     pub fn is_sane(&self) -> bool {
         let w = self.wall;
-        [self.x, self.y, w.r, w.fit, w.pitch, self.drill, self.reach, self.cot, self.tip].iter().all(|v| v.is_finite())
+        [self.x, self.y, w.r, w.fit, w.pitch, w.thread[0], self.drill, self.reach, self.cot, self.tip].iter().all(|v| v.is_finite())
+            && w.thread[1] > w.thread[0]
             && w.r > 0.0
             && w.fit >= 0.0
             && w.pitch >= 0.0
@@ -114,9 +137,13 @@ impl TapBore {
 
     /// The model's wall at [`Self::wall`], or `None` when the model draws no
     /// such wall round at least half of the axis, or draws another wall that
-    /// this drill cuts.
-    fn drawn<'a>(&'a self, facets: &'a [Triangle], tol: f64) -> Option<Drawn<'a>> {
-        if other_wall(facets, [self.x, self.y], &[self.wall], [self.reach, self.drill - tol], self.tip) {
+    /// this drill cuts, or draws it at a feature that none of `threads` (the
+    /// walls of the threads on this axis) goes into.
+    fn drawn<'a>(&'a self, facets: &'a [Triangle], threads: &[ThreadWall], tol: f64) -> Option<Drawn<'a>> {
+        let at = [self.x, self.y];
+        if other_wall(facets, at, &[self.wall], [self.reach, self.drill - tol], self.tip)
+            || unthreaded_wall(facets, at, self.wall, threads, self.tip + self.wall.r * self.cot + tol)
+        {
             return None;
         }
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -237,6 +264,30 @@ pub fn other_wall(facets: &[Triangle], at: [f64; 2], walls: &[ThreadWall], ring:
     })
 }
 
+/// #10070: whether `facets` draw `wall` about the axis `at` at a feature that
+/// stands above `cut` (the lowest Z at which the drill is wider than the wall)
+/// and that none of `threads` goes into. The pieces of the wall that meet in Z
+/// are one feature, so a blind hole that is drilled deeper than its thread is
+/// one. A gap between two pieces makes two: the thread of the upper ear does
+/// not excuse the cut in the lower one.
+#[must_use]
+pub fn unthreaded_wall(facets: &[Triangle], at: [f64; 2], wall: ThreadWall, threads: &[ThreadWall], cut: f64) -> bool {
+    let mut pieces: Vec<[f64; 2]> = facets
+        .iter()
+        .filter(|t| steep_radii(t, at[0], at[1], WALL_LEAN).is_some_and(|r| r.iter().all(|r| wall.has(*r))))
+        .map(|t| [t.a.z.min(t.b.z).min(t.c.z), t.a.z.max(t.b.z).max(t.c.z)])
+        .collect();
+    pieces.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let mut features: Vec<[f64; 2]> = Vec::new();
+    for p in pieces {
+        match features.last_mut() {
+            Some(f) if p[0] <= f[1] + SAME_FEATURE => f[1] = f[1].max(p[1]),
+            _ => features.push(p),
+        }
+    }
+    features.iter().any(|f| f[1] > cut && !threads.iter().any(|t| wall.has(t.r) && t.threads(*f)))
+}
+
 /// The least distance in plan from the axis at `(x, y)` to the edges of `t`.
 fn nearest(t: &Triangle, x: f64, y: f64) -> f64 {
     let edge = |a: Point3, b: Point3| {
@@ -256,7 +307,11 @@ pub fn credit_tap_bores(dev: &mut Deviation, dex: &Dexel, facets: &[Triangle], b
     if dev.gouge_cells == 0 {
         return 0;
     }
-    let drawn: Vec<Drawn<'_>> = bores.iter().filter(|b| b.is_sane()).filter_map(|b| b.drawn(facets, dev.tol)).collect();
+    // Two threads on one axis can each have their own feature.
+    let on_axis = |b: &TapBore| -> Vec<ThreadWall> {
+        bores.iter().filter(|o| o.is_sane() && (o.x - b.x).hypot(o.y - b.y) <= dev.tol).map(|o| o.wall).collect()
+    };
+    let drawn: Vec<Drawn<'_>> = bores.iter().filter(|b| b.is_sane()).filter_map(|b| b.drawn(facets, &on_axis(b), dev.tol)).collect();
     if drawn.is_empty() {
         return 0;
     }
