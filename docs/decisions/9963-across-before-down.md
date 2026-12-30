@@ -19,7 +19,8 @@ https://github.com/NeoTech/Camcraft/issues/9963#issuecomment-8204599515):
   after the first lift, because Z can have moved there. In Fanuc, Doosan,
   Mazak, and Haas with no stated safe Z, it comes after `T M6` and before
   `G43`; in Mach4 after the `G43 H` block, which has no Z word. The 810M
-  writes it again after `M1`, not after `T M6`. On the Centroid, `M06` moves Z
+  writes it again after `M0` and `M1`, not after `T M6`. The Centroid writes it
+  again after the stop of a setup change. On the Centroid, `M06` moves Z
   home first (the manual page that the post cites).
 - **AI contour control waits for that `G43`** (Fanuc `aiContourControl`,
   Doosan `smoothing`): `G05.1 Q1` comes after the `G43` block, as it does

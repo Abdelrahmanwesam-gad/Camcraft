@@ -60,6 +60,65 @@ fn after_an_optional_stop_the_lift_is_written_again() {
     assert!(seen >= 4 * 12, "only {seen} rows");
 }
 
+/// The stop that the first part itself asks for: after the operation, or at a
+/// change of the setup. The operator can have moved Z at it.
+fn lifts_again_after_the_stop(posts: &[(&str, bool)], after: &str, setup: bool) {
+    let mut faults = Vec::new();
+    for (stem, stated) in posts {
+        for tool in [Tool::Same, Tool::New, Tool::NoRecord] {
+            for first in [First::RapidLow, First::Feed] {
+                let mut recs = op1();
+                recs.insert(0, Record::Param { name: "AfterOperation".into(), value: json!(after) });
+                if setup {
+                    recs.insert(0, Record::Param { name: "SetupChange".into(), value: json!("Flip B") });
+                }
+                recs.extend(part("Op2", 2, tool, first, PART2));
+                let out = post(stem, &machine_with(stem, *stated), &recs, &opts_for(stem));
+                let tag = format!("{stem} stated={stated} {after} setup={setup} {tool:?} {first:?}");
+                let stops = out.program.lines().any(|l| [0.0, 1.0].iter().any(|m| has_val(&line_tokens(l), 'M', *m)));
+                if !out.warnings.is_empty() || !stops {
+                    faults.push(format!("{tag}: stops {stops}, warnings {:?}", out.warnings));
+                    continue;
+                }
+                let program = walked(stem, &out.program);
+                for datum2 in DATUMS {
+                    let low = lowest_over_the_first_part(&program, datum2);
+                    if low != Ok(LIFT) {
+                        faults.push(format!("{tag} datum {datum2}: {low:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
+}
+
+#[test]
+fn after_a_program_stop_the_lift_is_written_again() {
+    lifts_again_after_the_stop(&lifting_posts(), "stop", false);
+}
+
+#[test]
+fn after_an_optional_stop_of_the_operation_the_lift_is_written_again() {
+    lifts_again_after_the_stop(&lifting_posts(), "optional-stop", false);
+}
+
+#[test]
+fn after_the_stop_of_a_setup_change_the_lift_is_written_again() {
+    lifts_again_after_the_stop(&lifting_posts(), "stop", true);
+}
+
+#[test]
+fn after_the_optional_stop_of_a_setup_change_the_lift_is_written_again() {
+    lifts_again_after_the_stop(&lifting_posts(), "optional-stop", true);
+}
+
+/// Only these two posts go home and stop in one setup change.
+#[test]
+fn after_a_trip_home_and_a_stop_the_lift_is_written_again() {
+    lifts_again_after_the_stop(&[("sinumerik-810m", true), ("centroid-mill", true), ("centroid-mill", false)], "home", true);
+}
+
 #[test]
 fn the_waiting_g43_is_written_with_contour_control_off_and_the_cut_with_it_on() {
     let options = [json!({ "aiContourControl": true }), json!({ "smoothing": true })];
