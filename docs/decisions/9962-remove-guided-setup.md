@@ -59,7 +59,8 @@ in the Browser; a lasting preference stays in Settings. The rule is in `docs/ui/
   choice", so a person who never changed the bar gets the button; a list that equals the OLD
   default can come only from a file that this program did not write: it is a choice and stays.
 - The table row is "Toolpaths" (it said "Paths", in a menu that the bar does not draw); the
-  command search says "Display > Toolpaths" and finds it by "paths" and "toolpaths".
+  command search says "Display > Show > All toolpaths" and finds it by "paths", "toolpaths" and
+  "show paths".
 - The View drop-down of the Browser is gone (the user: "a little weird"). Expand all and
   Collapse all move to the left of the header.
 
