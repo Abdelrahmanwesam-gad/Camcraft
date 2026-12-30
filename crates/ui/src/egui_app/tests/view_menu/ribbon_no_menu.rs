@@ -126,7 +126,8 @@ fn a_click_on_setup_from_the_implicit_setup_runs_the_way_of_the_browser() {
 /// makes the next setup, or its row in the » menu does. The caption stays in its room.
 #[test]
 fn a_collapsed_setup_group_still_acts_down_to_the_smallest_width() {
-    for width in [1366.0_f32, 1100.0, 900.0, 760.0, 640.0, 520.0, 420.0, 340.0] {
+    let mut kinds = std::collections::BTreeSet::new();
+    for width in (300..=1366).rev().step_by(38).map(|w| w as f32) {
         let mut h = Harness::builder().with_size(Vec2::new(width, 700.0)).build_ui_state(frame, ShellUi::seeded());
         h.run_steps(3);
         h.state_mut().state.run(CommandKind::CreateSetup { name: Some("WWWWWWWWWWWWWWWWWW".into()), datum_from: None });
@@ -161,6 +162,7 @@ fn a_collapsed_setup_group_still_acts_down_to_the_smallest_width() {
             }
         };
         h.run_steps(4);
+        kinds.insert(what);
         assert_eq!(camcraft_app::setup::names(&h.state().state.world).len(), before + 1, "{width}: {what} makes the next setup");
         if let Some(g) = row.groups.iter().find(|g| g.title == "Setup")
             && let (Some(rect), Some(label)) = (g.rect, g.label)
@@ -168,4 +170,6 @@ fn a_collapsed_setup_group_still_acts_down_to_the_smallest_width() {
             assert!(rect.expand(1.0).contains_rect(label), "{width}: the caption stays in the room of its group");
         }
     }
+    eprintln!("KINDS {kinds:?}");
+    assert!(kinds.contains("the button") && kinds.contains("the » menu"), "the widths reach the button and the » menu: {kinds:?}");
 }

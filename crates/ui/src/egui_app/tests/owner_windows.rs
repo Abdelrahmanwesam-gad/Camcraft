@@ -229,3 +229,17 @@ fn setup_brings_properties_to_the_front() {
     h.run_steps(4);
     assert!(active(&h, "Properties"), "Properties is in front now");
 }
+
+/// #6: "New setup with this stock" of a setup that is gone changes nothing.
+#[test]
+fn new_setup_from_a_gone_setup_changes_nothing() {
+    let mut h = shell();
+    let st = &mut h.state_mut().state;
+    st.run(CommandKind::AddSetup { carry: false });
+    let (names, steps, active) = (setup::names(&st.world), st.history.done_len(), setup::active(&st.world));
+    st.run(CommandKind::AddSetupFrom("Setup9".into()));
+    assert_eq!(setup::names(&st.world), names);
+    assert_eq!(st.history.done_len(), steps, "no step");
+    assert_eq!(setup::active(&st.world), active);
+    assert!(st.status.contains("setup not created"), "{}", *st.status);
+}
