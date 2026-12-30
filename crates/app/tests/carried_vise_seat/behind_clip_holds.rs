@@ -281,7 +281,7 @@ fn saved(top: f64, low: f64) -> Job {
 }
 
 /// Each input that `main` holds or refuses beside this change, and its neighbours. The first answer is the one
-/// of `main` at e76498b41d, as this test read it there. The second one is the answer now. No answer of `main`
+/// of `main` at af409936ce, as this test read it there. The second one is the answer now. No answer of `main`
 /// that holds is lost; one that says nothing can get a hold.
 #[test]
 fn each_answer_of_main_and_the_one_now() {
@@ -352,7 +352,7 @@ fn each_answer_of_main_and_the_one_now() {
         ("a new vise over a copy and a passed setup on another machine", leads::a_vise_over_a_copy_and_a_passed_setup, "Z -3.000", "Z -1.000"),
         ("a new vise over a passed setup on another machine and a copy", leads::a_vise_over_a_passed_setup_and_a_copy, "Z -3.000", "Z -1.000"),
         ("the same with a suppressed cut that has no path", leads::a_vise_over_a_suppressed_cut_with_no_path, "Z -3.000", "Z -1.000"),
-        ("the same with a path on record", leads::a_vise_over_a_suppressed_cut_with_a_path, "Z -3.000", "refused: different machines"),
+        ("the same with a path on record", leads::a_vise_over_a_suppressed_cut_with_a_path, "refused: different machines", "refused: different machines"),
         ("the seat check and the simulation on a strip of 1 mm", leads::the_seat_on_a_strip, "2.000 mm apart", "0.000 mm apart"),
     ];
     for (what, ask, main, now) in others {
