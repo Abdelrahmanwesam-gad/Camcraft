@@ -237,7 +237,7 @@ function spindleStopped(what) {  // true: refused, nothing is posted
 var tapRefused = false;   // the tapping refusal, once per program
 var tiltRefused = false;  // one named refusal per program, not per line
 function tiltOk(p) {  // this post is 3-axis: a tilted record is refused
-  if (!has(p.A)) return true;
+  if (!has(p.A) && !has(p.B) && !has(p.C)) return true;
   if (!tiltRefused) { tiltRefused = true; var head = headTilt(p, "FluidNC", ""); msg(ax.why() ? "tilted move - the FluidNC post indexes one A about +X that turns the part; the A of this machine cannot be used: " + ax.why() : head ? coolantWho() + head : "tilted move - the FluidNC post is 3-axis and has no rotary or RTCP output"); }
   return false;
 }

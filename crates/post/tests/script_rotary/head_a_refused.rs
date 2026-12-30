@@ -208,7 +208,9 @@ fn a_rotary_that_does_not_state_what_it_turns_refuses_a_tilt() {
 }
 
 /// Mach4 resolves its trunnion at the first section, an upright one too: a
-/// tilt after it is judged all the same. The upright section alone posts.
+/// tilt after it is judged all the same, and every rotary Mach4 commands on
+/// a tilt (both A and C) is asked for, including A0 B30, A30 B0, A30 B30,
+/// and a C turn. The machine that states all posts; upright posts on each.
 #[test]
 fn the_mach4_post_asks_after_an_upright_section_too() {
     let (name, script) = POSTS[6];
@@ -218,16 +220,42 @@ fn the_mach4_post_asks_after_an_upright_section_too() {
     let table = post(script, mch, &[], &both);
     assert!(table.warnings.is_empty(), "the control posts: {:?}", table.warnings);
     assert!(a_words(&table.program).iter().any(|a| a.abs() > 1.0), "{}", table.program);
-    for letter in ["A", "C"] {
-        asked(name, letter, &post(script, mch, &[(letter, None)], &both));
-        let alone = post(script, mch, &[(letter, None)], &upright);
-        assert_eq!(alone.program, post(script, mch, &[], &upright).program, "{letter}: upright posts as before");
-        assert!(alone.warnings.is_empty(), "{letter}: {:?}", alone.warnings);
+    let cases: [(&[(&str, Option<bool>)], &str); 3] = [
+        (&[("A", None)], "A"),
+        (&[("C", None)], "C"),
+        (&[("A", None), ("C", None)], "A"),
+    ];
+    for (sides, want) in cases {
+        asked(name, want, &post(script, mch, sides, &both));
+        let alone = post(script, mch, sides, &upright);
+        assert_eq!(alone.program, post(script, mch, &[], &upright).program, "{sides:?}: upright posts as before");
+        assert!(alone.warnings.is_empty(), "{sides:?}: {:?}", alone.warnings);
+    }
+    let c_turn = "; HSMW-CNC v1\nPARAM OperationName Face\nPARAM SpindleSpeed 6000\nPARAM WorkOffset G54\n\
+                  PARAM ClearancePlane 40\nTOOL 3 EM\nSECTION\nRapid X 0 Y 0 Z 30000 A 0 B 0 C 90000\n\
+                  Feed X 0 Y 0 Z 10000 A 0 B 0 C 90000 F 300000\nENDSECTION\n";
+    for tilt in [
+        stream([Some([0.0, 30.0]); 3]),
+        stream([Some([30.0, 0.0]); 3]),
+        stream([Some([30.0, 30.0]); 3]),
+        stream([Some([0.0, -30.0]); 3]),
+        c_turn.to_owned(),
+    ] {
+        let ctrl = post(script, mch, &[], &tilt);
+        assert!(ctrl.warnings.is_empty() && ctrl.program.contains("G01"), "{:?}\n{}", ctrl.warnings, ctrl.program);
+        for (sides, want) in cases {
+            let out = post(script, mch, sides, &tilt);
+            asked(name, want, &out);
+            assert!(!out.program.contains("G01"), "{sides:?}: posted G01\n{}", out.program);
+        }
+        let head_a = post(script, mch, &[("A", Some(false))], &tilt);
+        assert!(!head_a.warnings.is_empty() && !head_a.program.contains("G01"), "{}", head_a.program);
     }
 }
 
 /// The Haas A B trunnion turns the part by the part turn of the setup, not by
-/// a tilt of the operation: the same question, before the table turns.
+/// a tilt of the operation, and by solved moves in simultaneous 5-axis: the
+/// same question for A, B, and both, before the table turns.
 #[test]
 fn the_haas_post_asks_before_the_trunnion_turns_a_setup() {
     let section = |turn: &str| {
@@ -236,19 +264,68 @@ fn the_haas_post_asks_before_the_trunnion_turns_a_setup() {
              Rapid X 0 Y 0 Z 30000\nFeed X 0 Y 0 Z 2000 F 500000\nRapid X 0 Y 0 Z 30000\nENDSECTION\n"
         )
     };
-    // The part turned 30 degrees about X.
-    let turned = section("PARAM PartTurn 1 0 0 0 0.866025404 -0.5 0 0.5 0.866025404\nPARAM PartShift 0 0 0\n");
+    let turns = [
+        section("PARAM PartTurn 0 -1 0 0.866025404 0 -0.5 0.5 0 0.866025404\nPARAM PartShift 0 0 0\n"), // Rx(30) Rz(90): tool A0 B30
+        section("PARAM PartTurn 1 0 0 0 0.866025404 -0.5 0 0.5 0.866025404\nPARAM PartShift 0 0 0\n"),  // Rx(30): tool A30 B0
+        section("PARAM PartTurn 0.707106781 -0.707106781 0 0.612372436 0.612372436 -0.5 0.353553391 0.353553391 0.866025404\nPARAM PartShift 0 0 0\n"), // Rx(30) Rz(45)
+    ];
+    let sim = crate::ab_trunnion_pass::haas_text(&crate::ac_trunnion_pass::stream("simultaneous 5-axis"));
     let table = crate::ab_trunnion_pass::trunnion("B", "tool_rh");
     let on = |mch: &serde_json::Value, stream: &str| {
-        engine::run_with(POSTS[0].1, mch, stream, &json!({ "Units": "mm", "trunnionSetups": "index" })).expect("post runs")
+        engine::run_with(POSTS[0].1, mch, stream, &json!({ "Units": "mm", "trunnionSetups": "index" }))
     };
-    assert!(on(&table, &turned).warnings.is_empty(), "the control posts: {:?}", on(&table, &turned).warnings);
-    for (i, letter) in ["A", "B"].into_iter().enumerate() {
+    for turned in &turns {
+        assert!(on(&table, turned).expect("post runs").warnings.is_empty(), "the control posts");
+    }
+    assert!(on(&table, &sim).expect("sim posts").warnings.is_empty(), "the sim control posts");
+    for (drop, want) in [(&[0usize][..], "A"), (&[1usize][..], "B"), (&[0usize, 1][..], "A")] {
         let mut old = table.clone();
-        let rotary = old["kinematics"]["static"]["rotaries"][i].as_object_mut().expect("a rotary");
-        assert!(rotary.remove("turnsPart").is_some(), "the machine states its {letter}");
-        asked("Haas", letter, &on(&old, &turned));
-        assert_eq!(on(&old, &section("")).program, on(&table, &section("")).program, "{letter}: upright");
+        for &i in drop {
+            let rotary = old["kinematics"]["static"]["rotaries"][i].as_object_mut().expect("a rotary");
+            assert!(rotary.remove("turnsPart").is_some(), "the machine states rotary {i}");
+        }
+        for turned in &turns {
+            let out = on(&old, turned).expect("post runs");
+            asked("Haas", want, &out);
+            assert!(!out.program.contains("G01") && !out.program.contains("G1 "), "{}", out.program);
+        }
+        assert_eq!(on(&old, &section("")).expect("runs").program, on(&table, &section("")).expect("runs").program, "{drop:?}: upright");
+        let sim_err = on(&old, &sim).expect_err("unstated rotary in simultaneous 5-axis must refuse").to_string();
+        assert!(sim_err.contains(&format!("does not state whether its rotary {want} turns the part")), "{drop:?}: {sim_err}");
+    }
+}
+
+/// An endless table B under a head A, posed at A60 B180 (tool axis A120):
+/// the pose needs A, so Haas and Tormach PathPilot refuse it by name rather
+/// than writing A120.
+#[test]
+fn an_a_head_above_a_b_table_refuses_a60_b180() {
+    let pose = stream([Some([60.0, 180.0]); 3]);
+    for (name, script) in &POSTS[..2] {
+        let out = post(script, TILT_HEAD, &[("A", Some(false)), ("B", Some(true))], &pose);
+        refused(name, "A", &out);
+        assert!(!a_words(&out.program).iter().any(|a| a.abs() > 1.0), "{name}:\n{}", out.program);
+        let ok = post(script, TILT_HEAD, &[("A", Some(true)), ("B", Some(true))], &pose);
+        assert!(ok.warnings.is_empty() && a_words(&ok.program).contains(&120.0), "{name}: {:?}\n{}", ok.warnings, ok.program);
+    }
+}
+
+/// A tilted record that states only B (without A) is still refused on 3-axis
+/// and A-only posts, and refuses a B in the head by name.
+#[test]
+fn a_b_only_tilt_without_a_is_refused() {
+    let b_only = "; HSMW-CNC v1\nPARAM OperationName Face\nPARAM SpindleSpeed 6000\nPARAM WorkOffset G54\n\
+                  PARAM ClearancePlane 40\nTOOL 3 EM\nSECTION\nRapid X 0 Y 0 Z 30000 B 30000\n\
+                  Feed X 20000 Y 0 Z 10000 B 30000 F 300000\nENDSECTION\n";
+    for (name, script) in POSTS {
+        let out = post(script, TILT_HEAD, &[], b_only);
+        refused(name, "B", &out);
+        assert!(!out.program.split_whitespace().any(|w| w == "G1" || w == "G01"), "{name}:\n{}", out.program);
+    }
+    for (name, script) in &POSTS[..2] {
+        let out = post(script, MICROARC, &[("A", Some(true))], b_only);
+        assert!(!out.warnings.is_empty(), "{name}: expected refusal on B30");
+        assert!(!out.program.split_whitespace().any(|w| w == "G1" || w == "G01"), "{name}:\n{}", out.program);
     }
 }
 

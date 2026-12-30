@@ -9,7 +9,7 @@
 - On their own 4-axis model, Grbl 1.1 and FluidNC keep their text "it does not turn the part": it is the same rule, and tests pin it.
 - A machine that does not state what its rotary turns (a job from before #804) is refused for a tilt, by name: "<machine> does not state whether its rotary A turns the part or tilts the head: load the machine again, or state it on the machine page" (decision 1 of the coordinator, the same comment). An upright operation (A0 B0) posts as before.
   - The rows of `pivot_off_line` (#9892) that post such a job with a stated figure now expect this refusal. After the machine is loaded again, the job posts the program of the job before the save, word for word.
-  - The same question covers two cases that `headTilt` does not see: the C of the Mach4 trunnion, and the part turn of a setup on the Haas A B trunnion (`trunnionSetups` = `index`).
+  - The same question covers the rotaries a post commands that `headTilt`'s pose law does not read alone: both `A` and `C` on any Mach4 trunnion tilt, and both `A` and `B` on the Haas A B trunnion (`trunnionSetups` = `index` and solved simultaneous 5-axis sections).
 - Mach4 judges each tilt, also after an upright section has resolved the trunnion.
 - The tests of the app are in `crates/app/tests/posting_rotaries_first.rs`, with a tilted Slot, and not in `first_traverse_posed.rs` with a 2D Pocket as the issue says.
 
