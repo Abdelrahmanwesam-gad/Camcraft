@@ -90,14 +90,13 @@
   the traverse there, not the turn.
 - A rotary that does not state if it turns the part.
 - The multi-axis kinds. Their first pose is a move of its own kind.
-- A post that declares `rotariesBeforeTraverse` (Haas, Tormach PathPilot). It turns
-  the head at the safe Z. A script of the user that declares it is taken at its word,
-  with the note of #3100 on the path.
-- LinuxCNC also turns A first, but it refuses a tilted operation on the shipped
-  machine whose head tilts. It does not declare its order, so a machine of the user
-  is read the strict way.
-- Haas and Tormach PathPilot turn the head first, but they write the positions of a
-  part that a table turned. That is a different fault (#9864).
+- A script of the user that declares `rotariesBeforeTraverse`: it turns the head at the
+  safe Z. It is taken at its word, with the note of #3100 on the path. A script that does
+  not declare it is read the strict way.
+- No shipped post is in this list. Fanuc and Doosan DNM are the two that write a tilt of
+  the head, and the law reads the two. Haas and Tormach PathPilot declare the order, but
+  they refuse a tilt that the head makes, as LinuxCNC and the other posts for a table do
+  (#9864).
 
 **Dropped**
 

@@ -377,3 +377,7 @@ impl Assembly {
         crate::fixture_struck::padded_hits(path, (&self.geom, &self.stack), &steel, self.spindle, &metal.meshes, (super::GOUGE_TOL, metal.by))
     }
 }
+
+#[cfg(test)]
+#[path = "first_traverse_head_tests.rs"]
+mod tests;

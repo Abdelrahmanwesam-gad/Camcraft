@@ -33,6 +33,8 @@ mod common;
 mod head_turn_9727;
 #[path = "first_traverse_posed/head_turn_over_9727.rs"]
 mod head_turn_over_9727;
+#[path = "first_traverse_posed/head_turn_machine_9727.rs"]
+mod head_turn_machine_9727;
 mod pocket_support;
 
 use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, LoadMachine, SetStock, SetWcsOrigin};

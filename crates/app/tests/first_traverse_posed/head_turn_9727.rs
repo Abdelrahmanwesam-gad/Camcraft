@@ -372,7 +372,7 @@ fn turns_first(program: &str) -> Option<bool> {
 }
 
 /// One row for each shipped post that writes a tilted plane on this machine: the law
-/// reads the order that the program has.
+/// reads the order that the program has. Each other post refuses a tilt of the head (#9864).
 #[test]
 fn each_shipped_post_is_read_in_the_order_that_it_writes() {
     let (clear, near) = (world_of(&JOB), world_of(&Job { origin: 40.0, clearance: 43.0, ..JOB }));
@@ -393,7 +393,7 @@ fn each_shipped_post_is_read_in_the_order_that_it_writes() {
         rows.push((*name, first, held_in(&near).iter().any(|w| matches!(w, Warning::HeadTurnHit { .. }))));
     }
     rows.sort_unstable();
-    assert_eq!(rows, [("Doosan DNM", false, true), ("Fanuc", false, true), ("Haas", true, false), ("Tormach PathPilot", true, false)]);
+    assert_eq!(rows, [("Doosan DNM", false, true), ("Fanuc", false, true)]);
 }
 
 /// The law does not read a machine that turns the part.
