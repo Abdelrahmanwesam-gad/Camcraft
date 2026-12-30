@@ -112,6 +112,6 @@ lost silently.
   they wait and say why. (Dropped: placing it at once; it needs a position that only the user knows.)
 - "New setup with this stock and work zero" of another setup is one command (`AddSetupFrom`), one
   undo step, rolled back whole on refusal.
-- The group Setup, drawn collapsed, runs its action; its row is in the » menu.
+- The group Setup: in a narrow window its button goes to the » menu, which listed no row for it; it lists the action now. No width draws the group collapsed as one button (tried every 38 points from 1366 to 300), so no code for that case.
 - Not changed, said in the limits: a view under 260 points has no bar; the pointer-down resize
   case; the first Setup click that names the implicit setup (what the owner ordered).

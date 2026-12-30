@@ -122,8 +122,8 @@ fn a_click_on_setup_from_the_implicit_setup_runs_the_way_of_the_browser() {
     assert!(camcraft_app::setup::names(&st.world).is_empty(), "one Undo gives back the implicit setup only");
 }
 
-/// A Setup group that collapses (a narrow window, a long setup name) still acts: its one button
-/// makes the next setup, or its row in the » menu does. The caption stays in its room.
+/// The Setup group in a narrow window (a long setup name) still acts: its button makes the next
+/// setup, or its row in the » menu does (the menu listed no row for it). The caption stays in its room.
 #[test]
 fn a_collapsed_setup_group_still_acts_down_to_the_smallest_width() {
     let mut kinds = std::collections::BTreeSet::new();
