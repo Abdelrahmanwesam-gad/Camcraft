@@ -219,7 +219,7 @@ fn press_new_setup(start: Start, door: Door, row: &str, edit: impl FnOnce(&mut S
         Door::Ribbon => panes::run_cmd(Cmd::Setups, state),
     }
     h.state_mut().state.drain_actions();
-    let said = h.state().state.status.to_string();
+    let said = h.state().state.feedback.as_ref().map(|(_, words)| words.clone()).unwrap_or_default();
     h.run_steps(4);
     (h, before, depth, said)
 }
