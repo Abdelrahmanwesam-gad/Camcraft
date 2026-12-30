@@ -97,7 +97,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         spindle,
         fixtures,
         fixture_names,
-        unread_steel,
+        unread_steel, lifts,
         z_ceiling,
         z_stroke,
         workholding,
@@ -3958,8 +3958,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     if let Some(note) = drilling::r_plane_on_top_note(&t.cycles, &note_tops, unit) {
                         t.notes.push(note);
                     }
-                    // #7189: the spot law shortened a hole - say so.
-                    if let Some(note) = hl.bottom.is_none().then(|| drilling::spot_depth_note(&t.cycles, holes, unit)).flatten() {
+                    // #7189, #9467: the spot law shortened a hole - say so.
+                    if let Some(note) = hl.bottom.is_none().then(|| drilling::spot_depth_note(&t.cycles, holes, *cycle, unit)).flatten() {
                         t.notes.push(note);
                     }
                     // #5180, #4990: a tap cuts only the thread form, a pilot nothing - each hole must be drilled ahead, or refused by name.
@@ -4882,8 +4882,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         }
         _ => None,
     };
+    let lifts = (lifts && is_mill).then(|| super::lifted_links::Lifts::of(&tool, hl.clearance, stock_top_z));
     match &frame {
-        None => {
+        // #8946: all the laws of a finished path. A tilted path (below) keeps its links.
+        #[allow(clippy::needless_borrow)] // the cell is a borrow here only
+        None => super::lifted_links::judged(path, lifts.as_ref(), &mut verify_prior, |mut path, mut verify_prior| {
             // #9000: the stock beside a region that is less than it (a Slot off the stock).
             let outline = super::stock_top_law::outline(stock_region.as_ref(), super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets));
             let ctx = VerifyContext {
@@ -5283,7 +5286,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             if depth_law == DepthLaw::Contain {
                 let start = warns.len();
                 contain_into(&mut warns, &path, &material.facets, &cutter, depth_law, stl, material.excess, material.file_tolerance, &params, &thread_bores);
-                super::thread_rims::note_thread_break_through_gouges(&params, &path, &mut warns[start..]);
+                super::thread_rims::note_thread_break_through_gouges(&params, hl.bottom.is_some(), &path, &mut warns[start..]);
             }
             // #1603: the pocket family keeps the part - its own mesh
             // for a whole-model source, the setup's parts for a stock one
@@ -5298,7 +5301,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             if parts_holed {
                 let start = warns.len();
                 contain_into(&mut warns, &path, &keep_parts, &cutter, DepthLaw::Contain, stl.max(0.0), material.excess, material.file_tolerance, &params, &thread_bores);
-                super::thread_rims::note_thread_break_through_gouges(&params, &path, &mut warns[start..]);
+                super::thread_rims::note_thread_break_through_gouges(&params, hl.bottom.is_some(), &path, &mut warns[start..]);
             }
             // #1595: an Engrave or Trace on the part may lower its
             // surface by the mark budget and no more (`mark_law`);
@@ -5434,7 +5437,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 return Err(GenError::Invalid(why));
             }
             Ok((path, warns))
-        }
+        }),
         Some(f) => {
             // The split verdict (M5.1 B): the planar laws walk the
             // LOCAL path, because they are rigid-invariant - XY
@@ -5575,7 +5578,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // along every move against the part solid. The Section kinds
             // answer the same law inside `verify` (b2), real tip (M13.7).
             if depth_law == DepthLaw::Contain {
+                let start = warns.len();
                 contain_into(&mut warns, &path, &m_gen.facets, &cutter, depth_law, stl, material.excess, material.file_tolerance, &params, &thread_bores);
+                super::thread_rims::note_thread_break_through_gouges(&params, hl.bottom.is_some(), &path, &mut warns[start..]);
             }
             // #1603: the keep law in the plane's frame.
             let keep_local = (!keep_parts.is_empty()).then(|| f.local_facets(&keep_parts));
@@ -5588,7 +5593,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             if let Some(kept) = keep_local.as_ref().filter(|_| parts_holed) {
                 let start = warns.len();
                 contain_into(&mut warns, &path, kept, &cutter, DepthLaw::Contain, stl.max(0.0), material.excess, material.file_tolerance, &params, &thread_bores);
-                super::thread_rims::note_thread_break_through_gouges(&params, &path, &mut warns[start..]);
+                super::thread_rims::note_thread_break_through_gouges(&params, hl.bottom.is_some(), &path, &mut warns[start..]);
             }
             // #1595: the mark law in the plane's frame - local path,
             // local part, the budget measured along the tool (#1607:

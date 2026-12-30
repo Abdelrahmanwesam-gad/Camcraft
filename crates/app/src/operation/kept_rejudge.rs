@@ -124,7 +124,7 @@ fn part_problem(world: &World, name: &str, op: &Operation, path: &Toolpath, know
                         }
                         Law::Hole => {
                             contain_into(&mut w, judged, &facets, c, DepthLaw::Contain, stl, excess, job.material.file_tolerance, &job.params, bores);
-                            super::thread_rims::note_thread_break_through_gouges(&job.params, judged, &mut w);
+                            super::thread_rims::note_thread_break_through_gouges(&job.params, job.hs.bottom.is_some(), judged, &mut w);
                         }
                         _ => {
                             contain_into(&mut w, judged, &facets, c, DepthLaw::Keep, stl, excess, job.material.file_tolerance, &job.params, &[]);
@@ -149,7 +149,7 @@ fn part_problem(world: &World, name: &str, op: &Operation, path: &Toolpath, know
                     } else if matches!(w, verify::Warning::StockDeburrGouge { .. }) {
                         "stock-source deburr breaks into a part; use the part as source".to_owned()
                     } else if matches!(w, verify::Warning::ThreadBreakThroughGouge { .. }) {
-                        "through-hole break-through enters a feature below the exit; lower or clear Break-through".to_owned()
+                        "through-hole break-through enters a feature below the exit; set Break-through to 0".to_owned()
                     } else {
                         String::new()
                     }

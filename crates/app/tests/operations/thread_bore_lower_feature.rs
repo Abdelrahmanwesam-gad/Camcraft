@@ -60,6 +60,19 @@ fn straight_hole_mesh(radius: f64) -> Mesh {
     Mesh::from_facets(f)
 }
 
+/// Two-ring straight hole meshed with an interior horizontal vertex seam at Z12.
+fn two_ring_straight_hole_mesh(radius: f64) -> Mesh {
+    let block = rect(0.0, 0.0, 40.0, 40.0);
+    let hole = circle(C, radius, N);
+    let mut f: Vec<Triangle> = Vec::new();
+    walls(&block, 0.0, TOP, true, &mut f);
+    cap(&block, Some(&hole[..]), TOP, true, &mut f);
+    walls(&hole, EXIT_Z, TOP, false, &mut f);
+    walls(&hole, 0.0, EXIT_Z, false, &mut f);
+    cap(&block, Some(&hole[..]), 0.0, false, &mut f);
+    Mesh::from_facets(f)
+}
+
 fn tap_drill(diameter: f64) -> Tool {
     let mut d = catalog().into_iter().find(|(n, _)| *n == "DR-0600").map(|(_, t)| t).expect("catalog drill");
     d.diameter = diameter;
@@ -75,6 +88,20 @@ fn run_job(
     drill_floor: f64,
     thread_through: bool,
     break_through: Option<f64>,
+    insert: Option<ThreadInsert>,
+) -> Vec<String> {
+    run_job_at(part, drill_r, drill_floor, EXIT_Z, thread_through, break_through, None, insert)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_job_at(
+    part: Mesh,
+    drill_r: f64,
+    drill_floor: f64,
+    thread_floor: f64,
+    thread_through: bool,
+    break_through: Option<f64>,
+    bottom_z: Option<Height>,
     insert: Option<ThreadInsert>,
 ) -> Vec<String> {
     let world = new_world();
@@ -111,12 +138,12 @@ fn run_job(
         clearance_z: Height::fixed(30.0),
         retract_z: None,
         top_z: Height::fixed(TOP),
-        bottom_z: None,
+        bottom_z,
         infeed: 0.1,
         feed: 300.0,
         plunge_feed: 120.0,
         climb: true,
-        holes: vec![Hole { xy: Point2::new(C.0, C.1), radius: drill_r, entry_z: TOP, floor_z: EXIT_Z, through: thread_through, stepped: false }],
+        holes: vec![Hole { xy: Point2::new(C.0, C.1), radius: drill_r, entry_z: TOP, floor_z: thread_floor, through: thread_through, stepped: false }],
         pitch: Some(0.5),
         hand: ThreadHand::Right,
         external: false,
@@ -148,19 +175,32 @@ const M3_STI: ThreadInsert = ThreadInsert { nominal_diameter: 3.0, pitch: 0.5 };
 #[test]
 fn break_through_into_lower_plate_hole_is_refused_and_names_break_through() {
     let cases = [
+        ("M3 STI (r1.5648) + plate D3.2", ear_mesh(1.5, Some(1.6)), 1.5648, Some(M3_STI)),
         ("M3 STI + plate D3.2", ear_mesh(1.5, Some(1.6)), 1.5, Some(M3_STI)),
         ("M3 STI + plate D3.07", ear_mesh(1.5, Some(1.535)), 1.5, Some(M3_STI)),
+        ("M3 STI (r1.5648) + plate D3.0", ear_mesh(1.5, Some(1.5)), 1.5648, Some(M3_STI)),
         ("ordinary M3 + plate D2.6", ear_mesh(1.25, Some(1.3)), 1.25, None),
     ];
     for (label, mesh, drill_r, insert) in cases {
         let gate = run_job(mesh, drill_r, EXIT_Z, true, None, insert);
         assert!(!gate.is_empty(), "{label}: break-through into lower plate hole must refuse to post");
-        let joined = gate.join("\n").to_lowercase();
+        let joined = gate.join("\n");
         assert!(
-            joined.contains("break-through"),
-            "{label}: refusal must name break-through as the way out: {gate:?}",
+            joined.contains("set Break-through to 0"),
+            "{label}: refusal must say 'set Break-through to 0': {gate:?}",
         );
+        assert!(!joined.contains("lower or clear"), "{label}: old phrasing kept: {gate:?}");
     }
+    // Point 4(b): floor_z 0.2 mm below real step Z12 still refuses the lower plate.
+    for (label, drill_r, plate_r) in [("D3.2 r1.5648", 1.5648, 1.6), ("D3.2", 1.5, 1.6), ("D3.07", 1.5, 1.535), ("D3.0 r1.5648", 1.5648, 1.5)] {
+        let gate = run_job_at(ear_mesh(1.5, Some(plate_r)), drill_r, EXIT_Z, 11.8, true, None, None, Some(M3_STI));
+        assert!(!gate.is_empty(), "4b ({label}): lower plate under floor_z=11.8 must refuse");
+        assert!(gate.join("\n").contains("set Break-through to 0"), "4b ({label}): {gate:?}");
+    }
+    // Point 2: stating Bottom leaves plain Warning::Gouge instead of break-through wording.
+    let stated_bottom = run_job_at(ear_mesh(1.5, Some(1.6)), 1.5, EXIT_Z, EXIT_Z, true, None, Some(Height::fixed(11.0)), Some(M3_STI));
+    assert!(!stated_bottom.is_empty(), "stated bottom into plate must still refuse");
+    assert!(!stated_bottom.join("\n").contains("through-hole break-through"), "stated bottom must stay plain gouge: {stated_bottom:?}");
 }
 
 #[test]
@@ -169,6 +209,9 @@ fn ear_alone_straight_hole_zero_break_through_blind_and_wide_plate_stay_clean() 
         ("ear alone", ear_mesh(1.5, None), 1.5, EXIT_Z, true, None, Some(M3_STI)),
         ("straight M3 STI hole below floor", straight_hole_mesh(1.5), 1.5, 0.0, true, None, Some(M3_STI)),
         ("straight ordinary M3 hole below floor", straight_hole_mesh(1.25), 1.25, 0.0, true, None, None),
+        ("two-ring straight M3 STI (r1.5648) hole at Z12", two_ring_straight_hole_mesh(1.5), 1.5648, 0.0, true, None, Some(M3_STI)),
+        ("two-ring straight M3 STI hole at Z12", two_ring_straight_hole_mesh(1.5), 1.5, 0.0, true, None, Some(M3_STI)),
+        ("two-ring straight ordinary M3 hole at Z12", two_ring_straight_hole_mesh(1.25), 1.25, 0.0, true, None, None),
         ("break-through 0 over plate D3.2", ear_mesh(1.5, Some(1.6)), 1.5, EXIT_Z, true, Some(0.0), Some(M3_STI)),
         ("through false over plate D3.2", ear_mesh(1.5, Some(1.6)), 1.5, EXIT_Z, false, None, Some(M3_STI)),
         ("plate hole wider than STI major (D3.8)", ear_mesh(1.5, Some(1.9)), 1.5, EXIT_Z, true, None, Some(M3_STI)),

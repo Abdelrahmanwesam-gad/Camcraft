@@ -313,6 +313,8 @@ mod sample_close;
 // #4816: the one guard of the stock-solid acquittal.
 mod solid_cap;
 mod rest;
+mod column_top;
+mod island_threshold;
 // #3831: the prismatic Z slabs a ramped path sections once.
 mod slab;
 #[cfg(test)]
@@ -324,6 +326,7 @@ mod slice_refusal_tests;
 mod rotary;
 // #6716: the radial field the rotary law reads, and the spots it names.
 mod rotary_field;
+mod rotary_first; // #9914: the turn from the upright tool to the first pose.
 mod rotary_geom;
 mod rotary_turn; // #9876: a rapid's turn on the joints that the post writes.
 pub(crate) mod seat;
@@ -360,6 +363,8 @@ mod wall_sliver_run;
 #[cfg(test)]
 mod wall_sliver_tests;
 mod warning_text;
+mod way_out;
+pub use way_out::WayOut;
 // #6716: the moves a warning names and the display fold of a list.
 mod warning_fold;
 pub use warning_fold::{first_move, fold_warnings_located, moves_named};
@@ -393,7 +398,7 @@ pub use live_traverse::{live_first_traverse, LiveHit, LiveSolids, LiveStart, Liv
 pub use nc_rapids::{PlungeChain, PlungeFault, PlungeTool, RapidStockOut, StockRapidSection, simulate_and_check_rapids, simulate_stock_and_spindle};
 pub use entry_advice::{AdvisedEntry, entry_advice};
 pub use types::{FallbackCause, FixturePart, Mode, VerifyContext, Warning};
-pub use warning::{EnvelopeOver, EnvelopeUnjudgedWhy};
+pub use warning::{EnvelopeOver, EnvelopeUnjudgedWhy, InTheWay};
 #[doc(hidden)]
 pub use crossing::{crossed_pairs, crossed_pairs_all, verify_crossed_pairs, verify_crossed_pairs_all};
 #[doc(hidden)]
@@ -430,6 +435,7 @@ pub use workholding::{
 pub use body_bands::{BodyBands, NeckBands, BODY_BANDS_CAP};
 pub use probe::Cutter;
 pub use rotary::{rotary_hits, rotary_hits_in, RotaryAxis, RotaryLaw};
+pub use rotary_first::{turn_ways, FirstTurn, FirstTurnLaw, TurnWay};
 pub use rotary_turn::{rapid_turn_hit, turns_off_the_letters, RapidTurn};
 pub use table_turn::{HeadTilt, MachinePath, TablePose, machine_path, other_ways};
 pub use turning_chain::{ChainLink, ChainSpan, TurningChain};

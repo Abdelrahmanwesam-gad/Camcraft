@@ -236,7 +236,7 @@ pub(super) fn said(w: &Warning, tool: &Named, depth: Option<f64>, u: Unit, more:
         Warning::ThreadBreakThroughGouge { .. } => say(
             "break-through",
             "the through-hole break-through cuts into a feature below the exit",
-            "lower or clear Break-through, or mark the hole blind",
+            "set Break-through to 0, or mark the hole blind",
             None,
         ),
         Warning::ShankHit { part, .. } => {
@@ -283,6 +283,7 @@ pub(super) fn said(w: &Warning, tool: &Named, depth: Option<f64>, u: Unit, more:
             format!("lower the clearance plane to {} or under", at_most(*limit_mm, u)),
             CLEARANCE,
         ),
+        Warning::TiltedRetract { what, tilt_deg, raise_clears, .. } => super::way_up::said(*what, *tilt_deg, *raise_clears),
         Warning::FixtureHit { fixture_part, .. } => say(
             match fixture_part {
                 FixturePart::Shank => "fixture shank",

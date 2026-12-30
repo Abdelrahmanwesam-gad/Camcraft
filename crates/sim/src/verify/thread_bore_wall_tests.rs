@@ -293,4 +293,18 @@ fn a_lower_feature_wall_below_exit_is_refused_while_a_straight_hole_stays_clean(
 
     let straight = plate_through(&[(WALL, TOP), (WALL, 0.0)], 6.6);
     assert_eq!(law(&straight, bore, helix(MAJOR, 3.0), 1.0, SLIM, SLIM), Vec::new(), "continuous hole stays clean");
+
+    // #10101 (4a): two-ring straight hole meshed with a seam at exit Z5 stays clean.
+    let two_ring = plate_through(&[(WALL, TOP), (WALL, 5.0), (WALL, 0.0)], 6.6);
+    assert_eq!(law(&two_ring, bore, helix(MAJOR, 3.0), 1.0, SLIM, SLIM), Vec::new(), "two-ring straight hole stays clean");
+
+    // #10101 (4b): lower plate wall 0..5.0 sits below exit=4.8 (0.2 mm under ear step);
+    // it shares no wall edge with the ear in the threaded span and must be refused.
+    let mut stacked = Plate(plate_through(&[(WALL, TOP), (WALL, 5.0)], 6.6));
+    stacked.band((16.0, 5.0), (16.0, 0.0), |a| Point3::new(a.cos(), a.sin(), 0.0));
+    stacked.band((WALL, 5.0), (WALL, 0.0), |a| Point3::new(-a.cos(), -a.sin(), 0.0));
+    stacked.band((WALL, 5.0), (16.0, 5.0), |_| UP);
+    stacked.band((WALL, 0.0), (16.0, 0.0), |_| DOWN);
+    let under_step = ThreadBore { exit: Some(4.8), ..thread() };
+    assert!(!law(&stacked.0, under_step, helix(MAJOR, 3.0), 1.0, SLIM, SLIM).is_empty(), "lower plate wall below step must be refused");
 }
