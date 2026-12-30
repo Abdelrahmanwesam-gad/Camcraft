@@ -340,8 +340,8 @@ pub(super) fn a_vise_over_a_suppressed_cut_with_a_path() -> String {
     new_vise_in_3(&over_a_suppressed_cut("Setup2b", true).0)
 }
 
-/// A suppressed cut is on the way to the block where the carry starts, and its path is in the keys of the kept body and
-/// of the seat check: nothing else tells the two documents apart.
+/// A suppressed cut is on the way to the block where the carry starts. No kept answer is used when it gets a path: a
+/// setup after it takes no stock over then, and the keys have that.
 #[test]
 fn a_path_of_a_suppressed_cut_is_judged_again() {
     let mut j = chain(6, slab([24.0, 24.0], 0.0, 20.0), RAW);
