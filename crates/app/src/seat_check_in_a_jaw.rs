@@ -8,9 +8,11 @@
 //!   `soft::deepest`. No stock is given, so no block carries anything here.
 //! - **Each bar of a pair is a block of its own** (#10057): one bar can be in the steel while
 //!   the other is clear, and a bar can stand clear behind a jaw. The deeper one is said.
-//! - **One time for each piece**: one that the seat has named in a jaw is not named again.
+//! - **One time for each piece**: one that the seat has named in a jaw (`Finding::in_jaw`) is
+//!   not named again.
 //! - **No seat is offered**: no step takes the piece for sure out of the jaw, and a vise that
-//!   goes up to the stock can go into it.
+//!   goes up to the stock can go into it. A vise that is the only workholding and stands
+//!   beside the stock offers none either (`bed::say`).
 //! - **In the frame of the vise**: each piece is read as it stands from the vise, so a tilted
 //!   vise has the same rule as an upright one.
 //! - **Not read here**: the jaws of a mod vise (#9966, #9984).
@@ -65,15 +67,15 @@ pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, out: &mut
     }
     for v in drawn.iter().filter(|d| d.def.vise.is_some()) {
         for found in in_a_jaw(&drawn, v) {
-            let (named, advice) = if found.bar {
-                (format!("the parallels '{}' stand ", found.name), soft::PAIR_ADVICE)
-            } else {
-                (format!("the block '{}' stands ", found.name), soft::BLOCK_ADVICE)
-            };
-            if out.iter().any(|f| bed::is_hold_on(f, &v.name, setup) && f.what.contains(&named)) {
+            if out.iter().any(|f| bed::is_hold_on(f, &v.name, setup) && f.in_jaw.contains(&found.name)) {
                 continue;
             }
-            let what = format!("{named}{:.3} mm in {}", found.deep, found.whose);
+            let (named, advice) = if found.bar {
+                (format!("the parallels '{}' stand", found.name), soft::PAIR_ADVICE)
+            } else {
+                (format!("the block '{}' stands", found.name), soft::BLOCK_ADVICE)
+            };
+            let what = format!("{named} {:.3} mm in {}", found.deep, found.whose);
             bed::say(out, (&v.name, setup, from), what, advice, |_| true);
         }
     }

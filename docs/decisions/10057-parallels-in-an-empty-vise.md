@@ -15,7 +15,14 @@ parallels in the same pass.
   can be more than the thickness of the bar. Of the two bars the deeper one is said.
 - **One time for each pair.** Where the seat has named the pair in its hold, the new rule adds
   nothing, and the seat still moves the pair out of the jaw.
-- **No seat is offered** where the new rule speaks, as for a block.
+- **No seat is offered** where the new rule speaks, as for a block. A vise that is the only
+  workholding and stands beside the stock has a finding of its own, and that one offered a seat
+  while the hold for the steel said that the vise cannot be seated. It offers none now, for
+  steel in a jaw and for a block in the bed (a note of the review of #10053). To keep the offer
+  and only to write it down was considered and dropped: the two texts on one vise disagree.
+- **A piece that the seat has named is found by a field** (`Finding::in_jaw`) and no longer by
+  the words of the hold (a note of the same review). A later text that starts with the same
+  words cannot silence the hold for the jaw.
 - `soft::out_of_place` is split: `soft::deepest` has the numbers, and the words stay. The
   answers of a vise with soft jaws that holds the stock do not change.
 
