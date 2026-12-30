@@ -308,10 +308,10 @@ fn the_tilted_first_level_names_its_engagement_over_the_stepdown() {
 
 /// The pre-read of round 3 (its finding 2a): a stock box whose top stands
 /// under Top by one stepdown - this pin's own row, box stock Z 20 under
-/// Top Z 25 (the issue's own first row stands over Top, at Z 27, and posts)
-/// - so the frame's engagement is at or below the stepdown. The note then
-/// names the true relation, and never claims the engagement stands above
-/// the stepdown.
+/// Top Z 25 (the issue's own first row stands over Top, at Z 27, and posts);
+/// the frame's engagement is then at or below the stepdown. The note names
+/// the true relation, and never claims the engagement stands above the
+/// stepdown.
 #[test]
 fn the_note_names_the_true_relation_when_the_engagement_is_under_the_stepdown() {
     // The box stock to Z 20 stands under the part's Top Z 25; the tilted

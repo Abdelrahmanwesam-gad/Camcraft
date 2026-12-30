@@ -481,7 +481,10 @@ rest is recorded here.
      Stale, so this is the staleness correcting itself, not a path change;
      Indexed Face1 keeps its 51 warnings and gains the #9114 note;
    - the written file reloads with both operations `Ok` and the note
-     present ("Top below stock: ...").
+     present ("Top below stock: ...");
+   - the guide page's Swarf1 explanation and the site test that pins the
+     example's cached counts follow the example (shank-hit 1197 -> 1221),
+     as the site test's own message asks when the demo changes.
 3. **The first-row misnomer (fixed).** The round-3 pin's doc comment and
    item 2 above called the pin's own row (box stock Z 20 under Top Z 25,
    B 10) "the issue's own first row". The issue's first row is A ±90 with
