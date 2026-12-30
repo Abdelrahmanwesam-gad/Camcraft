@@ -34,7 +34,7 @@ UI_STRINGS = {
     "Stock": UI + "panes/table.rs",
     "Tools": UI + "panes/table.rs",
     "Post": UI + "panes/table.rs",
-    "Toolpaths": UI + "panes/table.rs",
+    "All toolpaths": UI + "display_menu.rs",
     "Simulate": UI + "panes/table.rs",
     "Deviate": UI + "panes/table.rs",
     "Machine": UI + "setup_home.rs",

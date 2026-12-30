@@ -193,7 +193,7 @@ These points distinguish the other continuous operations:
 
 ## Check it
 
-Click {{ <icon name="act-show-paths" /> }} **Toolpaths** and look at the toolpath. The picture below shows each
+Click {{ <icon name="act-show-paths" /> }} **All toolpaths** and look at the toolpath. The picture below shows each
 move of the posted program, with X along the bar and the A angle up the
 page.
 

@@ -79,7 +79,7 @@ machine of the setup (#9760): both act on the job.
 ## The bottom bar of the view
 
 What changes the 3D view stands in the bottom bar of the view: as a button, or
-as a row of its Display menu. That is what the view shows (the paths, the grid,
+as a row of its Display menu. That is what the view shows (all toolpaths, the grid,
 the axes, the machine, its envelope), how it shows it (the display mode, the
 projection), from where (the standard views, orbit, pan, zoom, fit, look at),
 and Measure. The View menu of the top bar has the window: its cards, the ribbon

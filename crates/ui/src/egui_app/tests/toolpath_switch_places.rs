@@ -37,11 +37,18 @@ fn the_display_menu_row_and_the_bar_button_are_one_switch() {
 #[test]
 fn the_three_names_and_the_place_of_the_switch_agree() {
     assert_eq!(crate::egui_app::viewport_bar::label(Nav::Paths), "Show or hide toolpaths");
-    assert_eq!(dm::TOOLPATHS, "Toolpaths");
-    let hits = panes::search_hits(&State::new(), "toolpaths");
-    assert!(hits.iter().any(|h| h.cmd == Cmd::Paths && h.path == "Display › Toolpaths"), "the search says Display: {hits:?}");
-    let by_old_word = panes::search_hits(&State::new(), "paths");
-    assert!(by_old_word.iter().any(|h| h.cmd == Cmd::Paths), "the word paths still finds it: {by_old_word:?}");
+    assert_eq!(dm::TOOLPATHS, "All toolpaths");
+    for word in ["paths", "toolpaths", "show paths"] {
+        let hits = panes::search_hits(&State::new(), word);
+        assert!(hits.iter().any(|h| h.cmd == Cmd::Paths && h.path == "Display › Show › All toolpaths"), "{word:?} finds it and the place is the Display menu: {hits:?}");
+    }
+    // The hover of the button says on or off and that the selected path always shows.
+    for on in [false, true] {
+        let mut state = State::new();
+        state.show_all_paths = on;
+        let tip = crate::egui_app::viewport_bar::tooltip(Nav::Paths, &state);
+        assert!(tip.starts_with(if on { "All toolpaths: on" } else { "All toolpaths: off" }) && tip.contains("selected operation always shows"), "{tip}");
+    }
 }
 
 /// The default bar has the button, after Frame; it is drawn at 1024 and at 1366 points wide,

@@ -45,8 +45,9 @@ in the Browser; a lasting preference stays in Settings. The rule is in `docs/ui/
 **What was decided.**
 
 - The Display menu, group "View options", has Grid, Origin axes, one flyout "Show" and the
-  Projection flyout. "Show" holds Toolpaths, Show machine, Show work envelope and Show operator
-  side. The UI owner's order was a row "Toolpaths" and a flyout "Machine": that is two rows
+  Projection flyout. "Show" holds All toolpaths, Machine, Work envelope and Operator side (the
+  flyout names the verb, so the rows do not repeat it; "All" because the path of the selected
+  operation shows with the switch off too, and the hover of the button says so). The UI owner's order was a row "Toolpaths" and a flyout "Machine": that is two rows
   more, and measured it makes the menu scroll at 1366 x 768 (the test
   `layout_window_display_menu` went red); a flyout of six rows scrolls too (the kit caps a
   flyout at about four rows and shows arrows). One flyout with the four rows is one row more,
@@ -69,16 +70,18 @@ in the Browser; a lasting preference stays in Settings. The rule is in `docs/ui/
 | Post process… | Library menu, "Post processors…" (the same window, for the active setup) |
 | Show world origin axes | Display menu, "Origin axes" (was there already) |
 | Origin names (link) | Settings, Graphics, "Show origin names" (the link is gone) |
-| Show all toolpaths | Display menu, flyout Show, "Toolpaths", and the bar button |
-| Show work envelope | Display menu, flyout Show |
-| Show operator side | Display menu, flyout Show |
-| Show machine | Display menu, flyout Show |
+| Show all toolpaths | Display menu, flyout Show, "All toolpaths", and the bar button |
+| Show work envelope | Display menu, flyout Show, "Work envelope" |
+| Show operator side | Display menu, flyout Show, "Operator side" (dark and unchecked while the envelope is off) |
+| Show machine | Display menu, flyout Show, "Machine" |
 | Projection (Perspective, Ortho) | Display menu, flyout Projection (was there already) |
 
 **The guard of the visible places** (`tests/menu_ways.rs`) did not catch the loss of Paths: it
 counted the whole CATALOGUE of the viewport bar (the buttons a person MAY add) as a place, and
 Paths was in it. It counts the DEFAULT bar and the Display menu now, and lists every command
 without a place at once. A second guard reads the rule: each switch of the view is a row of the
-Display menu and is in no other menu. Three commands have no drawn place: Back view, Left view
-and Bottom view (in the catalogue of the bar only); they stand in `SEARCH_ONLY` with that
-reason until the owner decides.
+Display menu and is in no other menu. Back view, Left view and Bottom view are not search-only:
+the compass has them (a tip looks along its axis, a second click turns to the opposite side);
+`tests/compass.rs` clicks each tip and its second click, and the guard names the compass as a
+place. `SEARCH_ONLY` is empty. The search finds the switch by "paths", "toolpaths" and "show
+paths" and names its place "Display > Show > All toolpaths".

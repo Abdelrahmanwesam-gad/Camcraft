@@ -60,7 +60,7 @@ fn disabled_view_switches_keep_their_hover_reasons_in_the_display_menu() {
     let rows = crate::egui_app::display_menu::rows_for_tests(&h.state().state, false);
     let show = rows.iter().find(|r| r.label == crate::egui_app::display_menu::GROUP_SHOW).expect("the Show flyout");
     for (name, reason) in [
-        ("Show work envelope", "Mount a machine on the active setup to show its work envelope."),
+        (crate::egui_app::display_menu::ENVELOPE, "Mount a machine on the active setup to show its work envelope."),
         (crate::operator_side::SWITCH, crate::operator_side::TIP_OFF),
         (crate::machine_view::LABEL, crate::machine_view::TIP_NO_MACHINE),
     ] {
@@ -71,7 +71,7 @@ fn disabled_view_switches_keep_their_hover_reasons_in_the_display_menu() {
     // The rows are drawn too (opened by real clicks), and off.
     let mut h = h;
     super::super::open_view_menu(&mut h);
-    for name in ["Show work envelope", crate::operator_side::SWITCH, crate::machine_view::LABEL] {
+    for name in [crate::egui_app::display_menu::ENVELOPE, crate::operator_side::SWITCH, crate::machine_view::LABEL] {
         assert!(h.get_by_label(name).accesskit_node().is_disabled(), "{name} is drawn off");
     }
 }

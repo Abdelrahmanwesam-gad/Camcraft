@@ -723,6 +723,17 @@ fn wheel(h: &mut Harness<'static, ShellUi>, pos: egui::Pos2, dy: f32) {
     h.run_steps(2);
 }
 
+/// A check row of the open Display menu by its label: other nodes may have the same words (the
+/// Browser's Machine group), so the row is the one with a check state.
+fn view_row<'a>(h: &'a Harness<'static, ShellUi>, label: &str) -> egui_kittest::Node<'a> {
+    try_view_row(h, label).unwrap_or_else(|| panic!("no check row {label:?} in the open Display menu"))
+}
+
+fn try_view_row<'a>(h: &'a Harness<'static, ShellUi>, label: &str) -> Option<egui_kittest::Node<'a>> {
+    use egui_kittest::kittest::NodeT;
+    h.query_all_by_label(label).find(|n| n.accesskit_node().toggled().is_some())
+}
+
 /// #9962: the view switches (the toolpaths, and the machine, its envelope and operator side)
 /// are rows of the Display menu of the bottom bar. A test that wants one opens the menu and
 /// the Show flyout first - real clicks, not a state poke. Opens only what is not open.
@@ -732,7 +743,7 @@ fn open_view_menu(harness: &mut Harness<'static, ShellUi>) {
         let p = hud(harness.state()).nav_rect(viewport_hud::Nav::Display).center();
         click_viewport(harness, p);
     }
-    if harness.query_by_label(dm::ENVELOPE).is_none() {
+    if try_view_row(harness, dm::ENVELOPE).is_none() {
         // In this small shell the rows below Look at scroll (#5497): bring the row into view.
         harness.get_by_label(dm::GROUP_SHOW).scroll_to_me();
         harness.run_steps(8);

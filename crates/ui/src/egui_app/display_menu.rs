@@ -36,10 +36,10 @@ pub(crate) const LOOK_AT_PLANE: &str = "Look at a work plane";
 /// #6941: the flyout row that holds the two projection choices.
 pub(crate) const GROUP_PROJECTION: &str = "Projection";
 /// #9962: the flyout of the toolpaths and the machine (its picture, envelope and operator side).
-pub(crate) const TOOLPATHS: &str = "Toolpaths";
+pub(crate) const TOOLPATHS: &str = "All toolpaths";
 pub(crate) const GROUP_SHOW: &str = "Show";
-/// The three rows of the flyout keep the words that the Browser's drop-down had.
-pub(crate) const ENVELOPE: &str = "Show work envelope";
+/// The rows of the flyout Show; the flyout names the verb, so the rows do not.
+pub(crate) const ENVELOPE: &str = "Work envelope";
 const NO_ENVELOPE: &str = "Mount a machine on the active setup to show its work envelope.";
 const TOOLPATHS_ID: &str = "show-toolpaths";
 const SHOW_ID: &str = "show";
@@ -154,8 +154,8 @@ fn items(state: &State, compact: bool, nav: &[super::viewport_bar::Nav]) -> Vec<
     rows
 }
 
-/// #9962: the rows of the flyout Show. A machine row that cannot work now is off and says why on
-/// hover; the words are the ones that the Browser's drop-down had.
+/// #9962: the rows of the flyout Show. A machine row that cannot work now is off, is not checked
+/// (nothing is drawn, so it does not say "on"), and says why on hover; the words are the ones that the Browser's drop-down had.
 fn show_rows(state: &State) -> Vec<Item> {
     let mounted = crate::work_envelope::machine_mounted(state);
     let (can_picture, picture_tip) = crate::machine_view::switch(state);
@@ -163,12 +163,12 @@ fn show_rows(state: &State) -> Vec<Item> {
     let side_on = mounted && state.show_work_envelope;
     vec![
         Item {
-            tip: Some(if state.show_all_paths { "Hide every toolpath" } else { "Show every cached toolpath" }.to_owned()),
+            tip: Some(format!("All toolpaths: {}. Show or hide the toolpaths of all operations. The path of the selected operation always shows.", if state.show_all_paths { "on" } else { "off" })),
             ..switch(TOOLPATHS_ID, TOOLPATHS, state.show_all_paths, "")
         },
-        switch(MACHINE_PICTURE_ID, crate::machine_view::LABEL, state.show_machine, &picture_tip).off_because((!can_picture).then_some(picture_tip.clone())),
-        switch(ENVELOPE_ID, ENVELOPE, state.show_work_envelope, &envelope_tip).off_because((!mounted).then(|| NO_ENVELOPE.to_owned())),
-        switch(SIDE_ID, crate::operator_side::SWITCH, state.show_operator_side, crate::operator_side::TIP).off_because((!side_on).then(|| crate::operator_side::TIP_OFF.to_owned())),
+        switch(MACHINE_PICTURE_ID, crate::machine_view::LABEL, state.show_machine && can_picture, &picture_tip).off_because((!can_picture).then_some(picture_tip.clone())),
+        switch(ENVELOPE_ID, ENVELOPE, state.show_work_envelope && mounted, &envelope_tip).off_because((!mounted).then(|| NO_ENVELOPE.to_owned())),
+        switch(SIDE_ID, crate::operator_side::SWITCH, state.show_operator_side && side_on, crate::operator_side::TIP).off_because((!side_on).then(|| crate::operator_side::TIP_OFF.to_owned())),
     ]
 }
 

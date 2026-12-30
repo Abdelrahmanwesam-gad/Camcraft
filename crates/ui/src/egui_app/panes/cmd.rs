@@ -330,9 +330,9 @@ pub(in crate::egui_app) fn tip_of(c: Cmd, state: &State) -> String {
         Cmd::Delete => with_key("Delete the selection", c),
         Cmd::Frame => with_key("Frame all", c),
         Cmd::Paths => if state.show_all_paths {
-            "Hide every toolpath".into()
+            "Hide the toolpaths of all operations (the selected one stays)".into()
         } else {
-            "Show every cached toolpath".into()
+            "Show the toolpaths of all operations".into()
         },
         Cmd::Simulate => with_key("Simulate tool moves (transport bar)", c),
         Cmd::Deviate => {

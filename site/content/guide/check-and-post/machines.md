@@ -193,7 +193,7 @@ axis is refused at post, and the message names the move and the axis. The
 library also has the
 **Haas VF-2SS YT** (`haas-vf2ssyt.mch`), with -508 to 508 mm of Y travel.
 
-In the bottom bar, open the **Display** menu and its **Show** flyout, and select **Show work envelope** to draw the
+In the bottom bar, open the **Display** menu and its **Show** flyout, and select **Work envelope** to draw the
 active setup's machine travel as an outline. Mount a machine first. The
 outline uses its stated travel and the work origin. A mill's outline
 stands on the table plane (Z = 0) and keeps its full Z travel height,
@@ -203,7 +203,7 @@ these references. Missing travel data
 produces a reason instead of a guessed volume. This is a display aid;
 posting still checks the path against the machine limits.
 
-In the same flyout, select **Show machine** to draw a generated model of the machine
+In the same flyout, select **Machine** to draw a generated model of the machine
 around the part: a block for the table and for each slide, and a cylinder
 for the spindle. The model is made from the travels and the spindle body
 size that the machine file states. Its sizes are loose, and its place

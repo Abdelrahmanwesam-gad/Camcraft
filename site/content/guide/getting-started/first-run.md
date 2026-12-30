@@ -153,8 +153,13 @@ view. A fold is a view state: it is not a command and adds nothing to Undo.
   default bar: pick the wireframe look in the Display menu, under **Display
   mode**, or put its button on the bar. The Display menu also has the
   rows **Grid** and **Origin axes** and the flyout **Show** with the rows
-  **Toolpaths**, **Show machine**, **Show work envelope** and **Show operator
-  side**: what changes the 3D view stands in this bar. Right-click the toolbar, or open
+  **All toolpaths**, **Machine**, **Work envelope** and **Operator side**:
+  what changes the 3D view stands in this bar. **All toolpaths** shows the
+  paths of every operation; the path of the selected operation shows with it
+  off too. **Operator side** is dark, and not checked, while **Work
+  envelope** is off, because nothing is drawn. The six standard views (front,
+  back, left, right, top, bottom) are also on the view compass: click the tip
+  of an axis, and click it again to turn to the opposite side. Right-click the toolbar, or open
   **Settings > Viewport toolbar**, to add a button (other views,
   projection, toolpaths, wireframe, Generate, Simulate, Post), remove one,
   move one left or right, or restore the default buttons. The bar holds up

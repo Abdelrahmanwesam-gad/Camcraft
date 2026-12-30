@@ -109,6 +109,9 @@ const OTHER_PLACES: &[(Cmd, &str)] = &[
     (Cmd::Settings, "the gear at the right end of the bar"),
     (Cmd::Theme, "Settings > Appearance"),
     (Cmd::Measure, "the Display menu of the viewport bar"),
+    (Cmd::Nav(crate::egui_app::viewport_bar::Nav::Back), "the compass of the view: the tip of Y, or a second click on the tip of -Y (`tests/compass.rs`)"),
+    (Cmd::Nav(crate::egui_app::viewport_bar::Nav::Left), "the compass of the view: the tip of -X, or a second click on the tip of X (`tests/compass.rs`)"),
+    (Cmd::Nav(crate::egui_app::viewport_bar::Nav::Bottom), "the compass of the view: the tip of -Z, or a second click on the tip of Z (`tests/compass.rs`)"),
     (Cmd::Projection, "the Projection flyout of the Display menu of the viewport bar"),
     (Cmd::Nav(crate::egui_app::viewport_bar::Nav::Wire), "the Display mode flyout of the Display menu of the viewport bar"),
     (Cmd::Copy, "the context menu of an operation in the Browser"),
@@ -120,13 +123,8 @@ const OTHER_PLACES: &[(Cmd, &str)] = &[
 ];
 
 /// Commands that only the command search and a key reach, each with its
-/// reason (#9758). A command goes here only on purpose. These three are buttons of the viewport
-/// bar that a person may add in Settings, but that no default surface shows (#9962).
-const SEARCH_ONLY: &[(Cmd, &str)] = &[
-    (Cmd::Nav(crate::egui_app::viewport_bar::Nav::Back), "a button of the bar that the person adds; not on the default bar"),
-    (Cmd::Nav(crate::egui_app::viewport_bar::Nav::Left), "a button of the bar that the person adds; not on the default bar"),
-    (Cmd::Nav(crate::egui_app::viewport_bar::Nav::Bottom), "a button of the bar that the person adds; not on the default bar"),
-];
+/// reason (#9758). A command goes here only on purpose.
+const SEARCH_ONLY: &[(Cmd, &str)] = &[];
 
 /// #9758: each command of the table has a visible place, read from the live surfaces: the
 /// buttons and the menus of the ribbon groups (`left_groups`, `run_group`), the File menu, the
@@ -222,12 +220,12 @@ fn the_browser_rows_that_other_places_name_are_drawn() {
 /// menu of the bar also has. The Browser has none (its eye of one object is no switch of the
 /// view; a lasting preference stands in Settings).
 const VIEW_SWITCHES: &[&str] = &[
-    "Toolpaths",
+    "All toolpaths",
     "Grid",
     "Origin axes",
-    "Show machine",
-    "Show work envelope",
-    "Show operator side",
+    "Machine",
+    "Work envelope",
+    "Operator side",
     "Display mode",
     "Projection",
     "Measure features",
