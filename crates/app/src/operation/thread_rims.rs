@@ -203,6 +203,30 @@ pub fn insert_bores(tool: &crate::tools::Tool, params: &OpParams) -> Vec<camcraf
 #[path = "thread_walls_tests.rs"]
 mod wall_tests;
 
+/// #10101: an internal through-hole Thread whose solid-law gouge happens
+/// below a through hole's floor cuts into a second feature below the exit.
+/// Rewrite `Warning::Gouge` into `Warning::ThreadBreakThroughGouge` so
+/// every channel names Break-through as the way out.
+pub(super) fn note_thread_break_through_gouges(
+    params: &crate::operation::OpParams,
+    path: &crate::cl::Toolpath,
+    warns: &mut [crate::verify::Warning],
+) {
+    use crate::verify::Warning;
+    let crate::operation::OpParams::Thread { external: false, holes, .. } = params else { return };
+    if !holes.iter().any(|h| h.through) {
+        return;
+    }
+    for w in warns {
+        if let Warning::Gouge { at } = *w
+            && let Some(m) = path.moves.get(at)
+            && holes.iter().any(|h| h.through && m.from.z.min(m.to.z) < h.floor_z - 1e-6)
+        {
+            *w = Warning::ThreadBreakThroughGouge { at };
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "thread_walls_pick_tests.rs"]
 mod pick_tests;

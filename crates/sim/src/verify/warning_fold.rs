@@ -19,6 +19,7 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         Warning::Gouge { at }
         | Warning::StockChamferGouge { at }
         | Warning::StockDeburrGouge { at }
+        | Warning::ThreadBreakThroughGouge { at }
         | Warning::ShankHit { at, .. }
         | Warning::ShankEnclosure { at, .. }
         | Warning::SweepHit { at, .. }
@@ -102,6 +103,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             Warning::Crossing { .. } => (0, false),
             Warning::Gouge { .. } => (1, false),
             Warning::StockChamferGouge { .. } | Warning::StockDeburrGouge { .. } => (1, true),
+            Warning::ThreadBreakThroughGouge { .. } => (242, false),
             Warning::ShankHit { part, .. } => (2, *part),
             Warning::RapidInStock { .. } => (3, false),
             Warning::RapidInPart { .. } => (3, true),
@@ -204,6 +206,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             Warning::Gouge { at }
             | Warning::StockChamferGouge { at }
             | Warning::StockDeburrGouge { at }
+            | Warning::ThreadBreakThroughGouge { at }
             | Warning::ShankHit { at, .. }
             | Warning::ShankEnclosure { at, .. }
             | Warning::HolderHit { at, .. }

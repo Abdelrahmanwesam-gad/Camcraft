@@ -149,6 +149,16 @@ impl ThreadBore {
             let n = u.cross(v);
             let len = n.dot(n).sqrt();
             if len > f64::EPSILON && (n.z / len).abs() <= WALL_NZ {
+                // #10101: a vertical wall wholly at or below a through hole's
+                // exit belongs to another feature under the thread, not the
+                // threaded bore itself; continuous straight holes extend past exit.
+                if let Some(exit) = self.exit.filter(|e| e.is_finite()) {
+                    let lo = t.a.z.min(t.b.z).min(t.c.z);
+                    let hi = t.a.z.max(t.b.z).max(t.c.z);
+                    if hi <= exit + WALL_BAND && lo < exit - WALL_BAND {
+                        return None;
+                    }
+                }
                 return Some(nearest);
             }
         }
