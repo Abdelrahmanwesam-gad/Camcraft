@@ -242,13 +242,13 @@ fn every_post_that_posts_over_r_also_posts_at_r_for_drill_deep_and_tap() {
 fn collect_refusals(bad: &mut Vec<String>, label: &str, over: &[Row], at_r: &[Row]) {
     for ((stem_over, over_row), (stem_r, at_row)) in over.iter().zip(at_r.iter()) {
         debug_assert_eq!(stem_over, stem_r, "the two matrices list the same posts in the same order");
-        if over_row.is_ok() {
-            if let Err(e) = at_row {
-                bad.push(format!(
-                    "{stem_r} ({label}): the job posts over R but is refused at R - the \
-                     opening rapid turned a clean job into a refusal (#9923): {e}"
-                ));
-            }
+        if over_row.is_ok()
+            && let Err(e) = at_row
+        {
+            bad.push(format!(
+                "{stem_r} ({label}): the job posts over R but is refused at R - the \
+                 opening rapid turned a clean job into a refusal (#9923): {e}"
+            ));
         }
     }
 }
