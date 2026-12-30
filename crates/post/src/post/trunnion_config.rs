@@ -119,6 +119,18 @@ pub fn ac_trunnion(m: &Machine, ov: &TrunnionOverrides) -> Result<(AcTrunnionCon
     if let Some(head) = [a, c].into_iter().find(|r| r.turns_part == Some(false)) {
         return Err(format!("machine {model}: rotary {} turns the head, not the table", head.name));
     }
+    if let Some(stated) = [a, c].into_iter().find(|r| r.turns_part.is_none()) {
+        // #10157: the AC trunnion pass cannot read whether a rotary turns the
+        // part or the head, so an unstated turnsPart is refused here, by name.
+        // The text carries the field name (`states no turnsPart`, the pin of
+        // #10157) and the plain meaning the #9864 post script gave
+        // (`does not state whether its rotary X turns the part`), so the
+        // operator reads the same refusal the script used to give.
+        return Err(format!(
+            "machine {model}: rotary {} states no turnsPart - the machine does not state whether its rotary {} turns the part or tilts the head; an AC table-table trunnion needs both rotaries to state it",
+            stated.name, stated.name
+        ));
+    }
     let a_pivot = ov.a_pivot.or(a.pivot).ok_or_else(|| {
         format!(
             "machine {model}: rotary A states no pivot (the trunnion pivot in machine coordinates) - state it in the machine file or as PARAM {A_PIVOT_PARAM}"

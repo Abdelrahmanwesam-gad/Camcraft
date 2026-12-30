@@ -11,6 +11,9 @@
 //!   A -135 B 180).
 //! - The same chain turns its joints evenly, and the letters of a lean with an A
 //!   and a B do not turn evenly then. The two ways part between the ends (#9954).
+//! - A pair with no stated nest (the machine file does not say which rotary
+//!   carries the other) has two ways between two poses with different letters.
+//!   Both ways are read: the chain with A outside, and the letters (#10157).
 //! - B 180 and B -180 are one pose. The table takes the near one.
 //! - A lone A table has no B ([`crate::swing_pieces`], #9863).
 //! - A post that does not write the joints of the solver (Haas, Tormach) writes
@@ -55,7 +58,8 @@ pub(crate) fn mounted(world: &World, declared: Option<&str>) -> bool {
 /// The turns of `path` that machine `m` makes on a different way than the
 /// letters of the path do. None when there is none. `joints` says that the post
 /// writes the joints of the solver. A pose that the solver refuses gives no
-/// turn: the post refuses it by name.
+/// turn: the post refuses it by name. A pair with no stated nest is read on
+/// both ways: the chain with A outside, and the letters (#10157).
 pub(crate) fn of(m: &Machine, path: &Toolpath, joints: bool) -> Option<Swings> {
     if !path.moves.iter().any(|mv| mv.axis.is_some()) {
         return None;
@@ -72,9 +76,22 @@ pub(crate) fn of(m: &Machine, path: &Toolpath, joints: bool) -> Option<Swings> {
 
 /// [`of`] on a machine with an A and a B, by the joint solver of the post. A cut
 /// with no continuous branch is read too: the post refuses it by name, and this
-/// says what else is on its way.
-fn by_joints(mut track: tilt_chain::JointTrack, path: &Toolpath) -> Option<Pieces> {
+/// says what else is on its way. Where the machine states no nest (#10157),
+/// both ways are read: the chain with A outside, and the letters.
+fn by_joints(track: tilt_chain::JointTrack, path: &Toolpath) -> Option<Pieces> {
     let mut out = Pieces::default();
+    match track.both_nests() {
+        Some((outer, letters)) => {
+            read_turns(outer, path, &mut out);
+            read_turns(letters, path, &mut out);
+        }
+        None => read_turns(track, path, &mut out),
+    }
+    (!out.path.moves.is_empty()).then_some(out)
+}
+
+/// The turns of `path` on one track, into `out`.
+fn read_turns(mut track: tilt_chain::JointTrack, path: &Toolpath, out: &mut Pieces) {
     // The first move starts on its own pose (`verify::midpose`).
     let mut held: Option<([f64; 3], Option<[f64; 2]>)> = None;
     for (i, mv) in path.moves.iter().enumerate() {
@@ -102,7 +119,6 @@ fn by_joints(mut track: tilt_chain::JointTrack, path: &Toolpath) -> Option<Piece
             out.turn((i, mv), turn[0].abs().max(turn[1].abs()), &axis, &poles);
         }
     }
-    (!out.path.moves.is_empty()).then_some(out)
 }
 
 /// The moves that `posted` has pieces of, whole and as `path` states them.

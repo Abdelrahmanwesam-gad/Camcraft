@@ -48,6 +48,18 @@ finding says ..."), and this is the one that does not block right jobs.
   refuses a two-letter pose stays as it is. A forced track never reads as
   `Unstated`, so the solver sees only stated nests, as before.
 
+**The refusal text and the old post-script test.** The config-layer refusal
+preempts the old post-script refusal (`head_tilt`'s `turnUnstated`) on the
+simultaneous 5-axis path, so its text carries the field name
+(`states no turnsPart`, the #10157 pin) and the plain meaning the post
+script gave in #9864 (`does not state whether its rotary X turns the part
+or tilts the head`). The #10157 pin and the older `head_a_refused`
+sim-path test stay green with no test edited. **Dropped:** editing
+`head_a_refused.rs` to expect only the new text, which would change a pin
+of an older #9864-era test. The index/turned path never calls `ac_trunnion`,
+so its ask (the JS `turnUnstated` text) and the `mach4_trunnion`
+unstated-rotary warning (a different machine path) are unchanged.
+
 **Cost to change later.** Small: `both_nests` in
 `crates/post/src/machine/tilt_chain.rs`, the read loop in
 `crates/app/src/pole_swing.rs`, and the `turnsPart` refusal in
