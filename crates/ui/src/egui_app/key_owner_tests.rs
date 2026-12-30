@@ -149,9 +149,9 @@ pub(crate) const OPENERS: [Opener; 12] = [
     ("Machine editor", |s| {
         s.machine_editor = Some(crate::egui_app::machine_editor::MachineEditor { path: String::new(), machine: Default::default(), setup: None })
     }),
-    ("Machines", |s| s.machines_pane.window = Some("Setup1".into())),
+    ("Machines", |s| s.machines_pane.window = Some(String::new())),
     ("Post", |s| s.post_dialog = Some(crate::egui_app::post_dialog::PostDialogState::open(s))),
-    ("Post process", |s| s.post_window = Some("Setup1".into())),
+    ("Post process", |s| s.post_window = Some(String::new())),
     ("Settings", |s| s.settings.open = true),
     ("Save current setup", |s| s.panel_setups_open = true),
     ("Unsaved changes", |s| s.unsaved_prompt = Some(CommandKind::FrameAll)),
