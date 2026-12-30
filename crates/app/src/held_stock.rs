@@ -32,7 +32,6 @@ use std::sync::Arc;
 use flecs_ecs::prelude::World;
 
 use crate::geometry::{Aabb, Point3, Triangle};
-use crate::operation::{self, OpStatus};
 use crate::setup;
 use crate::setup_stock::{self, StockSource};
 use crate::stock_sim::{self, Body};
@@ -42,7 +41,11 @@ use crate::vise_fit::FitRefusal;
 mod bar;
 #[path = "held_stock_begins.rs"]
 mod begins;
-pub(crate) use begins::{Behind, behind_a_clip};
+pub use begins::{untouched, waits};
+use begins::first_open;
+#[path = "held_stock_behind.rs"]
+mod behind;
+pub(crate) use behind::{Program, Way, block_before_the_cuts, fits};
 #[path = "held_stock_bodies.rs"]
 mod bodies;
 #[path = "held_stock_faces.rs"]
@@ -135,8 +138,8 @@ pub fn rough(world: &World, declared: Option<&str>) -> Result<Option<Held>, Stri
         return Err(unknown(why));
     };
     // #10010: the cuts in the block of `origin` start before it, where it does not move the part.
-    let first = begins::from(world, &origin, &name);
-    let ops = ahead(world, Some(&first), &name);
+    let first = begins::from(world, &begins::cut_in(world), &origin, &name);
+    let ops = ahead(world, Some(&first.setup), &name);
     if let Some(op) = first_open(world, &ops) {
         return Err(unknown(format!("{op} has no current toolpath - generate it first")));
     }
@@ -146,11 +149,9 @@ pub fn rough(world: &World, declared: Option<&str>) -> Result<Option<Held>, Stri
             let (body, whole) = uncut(world, Some(&origin), &turn)?;
             return piece::keep(world, &name, &from, body, Some(whole));
         }
-        stock_sim::refuse_unjudged(&planned)?;
-        let w = stock_sim::carry::walk(world, &planned, Vec::new(), (Some(&name), stock_sim::TiltRead::Exact), false, f64::INFINITY)?;
-        piece::keep(world, &name, &from, w.held.into_carried(world, w.origin.as_deref())?.into_body()?, None)
+        piece::keep(world, &name, &from, first.bring(world, &planned, &name, f64::INFINITY)?, None)
     };
-    let kept = memo::or_read(memo::Key::of(world, &first, &name, &ops), read).map_err(unknown)??;
+    let kept = memo::or_read(memo::Key::of(world, &first.setup, &name, &ops), read).map_err(unknown)??;
     Ok(Some(Held { tol: tol_of(&kept.body), own: false, pieces: kept.pieces, kept, from, raw_low: raw.min.z }))
 }
 
@@ -233,20 +234,12 @@ fn tol_of(body: &Body) -> f64 {
     if body.has_continuous_history() { TOL } else { TOL + body.dex.cell }
 }
 
-/// Does setup `name` start from a stock that no operation of the program cut? A probe cuts nothing.
-#[must_use]
-pub fn untouched(world: &World, name: &str) -> bool {
-    let declared = (!name.is_empty()).then_some(name);
-    let Some((name, _)) = taken(world, declared) else { return true };
-    !ahead(world, begins::of(world, &name).as_deref(), &name).iter().any(|(_, e)| begins::cuts(world, e))
-}
-
 /// Two numbers that change with the stock of setup `name` and with all that
 /// cuts it before; `None` when that cannot be told.
 #[must_use]
 pub fn signature(world: &World, name: &str) -> Option<[f64; 2]> {
     let key = if taken(world, Some(name)).is_some() {
-        let first = begins::of(world, name)?;
+        let first = begins::of(world, name)?.setup;
         memo::sum(world, &first, name, &ahead(world, Some(&first), name))?
     } else {
         memo::sum(world, name, name, &crate::active_program::OpList::default())?
@@ -386,15 +379,4 @@ fn ahead(world: &World, origin: Option<&str>, name: &str) -> crate::active_progr
         (first..end).contains(&at) && !off.contains(n)
     });
     ops
-}
-
-fn first_open(world: &World, ops: &crate::active_program::OpList) -> Option<String> {
-    ops.iter().find(|(_, e)| operation::status_of(world, e) != OpStatus::Ok).map(|(n, _)| n.clone())
-}
-
-/// The operation ahead with no current toolpath that the stock of `name`
-/// waits for. The post holds that operation itself, and names it.
-#[must_use]
-pub fn waits(world: &World, name: &str) -> Option<String> {
-    first_open(world, &ahead(world, begins::of(world, name).as_deref(), name))
 }

@@ -20,6 +20,7 @@ use flecs_ecs::prelude::{Entity, World};
 
 use crate::active_program::OpList;
 use super::piece::Read;
+use crate::stock_sim::Body;
 use crate::geometry::Triangle;
 use crate::{model, setup};
 
@@ -28,11 +29,16 @@ const CAP: usize = 4;
 
 thread_local! {
     static LAST: RefCell<Vec<(Key, Read)>> = const { RefCell::new(Vec::new()) };
+    static BODIES: RefCell<Vec<(BodyKey, Arc<Body>)>> = const { RefCell::new(Vec::new()) };
 }
+
+/// The sum of a stock, and the bits of the radius that sizes its grid.
+pub(super) type BodyKey = (u64, u64);
 
 /// Drop the kept stock (a document replaced or a new world made).
 pub fn clear() {
     LAST.with(|l| l.borrow_mut().clear());
+    BODIES.with(|l| l.borrow_mut().clear());
 }
 
 /// The meshes of the models in a document, the same ones only when they are the
@@ -115,4 +121,21 @@ pub(super) fn or_read(key: Option<Key>, read: impl FnOnce() -> Result<Read, Stri
         });
     }
     Ok(h)
+}
+
+/// The body kept under `key`, or `read`'s.
+pub(super) fn body_or(key: Option<BodyKey>, read: impl FnOnce() -> Result<Option<Arc<Body>>, String>) -> Result<Option<Arc<Body>>, String> {
+    let kept = key.and_then(|key| BODIES.with(|l| l.borrow().iter().find(|(k, _)| *k == key).map(|(_, b)| Arc::clone(b))));
+    if kept.is_some() {
+        return Ok(kept);
+    }
+    let body = read()?;
+    if let (Some(key), Some(body)) = (key, &body) {
+        BODIES.with(|l| {
+            let mut l = l.borrow_mut();
+            l.insert(0, (key, Arc::clone(body)));
+            l.truncate(CAP);
+        });
+    }
+    Ok(body)
 }

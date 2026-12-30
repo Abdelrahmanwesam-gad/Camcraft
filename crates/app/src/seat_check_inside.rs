@@ -22,6 +22,7 @@ use crate::accessory::Accessory;
 use crate::fixture::FixtureBox;
 use crate::fixture_carried::{MESH_VISIT_BUDGET, mesh_penetration_within};
 use crate::geometry::{Point3, Triangle};
+use crate::held_stock;
 use crate::stock_sim::{SCAN_WORK_BUDGET, ScanWork};
 use crate::{model, model_fidelity};
 
@@ -50,6 +51,25 @@ pub(super) fn steel_inside(world: &World, s: &Scene, out: &mut Vec<Finding>) {
         more.push(finding(&t.name, &s.setup, &s.held.from, level, kind, what));
     }
     out.extend(more);
+}
+
+/// #10010: a cut before the block where the carry starts is in the stock, and nothing cuts that block itself. The
+/// steel in it is held as before. Not the steel that a fit seats: it stands at the real stock, which reaches less
+/// far down, so it is in the uncut block by right. The gate of `fixture_carried` judges that against the real one.
+pub(super) fn before_the_cuts(world: &World, name: &str, from: &str, out: &mut Vec<Finding>) {
+    let tagged: Vec<Steel> = super::steel_of(world, Some(name)).into_iter().filter(|s| !super::has_seat(&s.def)).collect();
+    if tagged.is_empty() {
+        return;
+    }
+    let read = held_stock::block_before_the_cuts(world, name).and_then(|h| h.map(|h| h.whole().map(|all| (h, all))).transpose());
+    match read {
+        Ok(None) => {}
+        Ok(Some((held, all))) => steel_inside(world, &Scene { world, held, all, tagged, setup: name.to_owned(), word: None }, out),
+        Err(why) => out.extend(tagged.iter().map(|t| {
+            let what = format!("whether it stands inside the stock that '{from}' leaves is not known: {why}");
+            finding(&t.name, name, from, Level::Hold, IN_THE_STOCK, what)
+        })),
+    }
 }
 
 fn found_in(world: &World, s: &Scene, t: &Steel) -> Option<(Level, &'static str, String)> {

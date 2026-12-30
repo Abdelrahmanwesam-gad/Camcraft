@@ -11,6 +11,10 @@ use camcraft_app::setup_stock::{self, StockSource};
 
 #[path = "behind_clip_chains.rs"]
 mod chains;
+#[path = "behind_clip_holds.rs"]
+mod steel;
+#[path = "behind_clip_readers.rs"]
+mod readers;
 
 /// What the setup between is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,6 +34,8 @@ enum Mid {
     Off,
     /// A cut to Z 26.
     Cuts,
+    /// A hole, and no face: the usual second setup in the same hold.
+    Drills,
     /// Two empty setups.
     Two,
     /// Its own stock is picked: another part lies there.
@@ -38,7 +44,7 @@ enum Mid {
     Other,
 }
 
-const EACH: [Mid; 9] = [Mid::None, Mid::Copy, Mid::Equal, Mid::Higher, Mid::Faced, Mid::Probe, Mid::Off, Mid::Cuts, Mid::Two];
+const EACH: [Mid; 10] = [Mid::None, Mid::Copy, Mid::Equal, Mid::Higher, Mid::Faced, Mid::Probe, Mid::Off, Mid::Cuts, Mid::Drills, Mid::Two];
 
 /// Setup1 faces the block (Z 0 to 29) to Z 27, and Setup3 turns the part over: there the uncut block starts at
 /// Z -3 and the part that comes in at Z -1.
@@ -47,7 +53,7 @@ fn job_with(mid: Mid) -> (World, History) {
     let mut h = History::default();
     h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-30.0, -24.0, 0.0), Point3::new(30.0, 24.0, 26.0))));
     h.execute(&world, SetStock::new(&world, RAW, Location::default()).expect("stock"));
-    for name in [TOOL, "PRB-0400"] {
+    for name in [TOOL, "PRB-0400", "DR-0400"] {
         let tool = catalog().into_iter().find(|(n, _)| *n == name).map(|(_, t)| t).expect("tool");
         h.execute(&world, AddTool::new(&world, name, tool).expect("tool"));
     }
@@ -73,6 +79,11 @@ fn job_with(mid: Mid) -> (World, History) {
         Mid::Higher => block(&mut h, 35.0),
         Mid::Faced => block(&mut h, 27.0),
         Mid::Cuts => op(&world, &mut h, "Second", SrcRef::Stock, face(26.0)),
+        Mid::Drills => {
+            let hole = steel::hole(2.0, 0.0, (29.0, 26.5));
+            h.execute(&world, CreateOperation::new(&world, "Hole", "DR-0400", SrcRef::Stock, hole).expect("a hole"));
+            h.execute(&world, GenerateOperation::new(&world, "Hole").expect("its path"));
+        }
         Mid::Off => {
             let off = CreateOperation::new(&world, "Off", TOOL, SrcRef::Stock, face(26.0)).expect("a Face");
             h.execute(&world, off);
@@ -113,6 +124,15 @@ fn outline(world: &World, h: &mut History, bottom: f64) {
     op(world, h, "Outline", part(), contour(26.0, bottom));
 }
 
+/// Each path again.
+fn again(world: &World, h: &mut History) {
+    for (op, e) in camcraft_app::setup::operation_order(world) {
+        if model::operation_of(world, &e).is_some_and(|o| !o.suppressed) {
+            h.execute(world, GenerateOperation::new(world, &op).unwrap_or_else(|e| panic!("{op}: {e}")));
+        }
+    }
+}
+
 /// The findings that hold the vise of Setup3.
 fn holds(world: &World) -> Vec<Finding> {
     seat_check::findings(world).into_iter().filter(|f| f.level == Level::Hold && f.setup == "Setup3").collect()
@@ -128,15 +148,32 @@ fn the_vise_stands_under_the_part_that_the_program_brings_in() {
     for mid in EACH {
         let (world, mut h) = job_with(mid);
         let cmd = fit3(&world).unwrap_or_else(|e| panic!("{mid:?}: {e}"));
-        let z = seat(&cmd).0;
+        let (z, name) = (seat(&cmd).0, cmd.name().to_owned());
         assert!(near(z, low(&world)), "{mid:?}: vise at Z {z}, the part starts at Z {}", low(&world));
         h.execute(&world, cmd);
         assert!(holds(&world).is_empty(), "{mid:?}: {:?}", holds(&world));
         // The jaws reach 12 mm over it. 1 mm over them is clear, and 1 mm under their top is steel.
         outline(&world, &mut h, z + 13.0);
-        // The probe is judged against the finished part, and holds the post for itself.
-        let why = posting::post_setup_unwritten(&world).err().map(|e| e.to_string());
-        assert!(why.as_ref().is_none_or(|w| mid == Mid::Probe && !w.contains("Vise")), "{mid:?}: {why:?}");
+        let post = || posting::post_setup_unwritten(&world).err().map(|e| e.to_string());
+        // The rest chain reads the block of Setup2 where that is another one, or where Setup2 cuts. A hold by it
+        // stands as before, and its line names the way out.
+        let why = post().filter(|_| mid != Mid::Probe);
+        assert_eq!(why.is_some(), matches!(mid, Mid::Higher | Mid::Drills), "{mid:?}: {why:?}");
+        if let Some(why) = why {
+            assert!(why.contains("let 'Setup2' take what 'Setup1' leaves behind"), "{mid:?}: {why}");
+            if why.contains("set the stock of 'Setup2' to the one of 'Setup1'") {
+                activate(&world, &mut h, "Setup2");
+                h.execute(&world, SetStock::new(&world, RAW, Location::default()).expect("the block"));
+                activate(&world, &mut h, "Setup3");
+            }
+            assert!(pick(&world, &mut h, "Setup2", StockSource::FromPrevious));
+            again(&world, &mut h);
+            assert_eq!(post(), None, "{mid:?}, after the way out");
+            assert!(near(pose(&world, &name).z, z), "{mid:?}: the vise did not move");
+        } else {
+            // The probe is judged against the finished part, and holds the post for itself.
+            assert!(post().is_none_or(|w| mid == Mid::Probe && !w.contains("Vise")), "{mid:?}: {:?}", post());
+        }
         h.execute(&world, EditOperationParams::new(&world, "Outline", contour(26.0, z + 11.0)).expect("deeper"));
         h.execute(&world, GenerateOperation::new(&world, "Outline").expect("again"));
         let why = posting::post_setup_unwritten(&world).err().map(|e| e.to_string()).unwrap_or_else(|| panic!("{mid:?}: a cut in the jaws posts"));
@@ -252,19 +289,22 @@ fn a_deeper_cut_before_the_clip_is_judged_again() {
     }
 }
 
-/// A strap where Setup1 cut the metal away, and one that is in the metal.
+/// A strap in the metal is held. One in the air that the cut of Setup1 left is held too, as before: the check reads
+/// the uncut block of Setup2 for steel that no fit seats.
 #[test]
-fn a_strap_in_the_air_of_the_cut_posts_and_one_in_the_metal_does_not() {
+fn a_strap_in_the_block_of_the_setup_between_is_held_as_before() {
     for mid in EACH.into_iter().filter(|m| *m != Mid::Probe) {
         for (bottom, metal) in [(-2.8, false), (1.0, true)] {
             let (world, mut h) = job_with(mid);
             // Under the part: Setup1 took 2 mm off there.
-            let strap = cube(Point3::new(28.0, -5.0, bottom), Point3::new(60.0, 5.0, bottom + 1.0));
+            let strap = cube(Point3::new(30.5, -5.0, bottom), Point3::new(60.0, 5.0, bottom + 1.0));
             h.execute(&world, ImportModel::from_mesh("strap", strap));
             h.execute(&world, TagFixture::new(&world, "strap", Some("Setup3")).expect("a strap"));
             outline(&world, &mut h, 12.5);
             let posted = posting::post_setup_unwritten(&world).err().map(|e| e.to_string());
-            assert_eq!(posted.is_some(), metal, "{mid:?}, strap at Z {bottom}: {posted:?}");
+            // With no block of its own in the air there, the cut is what stands.
+            let air = matches!(mid, Mid::None | Mid::Faced | Mid::Cuts);
+            assert_eq!(posted.is_some(), metal || !air, "{mid:?}, strap at Z {bottom}: {posted:?}");
             assert!(posted.is_none_or(|why| why.contains("strap") && why.contains("inside")), "{mid:?}");
         }
     }
@@ -337,7 +377,7 @@ fn a_strap_in_the_metal_is_held_where_the_part_comes_back_into_its_first_hold() 
 /// A command does not read more than it did: one post judges the document one time.
 #[test]
 fn the_way_past_the_clip_is_read_once() {
-    let (world, mut h) = job_with(Mid::Higher);
+    let (world, mut h) = job_with(Mid::Equal);
     let cmd = fit3(&world).expect("fits");
     let undo = cmd.name().to_owned();
     h.execute(&world, cmd);

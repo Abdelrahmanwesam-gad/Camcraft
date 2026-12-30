@@ -21,36 +21,30 @@
 
 use flecs_ecs::prelude::{Entity, World};
 
-use super::{Held, TOL, ahead, rough, taken};
-use crate::geometry::{Point3, transform_point};
+use super::{ahead, taken};
+use crate::active_program::OpList;
+use crate::operation::{self, OpStatus};
 use crate::setup_stock::{self, StockSource};
-use crate::stock::StockShape;
 use crate::stock_sim::carry::{self, Entry};
-use crate::stock_sim::{Cut, cut_of, route};
-use crate::{model, program_entry, setup, setup_relative};
+use crate::stock_sim::{self, Body, Cut, Planned, TiltRead, cut_of, route};
+use crate::{model, program_entry, setup};
 
 /// Does this operation cut, also where the simulation leaves that out?
 pub(super) fn cuts(world: &World, op: &Entity) -> bool {
     model::operation_of(world, op).is_none_or(|op| cut_of(world, &op) != Cut::Nothing)
 }
 
-/// The setups before `name` with a cut that the simulation counts, in program order.
-fn cut_in(world: &World, name: &str) -> Vec<String> {
-    let counted = |e: &Entity| model::operation_of(world, e).is_some_and(|op| cut_of(world, &op) == Cut::Counted);
-    ahead(world, None, name).into_iter().filter(|(_, e)| counted(e)).filter_map(|(_, e)| program_entry::effective_setup(world, &e)).collect()
-}
-
-/// The setups that the stock is in, from the first of `cuts` to `name`.
-fn way(world: &World, cuts: &[String], name: &str) -> Vec<String> {
-    let mut way: Vec<String> = Vec::new();
-    for to in cuts.iter().cloned().chain([name.to_owned()]) {
-        match way.last() {
-            None => way.push(to),
-            Some(last) if *last == to => {}
-            Some(last) => way.extend(route::route(world, Some(last), Some(&to)).into_iter().flatten()),
+/// The setups with a cut that the simulation counts, in program order.
+pub(super) fn cut_in(world: &World) -> Vec<String> {
+    let off = crate::pattern_folder::off_their_place(world, None);
+    let counted = |n: &str, e: &Entity| !off.contains(n) && model::operation_of(world, e).is_some_and(|op| cut_of(world, &op) == Cut::Counted);
+    let mut all: Vec<String> = Vec::new();
+    for (n, e) in crate::active_program::active(world) {
+        if counted(&n, &e) && let Some(s) = program_entry::effective_setup(world, &e).filter(|s| all.last() != Some(s)) {
+            all.push(s);
         }
     }
-    way
+    all
 }
 
 /// Does `at` cut on a machine where no setup before it cut? Then another part lies there. Back on a machine
@@ -60,81 +54,91 @@ fn first_on_its_machine(world: &World, cuts: &[String], at: &str) -> bool {
     cuts.iter().any(|c| c == at) && before.clone().next().is_some() && before.clone().all(|c| carry::one_machine(world, c, at).is_err())
 }
 
+/// Where the cuts in a stock start.
+pub(crate) struct Start {
+    pub(super) setup: String,
+    /// The block of `setup` is what the stock is made of, also when its first cut is in a later setup.
+    whole: bool,
+}
+
 /// The setup whose cuts are the first ones in the stock that `name` takes over from `origin`, where the carry
-/// starts.
-pub(super) fn from(world: &World, origin: &str, name: &str) -> String {
+/// starts. `cuts`: [`cut_in`].
+///
+/// From `origin` on the part is carried, so only the way into the next cut after it, and the ways before that,
+/// can have a start. They are read from there back.
+pub(super) fn from(world: &World, cuts: &[String], origin: &str, name: &str) -> Start {
     let names = setup::names(world);
+    let rank = |s: &str| setup::rank(&names, Some(s));
     let own = |s: &str| setup_stock::stored(world, s) == Some(StockSource::Own);
-    let cuts = cut_in(world, name);
-    let way = way(world, &cuts, name);
-    for step in way.windows(2).rev() {
-        let (before, at) = (step[0].as_str(), step[1].as_str());
-        // The simulation steps over an empty setup with the same block, picked or not.
-        let (low, high) = (setup::rank(&names, Some(before)), setup::rank(&names, Some(at)));
-        if let Some(picked) = names.get(low + 1..=high).and_then(|passed| passed.iter().rfind(|s| own(s))) {
-            return picked.clone();
+    let cuts: Vec<String> = cuts.iter().filter(|s| rank(s) < rank(name)).cloned().collect();
+    let before: Vec<&str> = cuts.iter().map(String::as_str).filter(|s| rank(s) < rank(origin)).collect();
+    let mut to = cuts.iter().map(String::as_str).find(|s| rank(s) >= rank(origin)).unwrap_or(name);
+    for last in before.iter().rev() {
+        let way: Vec<String> = std::iter::once(Some((*last).to_owned())).chain(route::route(world, Some(last), Some(to))).flatten().collect();
+        for step in way.windows(2).rev() {
+            let (before, at) = (step[0].as_str(), step[1].as_str());
+            // The simulation steps over an empty setup with the same block, picked or not.
+            if let Some(picked) = names.get(rank(before) + 1..=rank(at)).and_then(|passed| passed.iter().rfind(|s| own(s))) {
+                return Start { setup: picked.clone(), whole: true };
+            }
+            let ends = match carry::entry(world, Some(before), Some(at)) {
+                Ok(Entry::NewBlock) => true,
+                Ok(Entry::Clip) => first_on_its_machine(world, &cuts, at),
+                Ok(Entry::Carry(_)) | Err(_) => false,
+            };
+            if ends {
+                return Start { setup: at.to_owned(), whole: true };
+            }
         }
-        let ends = match carry::entry(world, Some(before), Some(at)) {
-            Ok(Entry::NewBlock) => true,
-            Ok(Entry::Clip) => first_on_its_machine(world, &cuts, at),
-            Ok(Entry::Carry(_)) | Err(_) => false,
-        };
-        if ends {
-            return at.to_owned();
-        }
+        to = last;
     }
     // The first cut is in the block of `origin` or before it.
-    match way.first() {
-        Some(first) if setup::rank(&names, Some(first)) < setup::rank(&names, Some(origin)) => first.clone(),
-        _ => origin.to_owned(),
-    }
+    Start { setup: before.first().copied().unwrap_or(origin).to_owned(), whole: false }
 }
 
 /// [`from`] for the stock that `name` takes over. `None` where it takes none, or where the carry is refused.
-pub(super) fn of(world: &World, name: &str) -> Option<String> {
-    setup_stock::carried_origin_stock(world, Some(name)).map(|(origin, _, _)| from(world, &origin, name))
+pub(super) fn of(world: &World, name: &str) -> Option<Start> {
+    setup_stock::carried_origin_stock(world, Some(name)).map(|(origin, _, _)| from(world, &cut_in(world), &origin, name))
 }
 
-/// The stock that comes into a setup, where the rest chain does not have all its cuts.
-pub(crate) struct Behind {
-    pub(crate) held: Held,
-    /// It is all inside the block where the chain starts.
-    pub(crate) inside: bool,
-}
-
-/// The stock that comes into `setup` where a cut before the start of the rest chain is in it. The chain
-/// stops at a clip and reads an uncut block there. With no `chain` it stops at `setup` itself: the simulation
-/// can bring a part back into the hold where it was cut, and that is a clip too.
-///
-/// `None` where the chain has the same cuts, and where the side faces are not exact and the chain has a
-/// block: that one has more material, never less.
-pub(crate) fn behind_a_clip(world: &World, setup: &str, chain: Option<&str>) -> Option<Behind> {
-    let (name, _) = taken(world, Some(setup))?;
-    let (names, first) = (setup::names(world), of(world, &name)?);
-    if setup::rank(&names, Some(&first)) >= setup::rank(&names, chain.or(Some(&name))) {
-        return None;
+impl Start {
+    /// The body that `planned` leaves for `name`, by the walk of the simulation. `finest`: a radius that the
+    /// grid resolves beside the cutters, or infinity.
+    ///
+    /// # Errors
+    /// Each refusal of the simulation.
+    pub(super) fn bring(&self, world: &World, planned: &[Planned], name: &str, finest: f64) -> Result<Body, String> {
+        stock_sim::refuse_unjudged(planned)?;
+        // A block with no cut in it is still the block (#8911): the walk starts there, and not in the first
+        // setup that cuts.
+        let cut = planned.first().and_then(|p| setup::effective(world, p.setup.as_deref()));
+        let lead = if self.whole && cut.as_deref() != Some(self.setup.as_str()) {
+            let way = route::route(world, Some(&self.setup), cut.as_deref());
+            std::iter::once(Some(self.setup.clone())).chain(way).collect()
+        } else {
+            Vec::new()
+        };
+        let w = carry::walk(world, planned, lead, (Some(name), TiltRead::Exact), false, finest)?;
+        w.held.into_carried(world, w.origin.as_deref())?.into_body()
     }
-    let held = rough(world, Some(&name)).ok().flatten().filter(|h| h.cut() && (chain.is_none() || h.exact()))?;
-    Some(Behind { held, inside: chain.is_some_and(|origin| fits(world, &first, origin).unwrap_or(false)) })
 }
 
-/// Is the block of `first` inside the block of `origin`, but for its top? The clip takes that off. Only a box
-/// that is square to the axes fills its bounds.
-fn fits(world: &World, first: &str, origin: &str) -> Option<bool> {
-    let room = model::stock_world_aabb_for(world, Some(origin))?;
-    let shape = model::stock_def_of(world, &setup::stock_entity(world, Some(origin))?)?;
-    let StockShape::Box { dx, dy, dz } = shape else { return Some(false) };
-    let size = [room.max.x - room.min.x, room.max.y - room.min.y, room.max.z - room.min.z];
-    if (size[0] * size[1] * size[2] - dx * dy * dz).abs() > 1e-6 * dx * dy * dz {
-        return Some(false);
-    }
-    let block = setup_stock::effective_stock_aabb(world, Some(first))?;
-    let turn = setup_relative::transform_between(world, first, origin).ok()?;
-    let inside = |i: usize| {
-        let corner = Point3::new([block.min.x, block.max.x][i & 1], [block.min.y, block.max.y][i >> 1 & 1], [block.min.z, block.max.z][i >> 2 & 1]);
-        let p = transform_point(corner, turn.pos, turn.rot);
-        let within = |v: f64, low: f64, high: f64| v >= low - TOL && v <= high + TOL;
-        within(p.x, room.min.x, room.max.x) && within(p.y, room.min.y, room.max.y) && p.z >= room.min.z - TOL
-    };
-    Some((0..8).all(inside))
+/// Does setup `name` start from a stock that no operation of the program cut? A probe cuts nothing.
+#[must_use]
+pub fn untouched(world: &World, name: &str) -> bool {
+    let declared = (!name.is_empty()).then_some(name);
+    let Some((name, _)) = taken(world, declared) else { return true };
+    let first = of(world, &name).map(|s| s.setup);
+    !ahead(world, first.as_deref(), &name).iter().any(|(_, e)| cuts(world, e))
+}
+
+pub(super) fn first_open(world: &World, ops: &OpList) -> Option<String> {
+    ops.iter().find(|(_, e)| operation::status_of(world, e) != OpStatus::Ok).map(|(n, _)| n.clone())
+}
+
+/// The operation ahead with no current toolpath that the stock of `name`
+/// waits for. The post holds that operation itself, and names it.
+#[must_use]
+pub fn waits(world: &World, name: &str) -> Option<String> {
+    first_open(world, &ahead(world, of(world, name).map(|s| s.setup).as_deref(), name))
 }

@@ -1,10 +1,12 @@
 //! #10010: the chain of setups of `behind_clip_chains`, as a job by the commands of the user, and the metal
-//! that comes into its last setup.
+//! that the full program simulation brings into its last setup.
 //! Provenance: our own tests.
 
 use super::super::*;
 use camcraft_app::commands::{CreatePatternFolder, SetPatternInstanceEnabled};
+use camcraft_app::geo2d::Point2;
 use camcraft_app::schema::{PatternKind, PatternOrder};
+use camcraft_app::stock_sim::Body;
 
 pub(super) const LAST: &str = "Last";
 /// The part, in each hold: a turn is round its middle.
@@ -42,8 +44,10 @@ pub(super) struct Link {
     /// The source that somebody picked: own (`true`), or what is left.
     pub(super) picked: Option<bool>,
     pub(super) turned: bool,
-    /// The height of a block that is set by hand.
-    pub(super) block: Option<f64>,
+    /// The turn by 30 degrees about X, after the turn over.
+    pub(super) tilted: bool,
+    /// A block that is set by hand.
+    pub(super) block: Option<[f64; 3]>,
     pub(super) other_machine: bool,
 }
 
@@ -57,9 +61,14 @@ impl Link {
             Does::Probes => "probe",
             Does::Beside(_) => "copies",
         };
-        let block = self.block.map(|b| if b > 29.0 { " higher" } else if b < 29.0 { " lower" } else { " equal" });
+        let sizes = |b: [f64; 3]| {
+            let of = |v: f64, was: f64, words: [&'static str; 2]| if v > was { words[0] } else if v < was { words[1] } else { "" };
+            [of(b[0], 64.0, [" wider", " narrower"]), of(b[1], 53.72, [" deeper", " shallower"]), of(b[2], 29.0, [" higher", " lower"])].concat()
+        };
+        let block = self.block.map(|b| Some(sizes(b)).filter(|s| !s.is_empty()).unwrap_or_else(|| " equal".into()));
         let says = [
-            block,
+            block.as_deref(),
+            self.tilted.then_some(" tilted"),
             self.turned.then_some(" turned"),
             self.picked.map(|own| if own { " picked" } else { " takes" }),
             self.other_machine.then_some(" machine"),
@@ -79,24 +88,27 @@ pub(super) fn link(d: &mut Dice, first: bool) -> Link {
         6 => Does::Beside(deep),
         _ => Does::Nothing,
     };
-    let block = d.one_in(3).then(|| [29.0, 35.0, 24.0, 31.0][usize::try_from(d.roll(4)).unwrap_or(0)]);
+    // A side is most often the one of the first block, so that a chain differs in few things.
+    let block = d.one_in(3).then(|| {
+        let mut of = |all: [f64; 6]| all[usize::try_from(d.roll(6)).unwrap_or(0)];
+        [of([64.0, 64.0, 64.0, 60.0, 50.0, 66.0]), of([53.72, 53.72, 53.72, 53.72, 50.0, 56.0]), of([29.0, 29.0, 35.0, 24.0, 31.0, 27.0])]
+    });
     if first {
-        return Link { does, picked: None, turned: false, block: None, other_machine: false };
+        return Link { does, picked: None, turned: false, tilted: false, block: None, other_machine: false };
     }
     let picked = match d.roll(8) {
         0 => Some(true),
         1 => Some(false),
         _ => None,
     };
-    Link { does, picked, turned: d.one_in(4), block, other_machine: d.one_in(12) }
+    Link { does, picked, turned: d.one_in(4), tilted: d.one_in(10), block, other_machine: d.one_in(12) }
 }
 
-/// A block, its place, and the cuts: (setup, top before it, bottom).
+/// The job, and its cuts: (setup, bottom).
 pub(super) struct Made {
     pub(super) w: World,
     pub(super) h: History,
     pub(super) cuts: Vec<(usize, f64)>,
-    over: Vec<bool>,
 }
 
 fn setup_name(i: usize, n: usize) -> String {
@@ -126,7 +138,7 @@ fn base() -> Made {
         let tool = catalog().into_iter().find(|(n, _)| *n == name).map(|(_, t)| t).expect("tool");
         h.execute(&w, AddTool::new(&w, name, tool).expect("tool"));
     }
-    Made { w, h, cuts: Vec::new(), over: Vec::new() }
+    Made { w, h, cuts: Vec::new() }
 }
 
 /// The setups with their blocks, holds, machines and sources. The last one takes the part over.
@@ -141,13 +153,15 @@ fn setups(chain: &[Link]) -> Option<Made> {
     for (i, l) in chain.iter().enumerate() {
         let name = setup_name(i, n);
         over ^= l.turned;
-        m.over.push(over);
         if over {
             m.h.execute(&m.w, AlignPartToSetup::preset(&m.w, &name, AlignPreset::FlipX).expect("turn"));
         }
-        if let Some(dz) = l.block {
+        if l.tilted {
+            m.h.execute(&m.w, AlignPartToSetup::turn_by(&m.w, &name, [30.0, 0.0, 0.0], TurnPivot::PartCentre).ok()?);
+        }
+        if let Some([dx, dy, dz]) = l.block {
             activate(&m.w, &mut m.h, &name);
-            m.h.execute(&m.w, SetStock::new(&m.w, StockShape::Box { dx: 64.0, dy: 53.72, dz }, Location::default()).expect("block"));
+            m.h.execute(&m.w, SetStock::new(&m.w, StockShape::Box { dx, dy, dz }, Location::default()).expect("block"));
         }
         if l.other_machine {
             m.h.execute(&m.w, SetSetupMachine::builtin(&m.w, &name, "Tormach 770M").expect("machine"));
@@ -205,59 +219,38 @@ pub(super) fn job(chain: &[Link]) -> Option<Made> {
     Some(m)
 }
 
-/// The metal in the last setup: (lowest Z, highest Z, volume). A second document starts in the last setup
-/// where another part lies: a picked own stock, or an own stock that is cut on another machine than the part
-/// before it. `None`: the part is brought from another machine.
-pub(super) fn metal(chain: &[Link], m: &Made) -> Option<(f64, f64, f64)> {
-    let n = chain.len();
-    let machine = |i: usize| chain[i].other_machine;
-    let carried = |i: usize| chain[i].picked.map_or(chain[i].turned, |own| !own);
-    // An empty setup is no visit to its machine: the program does nothing there.
-    let cuts: Vec<usize> = (0..n).filter(|i| m.cuts.iter().any(|(c, _)| c == i)).collect();
-    let is_first = |i: usize| i > cuts[0] && cuts.iter().filter(|c| **c < i).all(|c| machine(*c) != machine(i));
-    let begins = |i: &usize| chain[*i].picked == Some(true) || !carried(*i) && cuts.contains(i) && is_first(*i);
-    let from = (1..n).rev().find(begins).unwrap_or(0);
-    if cuts.iter().filter(|c| **c >= from).any(|c| machine(*c) != machine(n - 1)) {
-        return None;
+/// The metal in the last setup, by the simulation of the whole program as it stands: each operation is in it, the
+/// last one too, and no rule of the check or of these tests. `None`: the simulation refuses the program.
+pub(super) struct Metal(Body);
+
+impl Metal {
+    pub(super) fn of(m: &Made) -> Option<Self> {
+        camcraft_app::stock_sim::incoming_body(&m.w, LAST).ok().map(Self)
     }
-    let block_of = |i: usize| {
-        let here = camcraft_app::setup::stock_entity(&m.w, Some(&setup_name(i, n)))?;
-        Some((model::stock_def_of(&m.w, &here)?, model::transform_of(&m.w, &here)?))
-    };
-    if m.cuts.iter().all(|(i, _)| *i < from) {
-        // No cut: the block of the last setup that has its own, as it stands.
-        let own = (from..n).rev().find(|i| *i == from || !carried(*i))?;
-        let (StockShape::Box { dx, dy, dz }, place) = block_of(own)? else { return None };
-        let z = (place.pos.z, place.pos.z + dz);
-        let (low, high) = if m.over[own] == m.over[n - 1] { z } else { (LOW + HIGH - z.1, LOW + HIGH - z.0) };
-        return Some((low, high, dx * dy * dz));
+
+    /// The lowest and the highest Z.
+    pub(super) fn z(&self) -> Option<(f64, f64)> {
+        self.0.holding_bounds().map(|(lo, hi)| (lo.z, hi.z))
     }
-    let mut other = base();
-    let (shape, place) = block_of(from)?;
-    for i in from..n {
-        let before = (i > from).then(|| setup_name(i - 1, n));
-        other.h.execute(&other.w, CreateSetup::new(&other.w, Some(&setup_name(i, n)), before.as_deref()).ok()?);
+
+    /// How far its faces are known, mm.
+    pub(super) fn known_to(&self) -> f64 {
+        if self.0.has_continuous_history() { 0.01 } else { 2.0 * self.0.dex.cell }
     }
-    for i in from..n {
-        let name = setup_name(i, n);
-        if m.over[i] {
-            other.h.execute(&other.w, AlignPartToSetup::preset(&other.w, &name, AlignPreset::FlipX).ok()?);
+
+    /// How deep the box stands in it, on lines through the box, a hair inside its sides.
+    pub(super) fn depth(&self, low: [f64; 3], high: [f64; 3]) -> f64 {
+        let at = |i: u32, n: u32, side: usize| low[side] + 0.02 + (high[side] - low[side] - 0.04) * f64::from(i) / f64::from(n);
+        let mut deep = 0.0_f64;
+        for (i, j) in (0..=64).flat_map(|i| (0..=16).map(move |j| (i, j))) {
+            let (x, y) = (at(i, 64, 0), at(j, 16, 1));
+            let spans = if self.0.has_continuous_history() {
+                self.0.continuous_spans_at(x, y).unwrap_or_default()
+            } else {
+                self.0.dex.col(Point2::new(x, y)).filter(|k| !self.0.empty_at(*k)).and_then(|k| self.0.material_spans_at(k).ok()).unwrap_or_default()
+            };
+            deep = spans.iter().map(|s| s.1.min(high[2]) - s.0.max(low[2])).fold(deep, f64::max);
         }
-        let block = if i == from { Some((shape.clone(), place)) } else { chain[i].block.map(|dz| (StockShape::Box { dx: 64.0, dy: 53.72, dz }, Location::default())) };
-        if let Some((shape, place)) = block {
-            activate(&other.w, &mut other.h, &name);
-            other.h.execute(&other.w, SetStock::new(&other.w, shape, place).ok()?);
-        }
-        if i > from && let Some(false) = chain[i].picked {
-            pick(&other.w, &mut other.h, &name, StockSource::FromPrevious).then_some(())?;
-        }
+        deep
     }
-    for (i, z) in m.cuts.iter().filter(|(i, _)| *i >= from) {
-        activate(&other.w, &mut other.h, &setup_name(*i, n));
-        if !face_op(&mut other, &format!("Op{}", i + 1), *z) {
-            return None;
-        }
-    }
-    let b = setup_stock::incoming(&other.w, LAST).ok()?;
-    Some((b.min[2], b.max[2], b.volume))
 }
