@@ -375,6 +375,8 @@ fn a_lone_table_and_a_table_that_can_wrap_each_keep_their_law() {
     }
 }
 
+#[path = "fixture_open_record_tests.rs"]
+mod open_record;
 #[path = "fixture_pole_b_joints_tests.rs"]
 mod joints;
 #[path = "fixture_pole_b_posted_tests.rs"]

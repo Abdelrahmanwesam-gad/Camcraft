@@ -59,6 +59,16 @@ pub(crate) fn own_way_not_checked(world: &World, op: &Operation, path: &ClPath, 
     Some(format!("{label}: clearance on a turn that this machine makes on its own way is not computed (the post gate judges that way)"))
 }
 
+/// Why the post gate does not judge the steel that rides the part on `path`,
+/// or None (#9934, #10211): the record of the machine does not permit it. The
+/// distances here are those of the letters, so they are not an answer.
+pub(crate) fn riding_not_read(world: &World, op: &Operation, path: &ClPath, label: &str) -> Option<String> {
+    let m = crate::machine::of_setup(world, op.setup.as_deref()).1?;
+    let joints = crate::pole_swing::mounted(world, op.setup.as_deref());
+    let swings = crate::pole_swing::of(&m, path, joints);
+    crate::fixture_posted_turn::readable(&m, path, swings.as_ref(), joints).err().map(|why| format!("{label}: {why}"))
+}
+
 /// Run the non-mill workholding laws (`picked_tool_steel_hits` and
 /// `lathe_steel_hits`) on a single fixture box, matching `fixture_struck::op_hits`.
 pub(super) fn extra_fixture_hits(
@@ -182,7 +192,9 @@ pub(super) fn eval_path(
     let mut op_incomplete: Option<String> = None;
     let mut op_collision = false;
     // First, so that the row of the operation gives this reason.
-    if let Some(reason) = own_way_not_checked(world, ev.op, ev.path, ev.label) {
+    let rides = fix.named_boxes.iter().any(|(_, _, is_fixed)| !is_fixed);
+    let not_read = rides.then(|| riding_not_read(world, ev.op, ev.path, ev.label)).flatten();
+    for reason in not_read.into_iter().chain(own_way_not_checked(world, ev.op, ev.path, ev.label)) {
         acc.not_checked.push(ClearanceNotChecked {
             setup: fix.target.clone(),
             op_key: Some(ev.key.to_owned()),

@@ -222,7 +222,7 @@ const DISPLAY_STEP: f64 = 0.01;
 /// posted one. A stated `rollover` decides, whatever the travel says. When it
 /// is not stated, only a travel shorter than a whole turn keeps the posted
 /// way: the two ways together cover the circle, so the other one leaves it.
-fn way_unknown(table: &AxisLimits) -> bool {
+pub(crate) fn way_unknown(table: &AxisLimits) -> bool {
     table.rollover.unwrap_or_else(|| table.travel.is_none_or(|(lo, hi)| hi - lo >= 360.0 - DISPLAY_STEP - 1e-9))
 }
 
