@@ -37,7 +37,7 @@ use crate::geo2d::Point2;
 use crate::model;
 use crate::operation::{OpParams, STI_MINOR_RISE_PER_PITCH};
 use crate::tools::{Tool, ToolKind};
-use camcraft_sim::stock_sim::{TapBore, ThreadWall, WALL_FIT, other_wall, unthreaded_wall};
+use camcraft_sim::stock_sim::{DrillCut, TapBore, ThreadWall, WALL_FIT, other_wall, unthreaded_wall};
 
 /// How far a drilled hole's axis may stand from a thread's axis and
 /// still be the same hole, mm. Recognised holes share one lattice point;
@@ -68,8 +68,6 @@ struct Thread {
     /// #10070: the lowest and the highest Z of the thread that is asked for
     /// (the run-out past a through hole is no thread of the next feature).
     z: [f64; 2],
-    /// The mouth of its hole.
-    entry: f64,
 }
 
 impl Thread {
@@ -128,9 +126,10 @@ impl Thread {
             Ok(pilot) => half_step(pilot, d1),
             Err(_) => td1_6h(self.pitch).map_or(LEAST_FIT, |t| (0.125 * t).clamp(LEAST_FIT, WALL_FIT)),
         };
-        let mut walls = vec![ThreadWall { r: 0.5 * d1, fit, pitch: self.pitch, thread: self.z, entry: self.entry }];
+        let own = ThreadWall { r: 0.5 * d1, fit, pitch: self.pitch, thread: self.z, major: 0.5 * d1 + crate::machining2d::THREAD_DEPTH_PER_PITCH * self.pitch };
+        let mut walls = vec![own];
         if let Some(n) = self.insert {
-            walls.push(ThreadWall { r: 0.5 * n, fit: half_step(d1.max(n), d1.min(n)), pitch: self.pitch, thread: self.z, entry: self.entry });
+            walls.push(ThreadWall { r: 0.5 * n, fit: half_step(d1.max(n), d1.min(n)), ..own });
         }
         walls
     }
@@ -193,7 +192,7 @@ fn threads_of(tool: &Tool, params: &OpParams, low: Option<f64>) -> Vec<Thread> {
     match params {
         OpParams::Drill { holes, .. } if taps(tool, params) => {
             let z = |h: &crate::drilling::Hole| [low.unwrap_or(h.floor_z), f64::INFINITY];
-            holes.iter().map(|h| Thread { xy: h.xy, major: tool.diameter, pitch: tool.pitch, insert: None, from_hole: false, z: z(h), entry: h.entry_z }).collect()
+            holes.iter().map(|h| Thread { xy: h.xy, major: tool.diameter, pitch: tool.pitch, insert: None, from_hole: false, z: z(h) }).collect()
         }
         OpParams::Thread { holes, pitch, external: false, insert, .. } if form::is_thread_mill(tool.kind) => match form::resolve_pitch(tool, *pitch) {
             // A declared insert the door refuses (`ThreadInsert::refusal`)
@@ -204,7 +203,7 @@ fn threads_of(tool: &Tool, params: &OpParams, low: Option<f64>) -> Vec<Thread> {
                     .map(|i| i.nominal_diameter);
                 holes
                     .iter()
-                    .map(|h| Thread { xy: h.xy, major: 2.0 * (h.radius + crate::machining2d::THREAD_DEPTH_PER_PITCH * p), pitch: p, insert, from_hole: true, z: [low.unwrap_or(h.floor_z), h.entry_z], entry: h.entry_z })
+                    .map(|h| Thread { xy: h.xy, major: 2.0 * (h.radius + crate::machining2d::THREAD_DEPTH_PER_PITCH * p), pitch: p, insert, from_hole: true, z: [low.unwrap_or(h.floor_z), h.entry_z] })
                     .collect()
             }
             Err(_) => Vec::new(),
@@ -356,7 +355,7 @@ pub(super) fn stamp_into(h: &mut impl std::hash::Hasher, world: &World, op_name:
             h.write(b"camcraft-tap-drill-drawn-wall-9909");
             for (xy, walls) in &holes {
                 h.write_usize(walls.len());
-                let values = [xy.x, xy.y].into_iter().chain(walls.iter().flat_map(|w| [w.r, w.fit, w.pitch, w.thread[0], w.thread[1], w.entry]));
+                let values = [xy.x, xy.y].into_iter().chain(walls.iter().flat_map(|w| [w.r, w.fit, w.pitch, w.thread[0], w.thread[1], w.major]));
                 values.for_each(|v| h.write_u64(v.to_bits()));
             }
             copies.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
@@ -373,8 +372,9 @@ pub(super) fn stamp_into(h: &mut impl std::hash::Hasher, world: &World, op_name:
 /// drill (`tool`, `params`) with, or `None` (full verdict). #9909: none
 /// where one of `parts`, in the frame of `path`, draws a hole of the
 /// operation at a wall that the drill cuts and that is not its thread's, or
-/// (#10070) at a feature that its thread does not go into, at the operation's
-/// own place or at a copy of its pattern folder.
+/// (#10070) where the drill cuts a piece of metal that is not the own piece of
+/// its thread, at the operation's own place or at a copy of its pattern
+/// folder. `parts` is each body: a thread meets the metal of all of them.
 #[must_use]
 pub(super) fn on_path<'a>(
     pair: Option<&TapPair>,
@@ -394,8 +394,8 @@ pub(super) fn on_path<'a>(
         own.iter().chain(copies).any(|s| {
             let (at, tip) = ([xy.x + s[0], xy.y + s[1]], tip + s[2]);
             let walls: Vec<ThreadWall> = walls.iter().map(|w| w.raised(s[2])).collect();
-            let bare = |f: &[_]| walls.iter().any(|w| unthreaded_wall(f, at, *w, &walls, ring, tip + w.r * cot + crate::stock_sim::DEV_TOL));
-            parts.iter().any(|f| other_wall(f, at, &walls, ring, tip) || bare(f))
+            let drill = DrillCut { r, reach: ring[0], tip, cot, tol: crate::stock_sim::DEV_TOL };
+            unthreaded_wall(parts, at, &walls, drill) || parts.iter().any(|f| other_wall(f, at, &walls, ring, tip))
         })
     });
     (!other).then_some((*allow, path))

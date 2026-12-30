@@ -378,27 +378,6 @@ fn set_depth(world: &World, h: &mut History, floor: f64, bottom: Option<f64>) {
 }
 
 #[test]
-fn a_second_ear_that_has_no_thread_is_refused() {
-    let (insert, m8) = (By::Insert(3.0, 0.5, STI), By::Tap(8.0, 1.25));
-    // (the job, its holes, the thread, the drill, the thread's floor, refused)
-    for (what, r, by, drill, low, held) in [
-        ("an insert in the upper ear", 1.5, insert, 3.15, 12.0, true),
-        ("an M8 tap through the upper ear", R_M8, m8, 6.8, 8.0, true),
-        ("an M8 tap through the two ears", R_M8, m8, 6.8, 0.0, false),
-    ] {
-        let (world, _) = eared(ears(r, r), by, drill, low);
-        if held { assert_refused(&world, what) } else { assert_posts(&world, what) }
-        assert_eq!(blocking(&world, "Drill1") > 0, held, "{what}: the drill's own verdict");
-    }
-}
-
-#[test]
-fn a_lower_ear_that_is_drawn_for_the_drill_posts() {
-    let (world, _) = eared(ears(R_M8, 3.4), By::Tap(8.0, 1.25), 6.8, 8.0);
-    assert_posts(&world, "the lower hole has the size of the drill");
-}
-
-#[test]
 fn a_blind_hole_at_d1_that_is_deeper_than_its_thread_posts() {
     // The thread ends at 8, 4 mm above the floor of the hole.
     for by in [By::Tap(8.0, 1.25), By::Mill(R_M8)] {

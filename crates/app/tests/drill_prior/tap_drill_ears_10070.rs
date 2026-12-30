@@ -5,7 +5,7 @@
 //! Provenance: ISO 724 and ISO 965-1 sizes; our own fixtures.
 
 use camcraft_app::operation::Tilt;
-use camcraft_app::commands::LoadMachine;
+use camcraft_app::commands::{ImportModel, LoadMachine};
 use camcraft_app::machining2d::FaceHoles;
 
 use super::*;
@@ -111,22 +111,66 @@ fn a_thread_of_less_than_one_pitch_is_a_thread_of_its_own_hole() {
     }
 }
 
+/// An ear from `lo` to `hi` with a hole of the radius `foot` at its low end and
+/// `mouth` at its high end.
+fn ear((foot, mouth): (f64, f64), lo: f64, hi: f64) -> Vec<Triangle> {
+    turned(&[(foot, lo), (18.0, lo), (18.0, hi), (mouth, hi), (foot, lo)])
+}
+
 #[test]
 fn a_short_thread_of_a_thin_ear_is_no_thread_of_the_ear_under_it() {
     let d1 = R_M8;
-    // The upper ear is 1 mm thick (z 19 to 20), the lower one ends at z 18.8.
-    // (the upper hole at its foot and at its mouth, the lower one the same)
-    for (upper, lower) in [((d1, d1), (d1, d1)), ((d1, d1 + 0.03), (d1, d1)), ((d1, d1), (d1 - 0.05, d1))] {
-        for low in [18.7, 17.8] {
-            let part = [(upper, 19.0, TOP), (lower, BOTTOM, 18.8)]
-                .iter()
-                .flat_map(|&((r0, r1), lo, hi)| turned(&[(r0, lo), (18.0, lo), (18.0, hi), (r1, hi), (r0, lo)]))
-                .collect();
-            let (world, _) = eared(part, By::Tap(8.0, 1.25), 6.8, low);
-            let what = format!("upper {upper:?}, lower {lower:?}, the thread to {low}");
+    // The rows of the second review: a thin upper ear, z 19 to 20, a lower one
+    // up to z 18.8, and a tap that only touches the lower one.
+    // (the holes at the foot and at the mouth, the foot of the lower ear, the
+    // thread's floor, whether the lower ear is a second model)
+    for (upper, lower, foot, low, two) in [
+        ((d1, d1), (d1, d1), BOTTOM, 18.7, false),
+        ((d1, d1 + 0.03), (d1, d1), BOTTOM, 18.7, false),
+        ((d1, d1), (d1 - 0.05, d1), 14.0, 18.6, false),
+        ((d1, d1), (d1, d1 + 0.04), 14.0, 18.6, false),
+        // The drill does not cut the upper ear, and the tap does.
+        ((3.402, 3.402), (d1, d1), BOTTOM, 18.7, false),
+        ((3.402, 3.402), (d1, d1), BOTTOM, 18.7, true),
+        ((d1, d1), (d1, d1), 14.0, 18.6, true),
+    ] {
+        let what = format!("upper {upper:?}, lower {lower:?} in a second model: {two}, the thread to {low}");
+        let (top, under) = (ear(upper, 19.0, TOP), ear(lower, foot, 18.8));
+        for by in [By::Tap(8.0, 1.25), By::Mill(R_M8)] {
+            let what = format!("{what}, {by:?}");
+            let (world, mut h) = if two {
+                let (world, mut h) = eared(top.clone(), by, 6.8, low);
+                h.execute(&world, ImportModel::from_mesh("under", Mesh::from_facets(under.clone())));
+                generate(&world, &mut h, "Drill1");
+                generate(&world, &mut h, "Thread0");
+                (world, h)
+            } else {
+                eared([top.clone(), under.clone()].concat(), by, 6.8, low)
+            };
             assert_refused(&world, &what);
             assert!(blocking(&world, "Drill1") > 0, "{what}: the drill's own verdict");
+            // With a 3+2 face the verdict of the drill is the only one. The
+            // tilt head refuses the feed of the tap before that.
+            if matches!(by, By::Mill(_)) {
+                face_the_side(&world, &mut h);
+                let why = posted(&world, &mut h).map(|_| ()).expect_err(&what);
+                assert!(why.contains("Drill1"), "{what}: {why}");
+            }
         }
+    }
+}
+
+#[test]
+fn a_short_thread_under_a_counterbore_or_a_countersink_posts() {
+    let bore = [(6.0, TOP), (6.0, 15.0), (R_M8, 15.0), (R_M8, DRILL_FLOOR)];
+    let sink = [(R_M8 + 3.0, TOP), (R_M8, 17.0), (R_M8, DRILL_FLOOR)];
+    for (what, profile, low) in [("a counterbore", &bore[..], 14.0), ("a countersink", &sink[..], 16.0)] {
+        let (world, mut h) = job(block([0.0, 0.0], 18.0, profile, 96), &[Threaded { at: [0.0, 0.0], by: By::Tap(8.0, 1.25) }], 6.8, DRILL_FLOOR);
+        set_floor(&world, &mut h, low);
+        generate(&world, &mut h, "Drill1");
+        generate(&world, &mut h, "Thread0");
+        assert_eq!(blocking(&world, "Drill1"), 0, "{what}: the drill's own verdict");
+        assert_posts(&world, &format!("a thread 1 mm deep under {what}"));
     }
 }
 
@@ -141,4 +185,25 @@ fn a_steep_relief_under_the_thread_posts() {
         generate(&world, &mut h, "Thread0");
         assert_posts(&world, &format!("{by:?}"));
     }
+}
+
+#[test]
+fn a_second_ear_that_has_no_thread_is_refused() {
+    let (insert, m8) = (By::Insert(3.0, 0.5, STI), By::Tap(8.0, 1.25));
+    // (the job, its holes, the thread, the drill, the thread's floor, refused)
+    for (what, r, by, drill, low, held) in [
+        ("an insert in the upper ear", 1.5, insert, 3.15, 12.0, true),
+        ("an M8 tap through the upper ear", R_M8, m8, 6.8, 8.0, true),
+        ("an M8 tap through the two ears", R_M8, m8, 6.8, 0.0, false),
+    ] {
+        let (world, _) = eared(ears(r, r), by, drill, low);
+        if held { assert_refused(&world, what) } else { assert_posts(&world, what) }
+        assert_eq!(blocking(&world, "Drill1") > 0, held, "{what}: the drill's own verdict");
+    }
+}
+
+#[test]
+fn a_lower_ear_that_is_drawn_for_the_drill_posts() {
+    let (world, _) = eared(ears(R_M8, 3.4), By::Tap(8.0, 1.25), 6.8, 8.0);
+    assert_posts(&world, "the lower hole has the size of the drill");
 }

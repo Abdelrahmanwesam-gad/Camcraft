@@ -167,12 +167,12 @@ mod tests {
 
     #[test]
     fn a_pattern_copy_moves_its_tap_drill_credit() {
-        let wall = camcraft_sim::stock_sim::ThreadWall { r: 3.3235, fit: 0.02, pitch: 1.25, thread: [6.0, 9.0], entry: 9.0 };
+        let wall = camcraft_sim::stock_sim::ThreadWall { r: 3.3235, fit: 0.02, pitch: 1.25, thread: [6.0, 9.0], major: 4.0 };
         let bore = camcraft_sim::stock_sim::TapBore { x: 1.0, y: 2.0, wall, drill: 3.4, reach: 3.2675, cot: 0.6, tip: 4.0 };
         let mut p = sample_planned("Drill1", Vec::new());
         p.tap_bores.push(bore);
         let copy = shift_planned(&p, [10.0, 20.0, -5.0]).expect("a plain shift");
-        assert_eq!(copy.tap_bores, vec![camcraft_sim::stock_sim::TapBore { x: 11.0, y: 22.0, tip: -1.0, wall: camcraft_sim::stock_sim::ThreadWall { thread: [1.0, 4.0], entry: 4.0, ..wall }, ..bore }]);
+        assert_eq!(copy.tap_bores, vec![camcraft_sim::stock_sim::TapBore { x: 11.0, y: 22.0, tip: -1.0, wall: camcraft_sim::stock_sim::ThreadWall { thread: [1.0, 4.0], ..wall }, ..bore }]);
     }
 
     #[test]
