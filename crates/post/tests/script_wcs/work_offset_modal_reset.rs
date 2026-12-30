@@ -215,7 +215,7 @@ fn probe_9963_down_before_across() {
                             for w in &out.warnings {
                                 println!("WARN {w}");
                             }
-                            probe_9963_print(&out.program);
+                            probe_9963_print(&out.program, origin_z);
                         }
                     }
                 }
@@ -255,20 +255,21 @@ fn probe_9963_stream(origin_z: f64, case: &str) -> String {
     cnc::serialize(&recs)
 }
 
-fn probe_9963_print(program: &str) {
+fn probe_9963_print(program: &str, origin_z: f64) {
     let lines: Vec<&str> = program.lines().collect();
-    let is_cut = |l: &&str| has_val(&line_tokens(l), 'Z', 5.0);
-    let Some(first) = lines.iter().position(is_cut) else {
+    let Some(first) = lines.iter().position(|l| has_val(&line_tokens(l), 'Z', 5.0)) else {
         println!("ORDER ? no cut found, the whole program:\n{program}");
         return;
     };
-    let end = lines[first + 1..].iter().position(is_cut).map_or(lines.len(), |i| first + 1 + i + 1);
+    // The words of the second part are heights over its own datum.
+    let cut2 = |l: &&str| has_val(&line_tokens(l), 'Z', 5.0 - origin_z);
+    let end = lines[first + 1..].iter().position(cut2).map_or(lines.len(), |i| first + 1 + i + 1);
     let between = &lines[first..end];
     match between.iter().position(|l| has_val(&line_tokens(l), 'G', 55.0)) {
         None => println!("ORDER ? no G55 found"),
         Some(g55) => {
             let part2 = &between[g55..];
-            let down = part2.iter().position(|l| has_val(&line_tokens(l), 'Z', 26.0));
+            let down = part2.iter().position(|l| has_val(&line_tokens(l), 'Z', 26.0 - origin_z));
             let across = part2.iter().position(|l| has_val(&line_tokens(l), 'X', 40.0));
             let order = match (down, across) {
                 (Some(d), Some(a)) if d < a => "DOWN FIRST",
