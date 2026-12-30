@@ -8,6 +8,7 @@
 use super::first_turn::{b_outside, contour, first_turns, parallel, round_bar};
 use super::*;
 use camcraft_app::commands::SelectPost;
+use camcraft_app::machine::tilt_chain::JointTrack;
 use camcraft_app::schema::PostRef;
 use serde_json::{json, Value};
 
@@ -62,21 +63,77 @@ fn unmounted(part: &[Triangle], half: f64, up: f64, op: OpParams) -> (World, His
     (world, h)
 }
 
-/// At the stated rates the tool goes 4.3 mm into the bar. A user who takes one
+/// The clearance of the jobs on the bar with a flat.
+const CLEAR: f64 = 17.7;
+
+/// States the first pose of `OP`: A `a` B180, 3 mm past the end of the bar at
+/// the radius of the clearance. The planner is not asked for it: that ring only
+/// touches the end of the bar, so the last digit of the mesh decides where the
+/// path starts, and each host starts at a different angle (PR #9977).
+fn start_at(world: &World, a: f64) {
+    let (s, c) = a.to_radians().sin_cos();
+    let to = Point3::new(-63.0, -CLEAR * s, -CLEAR * c);
+    let mut cached = cache(world);
+    let first = &mut cached.path.moves[0];
+    (first.from, first.to, first.axis) = (to, to, Some([0.0, -s, -c]));
+    model::find_by_name(world, "OP").expect("op").entity_view(world).set(cached);
+}
+
+/// What a red row needs to be read on a different host: the first move with
+/// all its digits, the joints, the time of each axis at [`RATES`] in minutes,
+/// and each problem of the report.
+fn reading(world: &World) -> String {
+    let first = cache(world).path.moves[0];
+    let machine = camcraft_app::machine::of_setup(world, None).1.expect("mounted");
+    let joints = JointTrack::new(&machine).step(&first).and_then(Result::ok).map(|s| s.joints);
+    let times = joints.map(|j| [(first.to.z - CLEAR).abs() / RATES[0], j[0].abs() / RATES[1], j[1].abs() / RATES[2]]);
+    let problems = posting::verification_report(world).problems;
+    format!("{first:?}, joints {joints:?}, times of Z, A, B {times:?}, problems {problems:#?}")
+}
+
+/// At the stated rates the tool goes 4.4 mm into the bar. A user who takes one
 /// number, or each one, out of the file gets no program.
 #[test]
 fn a_strike_is_held_with_each_rate_taken_out_of_the_machine_file() {
-    let (world, mut h) = unmounted(&flat_bar(120.0), 60.0, 0.0, contour(7.5, 17.7));
+    let (world, mut h) = unmounted(&flat_bar(120.0), 60.0, 0.0, contour(7.5, CLEAR));
+    start_at(&world, -45.0);
     let words = ["", " Z", " A", " Z and A", " B", " Z and B", " A and B", " Z and A and B"];
+    let mut red = Vec::new();
     for mask in 0..8 {
         mount(&world, &mut h, &stating(RATES, mask));
         let found = first_turns(&world);
-        assert!(matches!(found.as_slice(), [w] if w.contains("B180") && w.contains("through the part")), "stated {mask:03b}: {found:?}");
         // The way in proportion strikes nothing here, so the rate is the cure.
-        let missing = words[usize::from(!mask & 7)];
-        assert_eq!(found[0].contains(&format!("states no rapid rate for{missing}, ")), mask != 7, "stated {mask:03b}: {found:?}");
-        blocks(&world, "ftr-far");
+        let cure = format!("states no rapid rate for{}, ", words[usize::from(!mask & 7)]);
+        if matches!(found.as_slice(), [w] if w.contains("to A-45 B180, ") && w.contains("through the part") && w.contains(&cure) == (mask != 7)) {
+            blocks(&world, "ftr-far");
+        } else {
+            red.push(format!("stated {mask:03b}: {}", reading(&world)));
+        }
     }
+    assert!(red.is_empty(), "{} of 8 rows are red (bits B, A, Z):\n{}", red.len(), red.join("\n"));
+}
+
+/// Two poses to each side of the edge, with the rates of A and B stated, and
+/// with Z stated or not. Each is read also a hair and one step of the program
+/// (0.001 degrees) to its two sides: the last digit does not turn the verdict.
+#[test]
+fn the_last_digit_of_the_first_pose_does_not_turn_the_verdict() {
+    let (world, mut h) = unmounted(&flat_bar(120.0), 60.0, 0.0, contour(7.5, CLEAR));
+    let mut red = Vec::new();
+    for mask in [6, 7] {
+        mount(&world, &mut h, &stating(RATES, mask));
+        // The depth in the bar, from points of the tool and not from the law:
+        // 6.7, 0.7, -0.3 and -1.8 mm.
+        for (a, strikes) in [(-33.75, true), (61.875, true), (67.5, false), (78.75, false)] {
+            for hair in [-1e-3, -1e-9, 0.0, 1e-9, 1e-3] {
+                start_at(&world, a + hair);
+                if first_turns(&world).is_empty() == strikes {
+                    red.push(format!("stated {mask:03b}, A{a} and {hair:e}, strikes {strikes}: {}", reading(&world)));
+                }
+            }
+        }
+    }
+    assert!(red.is_empty(), "{} of 40 rows are red (bits B, A, Z):\n{}", red.len(), red.join("\n"));
 }
 
 /// Passes that open on the near side post at each combination, with slow and

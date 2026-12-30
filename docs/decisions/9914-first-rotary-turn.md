@@ -65,6 +65,14 @@ mounted later. No stamp moves and no saved job gets stale.
 - A reading of the given script alone: the clause of #9876 reads the post of
   the document too, and one gate cannot follow two rules.
 
+**The tests at the post state their first pose.** On a bar with a flat, the
+first ring of a Rotary Contour is one ball radius past the free end, where the
+ball only touches the bar. The last digit of the mesh then decides which
+stations it keeps, and so where the path starts. On one host, nine meshes
+that differ in the last digit gave seven different first poses, some that
+strike and some that are clear. The law gave the right verdict for each of them. A pin
+that takes the pose from the planner thus reads a different job on each host.
+
 **Limits.**
 
 - Where the first rapid is at the clearance height or higher, the post writes
