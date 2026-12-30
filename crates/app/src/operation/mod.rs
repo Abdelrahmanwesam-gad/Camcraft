@@ -306,7 +306,7 @@ pub(crate) use dxf_outline::unsure_role;
 mod plasma_sketch;
 pub(crate) mod area_sketch;
 mod finish_clip;
-pub(crate) mod copy_parts;
+pub(crate) mod copy_parts; pub(crate) mod part_pole_b; // #9846: the part laws on a swing at the posted joints
 pub(crate) mod finish_scope;
 mod finish_picks;
 mod finish_entry;
@@ -334,6 +334,9 @@ mod generate;
 pub mod body_judged;
 /// #339 slice 5: links routed over the setup's fixtures.
 pub mod fixture_route;
+mod lifted_links;
+mod way_down;
+pub use lifted_links::LIFTED_NOTE;
 mod cross_entry;
 mod cross_sag;
 mod cross_part;
