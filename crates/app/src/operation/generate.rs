@@ -5580,12 +5580,16 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             path_world.notes.extend(clearance_note);
             path_world.notes.extend(table_note);
             // #9114: a tilted frame reads the stock's own top along the
-            // tool axis - the cap its rapids stop over. The world facets
-            // are not the frame's stock, and a declared box stock has no
-            // facets at all, so the note of the upright case reads the
-            // frame's cap here. The note names the engagement depth of the
-            // first level against the parameter stepdown, as the upright
-            // carried note does (#9114 review): only a Contour states one.
+            // tool axis - the cap the frame's stock reading measures. The
+            // world facets are not the frame's stock, and a declared box
+            // stock has no facets at all, so the note of the upright case
+            // reads the frame's cap here. The note names the engagement
+            // depth of the first level against the parameter stepdown, as
+            // the upright carried note does (#9114 review): only a Contour
+            // states one. It claims no rapid behaviour: an emitter that
+            // does not read the cap travels at the clearance top, and the
+            // move-level rapid law judges each entry (the pre-read of
+            // round 3).
             if stock_aabb.is_some()
                 && lk.approach.rapid_at_stock_cap
                 && matches!(params.kind().info().section, Section::Mill2D | Section::Mill3D)

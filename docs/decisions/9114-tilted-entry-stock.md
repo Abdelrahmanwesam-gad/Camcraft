@@ -203,7 +203,7 @@ already cover. (9) The fixture chain is three statements and one clearance
 value in the test file; a revert to the machine-less pin restores the
 refusal-text assertion and loses the proof that the post is not refused.
 
-## #9114 review fix (egg-talice's review 6552538081, ORDER 226468)
+## #9114 review fix (the reviewer's review 6552538081, ORDER 226468)
 
 **What was decided.** Six points of the review, in one push.
 
@@ -299,7 +299,7 @@ measured the output identity for both fixtures (the `.nc` byte-identical,
 the catalog's rebuild green), so no program or page changes with this
 round.
 
-**Comparison with the reference repair.** tank-tbob posted a takeover on
+**Comparison with the reference repair.** A reviewer agent posted a takeover on
 the PR (the PR record read idle > 1 h; the repair was on disk and in the
 gate), stated the facts before standing down, and released (PR comment
 01:09:13Z, ownership release on #9114). Their fork commit
@@ -330,3 +330,103 @@ round to Side Inside or the later bands (dropped: outside the review's six
 points, recorded as observations); reverting the salt instead of renewing
 the stamps (dropped: the salt is the review's own SHOULD-FIX 3, and the
 output did not move).
+
+## #9114 pre-read fix, round 3 (the plain pre-read, PR comment 8208583374)
+
+**What was decided.** A reviewer agent posted a plain pre-read of the head
+`c0e631b0db` (PR comment 8208583374; not a counted review). Five findings;
+the four this PR owns are fixed in one push, the fifth is recorded.
+
+1. The agent ids in this file (finding 1): the two real ids are replaced by
+   the role and the record link, as **No agent ids in documents** requires.
+2. The note's stepdown clause (finding 2a): `note_frame` said "above the
+   stepdown of Y" for every Contour under stock, also when the engagement X
+   is at or under Y - a relation the numbers do not have (the issue's first
+   row: stock top Z 27, Top Z 25, stepdown 5). The clause now states the
+   true relation: "above" only over the stepdown (beyond `Z_TOL`), else
+   "at or below". The new pin
+   `the_note_names_the_true_relation_when_the_engagement_is_under_the_stepdown`
+   reads the issue's own first row (box stock Z 20 under Top Z 25 on the
+   B 10 fixture) and names the relation the numbers have.
+3. The note's rapid claim (finding 2b): "the rapids stop over it" was false
+   for every tilted kind whose emitter does not read the cap - the frame
+   flag marks the frame as tilted (`generate.rs`), and `contour_bore.rs`
+   (Side Inside), `pocket_emit.rs`, `slots.rs`, `adaptive_troch.rs` and the
+   ring traverse still travel at the entry top (the pre-read's motion
+   probes M1 and M3 measured rapids under the stock top on those arms). The
+   claim is dropped: the note states what is measured (the stock box top
+   along the tool axis) and what is true of every kind (the engagement and
+   the rapid-law pointer). The switched sites keep their pinned behaviour
+   in the motion rows, and the move-level rapid law (`RapidInStock`) still
+   judges and refuses every entry that travels under the stock, so nothing
+   silent remains.
+4. The guide example's stamp (finding 3): `examples/guide-multiaxis.camproj`
+   carries one tilted operation ("Indexed Face1", B 20) whose saved stamp
+   the salt moves. It is renewed to the probe-computed value, as the other
+   two fixtures were: the salt moves a stamp that does not move the output,
+   and the renewal keeps the shipped example fresh. The refusal test
+   regenerates the operation in memory, so its collisions and its refusal
+   are unchanged.
+5. The quick-gate record and the two nits (finding 5): the three steps the
+   last head had not re-run (`catalog_edge_work`, `center_cut_multiaxis`,
+   `xtask gate map pin`) run with this round; the salt test names the
+   tilted-Pocket positive and the kind-without-the-index negative; the
+   three files carry their EOF newline.
+
+**Finding 4 (the ring traverse under the cap) is not adopted this round.**
+`contour_ring_link.rs` is not in this PR's diff: the traverse of a
+ring-to-ring dive reads `entry_top()` as it always has, so with a retract
+plane under the stock top the traverse rapids stand under the cap (the
+pre-read's probe M1: 18 and 20 rapids under Z 30 at retract Z 27; M4: the
+non-fresh bands, disclosed above). The move-level rapid law convicts every
+such rapid and blocks the post, so the output is refused, never silent.
+The fix is a behaviour change of the traverse - one law for every entry
+rapid - outside this PR's scope and its review's points; it is recorded
+here as a follow-up observation with the pre-read's numbers, and the note
+claims no rapid behaviour, so no user-visible text is false while it
+stands.
+
+**What was considered and dropped.** Making the rapid claim per emitter
+(dropped: the note reads the frame, not the emitter's path; the move-level
+law is the truth, and the motion rows pin the switched sites); fixing the
+traverse in this round (dropped: a behaviour change of a kind this PR does
+not touch, with its own review); leaving the guide example stale (dropped:
+the salt moves the stamp anyway, and a shipped example should open fresh;
+the renewal moves no output).
+
+## Round-3 push: SHOULD-FIX 1 (the Ramp/Helix refusal) recorded, not changed here
+
+The counted review of head `c0e631b0db` (flaming-rev-9972, review 8209567934)
+rates the Ramp/Helix regression SHOULD-FIX 1: a tilted Ramp or Helix job that
+`main` posts is refused on the head (260 `Crossing`), and the refusal names no
+way round. The coordinator's answer of 2026-12-30 (PR comment 8212462995) sets
+two acceptable resolutions for the push after the review: the job posts as on
+`main`, or the refusal names the Plunge entry.
+
+**Why neither option is in this push.** *Posts as on `main`* reverts the two
+changed lines of `contour_wall_ramp.rs` (the fresh-band ramp reads `rapid_top`
+instead of `entry_top`). That reverts a law this PR pins: the first review's
+inline check (comment 5092063511) records that with the file as on `main` the
+Ramp and Helix rows of `the_leads_of_a_later_band_step_down_from_the_carried_stock`
+go red. A revert is a motion-crate behaviour change under the safety floor and
+needs its own pin change and review; it is not a text fix. *The refusal names
+the Plunge entry* needs the entry kind at the diagnostic site: the `Crossing`
+warning is read from the moves alone (`crates/sim/src/verify/warning.rs`) and
+the user-facing refusal is the issues card ("the path crosses itself at one
+depth"); naming the kind there crosses crates. Neither change is in this push,
+and this push carries no gated change of either.
+
+**What stands safe meanwhile.** The refusal is the safe outcome: the crossing
+path is refused at the post, never posted silently (Prime Directive). The rare
+case the review measured (6 of 133 paired arc-lead jobs at plunge height 0,
+not the default; 1 of 700 random tilted jobs) keeps its refusal. The way round
+is known and recorded: the Plunge entry posts the same first level, and a
+linear lead posts (the review's own table). The note of this push claims no
+rapid behaviour, so no user-visible text is false while the refusal stands.
+
+**Recommendation for the follow-up.** Of the two, the refusal that names the
+way round is the smaller and the safer: it keeps the ramp's safety law and adds
+the diagnosis. The clean route is for the app to append the way-round sentence
+to the toolpath when a tilted frame generates a Ramp or Helix entry, so the
+issues card carries it without a sim-crate change. That is a follow-up with its
+own pin and gate; it is recorded here so the record does not lose it.

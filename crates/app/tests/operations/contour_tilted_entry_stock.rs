@@ -303,3 +303,26 @@ fn the_tilted_first_level_names_its_engagement_over_the_stepdown() {
         assert!(!up.path.notes.iter().any(|n| n.starts_with("Top below stock") && n.contains("along the tool axis")), "upright stock Z{stock}: the frame note leaked into the upright run: {:?}", up.path.notes);
     }
 }
+
+/// The pre-read of round 3 (its finding 2a): the issue's own first row is a
+/// stock box whose top stands under one stepdown over Top, so the frame's
+/// engagement is at or below the stepdown. The note then names the true
+/// relation, and never claims the engagement stands above the stepdown.
+#[test]
+fn the_note_names_the_true_relation_when_the_engagement_is_under_the_stepdown() {
+    // The box stock to Z 20 stands under the part's Top Z 25; the tilted
+    // frame's cap reads over the box top along the tool axis, and the
+    // engagement it names stays under the 5 mm stepdown.
+    let (tp, _) = generate(20.0, 2.0, Some(tilt()));
+    let note = frame_note(&tp);
+    assert!(!note.is_empty(), "no frame note; notes {:?}", tp.path.notes);
+    let named = named_engagement(&note).unwrap_or_else(|| panic!("the note names no engagement: {note}"));
+    assert!(named <= STEP, "the premise broke: the engagement {named:.3} is over the stepdown of {STEP:.3}; {note}");
+    assert!(!note.contains("above the stepdown"), "the note claims a relation the numbers do not have: {note}");
+    assert!(note.contains(&format!("at or below the stepdown of {STEP:.3}")), "the note does not name the true relation: {note}");
+    assert!(note.contains("stock box top Z"), "the note does not say what is measured: {note}");
+    // The round-3 pre-read (finding 2b): the note claims no rapid behaviour,
+    // because emitters that do not read the cap travel at the entry top.
+    assert!(!note.contains("rapids stop over"), "the note claims a rapid behaviour it cannot know: {note}");
+    assert!(note.contains("the move-level rapid law judges each entry"), "the note does not point at the law that judges the entries: {note}");
+}
