@@ -15,12 +15,12 @@ fn faced(pitch: f64) -> Doc {
     d.activate("Setup2");
     let w = &d.world;
     // The holder of 20 mm is 12 over the tip, so at X61 it ends 1 mm past the edge of the block at X50.
-    d.history.execute(w, AddTool::new(w, "Short", Tool { flute_len: 8.0, shank_len: 4.0, holder_d: 20.0, ..catalog_tool("DR-0600") }).expect("tool"));
+    d.history.execute(w, AddTool::new(w, "Stub", Tool { flute_len: 8.0, shank_len: 4.0, holder_d: 20.0, ..catalog_tool("DR-0600") }).expect("tool"));
     let mut params = drill(-105.0, 12.0, 3.0);
     if let OpParams::Drill { holes, .. } = &mut params {
         (holes[0].xy.x, holes[1].xy.x) = (-61.0, 61.0);
     }
-    d.history.execute(w, CreateOperation::new(w, "Op", "Short", SrcRef::Entity("part".into()), params).expect("drill"));
+    d.history.execute(w, CreateOperation::new(w, "Op", "Stub", SrcRef::Entity("part".into()), params).expect("drill"));
     generate_ahead(&mut d);
     d
 }
