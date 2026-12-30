@@ -33,6 +33,10 @@ mod star_bar;
 mod table;
 #[path = "uncut.rs"]
 mod uncut;
+#[path = "parallels_rows.rs"]
+mod parallels_rows;
+#[path = "usual_jobs.rs"]
+mod usual_jobs;
 
 use camcraft_app::accessory::jaw::JawSpec;
 use camcraft_app::accessory::nest::{Nest, NestShape};

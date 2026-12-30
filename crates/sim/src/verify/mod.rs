@@ -32,7 +32,7 @@
 //!   hole's mouth, not a gouge (M5.2 F2); `Mode::Cone` skips it because
 //!   the generatrix ride puts the axis ON the edge and the virtual tip
 //!   inside the corner the chamfer makes - both are the promise, and
-//!   unlike Engrave the shank law keeps speaking (M2.5 E B).
+//!   unlike a mark the shank law keeps speaking (M2.5 E B).
 //! - [`Warning::ShankHit`] - uncut material inside the shank or holder
 //!   above the current cut. An upright band is its own vertical
 //!   cylinder. A leaning band is the capped cylinder it is (#5645):
@@ -54,8 +54,9 @@
 //!   swept q. A band bottomed at `cut_z + flute_len` (shank) or
 //!   `cut_z + flute_len + shank_len` (holder) with radius above the
 //!   flute's to q, with material still above it, collides. Sampling at
-//!   vertices and edge midpoints is conservative, not exact. Engrave
-//!   never poses and `Mode::Radial` stands down (M5.2 F2): the column
+//!   vertices and edge midpoints is conservative, not exact.
+//!   `Mode::Mark` stands down (#9814: the mark law of the operation
+//!   judges the stack) and `Mode::Radial` stands down (M5.2 F2): the column
 //!   enclosure of a fully horizontal band is a vertical slab over the
 //!   part's own walls - the kernel's door margins are the shank law
 //!   for a live tool. The fixture form of this law (c2) is pose-aware
@@ -78,7 +79,7 @@
 //!   vertical rapid DOWN whose end lies below the surface standing at
 //!   its column: the stock top, lowered by the cuts before it in this
 //!   path (a peck's re-entry above its own earlier plunge is clean)
-//!   and - read by the operation layer through [`acquit_by_prior`] -
+//!   and - read by the operation layer through [`acquit_dives_by_proof`] -
 //!   by what the setup's earlier operations cut. A vertical retract
 //!   UP rides the tool's own kerf and stays exempt.
 //!   `Mode::Revolve` stands this law down too (M5.2 D): a lathe insert
@@ -256,7 +257,7 @@ mod posed_steel;
 mod posed_dip;
 mod posed_erode;
 mod posed_gouge;
-mod prior;
+mod prior; mod dive_proof; pub use dive_proof::{DiveProof, Place, RawMetal, acquit_dives_by_proof, own_cut}; // #9581: a rapid down under cuts that are proved
 // #7469: law (d4)'s acquittal of a non-centre-cutting feed plunge.
 mod prior_center_cut;
 mod prior_bound;
@@ -273,6 +274,11 @@ mod rapids;
 mod rapids_capsule;
 // #9001: the shank and the holder on a lateral rapid.
 mod rapid_shadow; mod rapid_stack; mod sliced_stock; pub use sliced_stock::{SlicedStock, outline_is_exact}; // #9360: metal that the outline misses
+// #9056, #9769: the shank and the holder on a leaning rapid.
+mod rapid_stack_lean;
+mod rapid_stack_lean_cuts;
+mod rapid_stack_lean_sweep;
+mod rapid_stack_lean_turn;
 mod rapids_posed;
 mod rapids_radial;
 // #9289: the true circle of a round stock.
@@ -317,6 +323,7 @@ mod rotary;
 // #6716: the radial field the rotary law reads, and the spots it names.
 mod rotary_field;
 mod rotary_geom;
+mod rotary_turn; // #9876: a rapid's turn on the joints that the post writes.
 pub(crate) mod seat;
 mod shaped_rest;
 mod section;
@@ -342,6 +349,8 @@ mod thread_wall_grant_tests;
 mod turn_cells;
 mod turn_hidden;
 mod turning_chain;
+// #9778: the path in the machine frame, a table turning under a tilting head.
+mod table_turn;
 mod types;
 mod warning;
 pub(crate) mod wall_sliver;
@@ -360,8 +369,8 @@ mod undercut;
 // #3679: the feed plunge depth law (d3).
 mod plunge_depth;
 // #5681: law (d4), descents into thin stock the prism footprint misses.
-mod thin_stock; mod plunge_there;
-pub use {thin_stock::ThinStock, plunge_there::{PlungesThere, StockThere, feeds_straight_down}};
+mod thin_stock; mod plunge_there; mod feed_there;
+pub use {thin_stock::ThinStock, plunge_there::{PlungesThere, StockThere, feeds_straight_down}, feed_there::{FeedsThere, feed_suspects, feeds_unproved}};
 // #5447: the ramp limit law (d5).
 mod ramp_limit;
 mod upright;
@@ -399,8 +408,10 @@ pub use prior_center_cut::{acquit_center_cut_by_prior, MissedZone};
 pub use prior_mark::acquit_marks_by_prior;
 pub use ramp_limit::acquit_ramp_by_prior;
 pub use undercut::acquit_undercut_by_prior;
-pub use prior_traverse::{acquit_traverses_by_prior, prior_band_ceiling, prior_capsule_top, wide_bands, Traverse, WideBand};
+pub use prior_traverse::{acquit_traverses_by_prior, part_band_ceiling, prior_band_ceiling, prior_capsule_top, wide_bands, Traverse, WideBand};
 pub use rapid_stack::{closed_solids, rapid_hits, rapid_stack_hits, rapid_stack_suspects, rapid_stack_unproved, rapid_suspects, rapid_unproved, Reads, StandingStock};
+pub use rapid_stack_lean::{leaning_stack_hits, leaning_stack_suspects};
+pub use rapid_stack_lean_turn::turns_two_ways;
 pub use prior_leave::{convict_rapids_through_leave, is_vertical_rapid, part_top_in_disc, LeaveLaw, FEED_NEAR, LEAVE_TOL, VERTICAL_TOL};
 pub use traverse_solids::acquit_traverses_by_solids;
 pub use stock_top::acquit_by_stock_top;
@@ -412,11 +423,13 @@ pub use laws::{
 };
 pub use workholding::{
     bands_vs_workholding, bands_vs_workholding_held, rapids_vs_workholding,
-    rapids_vs_workholding_held, Workholding,
+    rapids_vs_workholding_held, unstated_on_line, Workholding,
 };
 pub use body_bands::{BodyBands, NeckBands, BODY_BANDS_CAP};
 pub use probe::Cutter;
-pub use rotary::{rotary_hits, RotaryAxis, RotaryLaw};
+pub use rotary::{rotary_hits, rotary_hits_in, RotaryAxis, RotaryLaw};
+pub use rotary_turn::{rapid_turn_hit, turns_off_the_letters, RapidTurn};
+pub use table_turn::{HeadTilt, MachinePath, TablePose, machine_path, other_ways};
 pub use turning_chain::{ChainLink, ChainSpan, TurningChain};
 pub use chain_steel::{chain_work_hits, WorkHit, STEP_MM};
 pub use hole_wall::{HoleAxis, WALL_SAG, hole_is_round};
