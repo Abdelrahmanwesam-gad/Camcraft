@@ -225,3 +225,25 @@ fn sure_box_top_credits_full_tangent_face_and_refuses_slivers_and_border_ridges(
     let clipped_op = [SimOp { moves: &clipped, radius: 3.0, ball: false, cone: None, corner: None }];
     assert_eq!(sure_box_top(&clipped_op, bounds, 1.0), None);
 }
+
+/// #10200: a box clips a column that it cuts into; a box that is inverted or not a number clips nothing.
+#[test]
+fn a_box_clips_the_columns_of_its_edge_and_a_bad_box_clips_none() {
+    let m = [feed((0.0, 5.0, 10.0), (10.0, 5.0, 10.0))];
+    let ops = [flat(&m, 5.0)];
+    let start = block(-1.0, -1.0, 11.0, 11.0, 30.0);
+    let cut = |within: [f64; 4]| {
+        let mut d = start.clone();
+        if let Err(e) = simulate_sure_within(&mut d, &ops, Some(within)) {
+            panic!("sure cut: {e:?}");
+        }
+        d
+    };
+    // The column over x 9.875..10.25 is cut only where the box ends at the side of the path.
+    assert_eq!(top(&cut([0.0, 0.0, 10.0, 10.0]), 10.0, 5.0), 10.0);
+    for bad in [[10.0, 0.0, 0.0, 10.0], [f64::NAN, 0.0, 10.0, 10.0]] {
+        let d = cut(bad);
+        let plain = sure(start.clone(), &ops);
+        assert!((0..d.nx * d.ny).all(|k| d.top_at(k) == plain.top_at(k)), "{bad:?}");
+    }
+}

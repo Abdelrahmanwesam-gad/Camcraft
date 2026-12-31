@@ -172,7 +172,7 @@ fn corner_cut(dex: &mut Dexel, a: Point3, b: Point3, r: f64, within: Option<[f64
         for ix in lo_x..=hi_x {
             let (mut x0, mut x1) = (dex.x0 + ix as f64 * cell, dex.x0 + (ix + 1) as f64 * cell);
             let (mut y0, mut y1) = (y0, y1);
-            if let Some([bx0, by0, bx1, by1]) = within.filter(|w| x0 < w[2] && x1 > w[0] && y0 < w[3] && y1 > w[1]) {
+            if let Some([bx0, by0, bx1, by1]) = within.filter(|w| w[2] > w[0] && w[3] > w[1] && x0 < w[2] && x1 > w[0] && y0 < w[3] && y1 > w[1]) {
                 (x0, x1, y0, y1) = (x0.max(bx0), x1.min(bx1), y0.max(by0), y1.min(by1));
             }
             let corners = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|(x, y)| corner_z(x, y));

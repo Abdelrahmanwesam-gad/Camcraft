@@ -20,6 +20,9 @@ no part of a column that reaches past the edge but only that part.
 **The note of a rapid.** Where an uncut block stands beside a copy, no note of a rapid offers to cut the stock ahead at each
 copy. Each note names a height at or over the highest of these blocks.
 
+**Limit (safe side, a job stays held).** Only the reading of the uncut block of an earlier setup's copy takes the box. The
+first reading of a rapid, a feed and a plunge, and a block that the setup itself declares, do not.
+
 **Dropped.** A finer grid: it moves the thin column and does not end it. The exact carried body at each copy, as at the first
 place: more code for the same answer on a block that is a box.
 

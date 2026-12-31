@@ -82,7 +82,8 @@ impl CutsThere {
 /// ([`crate::stock_sim::DeclaredGaps::of`] raises it). After the cuts it is as high as the highest column of the block
 /// beside it, and no higher than it was (#10200). One beside no column of the block stays.
 fn side_column(dex: &Dexel, [x0, y0, x1, y1]: [f64; 4]) -> Dexel {
-    let (nx, half) = (dex.nx, 0.5 * dex.cell);
+    // Under half a column by the noise of a centre: a column that only meets the edge is past it, as the cut reads it.
+    let (nx, half) = (dex.nx, 0.5 * dex.cell - 1e-9);
     let of_block = |i: usize, j: usize| {
         let c = dex.center(i, j);
         c.x + half > x0 && c.x - half < x1 && c.y + half > y0 && c.y - half < y1
@@ -94,7 +95,7 @@ fn side_column(dex: &Dexel, [x0, y0, x1, y1]: [f64; 4]) -> Dexel {
         }
         let beside = (j.saturating_sub(1)..(j + 2).min(dex.ny)).flat_map(|b| (i.saturating_sub(1)..(i + 2).min(nx)).map(move |a| (a, b)));
         let tops: Vec<f64> = beside.filter(|(a, b)| of_block(*a, *b)).map(|(a, b)| dex.top_at(a + b * nx)).collect();
-        if tops.is_empty() || tops.iter().any(|t| t.is_nan()) { was } else { was.min(tops.into_iter().fold(f64::NEG_INFINITY, f64::max)) }
+        if was.is_nan() || tops.is_empty() || tops.iter().any(|t| t.is_nan()) { was } else { was.min(tops.into_iter().fold(f64::NEG_INFINITY, f64::max)) }
     };
     dex.with_tops(&(0..nx * dex.ny).map(top).collect::<Vec<_>>())
 }
