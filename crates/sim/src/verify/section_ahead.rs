@@ -41,16 +41,18 @@ fn threads() -> usize {
 }
 
 impl Rest<'_, '_> {
-    /// The section whose vertices law (c) samples at plane `z`.
-    /// A shared slab preserves geometric membership, but not the vertices
-    /// or their mean that `boundary_samples` nudges toward. No replacement
-    /// sample set proves coverage of those points, so section each such
-    /// plane exactly. Other planes reuse their exact cached section.
+    /// [`Self::reach_slice_from`] with no section cut ahead; the tests read one plane by it.
+    #[cfg(test)]
     pub(in crate::verify) fn reach_slice(&self, facets: &[Triangle], z: f64, at: usize) -> Option<Rc<IndexedSlice>> {
         self.reach_slice_from(facets, z, at, None)
     }
 
-    /// [`Self::reach_slice`] with the exact section of the plane, if it was cut ahead.
+    /// The section whose vertices law (c) samples at plane `z`.
+    /// A shared slab preserves geometric membership, but not the vertices
+    /// or their mean that `boundary_samples` nudges toward. No replacement
+    /// sample set proves coverage of those points, so section each such
+    /// plane exactly: `ahead` is that section, if a thread cut it already.
+    /// Other planes reuse their exact cached section.
     fn reach_slice_from(&self, facets: &[Triangle], z: f64, at: usize, ahead: Ahead) -> Option<Rc<IndexedSlice>> {
         let s = self.island_slice(facets, z, at)?;
         if !self.slab_cache.borrow().values().any(|v| Rc::ptr_eq(v, &s)) {
