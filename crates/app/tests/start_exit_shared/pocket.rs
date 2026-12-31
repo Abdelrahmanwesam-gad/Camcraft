@@ -1,6 +1,8 @@
 //! The 2D Pocket's start and exit picks (#3325) through the application:
-//! the first ring descends at the start pick, and the operation ends at
-//! the exit pick. A module of the `start_exit_shared` suite.
+//! the first pass descends at the start pick - on its point nearest the
+//! pick under a ring plan, at its nearer end under a zigzag plan - and the
+//! operation ends at the exit pick. A module of the `start_exit_shared`
+//! suite.
 
 use super::*;
 
@@ -23,17 +25,37 @@ fn block_world() -> flecs_ecs::prelude::World {
 
 type Pick = Option<(f64, f64)>;
 
-/// Rings round the block, two levels (z 6 and z 2), plunge entry.
+/// Rings round the block, two levels (z 6 and z 2), plunge entry, on the
+/// seeded strategy (Auto: the square boundary resolves to Zigzag, so the
+/// first pass of every level is an open row - #3325 seats a pick at its
+/// nearer end).
 fn pocket(start: Pick, exit: Pick) -> camcraft_app::schema::Operation {
+    pocket_with(start, exit, None)
+}
+
+/// The same pocket on a ring plan (strategy Waterline stated): every
+/// level's first and last passes are closed rings.
+fn pocket_rings(start: Pick, exit: Pick) -> camcraft_app::schema::Operation {
+    pocket_with(start, exit, Some(camcraft_app::machining2d::PocketStrategy::Waterline))
+}
+
+fn pocket_with(
+    start: Pick,
+    exit: Pick,
+    strategy: Option<camcraft_app::machining2d::PocketStrategy>,
+) -> camcraft_app::schema::Operation {
     let pick = |(x, y)| camcraft_app::path_picks::PathPick::xy(Point2::new(x, y));
     let mut params = camcraft_app::operation::seed_params(OpType::Pocket.ordinal());
-    if let OpParams::Pocket { entry, stepdown, top_z, bottom_z, clearance_z, picks, .. } = &mut params {
+    if let OpParams::Pocket { entry, stepdown, top_z, bottom_z, clearance_z, picks, strategy: strat, .. } = &mut params {
         *entry = camcraft_app::machining3d::Entry3D::Plunge;
         *stepdown = 4.0;
         *top_z = Height::fixed(10.0);
         *bottom_z = Height::fixed(2.0);
         *clearance_z = Height::fixed(25.0);
         *picks = camcraft_app::path_picks::PathPicks { start: start.map(pick).into_iter().collect(), exit: exit.map(pick).into_iter().collect(), tabs: Vec::new() };
+        if let Some(s) = strategy {
+            *strat = s;
+        }
     }
     camcraft_app::schema::Operation {
         tool: MILL.into(),
@@ -62,6 +84,28 @@ fn level_ends(t: &camcraft_app::cl::Toolpath) -> Vec<(f64, Point2, Point2)> {
     out
 }
 
+/// The plan's first pass at level `z0`: the unbroken feed run from the
+/// descent place (the links between passes are not feed moves).
+fn first_pass_points(t: &camcraft_app::cl::Toolpath, z0: f64) -> Vec<Point2> {
+    let feed = |m: &camcraft_app::cl::Move| m.kind == camcraft_app::cl::MoveKind::Feed && (m.from.z - z0).abs() < 1e-6;
+    let start = t.moves.iter().position(|m| feed(m)).expect("a feed move at the first level");
+    let mut pts = vec![Point2::new(t.moves[start].from.x, t.moves[start].from.y)];
+    let mut k = start;
+    while t.moves.get(k).is_some_and(|m| feed(m)) {
+        pts.push(Point2::new(t.moves[k].to.x, t.moves[k].to.y));
+        k += 1;
+    }
+    pts
+}
+
+/// Where the descent of level `z` lands.
+fn dive_at(t: &camcraft_app::cl::Toolpath, z: f64) -> Option<Point2> {
+    t.moves
+        .iter()
+        .find(|m| m.kind == camcraft_app::cl::MoveKind::Plunge && (m.to.z - z).abs() < 1e-6)
+        .map(|m| Point2::new(m.to.x, m.to.y))
+}
+
 fn near(a: Point2, x: f64, y: f64) -> bool {
     (a.x - x).hypot(a.y - y) < 0.05
 }
@@ -70,34 +114,69 @@ fn near(a: Point2, x: f64, y: f64) -> bool {
 fn pocket_starts_and_ends_at_the_picks() {
     let world = block_world();
     let generate = |op| camcraft_app::operation::generate(&world, &op, "").map(|(t, _)| t);
-    // The pocket clears the stock round the block; the first ring lies
-    // 3 mm off the block wall (the tool radius), at (8, 0).
-    let auto = generate(pocket(None, None)).expect("the automatic pocket");
-    let t = generate(pocket(Some((8.0, 0.0)), None)).expect("the picked start");
+    let auto = generate(pocket_rings(None, None)).expect("the automatic pocket");
+    // The first ring of the automatic plan: the unbroken feed run at the
+    // first level, closed at its start. The pick is one of its vertices -
+    // the one farthest from the automatic descent place - so the seat has
+    // an exact point to rotate the ring onto.
+    let (z0, from0, _) = *level_ends(&auto).first().expect("a level");
+    let ring = first_pass_points(&auto, z0);
+    let last = ring.last().copied().expect("a ring");
+    assert!(near(last, from0.x, from0.y), "the first pass is a closed ring: {ring:?}");
+    let d2 = |p: &Point2| (p.x - from0.x).powi(2) + (p.y - from0.y).powi(2);
+    let seat_at = ring.iter().skip(1).max_by(|a, b| d2(a).total_cmp(&d2(b))).copied().expect("a ring vertex");
+    let t = generate(pocket_rings(Some((seat_at.x, seat_at.y)), None)).expect("the picked start");
     for (z, _, _) in level_ends(&t) {
-        let dive = t
-            .moves
-            .iter()
-            .find(|m| m.kind == camcraft_app::cl::MoveKind::Plunge && (m.to.z - z).abs() < 1e-6)
-            .map(|m| m.to);
-        assert!(dive.is_some_and(|d| near(Point2::new(d.x, d.y), 8.0, 0.0)), "Z {z}: the level descends at the start pick: {dive:?}");
+        let dive = dive_at(&t, z);
+        assert!(dive.is_some_and(|d| near(d, seat_at.x, seat_at.y)), "Z {z}: the level descends at the start pick: {dive:?}");
     }
-    // The exit, on the last ring of the automatic plan, opposite its end.
+    // The exit, on the last ring of the automatic plan, opposite its end:
+    // the fixture is point-symmetric, so the opposite of a ring point is
+    // a ring point, and the run-on ends beside it.
     let end = level_ends(&auto).last().map(|l| l.2).expect("a level");
     let want = (-end.x, -end.y);
-    let t = generate(pocket(None, Some(want))).expect("the picked exit");
+    let t = generate(pocket_rings(None, Some(want))).expect("the picked exit");
     let got = level_ends(&t).last().map(|l| l.2).expect("a level");
     assert!((got.x - want.0).hypot(got.y - want.1) < 6.0 * 1.5, "the cut leaves beside the exit: {got:?} for {want:?}");
     assert!(got != end, "the exit moved: {got:?}");
     // Without a pick the path is the automatic one, move for move.
-    assert_eq!(generate(pocket(None, None)).expect("again"), auto, "no pick is the automatic path");
+    assert_eq!(generate(pocket_rings(None, None)).expect("again"), auto, "no pick is the automatic path");
+}
+
+#[test]
+fn pocket_seats_a_pick_at_the_end_of_its_first_zigzag_row() {
+    let world = block_world();
+    let generate = |op| camcraft_app::operation::generate(&world, &op, "").map(|(t, _)| t);
+    // The seeded strategy is Auto: the square boundary resolves to
+    // Zigzag, so the first pass of every level is an open row. Before
+    // #3325's seat law every start pick was refused here ("closes no
+    // ring there"); the pick now seats at the row's nearer end, the 3D
+    // Pocket's law.
+    let auto = generate(pocket(None, None)).expect("the automatic pocket");
+    let (z0, from0, _) = *level_ends(&auto).first().expect("a level");
+    let row = first_pass_points(&auto, z0);
+    let end = *row.last().expect("a row");
+    assert!(!near(end, from0.x, from0.y), "the first pass is an open row of a length: {row:?}");
+    let t = generate(pocket(Some((end.x, end.y)), None)).expect("a pick at the row end");
+    for (z, _, _) in level_ends(&t) {
+        let dive = dive_at(&t, z);
+        assert!(dive.is_some_and(|d| near(d, end.x, end.y)), "Z {z}: the level descends at the seated row end: {dive:?}");
+    }
+    // The row flipped: the first cut of the first level starts at the
+    // pick, not at the automatic descent place.
+    let first_feed = t
+        .moves
+        .iter()
+        .find(|m| m.kind == camcraft_app::cl::MoveKind::Feed && (m.from.z - z0).abs() < 1e-6)
+        .map(|m| Point2::new(m.from.x, m.from.y));
+    assert!(first_feed.is_some_and(|f| near(f, end.x, end.y)), "the flipped row starts at the pick: {first_feed:?}");
 }
 
 #[test]
 fn pocket_refuses_an_impossible_pick_by_name() {
     let world = block_world();
     let e = camcraft_app::operation::generate(&world, &pocket(Some((60.0, 60.0)), None), "").err().map(|e| format!("{e:?}"));
-    assert!(e.as_deref().is_some_and(|m| m.contains("start point (60.000, 60.000)") && m.contains("2D Pocket")), "{e:?}");
+    assert!(e.as_deref().is_some_and(|m| m.contains("start point (60.000, 60.000)") && m.contains("2D Pocket") && m.contains("farther than")), "{e:?}");
 }
 
 #[test]

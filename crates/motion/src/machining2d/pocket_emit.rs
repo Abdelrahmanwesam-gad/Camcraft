@@ -95,7 +95,9 @@ pub(super) fn emit_pocket_passes(
     );
     let zs = cut_levels_for(p.top_z, &p.links.approach, p.bottom_z, p.stepdown)?;
     // #3325: the picks seat the rings last, so no re-seat above moves them.
-    super::offset_picks::seat(&seam, &mut passes, zs.first().copied().unwrap_or(p.bottom_z), p.tool_diameter)?;
+    // Under a zigzag plan the open first and last passes seat at their ends.
+    let zigzag = matches!(strategy, PocketStrategy::Zigzag | PocketStrategy::Auto);
+    super::offset_picks::seat(&seam, &mut passes, zs.first().copied().unwrap_or(p.bottom_z), p.tool_diameter, zigzag)?;
     let fit = match strategy {
         PocketStrategy::Zigzag | PocketStrategy::Auto => None,
         PocketStrategy::Waterline | PocketStrategy::OffsetRings => Some(ARC_FIT_TOL),

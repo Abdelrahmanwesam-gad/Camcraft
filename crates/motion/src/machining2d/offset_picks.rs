@@ -1,22 +1,26 @@
 //! The user's start and exit points on the 2D Offset and the 2D Pocket
 //! (#3325, the Offset and Pocket slices of #1448). The seat and the held
 //! check serve both kinds: the refusal texts name the seam's kind
-//! (`seam.kind`), which the entry of each kind sets. The level plan stays the ring plan's: a pick never
-//! re-orders the rings (their order is the Pass starts at law). It only
-//! seats the rings that the plan has, as `level_seam` does for the 3D
-//! Pocket:
+//! (`seam.kind`), which the entry of each kind sets. The level plan stays
+//! the plan's: a pick never re-orders the rings (their order is the Pass
+//! starts at law). It only seats what the plan has, as `level_seam` does
+//! for the 3D Pocket:
 //!
 //! - **Start:** on each level, the first ring of the first pass starts at
 //!   its point nearest the start pick, cuts its whole lap, runs back along
-//!   its own cut to its old start, and the level goes on unchanged. The
-//!   descent onto the level is the entry rule's, from the new start.
+//!   its own cut to its old start, and the level goes on unchanged. Under
+//!   a zigzag plan the first pass is an open row: the seat flips it to
+//!   its nearer end, the 3D Pocket's law. The descent onto the level is
+//!   the entry rule's, from the new start.
 //! - **Exit:** on each level, the last ring of the last pass runs on along
-//!   its own cut to its point nearest the exit pick.
+//!   its own cut to its point nearest the exit pick. Under a zigzag plan
+//!   the last pass is an open row: the seat flips it to its nearer end.
 //!
 //! What a pick cannot keep is refused by name, never moved: a first or
-//! last pass that closes no ring there, a start farther than the reach
-//! from the first ring, an entry that begins farther than the reach from
-//! the start, an operation that ends farther than the reach from the exit.
+//! last pass that closes no ring there (a ring plan only - an open row
+//! seats at its ends), a start farther than the reach from the first
+//! ring, an entry that begins farther than the reach from the start, an
+//! operation that ends farther than the reach from the exit.
 //! The Arc entry is the exception on the third law: it plunges in air, off
 //! the stock, and the pick holds the point where its arc meets the ring.
 //! The last two laws read the posted moves, so no entry rule or link can
@@ -76,40 +80,58 @@ pub fn offset_picked_on(
 }
 
 /// Seat one level's passes (cutter-centre XY walks, first to last) under
-/// the picks. An empty seam leaves them as they are. The refusals name
-/// the seam's kind (#3325: "2D Offset" or "2D Pocket").
-pub(super) fn seat(seam: &LevelSeam, passes: &mut [Vec<Point2>], z: f64, d: f64) -> Result<(), GenError> {
+/// the picks. An empty seam leaves them as they are. `zigzag` marks the
+/// plans whose first and last passes are open rows (the Zigzag and Auto
+/// strategies): a row seats at its nearer end instead of the ring plan's
+/// refusal, the 3D Pocket's law (`seat_plan` in `level_seam`). The
+/// refusals name the seam's kind (#3325: "2D Offset" or "2D Pocket").
+pub(super) fn seat(seam: &LevelSeam, passes: &mut [Vec<Point2>], z: f64, d: f64, zigzag: bool) -> Result<(), GenError> {
     if seam.is_empty() || passes.is_empty() {
         return Ok(());
     }
-    let open = |role: PickRole, q: Point2, which: &str| {
-        GenError::Invalid(format!(
-            "{}: the {which} pass of the {} at Z {z:.3} closes no ring there, so the point cannot be seated on it - \
-             change Pass starts at, or clear the {} point",
-            named(role, q),
-            seam.kind,
-            role.word()
-        ))
-    };
-    if let Some(s) = seam.start
-        && passes.first().and_then(|p| first_ring_end(p)).is_none()
-    {
-        return Err(open(PickRole::Start, s, "first"));
+    if !zigzag {
+        let open = |role: PickRole, q: Point2, which: &str| {
+            GenError::Invalid(format!(
+                "{}: the {which} pass of the {} at Z {z:.3} closes no ring there, so the point cannot be seated on it - \
+                 change Pass starts at, or clear the {} point",
+                named(role, q),
+                seam.kind,
+                role.word()
+            ))
+        };
+        if let Some(s) = seam.start
+            && passes.first().and_then(|p| first_ring_end(p)).is_none()
+        {
+            return Err(open(PickRole::Start, s, "first"));
+        }
+        if let Some(e) = seam.exit
+            && passes.last().and_then(|p| last_ring_start(p)).is_none()
+        {
+            return Err(open(PickRole::Exit, e, "last"));
+        }
     }
-    if let Some(e) = seam.exit
-        && passes.last().and_then(|p| last_ring_start(p)).is_none()
-    {
-        return Err(open(PickRole::Exit, e, "last"));
-    }
-    // The only refusal of `seat_level` is the start's reach.
-    if seat_level(seam, passes, false, z, d).is_err() {
+    // The only refusal of `seat_level` is the start's reach. Under a
+    // zigzag plan the open rows seat at their nearer ends first.
+    if seat_level(seam, passes, zigzag, z, d).is_err() {
         let s = seam.start.unwrap_or_default();
         let at = passes.first().and_then(|p| p.first()).copied().unwrap_or(s);
+        let (what, law) = if zigzag {
+            (
+                "row",
+                "each level descends at the end of its first zigzag rows nearest the pick; pick on or beside that end, \
+                 change Pass starts at, or clear the start point",
+            )
+        } else {
+            (
+                "ring",
+                "each level descends on its first ring (the core ring under Pass starts at Auto in a pocket, the \
+                 island ring under Inside, the outer ring under Outside); pick on or beside that ring, change Pass \
+                 starts at, or clear the start point",
+            )
+        };
         return Err(GenError::Invalid(format!(
-            "{}: the first ring of the {} at Z {z:.3} starts at ({:.3}, {:.3}), {:.3} mm from it, farther than the \
-             {:.3} mm a start point may sit from it - each level descends on its first ring (the core ring under Pass \
-             starts at Auto in a pocket, the island ring under Inside, the outer ring under Outside); pick on or beside \
-             that ring, change Pass starts at, or clear the start point",
+            "{}: the first {what} of the {} at Z {z:.3} starts at ({:.3}, {:.3}), {:.3} mm from it, farther than the \
+             {:.3} mm a start point may sit from it - {law}",
             named(PickRole::Start, s),
             seam.kind,
             at.x,

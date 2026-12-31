@@ -226,7 +226,9 @@ pub(super) fn pocket_avoid_over(
             continue;
         }
         if let AvoidSource::Plain { seam, .. } = &src {
-            super::offset_picks::seat(seam, &mut passes, z, p.tool_diameter)?;
+            // #3325: under a zigzag plan the level's open rows seat at their ends.
+            let zigzag = matches!(actual, PocketStrategy::Zigzag | PocketStrategy::Auto);
+            super::offset_picks::seat(seam, &mut passes, z, p.tool_diameter, zigzag)?;
         }
         let mut runs: Option<Vec<Vec<Seg>>> = if p.blend_turns && actual != PocketStrategy::Adaptive {
             let legal = Legal { region: &level_center, inside: true, air_left: None };

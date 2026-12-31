@@ -4,7 +4,10 @@
 Pocket as a kind that takes start and exit picks (`PickCapability::Region`).
 The picks seat the first and the last ring of each level: the first pass of
 every level starts at its point nearest the start pick, and the last pass
-ends at its point nearest the exit pick. The X and Y of a pick are read; the
+ends at its point nearest the exit pick. Under a zigzag plan (the seeded
+Auto strategy resolves to Zigzag on a non-circular boundary, or Zigzag is
+stated) the first and last passes are open rows: the seat flips such a row
+to its nearer end, the 3D Pocket's law. The X and Y of a pick are read; the
 Z is not (each level descends at the pick), and the path says so in one note
 (`POCKET_PICK_Z_UNREAD`).
 
@@ -20,6 +23,20 @@ Z is not (each level descends at the pick), and the path says so in one note
   `pocket_seat.rs`, beside the Offset's `offset_picked_on`: the plain rings,
   the rings round "Do not touch" parts, the carried-stock holes, and the
   held check. An empty seam is the automatic path, byte for byte.
+- The seat reads the plan's shape: `offset_picks::seat` gains a `zigzag`
+  flag that each caller sets from its resolved strategy - `pocket_emit.rs`
+  passes the strategy it emits under, `pocket_avoid.rs` the level's actual
+  strategy - and `seat_level` runs with it, the same law the 3D Pocket's
+  `seat_plan` uses (`matches!(Zigzag | Auto)`). Under a zigzag plan the
+  "closes no ring" refusals do not fire: an open first or last pass flips
+  to its nearer end, and the reach law still refuses a pick farther than
+  1.5 diameters from it. The ring plan's refusal texts stay word for word,
+  so the merged 2D Offset pins stand; the zigzag reach refusal mirrors the
+  3D Pocket's ("... or at an end of its first zigzag rows"). The recorded
+  consequence of a flip: the flipped first row cuts in the opposite
+  direction, so under a start pick that one row runs against the
+  operation's climb setting; the merged 3D Pocket row-end law carries the
+  same consequence. The other passes keep their direction and their order.
 - A pick with Rest machining is refused by name, in the same words at both
   doors: one text, `pocket_pick_refusal`, read by the command door
   (`pick_refusal`) and by the generator. The rest pass cuts after the last
@@ -54,10 +71,24 @@ of a second copy. The empty seam keeps every golden byte-identical: no path
 changes until a pick is stated. The refusal at both doors in one text keeps
 the command and the generator honest with the same words.
 
+The zigzag flag: the seeded 2D Pocket carries strategy Auto, and Auto
+resolves to Zigzag on a non-circular boundary (`pocket_strategy.rs`).
+Under the ring-only law every start pick of a default pocket was refused
+("the first pass ... closes no ring there"), so the issue's Pocket row -
+the descent place of the first pass, at the pick - could not hold for the
+default operation. The 3D Pocket already seats picks at the ends of its
+first zigzag rows (the merged law in `seat_level`), and the 2D Offset
+hard-codes Waterline (`generate.rs`), so the flag is false for every
+Offset plan: no Offset behaviour changes and its pins are untouched.
+
 **Considered and dropped.**
 
 - A separate Pocket seat module: dropped. The Offset's seat and held check
   are already the Pocket's seat; a copy would split one mechanism in two.
+- A test-only fix for the zigzag refusal (pin the exact seating on a
+  Waterline fixture): dropped. It would ship the Pocket slice refusing
+  every start pick under the default Auto strategy, against the issue's
+  Pocket row.
 - A kind on the 3D Pocket and the Circular seams: dropped as above; their
   texts live elsewhere and the Circular keeps its own struct.
 - A kind-neutral refusal ("the operation closes no ring there"): dropped.
