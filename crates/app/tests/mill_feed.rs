@@ -6,7 +6,7 @@
 //! EditOperationLinks, SetWorkMaterial, ChangeOperationKind), app::mcp (add_operation,
 //! set_tool, edit_operation), app::project (the key `open_feeds`).
 //! Provenance: our own tests over our own command model, from the branch `wip/9884-tank-mk-tests` of
-//! the same issue (commit cae5f235d6), with the names and the F2 limit of this one.
+//! the same issue (commit cae5f235d6), with the names and the F10 rule of this one.
 
 use camcraft_app::commands::{AddTool, ChangeOperationKind, CreateOperation, GenerateOperation, History, SetStock, SetWorkMaterial, WithOpenFeeds};
 use camcraft_app::mcp::Server;
@@ -39,11 +39,6 @@ fn mill(feed: f64) -> Tool {
 
 fn tabled(feed: f64) -> Tool {
     Tool { cutting: vec![STEEL, BRASS], ..mill(feed) }
-}
-
-/// A tool of F600 whose row for mild steel states `feed`.
-fn slow(feed: f64) -> Tool {
-    Tool { cutting: vec![CuttingRow::plain(Some(WorkMaterial::MildSteel), 3100.0, feed)], ..mill(600.0) }
 }
 
 fn runs(w: &World, name: &str) -> (f64, f64) {
@@ -116,10 +111,8 @@ fn each_milling_kind_runs_the_feed_of_its_tool_in_each_case() {
         ("a row above the start value", Some(WorkMaterial::Brass), tabled(600.0), (2500.0, 300.0)),
         ("no row for the material", Some(WorkMaterial::Plastics), tabled(600.0), (600.0, 150.0)),
         ("a tool faster than the start value", None, mill(2500.0), (1200.0, 300.0)),
-        ("a feed under 2", None, mill(0.2), (2.0, 1.0)),
-        ("a slow row of the material", Some(WorkMaterial::MildSteel), slow(5.0), (5.0, 1.0)),
-        ("a row under 2", Some(WorkMaterial::MildSteel), slow(1.0), (1.0, 1.0)),
-        ("a feed of 2", None, mill(2.0), (2.0, 1.0)),
+        ("a feed under 10", None, mill(9.9), (1200.0, 300.0)),
+        ("a feed of 10", None, mill(10.0), (10.0, 2.0)),
     ];
     for (what, material, tool, want) in cases {
         let (w, _h) = doc(&tool, material);
@@ -131,7 +124,7 @@ fn each_milling_kind_runs_the_feed_of_its_tool_in_each_case() {
             operation::seed_for_tool(&w, &mut params, &t);
             let ran = open_feeds::running(&w, Operation { params: params.clone(), ..op.clone() }, OpenFeeds::BOTH);
             // A Slot Undercut stores no row, so it runs the start value at most.
-            let want = if *label == "Face" && what == "a feed under 2" { (1.0, 1.0) } else { want }; // #9636
+            let want = if *label == "Face" && what == "a feed under 10" { (9.9, 2.0) } else { want }; // #9636
             let want = if *label == "Slot Undercut" { (f64::min(want.0, 1200.0), want.1) } else { want };
             assert_eq!(pair(&ran.params), Some(want), "{label}: {what}");
             let given = open_feeds::running(&w, Operation { params: params.clone(), ..op.clone() }, OpenFeeds::default());

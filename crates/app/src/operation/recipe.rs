@@ -35,7 +35,8 @@ pub fn line(world: &World, op: &Operation, open: OpenFeeds, tool: &Tool) -> Stri
         return format!("{label}. {} for the same piece.", piece.says());
     }
     let Some((feed, _)) = open_feeds::pair(&op.params).filter(|_| open.feed && speaks(&op.params, tool)) else { return label.to_owned() };
-    let words = match open_feeds::from_tool(world, op, tool) {
+    let words = match open_feeds::stated(tool, material) {
+        _ if open_feeds::held(world, op, open, tool).is_some() => "nobody gave the feed".to_owned(),
         None => "the tool states no feed".to_owned(),
         // The stored feed runs: the start value, or the one that a row of before left.
         Some(gives) if feed < gives => {
@@ -78,6 +79,22 @@ impl Missing {
     pub fn text(&self) -> String {
         format!("{}. {}", self.head, self.rest)
     }
+}
+
+/// The warning of the page of the operation `name` (`op`, as it runs, with the feeds `open` that nobody gave): why
+/// the post waits for a feed ([`open_feeds::held`]), else [`missing`].
+#[must_use]
+pub fn warning(world: &World, name: &str, op: &Operation, open: OpenFeeds, tool: &Tool) -> Option<Missing> {
+    let Some(why) = open_feeds::held(world, op, open, tool) else { return missing(world, name, op, tool) };
+    let head = why.chars().take(1).flat_map(char::to_uppercase).chain(why.chars().skip(1)).collect();
+    if !open.feed {
+        let plunge = open_feeds::pair(&op.params).map_or(0.0, |p| p.1);
+        return Some(Missing { head, rest: format!("It plunges at F{} now.", units::feed(plunge, units::of(world))), remedy: Remedy::UseSuggestion });
+    }
+    Some(match cutting::suggest(world, name) {
+        Ok(s) => Missing { head, rest: format!("Suggested: {}.", pair(s.rpm, s.feed, units::of(world))), remedy: Remedy::UseSuggestion },
+        Err(why) => Missing { head, rest: format!("No suggestion: {why}."), remedy: Remedy::OpenTool },
+    })
 }
 
 /// "S1500 F120".

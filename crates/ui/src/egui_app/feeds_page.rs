@@ -157,7 +157,7 @@ fn body(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::O
 
 fn missing(state: &State, name: &str, op: &camcraft_app::schema::Operation) -> Option<recipe::Missing> {
     let tool = model::find_by_name(&state.world, &op.tool).and_then(|t| model::tool_of(&state.world, &t))?;
-    recipe::missing(&state.world, name, op, &tool)
+    recipe::warning(&state.world, name, op, state.op_ui.to_store().1, &tool)
 }
 
 /// Which values run for the material of the stock (a click shows the stock, the one place that
@@ -172,7 +172,7 @@ fn recipe_rows(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::sc
     }
     // The table speaks for the operation as the document has it: with edits on the page the warning and
     // its numbers would be those of the tool of before.
-    let Some(missing) = recipe::missing(&state.world, name, op, &tool).filter(|_| !state.has_page_edits()) else { return };
+    let Some(missing) = missing(state, name, op).filter(|_| !state.has_page_edits()) else { return };
     // The warning ink for text: it reads on a light ground too (#655).
     let ink = super::colorvision::text_inks(ui, &state.session_prefs).warn;
     list_row_wrapped(ui, egui::RichText::new(format!("\u{26a0} {}", missing.text())).color(ink));

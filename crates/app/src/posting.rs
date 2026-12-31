@@ -533,7 +533,7 @@ mod stock_shape;
 #[path = "posting_nose.rs"]
 pub mod nose;
 #[path = "posting_first_turn.rs"]
-mod first_turn; #[path = "posting_written_feed.rs"] mod written_feed;
+mod first_turn;
 #[path = "posting_index_swing.rs"]
 pub mod index_swing;
 #[path = "posting_swing_standing.rs"]
@@ -953,7 +953,7 @@ pub fn verification_report_by(world: &World, voice: &dyn Fn(Option<&str>) -> pos
     gate.add(K::ProposedStock, crate::stock_proposal::program_problems(world)); gate.one_piece = crate::stock_one_piece::Reading::of(world); gate.add(K::OnePieceTwoMaterials, gate.one_piece.problems()); // a stock that nobody stated; #9632
     // The limit check (M2.3 D), each op against the machine its own
     // setup mounts (#388): one block per machine, the program's order.
-    gate.add(K::MachineLimits, mounts::machine_problems(world).into_iter().chain(written_feed::problems(world, &|declared| voice(declared).feed_places))); // #9497
+    gate.add(K::MachineLimits, mounts::machine_problems(world));
     gate.add(K::FeedRating, crate::operation::feed_rating::problems(world)); // #2598: a Drill or Thread op above its tool's stated feed.
     // #5172: a spindle override on an op whose feed is tied to the tool's rpm; #8143: the posted S and F pair, with or without a machine.
     gate.add(K::SyncedFeed, spindle_rpm::synced_feed_problems(world));

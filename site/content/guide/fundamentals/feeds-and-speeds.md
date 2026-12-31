@@ -62,9 +62,11 @@ On an operation's **Feeds** tab:
   tool or the material changes, the two change too. A feed that you type stays,
   unless the new tool has a row for the material: then the feed is that of the
   row. A feed that a row has lowered does not go up again until the tool has a row
-  for the new material. A tool that states less than 2 mm/min runs 2, and a warning says it. When the
-  tool states no feed, the operation runs 1200 and 300 and a warning says it. A
-  Slot Undercut runs 1200 at most, also with a row. A Drill and a Thread take
+  for the new material. When the tool states no feed, the operation runs 1200 and 300
+  and a warning says it. When the tool (or its row for the material) states less than
+  10 mm/min, the program does not post until you type the feed and the plunge feed of
+  the operation; until then the page shows the start values. A Face runs a feed of less
+  than 10 too. A Slot Undercut runs 1200 at most, also with a row. A Drill and a Thread take
   the full feed of the tool. One line in **Cutting data** says where the values
   come from; click it to see the stock, which states the material.
 - When a tool has no values for the material, the operation page and

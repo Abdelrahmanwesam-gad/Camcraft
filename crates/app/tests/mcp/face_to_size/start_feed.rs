@@ -1,6 +1,6 @@
 //! #9884: the start feed of a new milling operation. The four cases of the issue (no material, a row for
 //! the material, no row for it, a tool with no usable feed) by the MCP door and by the door of the window,
-//! and what the operation says where its tool states no feed.
+//! and what the operation says where its tool states no feed that can be used.
 //!
 //! Provenance: our own fixture; no vendor material consulted.
 //!
@@ -70,7 +70,7 @@ fn only_a_row_of_the_material_gives_more_than_the_start_value() {
         ("2D Pocket", 0.0, (1200.0, 300.0), Some("so the start values run: F1200, and F300 to plunge")),
         // A Face stays as #9636 has it.
         ("Face", 2500.0, (2500.0, 300.0), None),
-        ("Face", 0.0, (2500.0, 300.0), Some("so the stored feed runs: F2500, and F300 to plunge")),
+        ("Face", 0.0, (2500.0, 300.0), Some("so the stored values run: F2500, and F300 to plunge")),
     ] {
         let mut d = high(label);
         mount(&mut d, feed);
@@ -121,18 +121,18 @@ fn add_operation_gives_the_numbers_of_the_window() {
     assert!(made.len() >= 14 * CASES.len(), "{made:?}");
 }
 
-/// The operation says that its tool states no feed, and which start values run. It
+/// The operation says that its tool states no feed that can be used, and which start values run. It
 /// is a note: it holds no post. A tool with a feed, and a given feed, have no note.
 #[test]
 fn the_operation_says_that_its_tool_states_no_feed() {
     let note = |d: &Doc| chip_pair::warning_texts(&d.w, None).into_iter().filter(|t| t.contains("states no feed")).collect::<Vec<_>>();
     let start = "so the start values run: F1200, and F300 to plunge - state the feed of the tool";
     for (kind, feed, want) in [
-        ("2D Pocket", 0.0, Some(format!("Op: tool T states no feed, {start}"))),
-        ("2D Pocket", f64::INFINITY, Some(format!("Op: tool T states no feed, {start}"))),
-        ("2D Pocket", 2.0, None),
-        ("Face", 0.0, Some(format!("Op: tool T states no feed, {start}"))),
-        ("Face", 1.9, None),
+        ("2D Pocket", 0.0, Some(format!("Op: tool T states no feed that can be used, {start}"))),
+        ("2D Pocket", f64::INFINITY, Some(format!("Op: tool T states no feed that can be used, {start}"))),
+        ("2D Pocket", 10.0, None),
+        ("Face", 0.0, Some(format!("Op: tool T states no feed that can be used, {start}"))),
+        ("Face", 9.9, None),
     ] {
         let mut d = Doc::new(tool(4000.0, feed, &[]), None);
         d.add(index(kind)).expect(kind);
@@ -145,9 +145,7 @@ fn the_operation_says_that_its_tool_states_no_feed() {
             assert!(d.h.undo(&d.w));
             let given = json!({ "feed": 555.0 });
             d.h.execute(&d.w, EditOperationParams::with_params_patch(&d.w, "Op", &given).expect("given"));
-            // A quarter of the given feed; a Face stays as #9636 has it.
-            let plunges = if kind == "Face" { "so it plunges at F300" } else { "so it plunges at F138" };
-            assert!(note(&d)[0].contains(plunges), "{:?}", note(&d));
+            assert!(note(&d)[0].contains("so the start value runs to plunge: F300"), "{:?}", note(&d));
             let given = json!({ "plunge_feed": 55.0 });
             d.h.execute(&d.w, EditOperationParams::with_params_patch(&d.w, "Op", &given).expect("given"));
             assert_eq!((note(&d).len(), d.op().2), (0, OpenFeeds::default()), "{kind}");
@@ -165,7 +163,7 @@ fn the_note_stands_beside_a_chip_load_and_frees_no_post() {
         let (warns, holds) = (chip_pair::warning_texts(&d.w, None), chip_pair::problems(&d.w));
         let (said, other) = if held { (holds, warns) } else { (warns, holds) };
         assert!(other.is_empty(), "S{rpm}: {other:?}");
-        assert!(said.len() == 1 && said[0].contains("feed 1200 at") && said[0].contains("states no feed"), "S{rpm}: {said:?}");
+        assert!(said.len() == 1 && said[0].contains("feed 1200 at") && said[0].contains("states no feed that can be used"), "S{rpm}: {said:?}");
     }
 }
 
@@ -218,100 +216,5 @@ fn a_given_ramp_feed_keeps_the_power_refusal() {
         d.h.execute(&d.w, GenerateOperation::new(&d.w, "Op").expect("path"));
         let problems = posting::verification_report(&d.w).problems.join(" / ");
         assert_eq!(problems.contains("Op: spindle power estimated"), refused, "{edit}: {problems}");
-    }
-}
-
-/// A tool that states a feed over zero runs it, and never less than F2. No small step of the feed makes the
-/// operation run the start value, and the operation says where the limit acts.
-#[test]
-fn a_slow_tool_never_runs_the_start_value() {
-    let says = "Op: tool T states F1, and the lowest feed that runs is F2, so it runs: F2, and F1 to plunge - state a higher feed of the tool";
-    for (feed, want, note) in [(0.01, (2.0, 1.0), true), (1.0, (2.0, 1.0), true), (1.999, (2.0, 1.0), true), (2.0, (2.0, 1.0), false), (2.001, (2.001, 1.0), false), (5.0, (5.0, 1.0), false)] {
-        let mut d = Doc::new(tool(4000.0, feed, &[]), None);
-        d.add(index("2D Pocket")).expect("pocket");
-        assert_eq!(pair(&d.op().1.params), Some(want), "F{feed}");
-        let notes = chip_pair::warning_texts(&d.w, None);
-        assert_eq!(notes.len(), usize::from(note), "F{feed}: {notes:?}");
-        assert!(feed != 1.0 || notes[0] == says, "{notes:?}");
-    }
-    // A row for the material keeps its own number, before and after the operation is made.
-    for before in [true, false] {
-        let slow = |feed: f64| tool(4000.0, 600.0, &[(2000.0, feed)]);
-        let mut d = Doc::new(if before { slow(0.5) } else { tool(4000.0, 600.0, &[]) }, STEEL);
-        d.add(index("2D Pocket")).expect("pocket");
-        d.h.execute(&d.w, ChangeTool::new(&d.w, "T", slow(0.5)).expect("the row"));
-        assert_eq!(pair(&d.op().1.params), Some((0.5, 0.5)), "the row first: {before}");
-    }
-}
-
-/// A row of a slow tool gives its own cutting feed, and the plunge feed is never over the feed that runs:
-/// a quarter of it, or the feed itself where the row is too low to hold the operation.
-#[test]
-fn a_slow_row_never_plunges_at_the_start_value() {
-    for (row, want, says) in [(5.0, (5.0, 1.0), false), (2.0, (2.0, 1.0), false), (1.0, (1.0, 1.0), true)] {
-        // With each general feed of the tool: the row speaks.
-        for general in [600.0, 1.0] {
-            let mut d = Doc::new(tool(4000.0, general, &[(2000.0, row)]), STEEL);
-            d.add(index("2D Pocket")).expect("pocket");
-            assert_eq!(pair(&d.op().1.params), Some(want), "row F{row}, tool F{general}");
-            let e = model::find_by_name(&d.w, "Op").expect("Op");
-            let phrase = chip_pair::of_entity(&d.w, &e).map(|f| f.phrase).unwrap_or_default();
-            let words = format!("the row of tool T for Mild steel states F{row:.0}, under F2, so it runs: F{:.0}, and F{:.0} to plunge", want.0, want.1);
-            assert_eq!(phrase, if says { words } else { String::new() }, "row F{row}, tool F{general}");
-        }
-    }
-    // A given cutting feed, and no feed of the tool: the plunge feed is not over it.
-    let mut d = Doc::new(tool(4000.0, 0.0, &[]), None);
-    d.add(index("2D Pocket")).expect("pocket");
-    d.h.execute(&d.w, EditOperationParams::with_params_patch(&d.w, "Op", &json!({ "feed": 50.0 })).expect("given"));
-    assert_eq!(pair(&d.op().1.params), Some((50.0, 12.0)));
-    let e = model::find_by_name(&d.w, "Op").expect("Op");
-    let phrase = chip_pair::of_entity(&d.w, &e).expect("the note").phrase;
-    assert!(phrase == "tool T states no feed, so it plunges at F12", "{phrase}");
-}
-
-/// Three programs that a machine could not run at the start values run at the feed of a slow tool: two over
-/// the feed of an axis, one over the power of the spindle and the chip load of the table. The checks did not
-/// move: the same operation with a given F1200 is refused with the same words.
-#[test]
-fn a_slow_tool_posts_where_the_start_value_is_refused() {
-    let axis = |name: &str| camcraft_app::machine::AxisLimits { name: name.into(), feed: Some(500.0), ..Default::default() };
-    let slow = || Machine { model: "M".into(), kind: Some("mill".into()), spindle_max: Some(2500.0), axes: ["X", "Y", "Z"].map(axis).to_vec(), ..Default::default() };
-    let weak = || Machine { model: "P".into(), kind: Some("mill".into()), spindle_max: Some(20_000.0), spindle_power: Some(0.05), ..Default::default() };
-    let brass = Some(WorkMaterial::Brass);
-    let row = |feed: f64| vec![CuttingRow::plain(brass, 1000.0, feed)];
-    let over = "Y tops out at 500";
-    // The kind, the flutes, the general speed and feed, the rows, the material, the machine, the speed and
-    // the feeds that run, and the words at F1200.
-    for (kind, flutes, (rpm, feed), rows, material, machine, runs, words) in [
-        ("2D Offset", 4, (8000.0, 5.0), vec![], None, slow(), (2500.0, 5.0, 1.0), vec![over]),
-        ("2D Offset", 2, (8000.0, 5.0), vec![], None, slow(), (2500.0, 5.0, 1.0), vec![over]),
-        ("2D Pocket", 4, (4000.0, 800.0), row(4.0), brass, weak(), (1000.0, 4.0, 1.0), vec!["spindle power estimated", "above the machine's 0.05 kW", "over the 0.1000 that the table allows for Brass (x3.00)"]),
-    ] {
-        let mut d = Doc::new(tool(4000.0, 800.0, &[]), material);
-        d.h.execute(&d.w, LoadMachine::new(&d.w, "m.mch".into(), Some(machine)).expect("machine"));
-        // The operation is there before the tool gets its slow feed, so its stored feed is the start value.
-        d.add(index(kind)).expect(kind);
-        d.h.execute(&d.w, ChangeTool::new(&d.w, "T", Tool { rpm, feed, flutes: Some(flutes), cutting: rows, ..d.tool() }).expect("tool"));
-        assert_eq!(pair(&d.op().0.params), Some((1200.0, 300.0)), "{kind}");
-        let depth = |v: f64| json!({ "reference": "top_of_stock", "offset": v });
-        d.h.execute(&d.w, EditOperationParams::with_params_patch(&d.w, "Op", &json!({ "top_z": depth(0.0), "bottom_z": depth(-1.0) })).expect("heights"));
-        let at = format!("{kind}, {flutes} flutes, F{feed}");
-        let now = |d: &Doc| {
-            let op = d.op().1;
-            let (feed, plunge) = pair(&op.params).expect("feeds");
-            (posting::posted_rpm_in(&d.w, &op, &d.tool()), feed, plunge)
-        };
-        let said = |d: &mut Doc| {
-            d.h.execute(&d.w, GenerateOperation::new(&d.w, "Op").expect("path"));
-            posting::post_setup_unwritten(&d.w).map(|p| p.program).map_err(|e| e.to_string())
-        };
-        assert_eq!(now(&d), runs, "{at}");
-        let program = said(&mut d).expect("it posts");
-        assert!(program.contains(&format!("F{:.0}.", runs.1)) && !program.contains("F1200"), "{at}: {program}");
-        assert_eq!(chip_pair::warning_texts(&d.w, None), Vec::<String>::new(), "{at}: no note is left");
-        d.h.execute(&d.w, EditOperationParams::with_params_patch(&d.w, "Op", &json!({ "feed": 1200.0 })).expect("given"));
-        let refused = said(&mut d).expect_err("F1200 is refused");
-        assert!(words.iter().all(|w| refused.contains(w)), "{at}: {refused}");
     }
 }

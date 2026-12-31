@@ -83,14 +83,11 @@ pub struct ScriptVoice {
     pub tip_control: bool,
     /// The script writes the joints of the tilt chain ([`solves_joints`]).
     pub joints: bool,
-    /// The decimals of a feed that the script writes, per minute, in mm and in inches (#9497).
-    /// `None`: it has no feed function that can be asked.
-    pub feed_places: [Option<u8>; 2],
 }
 
 impl ScriptVoice {
     /// A script that cannot be read: the stricter reading of each fact.
-    pub const UNREADABLE: Self = Self { work: WorkVoice::Undeclared, tip_control: false, joints: true, feed_places: [None; 2] };
+    pub const UNREADABLE: Self = Self { work: WorkVoice::Undeclared, tip_control: false, joints: true };
 }
 
 /// The prelude call that a script writes joint angles with.
@@ -104,26 +101,6 @@ pub fn solves_joints(cps: &str) -> bool {
     cps.contains(SOLVER_CALL)
 }
 
-/// Ask the feed function of a script for three feeds, and give the fewest decimals of its answers. The shipped
-/// posts have one of these names, and a copy of one keeps it. An answer counts only where it is a plain number
-/// that reads back as the feed that went in: a function of the same name can do something else. No digit of
-/// the feeds is a zero, so a trimmed zero hides no place.
-const FEED_PLACES: &str = r#"(function (wantInch) {
-  try {
-    if (wantInch && typeof inch === "undefined") return -1;
-    if (typeof inch !== "undefined") inch = wantInch;
-    var f = typeof ff === "function" ? ff : typeof ffeed === "function" ? ffeed : typeof feedWord === "function" ? feedWord : rate;
-    var least = 9;
-    [0.34567, 5.34567, 123.34567].forEach(function (feed) {
-      var word = /^F?(\d+(?:\.(\d*))?)$/.exec(String(f(wantInch ? feed * 25.4 : feed, 0, "feed")));
-      var places = word ? (word[2] || "").length : -1;
-      if (places > 9 || !word || Math.abs(Number(word[1]) - feed) > 0.501 * Math.pow(10, -places)) places = -1;
-      least = Math.min(least, places);
-    });
-    return least;
-  } catch (e) { return -1; }
-})"#;
-
 /// The [`ScriptVoice`] the script's manifest declares.
 ///
 /// # Errors
@@ -132,9 +109,7 @@ pub fn script_voice(cps: &str) -> Result<ScriptVoice, PostError> {
     let mut s = Script::load(cps)?;
     let work = work_voice_from(&mut s)?;
     let tip = s.eval_src("typeof toolTipControl !== \"undefined\" && toolTipControl === true")?;
-    let mut places = |inch: bool| s.eval_src(&format!("{FEED_PLACES}({inch})")).ok().and_then(|v| v.as_number()).and_then(|n| (0..=9_u8).find(|d| f64::from(*d) == n));
-    let feed_places = [places(false), places(true)];
-    Ok(ScriptVoice { feed_places, work, tip_control: tip.as_boolean() == Some(true), joints: solves_joints(cps) })
+    Ok(ScriptVoice { work, tip_control: tip.as_boolean() == Some(true), joints: solves_joints(cps) })
 }
 
 /// The machine kinds a script's manifest states it serves (#1266):
@@ -316,31 +291,6 @@ mod tests {
         }
         assert_eq!(script_voice("capabilities = 1;").expect("loads").work, WorkVoice::ToolSpindle);
         assert!(script_voice("toolTipControl = ;").is_err(), "a script that does not parse refuses");
-    }
-
-    /// #9497: the fewest decimals that the feed function of a script gives, and none where the answer is no feed.
-    #[test]
-    fn a_script_is_asked_for_the_decimals_of_its_feed() {
-        let of = |text: &str| script_voice(text).expect("loads").feed_places;
-        let both = "var inch = false; function ff(v) { return Number(inch ? v / 25.4 : v).toFixed(inch ? 2 : 3); }";
-        for (text, want) in [
-            (both, [Some(3), Some(2)]),
-            ("function ff(v) { return String(Math.round(v)); }", [Some(0), None]),
-            ("function feedWord(v) { return 'F' + v.toFixed(1); }", [Some(1), None]),
-            // The fewest of three feeds count: this one writes a high feed whole.
-            ("function ff(v) { return v > 100 ? v.toFixed(0) : v.toFixed(3); }", [Some(0), None]),
-            ("function ff(v) { throw new Error('no'); }", [None, None]),
-            ("function ff(v) { return 'fast'; }", [None, None]),
-            ("function ff(v) { return 0 / 0; }", [None, None]),
-            // Another unit: mm in a second.
-            ("function ff(v) { return (v / 60).toFixed(3); }", [None, None]),
-            ("capabilities = 1;", [None, None]),
-        ] {
-            assert_eq!(of(text), want, "{text}");
-        }
-        // The question changes nothing of what the script declares.
-        let voice = script_voice("capabilities = 1; toolTipControl = true; function ff(v) { capabilities = 2; toolTipControl = false; return v.toFixed(3); }").expect("loads");
-        assert_eq!((voice.work, voice.tip_control), (WorkVoice::ToolSpindle, true));
     }
 
     /// #9837: a shipped post declares tool tip control exactly when it

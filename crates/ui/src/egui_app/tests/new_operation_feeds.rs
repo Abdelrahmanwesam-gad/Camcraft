@@ -39,15 +39,22 @@ pub(super) fn document() -> State {
     st
 }
 
-pub(super) fn page(mut st: State) -> Page {
+pub(super) fn page(st: State) -> Page {
+    drawn(st, true)
+}
+
+/// The page of `P`; `all` draws the rows behind "Advanced" too, also while the fold is closed.
+fn drawn(mut st: State, all: bool) -> Page {
     st.pending.push_back(CommandKind::Select(Some("P".into())));
     st.ui_target = UiTarget::Operation("P".into());
     st.drain_actions();
     st.sync_ops_ui();
     let mut h = Harness::builder().with_size(egui::Vec2::new(700.0, 2400.0)).build_ui_state(
-        |ui, st: &mut State| {
+        move |ui, st: &mut State| {
             crate::egui_app::params_page::params_fields(ui, st, SEC_FEEDS);
-            crate::egui_app::params_page::params_fields(ui, st, adv(SEC_FEEDS));
+            if all {
+                crate::egui_app::params_page::params_fields(ui, st, adv(SEC_FEEDS));
+            }
             crate::egui_app::feeds_page::cutting_group(ui, st, "P");
             crate::egui_app::feeds_page::take_typed_feed(ui, st);
         },
@@ -141,7 +148,54 @@ fn the_page_of_each_kind_shows_the_feed_that_runs() {
     assert!(seen.len() >= 12, "{seen:?}");
 }
 
-/// Issues says of an operation with its path that the tool is too slow.
+/// The page of each kind that waits for a feed shows a field for each feed that the line names.
+#[test]
+fn the_page_of_each_kind_takes_the_two_feeds_of_a_slow_tool() {
+    let mut seen = Vec::new();
+    for (i, info) in KindInfo::ALL.iter().enumerate().filter(|(i, k)| k.label != "Face" && open_feeds::takes(&camcraft_app::operation::seed_params(*i))) {
+        let mut st = document();
+        st.pending.push_back(CommandKind::DeleteOperation("P".into()));
+        st.drain_actions();
+        mcp(&mut st, "edit_tool", json!({ "name": "MILL", "patch": { "feed": 5.0 } }));
+        let params = crate::operations::retype(&camcraft_app::operation::seed_params(i), i);
+        st.pending.push_back(CommandKind::CreateOperation { name: "P".into(), tool: "MILL".into(), src: SrcRef::Stock, params });
+        st.drain_actions();
+        if model::find_by_name(&st.world, "P").is_none() {
+            continue; // Not with this tool and source.
+        }
+        let waits = |st: &State| camcraft_app::chip_pair::problems(&st.world).iter().any(|p| p.starts_with("P: the tool MILL states F5"));
+        assert!(waits(&st), "{}", info.label);
+        let mut h = drawn(st, false);
+        assert!(h.query_by_label_contains("type the feed and the plunge feed of the operation. Suggested: ").is_some(), "{}", info.label);
+        let feed = ["Feed", "Cutting feed"].into_iter().find(|l| h.query_by_role_and_label(Role::SpinButton, l).is_some()).expect(info.label);
+        super::feeds_typed_again::type_in(&mut h, feed, "5");
+        super::feeds_typed_again::type_in(&mut h, "Plunge feed", "2");
+        assert!(h.state_mut().apply_open_page(""), "{}: {}", info.label, *h.state().status);
+        settle(&mut h);
+        assert_eq!((feeds(h.state(), "P").1, waits(h.state())), ((5.0, 2.0), false), "{}", info.label);
+        seen.push(info.label);
+    }
+    assert!(seen.len() >= 11, "{seen:?}");
+}
+
+/// The plunge feed of a pocket stands behind "Advanced". While the post waits for it the fold is open, and it
+/// stays open when the feed is typed.
+#[test]
+fn a_plunge_feed_that_the_post_waits_for_is_not_hidden() {
+    for (feed, shown) in [(400.0, false), (5.0, true)] {
+        let mut st = document();
+        mcp(&mut st, "edit_tool", json!({ "name": "MILL", "patch": { "feed": feed } }));
+        let mut h = drawn(st, false);
+        let has = |h: &Page| h.query_by_role_and_label(Role::SpinButton, "Plunge feed").is_some();
+        assert_eq!(has(&h), shown, "a tool of F{feed}");
+        if shown {
+            super::feeds_typed_again::type_in(&mut h, "Plunge feed", "2");
+            assert!(has(&h) && !h.state().op_ui.to_store().1.plunge_feed);
+        }
+    }
+}
+
+/// Issues says of an operation with its path that the post waits for a feed, because the tool is so slow.
 #[test]
 fn the_window_says_that_the_tool_is_too_slow() {
     let mut st = document();
@@ -149,10 +203,10 @@ fn the_window_says_that_the_tool_is_too_slow() {
         mcp(st, "edit_operation", json!({ "name": "P", "params": { "top_z": { "reference": "top_of_stock", "offset": 0.0 }, "bottom_z": { "reference": "top_of_stock", "offset": -2.0 } } }));
         mcp(st, "generate", json!({ "name": "P" }));
         let rows = crate::egui_app::issues_card::rows::collect(st);
-        rows.iter().filter(|r| r.cause.contains("MILL states F1, and the lowest feed that runs is F2")).count()
+        rows.iter().filter(|r| r.cause.contains("The tool MILL states F5, under F10, so CamCraft does not choose the feed by itself")).count()
     };
     assert_eq!(says(&mut st), 0);
-    mcp(&mut st, "edit_tool", json!({ "name": "MILL", "patch": { "feed": 1.0 } }));
-    assert_eq!(feeds(&st, "P").1, (2.0, 1.0));
+    mcp(&mut st, "edit_tool", json!({ "name": "MILL", "patch": { "feed": 5.0 } }));
+    assert_eq!(feeds(&st, "P").1, (1200.0, 300.0));
     assert_eq!(says(&mut st), 1);
 }

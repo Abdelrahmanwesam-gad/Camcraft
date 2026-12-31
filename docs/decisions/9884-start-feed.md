@@ -20,25 +20,18 @@ needs no new start value (#9696), and nothing runs faster than before.
 - **The operation graph** hands over all parameters as they run. It says which port the user edited, so
   that feed is given, also with the number that stood there, and no other one. For a Face it stays as
   #9636 has it.
-- **A slow tool** runs the feed that it states, and never less than 2 mm/min: an entry, a corner and a thin
-  wall can take a tenth of the feed, and a post in inches writes less than F0.005 (0.127 mm/min) as F0. The
-  operation says it where the limit acts. A row that names the material keeps its own number. A Face has no
-  such move and keeps the rule of #9636, which holds it to at least 1.
-- **The feeds of a slow tool are asked as the post writes them** (#9497). A post rounds: F5 in inches is F0.2,
-  which is 5.08, and an entry at a small part of the feed becomes F0. Before, a tool under F10 ran the start
-  value, and the limits of the machine refused it. So the gate of the post asks each feed of such a path
-  again, rounded as the post rounds: zero, or more than the machine allows for that move, is refused, and the
-  line gives a feed that works. The gate asks the script itself for the decimals of its feed. A script that
-  gives no clear answer counts as the coarsest mill post, 1 mm/min or 0.01 in/min. A program that was posted
-  before is refused only where a written feed would be zero or over a limit.
-  Dropped: a higher least feed than 2, because an engagement limit can take any part of a feed. A feed that
-  somebody typed stays as it was: #9660. The spindle power and the chip load are asked before the rounding.
-  That moves them by half a step: 6 % at F2 in inches, and 25 % at F2 in whole mm/min. Both are far from their
-  limits at a feed under F10, and both are estimates.
+- **A tool that states under 10 mm/min** (or the row of it in force) gives no feed to a new operation (#9497).
+  The start values would run it at many times its feed. The low feed itself goes wrong in the post: an entry can
+  take a tenth of it, and a post rounds it to zero or over a limit of the machine. So the post waits, by name,
+  until the user types the feed and the plunge feed; the line names the one that is still open. A tool or a row
+  of F10 or more frees it too. Until then the operation shows and simulates what it did before. With both feeds
+  typed, each check is as it was. A project keeps this. No released version wrote the mark, so an operation of
+  an older project has given feeds.
+  Dropped: to run the low feed and to check how each post rounds it. No check foresees what an own post does.
+  A Face has no such entry and keeps the rule of #9636, which holds it to at least 1.
 - **A tool that states no feed** (none, zero, no number) leaves the start values, and the operation says it. It
   uses the chip load warning (`chip_pair`), as #9631 does for an insert, so the gate, each post, the operation
-  row and MCP show it. It is a note and never refuses.
-- **An open plunge feed** is a quarter of the cutting feed that runs, also where that one is given.
+  row and MCP show it. That note never refuses. The line of a slow tool goes the same way, and it does.
 - **A speed that the machine holds** (#7569): the edit of a tool is judged at the stored feed of each new
   operation, 1200, as before. A tool can have more than one operation, and an edit that goes in changes
   all of them, so a lower feed of one frees no edit here. A Face is judged as it runs (#9636); a plunge
