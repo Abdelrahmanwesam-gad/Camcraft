@@ -24,6 +24,17 @@ needs no new start value (#9696), and nothing runs faster than before.
   wall can take a tenth of the feed, and a post in inches writes less than F0.005 (0.127 mm/min) as F0. The
   operation says it where the limit acts. A row that names the material keeps its own number. A Face has no
   such move and keeps the rule of #9636, which holds it to at least 1.
+- **The feeds of a slow tool are asked as the post writes them** (#9497). A post rounds: F5 in inches is F0.2,
+  which is 5.08, and an entry at a small part of the feed becomes F0. Before, a tool under F10 ran the start
+  value, and the limits of the machine refused it. So the gate of the post asks each feed of such a path
+  again, rounded as the post rounds: zero, or more than the machine allows for that move, is refused, and the
+  line gives a feed that works. The gate asks the script itself for the decimals of its feed. A script that
+  gives no clear answer counts as the coarsest mill post, 1 mm/min or 0.01 in/min. A program that was posted
+  before is refused only where a written feed would be zero or over a limit.
+  Dropped: a higher least feed than 2, because an engagement limit can take any part of a feed. A feed that
+  somebody typed stays as it was: #9660. The spindle power and the chip load are asked before the rounding.
+  That moves them by half a step: 6 % at F2 in inches, and 25 % at F2 in whole mm/min. Both are far from their
+  limits at a feed under F10, and both are estimates.
 - **A tool that states no feed** (none, zero, no number) leaves the start values, and the operation says it. It
   uses the chip load warning (`chip_pair`), as #9631 does for an insert, so the gate, each post, the operation
   row and MCP show it. It is a note and never refuses.

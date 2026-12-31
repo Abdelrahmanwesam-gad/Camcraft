@@ -201,6 +201,12 @@ pub(crate) fn from_tool(world: &World, op: &Operation, tool: &Tool) -> Option<f6
     s.row.or(s.general)
 }
 
+/// Does the operation `entity` run the feed of a slow tool, where a start value ran before (a tool under F10,
+/// #9497)? A given feed is no mark, and a Face ran the feed of its tool already.
+pub(crate) fn slow(world: &World, entity: &Entity, op: &Operation, tool: &Tool) -> bool {
+    of(world, entity).any() && !matches!(op.params, OpParams::Face { .. }) && from_tool(world, op, tool).is_some_and(|feed| feed < 10.0)
+}
+
 /// The feeds that `p` runs. A tool that states no feed leaves the start values; a Face runs its stored ones.
 fn runs(p: &OpParams, stored: (f64, f64), open: OpenFeeds, s: States) -> (f64, f64) {
     let face = matches!(p, OpParams::Face { .. });
