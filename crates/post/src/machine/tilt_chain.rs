@@ -81,6 +81,15 @@ impl JointTrack {
         self.chain.a_outer()
     }
 
+    /// #10157: the machine states the A and B pair and states no nest for it
+    /// (the file does not say which rotary carries the other). The reading of
+    /// such a pair follows the joints the program writes on both ways: the
+    /// chain with A outside, and the letters (#10204 review).
+    #[must_use]
+    pub fn states_no_nest(&self) -> bool {
+        self.chain.pair.as_ref().is_some_and(|(a, b)| tilt_nest(a, b) == TiltNest::Unstated)
+    }
+
     /// The joint solution of a leaning move, the one the post writes.
     /// None for a move that states no lean: no axis, an upright axis, or
     /// a C-axis live-tool move. A rapid is not a cut.
