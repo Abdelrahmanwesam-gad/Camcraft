@@ -9,7 +9,7 @@
 //! - **The sizes, not the mesh** (`solids`). A fixture that has none, or that has an imported shape
 //!   over them, is not read: its sizes say nothing of that shape.
 //! - **One owner for each question** ([`others_ask`]): a block and parallels in a vise are asked by
-//!   `bed` and `in_a_jaw`, and steel of the table in a mod vise jaw is #9966 and #9984.
+//!   `bed`, `housing` and `in_a_jaw`, and steel of the table in a mod vise jaw is #9966 and #9984.
 //! - **A soft jaw can take the place of the hard plate of its vise** ([`for_a_plate`]), and the vise is
 //!   drawn with that plate. Up to its thickness this is a warning, and deeper or in the bed a hold.
 //! - **No seat is offered**: only the user knows which of the two stands wrong. A move of the one by
@@ -134,8 +134,11 @@ fn others_ask(a: &Sized, b: &Sized, setup: &str, out: &[Finding]) -> bool {
     if a.def.mod_jaw.is_some() {
         return is_block(&b.def) || matches!(b.def.accessory, Some(Accessory::StepBlock { .. }));
     }
-    // In a soft jaw of a vise it is named with that vise: one time is enough.
-    let named = |f: &Finding| f.level == Level::Hold && f.setup == setup && f.what.contains(&format!("'{}' stand", b.name));
+    // In a soft jaw of a vise it is named with that vise: one time is enough. In its bed, its screw
+    // housing or a plain jaw it is named for another fault, and that does not hide this one.
+    let block = format!("'{}' stand", b.name);
+    let in_a_soft_jaw = |rest: &str| rest.split_once(" mm ").is_some_and(|(_, place)| place.starts_with("in the soft jaw '"));
+    let named = |f: &Finding| f.level == Level::Hold && f.setup == setup && f.what.split(&block).skip(1).any(in_a_soft_jaw);
     matches!(a.def.accessory, Some(Accessory::SoftJaw { .. })) && is_block(&b.def) && out.iter().any(named)
 }
 

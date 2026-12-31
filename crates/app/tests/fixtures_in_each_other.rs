@@ -275,6 +275,74 @@ fn a_block_in_a_vise_is_said_one_time() {
     assert_eq!(all.iter().filter(|f| f.level == Level::Hold).count(), 1, "{all:?}");
 }
 
+/// The middle of the top of the screw housing of `p`, in the frame of the vise.
+fn housing_top(p: &ViseParams) -> (f64, f64) {
+    (p.jaw_body_depth - p.length + 0.5 * p.housing_length, p.housing_height - p.seat_height())
+}
+
+/// A block or parallels in the screw housing of a vise have the word of the vise only (#10034), one
+/// time. A step block, which that rule does not read, has the word of this one.
+#[test]
+fn steel_in_the_screw_housing_is_said_one_time() {
+    let p = six_inch();
+    let (y, top) = housing_top(&p);
+    let block = Accessory::Block { length: 20.0, width: 10.0, height: 30.0 };
+    let pair = Accessory::Parallels { height: 30.0, thickness: 6.0, length: 20.0, spacing: 8.0 };
+    let step = Accessory::StepBlock { steps: 1, rise: 30.0, run: 10.0, width: 20.0 };
+    for (what, ours) in [(&block, false), (&pair, false), (&step, true)] {
+        for deep in [0.5, 5.0] {
+            let case = format!("{what:?}, {deep} in the housing");
+            let mut j = job();
+            let vise = j.vise(&p, at(FAR, 0.0, 0.0, 0.0));
+            let name = j.put(what, at(FAR, y, top - deep, 0.0));
+            let holds: Vec<Finding> = seat_check::findings(&j.world).into_iter().filter(|f| f.level == Level::Hold).collect();
+            let place = if ours { "it. No machine" } else { "the screw housing of the vise" };
+            let said = holds.iter().map(|f| f.what.matches(&format!("'{name}' stand")).count()).sum::<usize>();
+            assert!(holds.len() == 1 && said == 1 && holds[0].fixture == vise, "{case}: {holds:?}");
+            assert!(holds[0].what.contains(&format!("{deep:.3} mm in {place}")) && (holds[0].kind == KIND) == ours, "{case}: {holds:?}");
+            assert!(j.post().is_err(), "{case}: it posts");
+        }
+        let mut j = job();
+        j.vise(&p, at(FAR, 0.0, 0.0, 0.0));
+        j.put(what, at(FAR, y, top, 0.0));
+        j.posts(&format!("{what:?} on the housing"));
+    }
+}
+
+/// The word of the vise on a block does not hide that the block is in a soft jaw too: that is a second
+/// fault. A block in a soft jaw between the jaws is one fault, and the vise says it.
+#[test]
+fn a_block_in_the_housing_does_not_hide_the_soft_jaw_that_it_is_in() {
+    let p = six_inch();
+    let (y, top) = housing_top(&p);
+    let block = Accessory::Block { length: 20.0, width: 20.0, height: 30.0 };
+    let soft = Accessory::soft_jaw(40.0, 40.0, 20.0);
+    // The soft jaw stands on the housing, 3 mm in the end of the block, or against it.
+    for (into, named) in [(3.0, true), (0.0, false)] {
+        for deep in [5.0, 0.0] {
+            let case = format!("{into} in the soft jaw, {deep} in the housing");
+            let mut j = job();
+            j.vise(&p, at(FAR, 0.0, 0.0, 0.0));
+            let block = j.put(&block, at(FAR, y, top - deep, 0.0));
+            let jaw = j.put(&soft, at(FAR + 30.0 - into, y - 10.0, top, 0.0));
+            let all = seat_check::findings(&j.world);
+            assert_eq!(all.iter().any(|f| f.what.contains("mm in the screw housing")), deep > 0.0, "{case}: {all:?}");
+            if named {
+                j.held(&jaw, &format!("the block '{block}' stands 3.000 mm in it"), &case);
+            } else {
+                j.clear(&case);
+            }
+        }
+    }
+    let mut j = job();
+    j.vise(&p, at(FAR, 0.0, 0.0, 0.0));
+    j.put(&soft, at(FAR, -20.0, 0.0, 0.0));
+    j.put(&block, at(FAR, -27.0, 0.0, 0.0));
+    j.clear("in a soft jaw between the jaws");
+    let all = seat_check::findings(&j.world);
+    assert!(all.iter().any(|f| f.level == Level::Hold && f.what.contains("stands 3.000 mm in the soft jaw '")), "{all:?}");
+}
+
 /// Saved and opened again, the same two fixtures are named.
 #[test]
 fn a_saved_job_is_held_when_it_is_opened() {

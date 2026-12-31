@@ -32,8 +32,12 @@
 - **The text has the way out for each hold:** move one of the two until they only
   touch. The depth is that move.
 - **Pairs that other rules ask stay with them:** a block or parallels in a vise
-  (`bed`, `in_a_jaw`, and the screw housing in #10034), and a block, parallels
+  (`bed`, `housing` of #10034, `in_a_jaw`), and a block, parallels
   or a step block in a mod vise jaw (#9966, #9984).
+- **One fault is said one time, and no fault hides another one.** A block in a soft
+  jaw of a vise has the word of that vise. The word of a vise on a block in its
+  bed, its screw housing or a plain jaw is on another fault: where the block
+  stands in a soft jaw too, that is said as well.
 - **An imported shape has no known sizes** and is not read. That holds for a
   shape that was imported over a built-in fixture too.
 
