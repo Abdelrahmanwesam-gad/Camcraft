@@ -180,3 +180,7 @@ fn layers((places, uncut): (&[(u32, V)], &[Uncut]), blocks: &[V], reach: Span) -
     }
     Some(out)
 }
+
+#[cfg(test)]
+#[path = "stands_there_tests.rs"]
+mod tests;
