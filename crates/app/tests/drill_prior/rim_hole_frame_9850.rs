@@ -220,7 +220,8 @@ fn yaw_folder_row(origin: Point3, at: Point2, spacing: f64, dir: [f64; 3], hole:
         )
         .expect("folder"),
     );
-    super::generate(&world, &mut h, "Second")
+    super::generate(&world, &mut h, "Second")?;
+    Ok(world)
 }
 
 /// The review's P1a: the WCS off the axis at (100, 100, 30), the 6 mm hole
