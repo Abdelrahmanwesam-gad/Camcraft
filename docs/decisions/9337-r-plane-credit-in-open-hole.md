@@ -445,3 +445,82 @@ opposite row) in `rim_hole_rows_9850.rs`; the unit pin
 (the proof needs the place's own offset);
 `place_offsets_sit_beside_the_copies_and_turn` in `pilots.rs` (the
 offsets ride the copies through a quarter turn).
+
+## The delta rework - review 6567953595: the vector carry and the per-place grid (2026-12-31)
+
+**BLOCKER 1, the displacement carry.** `DrillsAhead::places` holds
+displacement vectors, not points: `WcsYaw::enter` carried them with
+`r.p2`, which rotates about the WCS origin and adds `origin - R(origin)`
+to every offset, including the zero offset. The carry now has one
+linear helper, `Rot2::v2` (`[v0*c - v1*s, v0*s + v1*c]`, no origin
+shift), shared with the `EdgeBreakVolume` frames; `p2`/`p3` stay for
+points. Class rule: every `WcsYaw` carry distinguishes points from free
+vectors, and every yaw test uses a non-zero `WcsOrigin` XY.
+
+**BLOCKER 2, the per-place grid.** The folder's per-place read asked
+the copy-merged grid `p.dex` at `at + off[i]`. The merged grid shifts
+each unshared predecessor by `-off[j]` into Place 1's frame, so that
+query double-shifts Copy i to `at + 2*off[i]` (P3a/P3b: a faced or
+partially pocketed place read the air outside it at Z30 and refused a
+job `main` posts), and a disabled Copy 1's cut stays in
+`base_after_retain` at its unshifted position, lowering the read under
+an enabled place that stands on uncut metal (P4a/P4b). The read is now
+per copy: `PriorPlan::place_grids()` (`rest/highest.rs`) reads each
+copy's own grid (`copies[i].read(Reading::Left)`); `PriorRead` carries
+`per_place: Option<&[Dexel]>`; `drill_top.rs` reads
+`per_place[i].surface(at, body)` - copy i's frame maps place i's world
+position to the operation's own position `at`, so the read at `at`
+answers the material at world `at + off[i]`. A same-folder predecessor
+is excluded per place (its own copy's cut counts, another copy's does
+not - an over-estimate, the safe side). The disabled Copy 1's list is
+the phantom: `drills.first_off()` skips it in the per-place loop, so it
+asks no question and clears no enabled place.
+
+**Why the fallback to the merged read was dropped.** The first draft
+fell back to `p.dex` when a copy's grid could not be read. The merged
+read is not the safe direction: it carries the disabled Copy 1's
+phantom and double-shifts each copy (both proved above), and a failed
+`read()` is a real sweep refusal ("The first refusal of a grid"), not a
+missing answer. `generate.rs` now propagates the error
+(`GenError::Invalid`), and turns the grids with the merged grid under a
+yaw (`rotated_z_conservative`). The single unshifted grid
+(`copies[0]` read at `at_place`) was also dropped: it answers Place 1's
+material, phantom included - unsound for P4 by the same argument.
+
+**The Place-1-local proofs are gated on `!drills.folded()`.** A low
+part ear under Place 1 (`on_raw`, `drill_reach.rs`) and the disc-local
+padded read (`read_at_or_under(pb, r_z)` inside `disc_clears_round`,
+`drill_r_plane.rs`) prove nothing of a copy at another place: an air
+corner of the round's dexel AABB at Place 1 (P6a-P6c: `pb = Some(-inf)`)
+once cleared the crossing for the whole folder. Only the whole-stock
+proofs - `over_all` (`nothing_stands_over`) and `grid_peak_under` -
+clear the gate for every place at once. NIT 6 applied with it: the
+round's tilt test is linear in the angle (`axis.x.hypot(axis.y) > TOL`).
+
+**The test split (blocker 3).** `rim_hole_rows_9850.rs` (623 lines)
+split along its domain seam: the four pattern-folder rows to
+`rim_hole_folder_9850.rs`, the delta rows to `rim_hole_delta_9850.rs`
+(P3a/P3b post, P4a/P4b/P5/P6a-P6c refuse, P6d/P6e controls), the yaw
+frame rows already in `rim_hole_frame_9850.rs`; `wcs_yaw.rs` is 398
+lines. Every file under the 400-line law.
+
+**What was dropped.** P4c (the review's spot variant of the disabled
+Copy 1 row) is not re-pinned: its exact layout is not recoverable from
+the review body - a same-folder `Circ1` whose base cut covers
+`spot(0.05)` would also cut Copy 2's own place - and P4a/P4b pin the
+same code path (the phantom cut clears no enabled place). The yaw unit
+pin and the frame rows carry the rest of BLOCKER 1's class rule.
+
+**Pins.** `rim_hole_delta_9850.rs`: `a_faced_round_with_a_wide_folder_posts_with_the_hole_ahead`
+(P3a + control), `a_partial_pocket_under_a_place_posts_with_the_hole_ahead`
+(P3b), `a_disabled_copy_pocket_clears_no_enabled_place` (P4a),
+`a_disabled_copy_pocket_clears_no_rim_place` (P4b),
+`a_low_ear_under_place_one_clears_no_place_on_uncut_metal` (P5a + control),
+`an_air_corner_place_one_clears_no_interior_place` (P6a),
+`an_air_corner_with_a_narrow_or_shallow_pilot_stays_refused` (P6b/P6c),
+`the_outside_aabb_controls_still_refuse` (P6d/P6e).
+`rim_hole_frame_9850.rs`: the P1a/P1b/P1c and P2a/P2b/P2-control rows
+under the off-axis WCS. `wcs_yaw_tests.rs`:
+`a_place_offset_turns_as_a_displacement_not_about_the_origin` (the
+vector carry with a non-zero origin). The reviewer's mutations M1-M4
+name the same rows.
