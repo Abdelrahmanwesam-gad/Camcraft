@@ -1,33 +1,39 @@
 //! The path kernel works in CamCraft only (`camcraft_pathkernel::host`): a
-//! program that is not CamCraft gets no path, and the app gets its path.
+//! program that is not CamCraft gets no region and no plan, and CamCraft
+//! gets them when it selects the V2 planner.
 //!
-//! What a different program sees is read in a process of its own: in this
-//! one another test can have started the V2 planner before.
+//! One test in a target of its own: the flag belongs to the process, and
+//! each other test that starts the V2 planner sets it.
 
 use camcraft_app::operation::planner_choice::Planner;
-use camcraft_motion::pathkernel::{PlannerEngine, host, plan::Plan};
+use camcraft_motion::geo2d::{Point2, Region};
+use camcraft_motion::pathkernel::region::ChainRegion;
+use camcraft_motion::pathkernel::{Chain, PlannerEngine, Selection, ToolShape, WorkPlane, host, plan::Plan};
 
-#[test]
-#[ignore = "runs in the process that `a_different_program_gets_no_path` starts"]
-fn outside() {
-    assert_eq!(Plan::new(Vec::new()).map_err(|r| r.reason()), Err("Error 0; no_usecase - contact maintainer"));
-    // The old planner does not open the kernel.
-    assert_eq!(Planner { env: None, v2: false }.engine(), PlannerEngine::Old);
-    assert!(Plan::new(Vec::new()).is_err());
-    // CamCraft selects the V2 planner.
-    assert_eq!(Planner { env: None, v2: true }.engine(), PlannerEngine::New);
-    assert!(Plan::new(Vec::new()).is_ok());
+const REFUSED: Option<&str> = Some("Error 0; no_usecase - contact maintainer");
+
+fn region() -> Option<&'static str> {
+    let line = Chain::open(vec![Point2::new(0.0, 0.0), Point2::new(10.0, 0.0)]).expect("a line");
+    let plane = WorkPlane::planar([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]).expect("a plane");
+    let tool = ToolShape::disc(3.0, 0.0, true, 10.0).expect("a tool");
+    ChainRegion::new(plane, &Selection::new(vec![line]).expect("a selection"), Region::default(), tool).err().map(|r| r.reason())
+}
+
+fn plan() -> Option<&'static str> {
+    Plan::new(Vec::new()).err().map(|r| r.reason())
 }
 
 #[test]
 fn a_different_program_gets_no_path() {
     if host::FOR_TESTS {
-        // Built together with the tests of the kernel (`cargo test --workspace`): it is open there.
+        println!("skipped: built together with the tests of the kernel, which open it");
         return;
     }
-    let exe = std::env::current_exe().expect("the test program");
-    let name = std::thread::current().name().expect("a test has a name").replace("a_different_program_gets_no_path", "outside");
-    let run = std::process::Command::new(exe).args(["--ignored", "--exact", &name]).output().expect("it starts");
-    let text = String::from_utf8_lossy(&run.stdout);
-    assert!(run.status.success() && text.contains("1 passed"), "{text}");
+    assert_eq!((region(), plan()), (REFUSED, REFUSED));
+    // The old planner does not open the kernel.
+    assert_eq!(Planner { env: None, v2: false }.engine(), PlannerEngine::Old);
+    assert_eq!((region(), plan()), (REFUSED, REFUSED));
+    // CamCraft selects the V2 planner.
+    assert_eq!(Planner { env: None, v2: true }.engine(), PlannerEngine::New);
+    assert_eq!((region(), plan()), (None, None));
 }

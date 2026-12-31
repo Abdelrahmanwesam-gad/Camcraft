@@ -112,8 +112,6 @@ mod f0_post_serves_plasma;
 mod f0_post_source;
 #[path = "../post_spindle_rule_all.rs"]
 mod f0_post_spindle_rule_all;
-#[path = "../path_kernel_host.rs"]
-mod f0_path_kernel_host;
 #[path = "../pattern_ahead.rs"]
 mod f0_pattern_ahead;
 #[path = "../post_unit_word.rs"]
