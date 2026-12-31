@@ -91,10 +91,10 @@ fn level_ends(t: &camcraft_app::cl::Toolpath) -> Vec<(f64, Point2, Point2)> {
 /// link begins).
 fn first_pass_points(t: &camcraft_app::cl::Toolpath, z0: f64) -> Vec<Point2> {
     let feed = |m: &camcraft_app::cl::Move| m.kind == camcraft_app::cl::MoveKind::Feed && (m.from.z - z0).abs() < 1e-6;
-    let start = t.moves.iter().position(|m| feed(m)).expect("a feed move at the first level");
+    let start = t.moves.iter().position(&feed).expect("a feed move at the first level");
     let mut pts = vec![Point2::new(t.moves[start].from.x, t.moves[start].from.y)];
     let mut k = start;
-    while t.moves.get(k).is_some_and(|m| feed(m)) {
+    while t.moves.get(k).is_some_and(&feed) {
         pts.push(Point2::new(t.moves[k].to.x, t.moves[k].to.y));
         k += 1;
     }
