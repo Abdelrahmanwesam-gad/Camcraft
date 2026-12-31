@@ -32,7 +32,11 @@ Z is not (each level descends at the pick), and the path says so in one note
   to its nearer end, and the reach law still refuses a pick farther than
   1.5 diameters from it. The ring plan's refusal texts stay word for word,
   so the merged 2D Offset pins stand; the zigzag reach refusal mirrors the
-  3D Pocket's ("... or at an end of its first zigzag rows"). The recorded
+  3D Pocket's ("... or at an end of its first zigzag rows"). The exit
+  reach text names "the last pass", not "the last ring": a zigzag's last
+  pass is an open row, so the rework of 2026-12-31 moved it, and the 2D
+  Offset's exit pin moved with it; the text stays true for the ring plan.
+  The recorded
   consequence of a flip: the flipped first row cuts in the opposite
   direction, so under a start pick that one row runs against the
   operation's climb setting; the merged 3D Pocket row-end law carries the
@@ -42,9 +46,13 @@ Z is not (each level descends at the pick), and the path says so in one note
   (`pick_refusal`) and by the generator. The rest pass cuts after the last
   level and ends where its last crumb ends; the pocket's rings end before
   it, so a point could not seat on either.
-- A tilt with picks is refused at the command door (`tilted_what` names the
-  2D Pocket), as for the 2D Offset. There is no separate tilt guard in the
-  generator: the door refuses the pair before it can be stored.
+- A tilt with picks is refused at both doors: the command door
+  (`tilted_what` names the 2D Pocket) and the generator
+  (`pocket_tilt_refusal`). The generator is the door's second check, for a
+  project file or a caller that skipped it - the role `holes_in_pick_order`
+  plays for the hole order. The first head of this PR carried no generator
+  guard: the pre-read of 2026-12-31 (comment 8247804041) named the
+  project-file path the door does not cover, and this head closes it.
 - The MCP text names the Pocket's rules beside the Offset's, and the region
   list of `edit_operation` names the kind (it is built from the capability
   registry, so it follows the code).
@@ -93,17 +101,24 @@ Offset plan: no Offset behaviour changes and its pins are untouched.
   texts live elsewhere and the Circular keeps its own struct.
 - A kind-neutral refusal ("the operation closes no ring there"): dropped.
   The design of #1448 names the kind, and the Offset's texts already do.
-- A generate-side tilt guard: dropped. The 2D Offset has none; its command
-  door refuses the pair, and the Pocket mirrors it.
+- A generate-side tilt guard: dropped at first (the 2D Offset has none;
+  its command door refuses the pair, and the Pocket mirrored it); the
+  pre-read of 2026-12-31 named the project-file path the door does not
+  cover, so the rework adopts it - `pocket_tilt_refusal` in the generator,
+  the second check as `holes_in_pick_order` is.
 - A sentinel kind for the emptied not-taken tests: dropped after a hunt
   through the registry. No kind in `PICK_OWED` can be created in the test
   harnesses (each needs a source or a special tool), so an emptied list with
   a comment is the honest state; no assertion is weakened, the loop simply
   has no member left.
-- A UI pin for the taken Pocket rows: deferred. The taken rows of the other
-  region kinds (2D Offset, Circular) carry no UI pin either; the app-level
-  tests carry the mechanism, and the UI rows draw the stored picks through
-  the same `typed_group` code the Offset uses.
+- A UI pin for the taken Pocket rows: deferred at first (the taken rows of
+  the other region kinds carried no UI pin either); the rework of
+  2026-12-31 adds it. The pre-read named the gap the deferral left: the
+  rows promised the viewport click, but `pick_tab` and `marks` did not name
+  the 2D Pocket, so the click was thrown away and no marker drew. The
+  rework names the kind in both, and two tests pin it:
+  `the_pocket_states_and_clears_its_start_and_exit` (rows and pick tab) and
+  `a_pocket_takes_the_viewport_pick_and_shows_its_marks` (the click path).
 
 **Cost to change later.** The `kind` field is additive; a third kind that
 seats rings sets its own name and nothing else moves. The refusal texts are

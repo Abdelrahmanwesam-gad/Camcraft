@@ -174,8 +174,8 @@ pub(super) fn held(path: &Toolpath, p: &PocketParams, seam: &LevelSeam) -> Resul
         let at = Point2::new(end.to.x, end.to.y);
         if dist(at, e) > lim {
             return Err(GenError::Invalid(format!(
-                "{}: the last ring of the {} ends at ({:.3}, {:.3}), {:.3} mm from it, farther than the {lim:.3} mm \
-                 an exit point may sit from it - pick on or beside the last ring or clear the exit point",
+                "{}: the last pass of the {} ends at ({:.3}, {:.3}), {:.3} mm from it, farther than the {lim:.3} mm \
+                 an exit point may sit from it - pick on or beside the last pass or clear the exit point",
                 named(PickRole::Exit, e),
                 seam.kind,
                 at.x,

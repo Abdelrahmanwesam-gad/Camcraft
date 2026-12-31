@@ -451,3 +451,14 @@ pub(super) fn pocket_pick_refusal(rest: bool) -> Option<String> {
         "2D Pocket: a start or exit point is not taken with Rest machining on - the rest pass cuts after the last level and ends where its last crumb ends; clear Rest machining or the point".to_owned()
     })
 }
+
+/// #3325 rework: the 2D Pocket on a tilt with a pick stated. The picks
+/// seat the flat rings of a level; a tilted (3+2) plane is not one. The
+/// command door names the role it refuses; the generator states the pair
+/// in one line, beside the rest refusal, for a project file or a caller
+/// that skipped the door.
+pub(super) fn pocket_tilt_refusal(tilted: bool) -> Option<String> {
+    tilted.then(|| {
+        "2D Pocket: a start or exit point is not taken on a tilted (3+2) plane yet - clear the tilt or the point".to_owned()
+    })
+}

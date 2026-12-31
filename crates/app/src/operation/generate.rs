@@ -1140,6 +1140,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             blend_radius,
             rest,
             corner_relief,
+            tilt,
             pass_start,
             picks,
             ..
@@ -1148,11 +1149,18 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 return Err(GenError::Invalid(super::POCKET_ADAPTIVE_RETIRED.into()));
             }
             // #3325: the start and exit picks seat each level's rings; an
-            // empty seam is the automatic path, byte for byte. The rest
-            // pass cuts after the last level and ends where its last crumb
-            // ends, so a pick with Rest machining is refused by name, in
-            // the same words as the command door.
+            // empty seam is the automatic path, byte for byte. The
+            // generator is the command door's second check, for a project
+            // file or a caller that skipped it: a pick seats the flat rings
+            // of a level, so a tilted (3+2) plane takes no pick, and the
+            // rest pass cuts after the last level and ends where its last
+            // crumb ends, so a pick with Rest machining is refused by name
+            // - both in the same words as the command door, the tilt first
+            // as the door names it.
             let seam = machining3d::LevelSeam::of(picks).with_kind("2D Pocket");
+            if !seam.is_empty() && let Some(why) = super::pick_kinds::pocket_tilt_refusal(tilt.is_some()) {
+                return Err(GenError::Invalid(why));
+            }
             if !seam.is_empty() && let Some(why) = super::pick_kinds::pocket_pick_refusal(rest.is_some()) {
                 return Err(GenError::Invalid(why));
             }

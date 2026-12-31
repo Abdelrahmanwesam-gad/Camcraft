@@ -149,7 +149,7 @@ fn an_impossible_pick_is_refused_by_name() {
     let why = refusal(Some((0.0, 0.0)), None);
     assert!(why.contains("start point (0.000, 0.000)") && why.contains("first ring of the 2D Offset"), "{why}");
     let why = refusal(None, Some((80.0, 15.0)));
-    assert!(why.contains("exit point (80.000, 15.000)") && why.contains("last ring"), "{why}");
+    assert!(why.contains("exit point (80.000, 15.000)") && why.contains("last pass"), "{why}");
 }
 
 #[test]

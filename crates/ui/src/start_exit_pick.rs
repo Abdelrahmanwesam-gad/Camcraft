@@ -78,8 +78,8 @@ pub fn toggle(state: &mut State, role: StartExitRole) {
 
 /// The tab whose Start point / Exit point groups take the viewport pick of
 /// `params`, or `None` for a kind that has no viewport pick (#4674): the
-/// Lead in / Lead out tab for the contour, the slots and Bore; Geometry
-/// for the Face (#3998), Drill and Thread (#3960).
+/// Lead in / Lead out tab for the contour, the pocket, the slots and Bore;
+/// Geometry for the Face (#3998), Drill and Thread (#3960).
 #[must_use]
 pub(crate) fn pick_tab(params: &OpParams) -> Option<usize> {
     use crate::egui_app::op_tabs::{SEC_GEO, SEC_LEADS, has_section};
@@ -89,6 +89,7 @@ pub(crate) fn pick_tab(params: &OpParams) -> Option<usize> {
         | OpParams::TrochoidalSlot { .. }
         | OpParams::Bore { .. }
         | OpParams::Offset2D { .. }
+        | OpParams::Pocket { .. }
         | OpParams::Circular { .. }
         | OpParams::Adaptive2D { .. } => {
             Some(SEC_LEADS)
@@ -215,6 +216,8 @@ pub(crate) fn marks(state: &State, aspect: f64) -> (Vec<Seg>, Vec<Seg>) {
     let (picks, top_z) = match &state.op_ui.params {
         OpParams::Contour { picks, top_z, tilt: None, .. }
         | OpParams::Offset2D { picks, top_z, tilt: None, .. }
+        // #3325: the Pocket's marks ride its top_z, as the Offset's do.
+        | OpParams::Pocket { picks, top_z, tilt: None, .. }
         | OpParams::Circular { picks, top_z, tilt: None, .. }
         | OpParams::Adaptive2D { picks, top_z, tilt: None, .. }
         | OpParams::Slot { picks, top_z, tilt: None, .. }
@@ -375,5 +378,22 @@ mod tests {
         if let OpParams::Contour { picks, .. } = &st.op_ui.params {
             assert!(picks.exit.is_empty());
         }
+    }
+
+    #[test]
+    fn a_pocket_takes_the_viewport_pick_and_shows_its_marks() {
+        // #3325: the 2D Pocket's Lead tab collects the same pick as the
+        // 2D Offset's, and draws the start marker.
+        let mut st = contour_state();
+        st.op_ui.params = crate::operations::retype(&st.op_ui.params, operation::OpType::Pocket.ordinal());
+        assert!(matches!(st.op_ui.params, OpParams::Pocket { .. }));
+        st.op_groups.show_only(st.op_ui.params.kind(), crate::egui_app::op_tabs::SEC_LEADS);
+        arm(&mut st, StartExitRole::Start);
+        assert!(collecting(&st), "an armed Pocket page collects the click");
+        take(&mut st, &wall_hit("Block", [60.0, 18.0, 15.0]));
+        assert!(st.status.starts_with("2D Pocket start point"), "{}", st.status);
+        let picks = st.op_ui.params.path_picks();
+        assert_eq!(picks.start, vec![camcraft_app::path_picks::PathPick::xy(Point2::new(60.0, 18.0))]);
+        assert_eq!(marks(&st, 1.5).0.len(), 4, "the start point renders its diamond");
     }
 }
