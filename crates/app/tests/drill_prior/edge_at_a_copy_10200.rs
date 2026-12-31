@@ -65,9 +65,10 @@ fn strip_and_wall(reader: Reader) -> Doc {
         Reader::Feed => {
             d.history.execute(w, AddTool::new(w, "Wide", Tool { diameter: 16.0, shank_d: 16.0, ..short("EM-0600-4FL") }).expect("tool"));
             let mut params = slot_across(0.0, 45.0);
-            if let OpParams::Slot { a, b, width, top_z, bottom_z, stepdown, .. } = &mut params {
+            if let OpParams::Slot { a, b, width, top_z, bottom_z, stepdown, retract_z, clearance_z, .. } = &mut params {
                 (*a, *b, *width) = (Point2::new(-30.0, y), Point2::new(30.0, y), 16.0);
                 (*top_z, *bottom_z, *stepdown) = (Height::fixed(11.0), Height::fixed(3.0), 8.0);
+                (*retract_z, *clearance_z) = (Height::fixed(40.0), Height::fixed(55.0));
             }
             d.history.execute(w, CreateOperation::new(w, "Op", "Wide", part, params).expect("feed"));
         }
