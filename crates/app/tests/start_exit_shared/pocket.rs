@@ -84,8 +84,11 @@ fn level_ends(t: &camcraft_app::cl::Toolpath) -> Vec<(f64, Point2, Point2)> {
     out
 }
 
-/// The plan's first pass at level `z0`: the unbroken feed run from the
-/// descent place (the links between passes are not feed moves).
+/// The unbroken feed run at level `z0`: every feed move of the level in
+/// order. The links between the level's passes are feed moves too, so the
+/// run joins every pass of the level - a caller that wants one pass takes
+/// its prefix (a ring closes at its start; an open pass ends where its
+/// link begins).
 fn first_pass_points(t: &camcraft_app::cl::Toolpath, z0: f64) -> Vec<Point2> {
     let feed = |m: &camcraft_app::cl::Move| m.kind == camcraft_app::cl::MoveKind::Feed && (m.from.z - z0).abs() < 1e-6;
     let start = t.moves.iter().position(|m| feed(m)).expect("a feed move at the first level");
@@ -115,14 +118,24 @@ fn pocket_starts_and_ends_at_the_picks() {
     let world = block_world();
     let generate = |op| camcraft_app::operation::generate(&world, &op, "").map(|(t, _)| t);
     let auto = generate(pocket_rings(None, None)).expect("the automatic pocket");
-    // The first ring of the automatic plan: the unbroken feed run at the
-    // first level, closed at its start. The pick is one of its vertices -
-    // the one farthest from the automatic descent place - so the seat has
-    // an exact point to rotate the ring onto.
+    // The first ring of the automatic plan. The run at the first level
+    // joins every ring of the level with feed links, so the first ring is
+    // the prefix of the run up to its first revisit of the run's start.
+    // The pick is one of the ring's vertices - the one farthest from the
+    // automatic descent place - so the seat has an exact point to rotate
+    // the ring onto.
     let (z0, from0, _) = *level_ends(&auto).first().expect("a level");
-    let ring = first_pass_points(&auto, z0);
-    let last = ring.last().copied().expect("a ring");
-    assert!(near(last, from0.x, from0.y), "the first pass is a closed ring: {ring:?}");
+    let run = first_pass_points(&auto, z0);
+    let mut ring = vec![run[0]];
+    let mut closed = false;
+    for p in run.iter().skip(1) {
+        ring.push(*p);
+        if near(*p, run[0].x, run[0].y) {
+            closed = true;
+            break;
+        }
+    }
+    assert!(closed, "the first ring closes at its start: {ring:?}");
     let d2 = |p: &Point2| (p.x - from0.x).powi(2) + (p.y - from0.y).powi(2);
     let seat_at = ring.iter().skip(1).max_by(|a, b| d2(a).total_cmp(&d2(b))).copied().expect("a ring vertex");
     let t = generate(pocket_rings(Some((seat_at.x, seat_at.y)), None)).expect("the picked start");
@@ -158,18 +171,29 @@ fn pocket_seats_a_pick_at_the_end_of_its_first_zigzag_row() {
     let end = *row.last().expect("a row");
     assert!(!near(end, from0.x, from0.y), "the first pass is an open row of a length: {row:?}");
     let t = generate(pocket(Some((end.x, end.y)), None)).expect("a pick at the row end");
+    // The seat: the pick seats at the row's end and the row flips to
+    // start there. The level's first feed run starts at the descent, and
+    // its link lands at the seated row start - the pick.
     for (z, _, _) in level_ends(&t) {
+        let run = first_pass_points(&t, z);
         let dive = dive_at(&t, z);
-        assert!(dive.is_some_and(|d| near(d, end.x, end.y)), "Z {z}: the level descends at the seated row end: {dive:?}");
+        assert!(dive.is_some_and(|d| near(run[0], d.x, d.y)), "Z {z}: the level's feed run starts at its descent: {run:?}");
+        assert!(near(run[1], end.x, end.y), "Z {z}: the descent links to the seated row end - the row starts at the pick: {run:?}");
     }
-    // The row flipped: the first cut of the first level starts at the
-    // pick, not at the automatic descent place.
-    let first_feed = t
-        .moves
-        .iter()
-        .find(|m| m.kind == camcraft_app::cl::MoveKind::Feed && (m.from.z - z0).abs() < 1e-6)
-        .map(|m| Point2::new(m.from.x, m.from.y));
-    assert!(first_feed.is_some_and(|f| near(f, end.x, end.y)), "the flipped row starts at the pick: {first_feed:?}");
+    // The entry rule places the dive (M11.3, M8.1): at the pass start
+    // where the start stands off the wall, else at the first point along
+    // the pass that clears the wall and links back to the start at depth.
+    // This pick stands one tool radius from the block corner - inside the
+    // wall margin (the tool radius plus a twentieth of the tool) - so the
+    // dive is substituted to the first clearing point along the row: half
+    // a millimetre along it and a wall margin and a half to its side,
+    // under a millimetre from the pick. The reach law (held) bounds every
+    // entry: it begins within 1.5 tool diameters of the start.
+    for (z, _, _) in level_ends(&t) {
+        let dive = dive_at(&t, z).expect("the level descends");
+        let gap = (dive.x - end.x).hypot(dive.y - end.y);
+        assert!(gap <= 6.0 * 1.5, "Z {z}: the entry begins within the reach of the pick: {dive:?} is {gap:.3} from it");
+    }
 }
 
 #[test]
