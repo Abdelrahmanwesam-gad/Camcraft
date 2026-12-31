@@ -11,7 +11,7 @@ use super::super::params::{Entry3D, Pocket3DParams};
 use super::super::reentry::reenter;
 use super::super::rest_standing::StockNow;
 use super::super::shell::Field;
-use super::{LOOK_FIRST, refuse};
+use super::{LOOK_FIRST, last_drop, refuse};
 use crate::approach::{CENTER_CUT_REFUSAL, NO_RAMP_NO_HELIX, RAMP_ENTRY_REFUSAL};
 use crate::cl::{Move, MoveKind, PathBuilder};
 use crate::geo2d::{Loop, Point2, Region};
@@ -166,4 +166,55 @@ fn the_refusal_names_a_way_out_that_does_not_dive() {
     }
     // The text that 2-D shares stays, and starts with the same words.
     assert_eq!(RAMP_ENTRY_REFUSAL, format!("{NO_RAMP_NO_HELIX}; try a smaller helix radius or another entry"));
+}
+
+/// A deep floor whose top stands at Z 9 near the origin and nowhere else: a shell
+/// at the plane Z 9.3 lands on Z 9 there and a full stepdown under the plane
+/// (Z 8.6) from 6 mm away.
+fn bump() -> Field {
+    let at = |x, y| Point3::new(x, y, 9.0);
+    let low = |x, y| Point3::new(x, y, 5.0);
+    let floor = Triangle::new(low(-90.0, -90.0), low(270.0, -90.0), low(-90.0, 270.0));
+    Field::new(&[floor, Triangle::new(at(0.0, 0.0), at(1.0, 0.0), at(0.0, 1.0))]).expect("a small model")
+}
+
+/// #10184: a helix that lands right ON the pass start is no way in either
+/// where the first cut then drops onto the shell: `last_drop` reads the first
+/// tool diameter of the cut. A cleared column is no drop into stock.
+#[test]
+fn the_first_cut_behind_a_helix_is_part_of_the_way_in() {
+    let (cen, field, p) = (rect(-30.0, -30.0, 60.0, 30.0), bump(), base_params(Entry3D::Ramp, 0.0));
+    for (x, cleared, drops) in [(5.0, false, true), (5.0, true, false), (20.0, false, false)] {
+        let passes = [vec![Point2::new(x, 0.0), Point2::new(x + 9.0, 0.0)]];
+        let lvl = LevelCtx { field: Some(&field), ..ctx(&cen, &passes, &p) };
+        let a = ask(Entry3D::Ramp, passes[0][0], &passes[0]);
+        let mut b = PathBuilder::new(Point3::new(x - 2.0, 0.0, 8.6));
+        if cleared {
+            b.push(MoveKind::Feed, Point3::new(x + 12.0, 0.0, 8.6), Some(400.0));
+            b.push(MoveKind::Rapid, Point3::new(x, 0.0, 16.0), None);
+        }
+        b.push(MoveKind::Rapid, Point3::new(x, 0.0, lvl.tip(a.entry, 0.0)), None);
+        let got = last_drop(&b, &lvl, &a, b.moves().len());
+        assert_eq!(got.is_some(), drops, "x {x}, cleared {cleared}: {got:?}");
+        if let Some(m) = got {
+            assert!((m.from.z - 9.0).abs() < 1e-9 && (m.to.z - 8.6).abs() < 1e-9, "{m:?}");
+        }
+        assert_eq!(lvl.settle.get(), 0.0, "the copy owes nothing");
+    }
+}
+
+/// #10184: a level of the own rest passes keeps its straight dive (#8610),
+/// and a Ramp with no angle is told so. The other entries read as before.
+#[test]
+fn the_straight_dive_of_a_rest_level_is_named_for_a_ramp_with_no_angle() {
+    let cen = rect(0.0, 0.0, 12.0, 6.0);
+    let passes = [vec![Point2::new(5.0, 3.0), Point2::new(11.0, 3.0)]];
+    for (arm, angle, named) in [(Entry3D::Ramp, 0.0, true), (Entry3D::Ramp, 3.0, false), (Entry3D::Helix, 0.0, false)] {
+        let p = base_params(arm, angle);
+        let lvl = ctx(&cen, &passes, &p);
+        let mut b = PathBuilder::new(Point3::new(1.0, 3.0, 16.0));
+        descend(&mut b, &lvl, &Ask { rest: true, ..ask(arm, passes[0][0], &passes[0]) });
+        assert!(b.moves().iter().any(|m| m.kind == MoveKind::Plunge), "{:?}", b.moves());
+        assert_eq!(b.notes().iter().any(|n| n.contains("rest passes go straight down")), named, "{arm:?} {angle}: {:?}", b.notes());
+    }
 }

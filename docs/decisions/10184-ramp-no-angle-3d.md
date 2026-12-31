@@ -15,6 +15,30 @@ ramp angle:
 4. Else the operation is refused by name (`approach::NO_RAMP_NO_HELIX`).
    A straight dive stands in only down a column that is proved clear.
 
+**A helix on a lifted shell must end at the pass start.** It lands on the tip
+of a disc that is wider than the tool, so it can end up to one stepdown over
+the pass start. The link or the first cut then took that drop at up to 89 deg.
+`descent_ramp::last_drop` walks the link and the first tool diameter of the
+first cut on a copy, and reads each feed into stock that is steeper than the
+default ramp angle:
+
+- A Ramp with no angle takes no such helix: the operation is refused by name.
+- Each other entry keeps its motion, and a note gives the drop, the angle and
+  the place. To refuse there too would stop jobs with an entry that the user
+  chose, and those jobs are the same on `main`.
+
+Two more dives of a shell or a rest level are named now, with no change of
+motion: the hop over an earlier cut of a shell, for each entry, and the dive of
+a rest level, for a Ramp with no angle.
+
+**A tool that is not centre-cutting, on a shell.** Its Ramp with no angle is
+refused where the one steep chord fed it down before (`chord_fed`). Such a tool
+gets no new way onto a shell, because the steps between the rings of a shell
+are steep too (#10235). Where a helix fed it down before, the helix stays.
+
+**The dialog.** The 3D dialogs show Helix radius for a Ramp with no angle: the
+helix stands in there, and the refusal names that field.
+
 **The way out in the refusal.** 2D Pocket's text says "or another entry". In
 3D that leads to the dive that was refused, so the 3D text has its own way
 out (`descent_ramp::refuse`): turn Offset shells off where they are on, else
@@ -50,13 +74,17 @@ helix or the refusal is the usual result. 2D Pocket refuses the same restarts.
 - To prove a zig-zag ramp onto a lifted shell: new motion, a wider change.
 - To measure the shell's chord down to the pass start: it keeps a second
   rule for few jobs, and the link behind the chord can still dive (#10238).
+- To lower the helix onto the pass start: a lower helix can cut into the part,
+  because the wider disc is what proves its orbit clear of the model.
+- To refuse each tool that is not centre-cutting on a shell: it stopped jobs
+  that are cut cleanly.
 - To refuse where the tool's stated maximum ramp angle is under 3 deg: 2D
   Pocket does not do it either. Verify names such an entry (#5447).
 
 **Not changed.** A ramp with its angle set. A level link with its own Ramp.
 Rotary Offset, which states an angle for each level itself. The closing
-levels of the operation's own rest passes, which dive through at most one
-stepdown whatever the entry is (#8610). A pass that starts again inside such a
+levels of the operation's own rest passes, which dive whatever the entry is
+(#8610), now with a note. A pass that starts again inside such a
 level takes the 3 deg ramp where it fits, else that same dive, named. A deeper
 one is refused. The first form of this change refused each such restart: that
 stopped a rest rough of a stepped cube for a dive of at most 0.75 mm.

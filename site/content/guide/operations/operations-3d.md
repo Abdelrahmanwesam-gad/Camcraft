@@ -122,12 +122,25 @@ angle and no helix fits"), and the text names the place. Try the **Waterline**
 strategy or a smaller helix radius: these keep the ramp at 3 degrees or less,
 or the operation is refused again. With **Offset shells** on, neither the
 straight ramp nor a ramp along the cut is available, so a helix or the refusal
-is the usual result: turn **Offset shells** off. With another entry or a set
+is the usual result: turn **Offset shells** off. On a shell the helix must end
+at the start of the pass. Where it ends above it, and the feed behind it goes
+down into stock steeper than 3 degrees, the operation is refused too ("the
+helix ends over the pass start"). The other entries keep that motion, and the
+path note gives its depth, angle and place. The dialog shows **Helix radius**
+for a **Ramp** with no ramp angle, because the helix can replace it. With another entry or a set
 ramp angle, the tool can go straight down or steeply into the stock at that
 place, so look at the path first. The last levels of **Rest roughing** keep
-their own straight dive, through at most one stepdown of stock, and no note
-names it at the start of a level. When you set a ramp angle, the ramp uses it,
-also when it is steeper than 3 degrees.
+their own straight dive, and the path note says so where the stock is not
+proved clear. When you set a ramp angle, the ramp uses it, also when it is
+steeper than 3 degrees.
+
+With **Offset shells**, a cut that crosses an earlier cut lifts over it and
+goes straight down again, with each entry. The path note names the first such
+place where the stock is not proved clear.
+
+With **Offset shells**, a **Ramp** with no ramp angle and a tool with **Centre
+cutting** off, a helix must reach the pass. Where only a steep straight ramp
+fed the tool down before, the operation is refused by name.
 
 **The widest stepover.** A wider stepover than the tip of the tool clears
 leaves ridges between the rows of Zigzag and Auto, or a post in the middle of

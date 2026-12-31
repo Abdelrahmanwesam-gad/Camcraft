@@ -14,7 +14,9 @@
 //! the shell's tip law (`machining3d::shell`). No vendor material.
 
 use super::descent_place::{Hel, find_clear_helix, helix, plunge_at, probe_helix};
-use super::descent_ramp::{chord_start, dives, no_angle, open_column, ramp_zig, refuse, zig_angle, zig_fallback};
+use super::descent_ramp::{
+    chord_fed, chord_start, dives, last_drop, name_rest_dive, no_angle, open_column, ramp_zig, refuse, zig_angle, zig_fallback,
+};
 use super::descent_retry::{prior_plane, push_zig_at, rapid_to_descent, try_push_arc, try_push_diag_ramp, try_push_zig};
 use super::level_ctx::{LevelCtx, dive_link, substituted_dive, traverse};
 use super::params::Entry3D;
@@ -149,8 +151,36 @@ pub(super) fn start(lvl: &LevelCtx, a: &Ask, leg: Point2) -> Point2 {
     }
 }
 
-/// Post a helix and its link (if it did not close on the pass start).
+/// Post a helix and its link (if it did not close on the pass start). On a
+/// lifted shell the bottom of the helix can stand over the pass start: a
+/// Ramp with no angle of its own then takes no helix ([`last_drop`],
+/// #10184), and each other entry names the drop.
 fn push_helix(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, h: &Hel) -> Option<Point2> {
+    let settle = lvl.settle.get();
+    let mut trial = b.clone();
+    let (dove, landed) = fly_helix(&mut trial, lvl, a, h);
+    if let Some(m) = landed.and_then(|n| last_drop(&trial, lvl, a, n)) {
+        if no_angle(lvl, a) {
+            lvl.settle.set(settle);
+            return fallback(b, lvl, a, "the helix ends over the pass start", true);
+        }
+        let (drop, run) = (m.from.z - m.to.z, (m.to.x - m.from.x).hypot(m.to.y - m.from.y));
+        trial.note(format!(
+            "entry: the helix ends over the pass start - behind it a feed goes down {drop:.3} mm into stock at {:.0} degrees, onto ({:.3}, {:.3}) Z {:.3}",
+            drop.atan2(run).to_degrees(),
+            m.to.x,
+            m.to.y,
+            m.to.z
+        ));
+    }
+    *b = trial;
+    dove
+}
+
+/// [`push_helix`]'s motion: where it dove when not on the pass start, and
+/// the count of moves up to the bottom of the helix (`None`: a stand-in
+/// was posted, which answers for itself).
+fn fly_helix(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, h: &Hel) -> (Option<Point2>, Option<usize>) {
     let p = lvl.p;
     let ap = &p.links.approach;
     let z0 = from(lvl, a, false);
@@ -171,7 +201,7 @@ fn push_helix(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, h: &Hel) -> Option<P
         } else {
             "the bore would cross an earlier cut"
         };
-        return fallback(b, lvl, a, why, true);
+        return (fallback(b, lvl, a, why, true), None);
     };
     let hopped = traverse(b, lvl, chosen.start);
     if chosen.r < p.helix_radius {
@@ -182,11 +212,12 @@ fn push_helix(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, h: &Hel) -> Option<P
     }
     rapid_to_descent(b, lvl, chosen.start, z_start, add_margin, hopped);
     helix_about(b, chosen.start, chosen.center, z_start, z_hel, turns, ap.descent_feed(p.feed), !ap.helix_cw);
+    let landed = Some(b.moves().len());
     if chosen.start.x == a.entry.x && chosen.start.y == a.entry.y {
-        return None;
+        return (None, landed);
     }
     dive_link(b, lvl, chosen.start, a.entry);
-    Some(chosen.start)
+    (Some(chosen.start), landed)
 }
 
 /// Post the zig, crossing-free where it can be; `false` where the stock
@@ -217,6 +248,10 @@ pub(super) fn fallback(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, why: &str, 
     let cc = ap.center_cutting;
     if cc && no_angle(lvl, a) {
         return fallback_no_angle(b, lvl, a, why, tried_helix);
+    }
+    if !cc && no_angle(lvl, a) && lvl.field.is_some() && chord_fed(b, lvl, a) {
+        b.note_once(&format!("{CENTER_CUT_REFUSAL} - {why}, onto Z {:.3}; turn Offset shells off", lvl.z));
+        return None;
     }
     let spot = plunge_at(lvl, a);
     let dive = spot.unwrap_or(a.entry);
@@ -255,7 +290,7 @@ pub(super) fn fallback(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, why: &str, 
 /// helix by name, else the operation is refused by name. The dive stands in
 /// only down a column that is clear of stock.
 fn fallback_no_angle(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, why: &str, tried_helix: bool) -> Option<Point2> {
-    let (n0, top) = (b.moves().len(), mat_top(lvl, a));
+    let (n0, top, settle) = (b.moves().len(), mat_top(lvl, a), lvl.settle.get());
     if !tried_helix && let Ok(h) = helix(lvl, a) {
         let mut trial = b.clone();
         trial.note_once(&format!("entry: {why} - helix entry instead"));
@@ -265,13 +300,14 @@ fn fallback_no_angle(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, why: &str, tr
             *b = trial;
             return dove;
         }
+        lvl.settle.set(settle);
     }
     let spot = plunge_at(lvl, a);
     let dive = spot.unwrap_or(a.entry);
     if open_column(b, lvl, n0, dive, lvl.tip(dive, 0.0)) {
         let mut trial = b.clone();
         let dove = substituted_dive(&mut trial, lvl, a.entry, spot, why);
-        if !dives(&trial, lvl, n0, top) {
+        if !dives(&trial, lvl, n0, top) && last_drop(&trial, lvl, a, n0).is_none() {
             *b = trial;
             return dove;
         }
@@ -296,6 +332,7 @@ pub(super) fn descend(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask) -> Option<Po
         if !a.air && deep_bite(b, lvl, entry, lvl.tip(entry, 0.0)).is_some() {
             return fallback(b, lvl, a, STANDS, false);
         }
+        name_rest_dive(b, lvl, a);
         traverse(b, lvl, entry);
         feed_down(b, lvl, a, entry, lvl.tip(entry, 0.0), p.plunge_feed);
         return None;

@@ -11,12 +11,13 @@
 //! (`links::gentle_ramp`, `plunge_law`). No vendor material.
 
 use super::descent::{Ask, from};
-use super::level_ctx::LevelCtx;
+use super::descent_retry::try_push_diag_ramp;
+use super::level_ctx::{LevelCtx, feed_leg};
 use super::params::Entry3D;
 use super::rest_standing::standing;
 
 use crate::approach::NO_RAMP_NO_HELIX;
-use crate::cl::{MoveKind, PathBuilder};
+use crate::cl::{Move, MoveKind, PathBuilder};
 use crate::geo2d::Point2;
 use crate::links::{gentle_ramp, plan_zig_capped};
 use crate::machining2d::{PocketStrategy, chord_clears};
@@ -105,9 +106,76 @@ pub(super) fn dives(b: &PathBuilder, lvl: &LevelCtx, n0: usize, top: f64) -> boo
     })
 }
 
+/// The steepest feed into stock between the bottom of a helix (the first
+/// `landed` moves of `b`) and the first tool diameter of the cut behind it,
+/// where that is steeper than the default ramp angle. The helix lands on the
+/// tip of a disc wider than the tool's, so on a lifted shell it can end up
+/// to one stepdown over the pass start (#10184), and the link or the first
+/// cut takes that drop. The plain ladder has one plane, and no drop.
+pub(super) fn last_drop(b: &PathBuilder, lvl: &LevelCtx, a: &Ask, landed: usize) -> Option<Move> {
+    lvl.field?;
+    let (far, n1) = (lvl.p.tool_diameter, b.moves().len());
+    let len = |m: &Move| (m.to.x - m.from.x).hypot(m.to.y - m.from.y);
+    // The cut itself, walked as the ladder walks it, on a copy.
+    let (settle, mut t) = (lvl.settle.get(), b.clone());
+    for q in a.first_pass.iter().skip(1) {
+        if t.moves().iter().skip(n1).map(len).sum::<f64>() >= far {
+            break;
+        }
+        feed_leg(&mut t, lvl, *q, 0.0);
+    }
+    lvl.settle.set(settle);
+    let (mut cut, mut worst) = (0.0, None::<(f64, Move)>);
+    for (i, m) in t.moves().iter().enumerate().skip(landed) {
+        if cut >= far {
+            break;
+        }
+        let (run, drop) = (len(m), m.from.z - m.to.z);
+        if i >= n1 {
+            cut += run;
+        }
+        if m.kind != MoveKind::Feed || drop <= Z_EPS || gentle_ramp(run, drop) {
+            continue;
+        }
+        let steep = drop.atan2(run);
+        if worst.as_ref().is_none_or(|(w, _)| steep > *w) && !open_column(&t, lvl, i, Point2::new(m.to.x, m.to.y), m.to.z) {
+            worst = Some((steep, m.clone()));
+        }
+    }
+    worst.map(|(_, m)| m)
+}
+
+/// Did the one chord from where the tool stands feed it down to this level
+/// before #10184? Asked for a tool that is not centre-cutting, on a lifted
+/// shell with no ramp angle. The steps between the rings of a shell are steep
+/// too (#10235): such a tool gets no new way onto them. Where the chord fed
+/// it down, the operation is refused; where a helix did, the helix stays.
+pub(super) fn chord_fed(b: &PathBuilder, lvl: &LevelCtx, a: &Ask) -> bool {
+    let leg = Point2::new(b.at().x, b.at().y);
+    let run = (leg.x - a.entry.x).hypot(leg.y - a.entry.y);
+    if a.restart || run <= Z_EPS || !chord_clears(lvl.cen, leg, a.entry) {
+        return false;
+    }
+    let s = lvl.p.links.approach.ramp_start(leg, a.entry);
+    let s = if chord_clears(lvl.cen, s, a.entry) { s } else { leg };
+    try_push_diag_ramp(&mut b.clone(), lvl, a, leg, s, from(lvl, a, true))
+}
+
+/// Said once where a level of the operation's own rest passes goes straight
+/// down although the entry is a Ramp with no angle (#8610, #10184).
+const REST_DIVE: &str = "entry: the rest passes go straight down, not on the ramp, where the stock is not proved clear";
+
+/// Name that dive, where the column is not proved clear.
+pub(super) fn name_rest_dive(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask) {
+    let ramp = no_angle(lvl, &Ask { rest: false, ..*a });
+    if ramp && !a.air && !open_column(b, lvl, b.moves().len(), a.entry, lvl.tip(a.entry, 0.0)) {
+        b.note_once(REST_DIVE);
+    }
+}
+
 /// What stays where the user leaves the Ramp with no angle: said in each
 /// refusal of it, because most of those jobs then dive or feed steeply.
-pub(super) const LOOK_FIRST: &str = "With another entry or a set ramp angle the tool can go straight down or steeply into the stock there, and the last levels of Rest roughing go straight down through at most one stepdown: look at the path first";
+pub(super) const LOOK_FIRST: &str = "With another entry or a set ramp angle the tool can go straight down or steeply into the stock there, and the last levels of Rest roughing go straight down: look at the path first";
 
 /// Refuse the operation: a Ramp with no angle finds no ramp and no helix at
 /// `what`. The way out keeps this same Ramp, so it posts no dive of its own;
