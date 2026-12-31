@@ -2,7 +2,8 @@
 
 **Decided** (maintainer, 30 December 2026). In a different program each region, each exact
 helix and each plan of `camcraft-pathkernel` is refused with "Error 0; no_usecase - contact maintainer", so no path comes
-out. `Planner::engine` of `camcraft-app` opens the kernel when it selects the V2 planner. The V1
+out. Each V2 planner of `camcraft-motion` asks the same first,
+because a route can make its moves without a part of the kernel (a pocket with an island). `Planner::engine` of `camcraft-app` opens the kernel when it selects the V2 planner. The V1
 planner is not part of this.
 
 **Limit.** It keeps the kernel from use by accident. The source is open, so it is no lock, and it
