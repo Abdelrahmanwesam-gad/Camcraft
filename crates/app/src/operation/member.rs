@@ -24,7 +24,10 @@ use crate::verify::Warning;
 /// # Errors
 /// The first refusal of the two.
 pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJob, GenError> {
-    let alone = if crate::rest::same_as_alone(world, op_name, op.setup.as_deref()) {
+    let same = crate::rest::same_as_alone(world, op_name, op.setup.as_deref());
+    // TEMP DBG9850: the two-pass decision for this operation.
+    eprintln!("DBG9850 collect_job: op={op_name} same_as_alone={same}");
+    let alone = if same {
         None
     } else {
         Some(Box::new(crate::rest::as_alone(|| collect_one(world, op, op_name))?))
@@ -39,6 +42,13 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
 pub fn run_job(mut job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     let Some(alone) = job.alone.take() else { return run_one(job) };
     let (first, found) = run_one(*alone)?;
+    // TEMP DBG9850: P5a - what the alone path found, and whether it holds the post.
+    eprintln!(
+        "DBG9850 run_job: alone found={} held={} warns={:?}",
+        found.len(),
+        held(&first, &found),
+        found.iter().map(|w| format!("{w:?}")).collect::<Vec<_>>()
+    );
     if held(&first, &found) {
         return Ok((first, found));
     }

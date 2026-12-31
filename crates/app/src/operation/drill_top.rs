@@ -144,12 +144,17 @@ pub(super) fn r_plane_clear(
     // and the hole's own mouth - the modelled hole is what the cycle
     // cuts, so its bore is not yet air (unless an earlier op cut it).
     let entry = cut_by(Some(c.entry_z), prior).unwrap_or(c.entry_z);
-    let p = highest(part, c.xy.x, c.xy.y, body).map_or(entry, |p| p.max(entry));
+    let part_highest = highest(part, c.xy.x, c.xy.y, body);
+    let p = part_highest.map_or(entry, |p| p.max(entry));
     let s_raw = highest(stock, c.xy.x, c.xy.y, body);
     let (top, what) = match cut_by(s_raw, prior) {
         Some(s) if s >= p || p.is_nan() => (s, "stock"),
         _ => (p, "part"),
     };
+    eprintln!(
+        "DBG9850 r_plane_clear: xy={:?} body={body} entry_z={:.3} r_z={:.3} prior={prior:?} entry={entry:.3} part_highest={:?} p={p:.3} s_raw={s_raw:?} -> top={top:.3} what={what}",
+        c.xy, c.entry_z, c.r_z, part_highest
+    );
     if top.is_finite() && c.entry_z.is_finite() && c.r_z.is_finite() && c.r_z >= top - TOL {
         return Ok(top);
     }
@@ -248,25 +253,43 @@ pub(super) fn r_plane_open(
     crosses: bool,
 ) -> Result<Option<f64>, GenError> {
     let Some(cyl) = round else {
+        eprintln!("DBG9850 r_plane_open: no round -> Ok(prior={prior:?}) at={at:?} r_z={r_z}");
         return Ok(prior);
     };
     if grid.is_some_and(|p| p.revolved) {
+        eprintln!("DBG9850 r_plane_open: revolved -> Ok(prior={prior:?}) at={at:?} r_z={r_z}");
         return Ok(prior);
     }
     if !drills.each().any(|list| !list.is_empty()) {
         // No hole anywhere in the program ahead: nothing is invented.
+        eprintln!(
+            "DBG9850 r_plane_open: no drills anywhere -> Ok(prior={prior:?}) at={at:?} r_z={r_z} folded={} first_off={} common_empty={} place_lens={:?}",
+            drills.folded(),
+            drills.first_off(),
+            drills.common.is_empty(),
+            drills.each().map(|l| l.len()).collect::<Vec<_>>()
+        );
         return Ok(prior);
     }
+    eprintln!(
+        "DBG9850 r_plane_open: enter at={at:?} r_z={r_z} body={body} prior={prior:?} crosses={crosses} folded={} first_off={} offsets={:?} per_place={} grid_some={}",
+        drills.folded(),
+        drills.first_off(),
+        drills.place_offsets(),
+        grid.map_or(0, |p| usize::from(p.per_place.is_some())),
+        grid.is_some()
+    );
     // #9850 review, BLOCKER 2: the credit stands only when EVERY place of
     // the folder shows its carrying hole. One place with no hole blocks
-    // the credit for the whole row - the grid's read stands and the note
-    // names the true floor - instead of one covered place's floor being
-    // credited for the whole folder (#9212's folder law judges the row).
-    // A place that needs no hole (#9850 review 6564841833, below) shows
-    // no hole either: it blocks no refusal, but it still blocks the
-    // credit, and the note names the grid's read (P3b).
+    // the credit for the whole row - the worst place's read stands and the
+    // note names it, never a covered place's floor - instead of one
+    // covered place's floor being credited for the whole folder (#9212's
+    // folder law judges the row). A place that needs no hole (#9850 review
+    // 6564841833, below) shows no hole either: it blocks no refusal, but
+    // it still blocks the credit, and the note names the worst read (P3b).
     let offsets = drills.place_offsets();
     let mut floor = f64::NEG_INFINITY;
+    let mut read_max = f64::NEG_INFINITY;
     let mut all_covered = true;
     for (i, list) in drills.each().enumerate() {
         // #9850 review 6567953595: a disabled Copy 1 posts no rapid - its
@@ -299,8 +322,22 @@ pub(super) fn r_plane_open(
                         .and_then(|g| PriorRead { dex: g, per_place: None, revolved: false }.surface(at, body)),
                     None => grid.map_or(None, |p| p.surface(at_place, body)),
                 };
+                // The worst-place law: a blocked credit never rests below
+                // the true material top any place shows (#9850 review,
+                // BLOCKER 2), so the note cannot name a read under it.
+                if let Some(t) = top.filter(|t| t.is_finite()) {
+                    read_max = read_max.max(t);
+                }
                 let needs_a_hole = !r_plane::disc_outside_round(cyl.centre_less(off), at, body)
                     && !r_plane::read_at_or_under(top, r_z);
+                eprintln!(
+                    "DBG9850 r_plane_open: place {} off={off:?} at_place={at_place:?} top={top:?} needs_a_hole={needs_a_hole} disc_outside={} read_at_or_under={} list_len={} moves={:?}",
+                    i + 1,
+                    r_plane::disc_outside_round(cyl.centre_less(off), at, body),
+                    r_plane::read_at_or_under(top, r_z),
+                    list.len(),
+                    list.iter().map(|a| (a.radius, a.moves.iter().map(|m| (m.from, m.to)).collect::<Vec<_>>())).collect::<Vec<_>>()
+                );
                 if needs_a_hole {
                     // The crossing proof gates both refusals: where the rapid
                     // stops on the surface (`crosses` false) the cycle's own
@@ -338,9 +375,16 @@ pub(super) fn r_plane_open(
     }
     let out = if all_covered && floor.is_finite() {
         Some(prior.map_or(floor, |pb| pb.min(floor)))
+    } else if drills.folded() && read_max.is_finite() {
+        // The worst place's read stands, and never below it: a blocked
+        // credit is not a clearance (#9850 review 6567953595 BLOCKER 2).
+        Some(read_max.max(prior.unwrap_or(read_max)))
     } else {
         prior
     };
+    eprintln!(
+        "DBG9850 r_plane_open: tail all_covered={all_covered} floor={floor} prior={prior:?} -> out={out:?} at={at:?}"
+    );
     Ok(out)
 }
 

@@ -278,7 +278,7 @@ fn blocks_of_others(world: &World, p: &Placing, (chain, outside): (&Chain, &[V])
     out
 }
 
-/// What each copy sees beside the operations that cut them all; none where a copy meets nothing but what cuts them all, or where it is too much.
+/// What each copy sees beside the operations that cut them all; none where it is too much to read. A copy that meets nothing movable keeps its empty chain, so its own grid is the translated raw stock: the merged grid, which can carry a disabled Copy 1's cut at its base position, answers no place's question (#9850 review 6567953595 BLOCKER 2).
 fn seen_by_each(world: &World, p: &Placing, chain: &Chain, (outside, behind): (&[V], &BehindClip)) -> Result<Option<Vec<Seen>>, String> {
     let origin = crate::setup::effective(world, chain.origin());
     let block = if chain.crosses() {
@@ -318,7 +318,6 @@ fn seen_by_each(world: &World, p: &Placing, chain: &Chain, (outside, behind): (&
             out.push((Chain { segments: whole.collect() }, plate, *c));
             continue;
         }
-        let mut met = false;
         let mut segments = Vec::with_capacity(chain.segments.len());
         for (i, (s, t)) in chain.segments.iter().zip(&turns).enumerate() {
             let earlier = i + 1 < chain.segments.len();
@@ -343,15 +342,15 @@ fn seen_by_each(world: &World, p: &Placing, chain: &Chain, (outside, behind): (&
                         continue;
                     }
                     let Some(a) = moved(a, back(t, v)) else { continue };
-                    met = true;
                     ops.push(a);
                 }
             }
             segments.push(Segment { setup: s.setup.clone(), turn: s.turn, ops });
         }
-        if !met {
-            return Ok(None);
-        }
+        // A copy that meets nothing movable keeps its empty chain (#9850
+        // review 6567953595 BLOCKER 2): its own grid is then the translated
+        // raw stock, so a merged grid that carries a disabled Copy 1's cut
+        // at its base position answers no place's question.
         out.push((Chain { segments }, plate, *c));
     }
     Ok(Some(out))

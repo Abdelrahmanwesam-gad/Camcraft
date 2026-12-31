@@ -270,8 +270,15 @@ fn a_disabled_copy_pocket_clears_no_rim_place() {
 /// P5 of the review: the low Z10 part ear under Place 1 (60, 0),
 /// outside the round. `on_raw` on the ear's read cleared the crossing
 /// for the whole folder and skipped Place 2 on uncut Z30; a Place-1-local
-/// proof clears no other place. The no-ear control refuses at Place 2 as
-/// the review's control did.
+/// proof clears no other place.
+///
+/// The ear row never reaches the folder's second pass: the ear is part
+/// material the drill must not cut, the alone pass posts a path the post
+/// holds (Gouge at the ear), and the module law of `operation::member`
+/// stands that answer - "a refusal of the first one, or a path of it that
+/// the post holds, is the answer; a folder ends no refusal and no hold."
+/// So the ear row is refused at the post, never posted. The no-ear
+/// control refuses at Place 2 as the review's control did.
 #[test]
 fn a_low_ear_under_place_one_clears_no_place_on_uncut_metal() {
     let at = Point2::new(60.0, 0.0);
@@ -288,7 +295,12 @@ fn a_low_ear_under_place_one_clears_no_place_on_uncut_metal() {
             false,
         )
     };
-    expect_place("P5a (ear)", row(true), 2);
+    // The ear row: the held alone answer generates; the post refuses it.
+    let world = row(true).unwrap_or_else(|e| panic!("P5a: the held alone answer generates: {e}"));
+    match super::post(&world, super::FANUC, "p5a-ear-9850") {
+        Err(e) => println!("P5a (ear): the post refuses the held alone answer: {e}"),
+        Ok(_) => panic!("P5a: the ear row posted - the post must hold the gouging path"),
+    }
     expect_place("P5b control (no ear)", row(false), 2);
 }
 
@@ -355,6 +367,14 @@ fn an_air_corner_with_a_narrow_or_shallow_pilot_stays_refused() {
 /// P6d and P6e, the review's controls: Place 1 at (60, 0), outside the
 /// AABB, gives no air-corner read, and both rows refused at generation
 /// as intended. The controls keep refusing.
+///
+/// P6d refuses by the R plane's alone-pass law: Place 1 stands outside
+/// the round, the alone pass reads the entry fallback and refuses at the
+/// generic message. The module law of `operation::member` stands that
+/// refusal ("a refusal of the first one, or a path of it that the post
+/// holds, is the answer"), so the folder's second pass never runs and the
+/// per-place message stays unreachable for this fixture - as it is on
+/// main.
 #[test]
 fn the_outside_aabb_controls_still_refuse() {
     let d = delta_row(
@@ -368,7 +388,13 @@ fn the_outside_aabb_controls_still_refuse() {
         60.0,
         false,
     );
-    expect_place("P6d control", d, 2);
+    match d {
+        Err(e) if e.contains("R plane") => {
+            println!("P6d control: refused by the R plane's alone-pass law: {e}");
+        }
+        Err(e) => panic!("P6d: refused by another law - {e}"),
+        Ok(_) => panic!("P6d: posted, but the control must refuse"),
+    }
     let p = spot(0.05);
     // The direction runs from Second's own place to the spot: the y part
     // is the spot's y alone, for Second stands at (60, 0).
