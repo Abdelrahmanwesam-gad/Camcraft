@@ -151,10 +151,6 @@ pub(super) fn r_plane_clear(
         Some(s) if s >= p || p.is_nan() => (s, "stock"),
         _ => (p, "part"),
     };
-    eprintln!(
-        "DBG9850 r_plane_clear: xy={:?} body={body} entry_z={:.3} r_z={:.3} prior={prior:?} entry={entry:.3} part_highest={:?} p={p:.3} s_raw={s_raw:?} -> top={top:.3} what={what}",
-        c.xy, c.entry_z, c.r_z, part_highest
-    );
     if top.is_finite() && c.entry_z.is_finite() && c.r_z.is_finite() && c.r_z >= top - TOL {
         return Ok(top);
     }
@@ -253,32 +249,15 @@ pub(super) fn r_plane_open(
     crosses: bool,
 ) -> Result<Option<f64>, GenError> {
     let Some(cyl) = round else {
-        eprintln!("DBG9850 r_plane_open: no round -> Ok(prior={prior:?}) at={at:?} r_z={r_z}");
         return Ok(prior);
     };
     if grid.is_some_and(|p| p.revolved) {
-        eprintln!("DBG9850 r_plane_open: revolved -> Ok(prior={prior:?}) at={at:?} r_z={r_z}");
         return Ok(prior);
     }
     if !drills.each().any(|list| !list.is_empty()) {
         // No hole anywhere in the program ahead: nothing is invented.
-        eprintln!(
-            "DBG9850 r_plane_open: no drills anywhere -> Ok(prior={prior:?}) at={at:?} r_z={r_z} folded={} first_off={} common_empty={} place_lens={:?}",
-            drills.folded(),
-            drills.first_off(),
-            drills.common.is_empty(),
-            drills.each().map(|l| l.len()).collect::<Vec<_>>()
-        );
         return Ok(prior);
     }
-    eprintln!(
-        "DBG9850 r_plane_open: enter at={at:?} r_z={r_z} body={body} prior={prior:?} crosses={crosses} folded={} first_off={} offsets={:?} per_place={} grid_some={}",
-        drills.folded(),
-        drills.first_off(),
-        drills.place_offsets(),
-        grid.map_or(0, |p| usize::from(p.per_place.is_some())),
-        grid.is_some()
-    );
     // #9850 review, BLOCKER 2: the credit stands only when EVERY place of
     // the folder shows its carrying hole. One place with no hole blocks
     // the credit for the whole row - the worst place's read stands and the
@@ -306,7 +285,7 @@ pub(super) fn r_plane_open(
                 // rapids in air - or its own material stands at or under R
                 // - its copy's rapid stops over proved ground. #9850
                 // review 6567953595 BLOCKER 2: the material is read
-                // against this place's own grid, at the operation's own
+                // against the world grid, at the operation's own
                 // place - the copy-merged grid answers the folder's
                 // question, not a place's: its copies' cuts are shifted
                 // into Place 1's frame, so reading it at a place's offset
@@ -317,9 +296,7 @@ pub(super) fn r_plane_open(
                 let off = offsets.get(i).copied().unwrap_or([0.0; 3]);
                 let at_place = Point2::new(at.x + off[0], at.y + off[1]);
                 let top = match grid.and_then(|p| p.per_place) {
-                    Some(cs) => cs
-                        .get(i)
-                        .and_then(|g| PriorRead { dex: g, per_place: None, revolved: false }.surface(at, body)),
+                    Some(g) => PriorRead { dex: g, per_place: None, revolved: false }.surface(at_place, body),
                     // #9850 review 6567953595 BLOCKER 2: while a copy stands
                     // off, the merged grid answers no place's question - it
                     // carries the off copy's same-folder cut at its base
@@ -330,7 +307,6 @@ pub(super) fn r_plane_open(
                     None if drills.first_off() => None,
                     None => grid.map_or(None, |p| p.surface(at_place, body)),
                 };
-                eprintln!("DBG9850 r_plane_open fallback: place {} first_off={} top={top:?}", i + 1, drills.first_off());
                 // The worst-place law: a blocked credit never rests below
                 // the true material top any place shows (#9850 review,
                 // BLOCKER 2), so the note cannot name a read under it.
@@ -339,14 +315,6 @@ pub(super) fn r_plane_open(
                 }
                 let needs_a_hole = !r_plane::disc_outside_round(cyl.centre_less(off), at, body)
                     && !r_plane::read_at_or_under(top, r_z);
-                eprintln!(
-                    "DBG9850 r_plane_open: place {} off={off:?} at_place={at_place:?} top={top:?} needs_a_hole={needs_a_hole} disc_outside={} read_at_or_under={} list_len={} moves={:?}",
-                    i + 1,
-                    r_plane::disc_outside_round(cyl.centre_less(off), at, body),
-                    r_plane::read_at_or_under(top, r_z),
-                    list.len(),
-                    list.iter().map(|a| (a.radius, a.moves.iter().map(|m| (m.from, m.to)).collect::<Vec<_>>())).collect::<Vec<_>>()
-                );
                 if needs_a_hole {
                     // The crossing proof gates both refusals: where the rapid
                     // stops on the surface (`crosses` false) the cycle's own
@@ -391,9 +359,6 @@ pub(super) fn r_plane_open(
     } else {
         prior
     };
-    eprintln!(
-        "DBG9850 r_plane_open: tail all_covered={all_covered} floor={floor} prior={prior:?} -> out={out:?} at={at:?}"
-    );
     Ok(out)
 }
 

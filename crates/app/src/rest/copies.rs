@@ -216,8 +216,10 @@ pub(super) fn reach(a: &Ahead, turns: &[CarryTurn]) -> Option<[f64; 4]> {
 pub(super) enum Credited {
     /// The operations that cut each copy in the same way (all of them outside of a folder).
     Whole(Chain),
-    /// What cuts each copy in the same way, with the rest of the program ahead as each copy sees it.
-    Copies(Chain, Vec<Seen>),
+    /// What cuts each copy in the same way, with the rest of the program ahead as each copy sees it, and the
+    /// program ahead in the world frame for the R plane law's per-place read (#9850 review 6567953595
+    /// BLOCKER 2).
+    Copies(Chain, Vec<Seen>, Option<Chain>),
 }
 
 /// What one copy sees of the operations that do not cut them all in the same way, and of the other places of the ones that
@@ -241,13 +243,16 @@ pub(super) fn credited(world: &World, name: &str, setup: Option<&str>, with_move
         }
     }
     let seen = seen_by_each(world, &p, &chain, (&shown_outside(world, &p, name, &chain), &BehindClip::of(world, name, setup)))?;
+    // #9850 review 6567953595 BLOCKER 2: the program ahead in the world frame, for the R plane law's per-place
+    // read. Built before the retain below, which drops the operations the common chain has proven.
+    let world_chain = unshifted(&p, &chain);
     let turns = turns_after(&chain);
     for (s, t) in chain.segments.iter_mut().zip(&turns) {
         // A tilted one stays: a grid that cannot be read is refused, as for an operation in no folder.
         s.ops.retain(|a| !a.cut || p.lacks(a, t).is_none() || stock_sim::first_posed(&a.moves).is_some());
     }
     Ok(match seen {
-        Some(seen) => Credited::Copies(chain, seen),
+        Some(seen) => Credited::Copies(chain, seen, world_chain),
         None => Credited::Whole(chain),
     })
 }
@@ -354,6 +359,46 @@ fn seen_by_each(world: &World, p: &Placing, chain: &Chain, (outside, behind): (&
         out.push((Chain { segments }, plate));
     }
     Ok(Some(out))
+}
+
+/// The program ahead in the world frame (#9850 review 6567953595
+/// BLOCKER 2): every cutting operation at the places it cuts - an
+/// operation of no folder at its own place, one of another folder at the
+/// enabled copies' offsets it shows, and one of this folder at the
+/// enabled copies' offsets (`numbered_places`). A copy that stands off
+/// posts no rapid, so its cut is not in this chain. The R plane law's
+/// per-place read asks each enabled place its own question at the
+/// operation's own place against this one grid: the world frame answers
+/// every place's read at its own offset, where the copy-merged grid
+/// answers the folder's. `None` for a carried chain, and where the work
+/// is too much: the law then reads no per-place grid.
+fn unshifted(p: &Placing, chain: &Chain) -> Option<Chain> {
+    if chain.crosses() || p.own.len() > MOST_COPIES {
+        return None;
+    }
+    let turns = turns_after(chain);
+    let mut work = 0usize;
+    let mut segments = Vec::with_capacity(chain.segments.len());
+    for (s, t) in chain.segments.iter().zip(&turns) {
+        let mut ops = Vec::new();
+        for a in s.ops.iter().filter(|a| a.cut) {
+            let places: Vec<V> = if p.with(a) {
+                p.own.iter().skip(usize::from(p.first_off)).map(|(_, c)| *c).collect()
+            } else {
+                p.places(a)
+            };
+            for place in places {
+                let Some(a) = moved(a, back(t, place)) else { continue };
+                work = work.saturating_add(a.moves.len());
+                if work > MOST_MOVES {
+                    return None;
+                }
+                ops.push(a);
+            }
+        }
+        segments.push(Segment { setup: s.setup.clone(), turn: s.turn, ops });
+    }
+    Some(Chain { segments })
 }
 
 /// What the stamp of `name` holds beside the digest of its program ahead: the copies, and all the places where each operation ahead

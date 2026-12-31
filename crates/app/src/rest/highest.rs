@@ -82,33 +82,29 @@ impl PriorPlan {
         Ok(all)
     }
 
-    /// The grid of each place of a pattern folder (#9850 review
-    /// 6567953595 BLOCKER 2), in the order of the places - the phantom
-    /// of a disabled Copy 1 first when Copy 1 is off. Each grid is what
-    /// that place sees beside the operations that cut them all, in the
-    /// frame where its own place maps to the first place's: the R plane
-    /// law's per-place read asks each enabled place its own question at
-    /// the operation's own place against its own grid. A disabled
-    /// Copy 1's cut posts no rapid and clears no enabled place; a
-    /// same-folder predecessor is read per place, never merged into the
-    /// first place's frame. `None` for an operation in no folder and
-    /// for a folder whose every predecessor cuts each copy alike: the
-    /// merged grid is then the per-place read as well. The grids are
-    /// read whole - no plate keeps its columns: the per-place read
-    /// judges holes anywhere in the stock.
+    /// The world grid of a pattern folder (#9850 review 6567953595
+    /// BLOCKER 2): the stock with every cutting operation at the places
+    /// it cuts, in the world frame - never a copy's frame, never a
+    /// disabled Copy 1's cut, which posts no rapid and clears no enabled
+    /// place. The R plane law's per-place read asks each enabled place
+    /// its own question at the operation's own place against this one
+    /// grid: the world frame answers every place's read at its own
+    /// offset, where the merge above answers the folder's. `None` for an
+    /// operation in no folder, for a carried chain, and where the work is
+    /// too much - the law then reads no per-place grid, and a copy that
+    /// stands off refuses. The grid is read whole - no plate keeps its
+    /// columns: the per-place read judges holes anywhere in the stock.
     ///
     /// # Errors
-    /// The first refusal of a grid.
-    pub(crate) fn place_grids(&self) -> Result<Option<Vec<Dexel>>, String> {
-        if self.copies.is_empty() {
-            return Ok(None);
+    /// The first refusal of the grid.
+    pub(crate) fn place_grids(&self) -> Result<Option<Dexel>, String> {
+        match &self.world {
+            Some(plan) => {
+                camcraft_motion::cancel::check_inner().map_err(|e| e.to_string())?;
+                plan.read(Reading::Left).map(Some)
+            }
+            None => Ok(None),
         }
-        let mut out = Vec::with_capacity(self.copies.len());
-        for copy in &self.copies {
-            camcraft_motion::cancel::check_inner().map_err(|e| e.to_string())?;
-            out.push(copy.read(Reading::Left)?);
-        }
-        Ok(Some(out))
     }
 
     fn read(&self, reading: Reading) -> Result<Dexel, String> {
