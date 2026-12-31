@@ -7,7 +7,9 @@ takes the columns there, as it does at the first part.
 a tool that only grazes the side is found (`DeclaredGaps::of`). A cut that ends on the edge covers none of that column, and
 no part of a column that reaches past the edge but only that part.
 
-**How.** Only for the uncut block of a copy (`rest/cuts_there.rs`):
+**How.** Only for the rapid reading of the uncut block of a copy (`rest/cuts_there.rs`). That reading covers whole columns.
+The feeds and the plunges read columns at their centres or at points, so they keep the grid without the box: with a column
+lowered to the edge they could clear a holder that stands a little in the uncut block beside it (review of e366310f95).
 
 - The sure cut takes a column whose part inside the plan box of the block is covered (`simulate_sure_within`). Outside the
   box there is no material. The box grows by the mesh error, as the columns do.
@@ -20,8 +22,9 @@ no part of a column that reaches past the edge but only that part.
 **The note of a rapid.** Where an uncut block stands beside a copy, no note of a rapid offers to cut the stock ahead at each
 copy. Each note names a height at or over the highest of these blocks.
 
-**Limit (safe side, a job stays held).** Only the reading of the uncut block of an earlier setup's copy takes the box. The
-first reading of a rapid, a feed and a plunge, and a block that the setup itself declares, do not.
+**Limit (safe side, a job stays held).** Only the rapid reading of the uncut block of an earlier setup's copy takes the box.
+The first reading of a rapid, a feed and a plunge, a block that the setup itself declares, and each feed and plunge do not
+(#10304).
 
 **Dropped.** A finer grid: it moves the thin column and does not end it. The exact carried body at each copy, as at the first
 place: more code for the same answer on a block that is a box.
