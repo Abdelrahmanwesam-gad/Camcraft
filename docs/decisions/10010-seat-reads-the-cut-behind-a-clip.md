@@ -25,6 +25,10 @@
 - **Steel that a fit seats** (a vise, a plate, a block, parallels, a jaw with a nest, a chuck) stands at the real
   stock, and that can be inside the uncut block. Its hold there ends only where the body of the simulation was read
   and is clear of it, by the judge of the gate. The kind of the steel is not enough.
+- **A picked block is the word of the user, for the gate too.** Another part lies there, so a fixture is judged by the
+  body from that block on. The simulation steps over an empty picked setup, or keeps the metal beside it, and can call
+  the same fixture "in the stock". In 2,611 random jobs with picks and two machines there are 10 such posts. The
+  fixture is 0.04 to 5.8 mm clear of the picked block in each of them, and `main` posts all 10.
 - **An operation with no path yet** in the setup of the vise, or in a later one, is no reason for that hold: the seat
   check sizes the grid by the tools alone. While a cut before the vise has no path, the seat is not known. The note
   says so, alone, and no program is written until that path is there. The post reads the paths, as before.
