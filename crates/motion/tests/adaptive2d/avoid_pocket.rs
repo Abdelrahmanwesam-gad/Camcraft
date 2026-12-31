@@ -216,11 +216,8 @@ fn pocket3d_avoid_shell_rest_and_adaptive_stay_clear() {
     // in the stock with no room for a helix it is refused by name. The Do not
     // touch check below runs the shell with the angle set (3 deg).
     let no_angle = pocket3d_avoid(&facets, &reg, &base_3d(PocketStrategy::OffsetRings, Entry3D::Ramp, Links::ROUGH3D), false, true, None, &spec);
-    assert!(
-        no_angle.as_ref().err().is_some_and(|e| format!("{e:?}").contains(camcraft_motion::approach::NO_RAMP_NO_HELIX)),
-        "the no-angle shell is refused by name, never plunged: {:?}",
-        no_angle.as_ref().map(|t| &t.notes)
-    );
+    let said = no_angle.map_or_else(|e| format!("{e:?}"), |t| panic!("posted: {:?}", t.notes));
+    assert!(said.contains(camcraft_motion::approach::NO_RAMP_NO_HELIX), "refused by name, never plunged: {said}");
     let mut angled = Links::ROUGH3D;
     angled.approach.ramp_angle = 3.0;
 
