@@ -63,14 +63,21 @@ fn read(w: &World, r: f64, kind: MoveKind, from: Point3, to: Point3, plunges: bo
 #[test]
 fn a_holder_a_little_in_the_wall_behind_a_cut_strip_holds_every_move() {
     let w = strip();
-    // 0.45 mm of the holder is in the wall.
-    let y = -113.55;
-    let feed = read(&w, 8.0, MoveKind::Feed, p(-30.0, y, 3.0), p(30.0, y, 3.0), false);
-    assert!(!feed.is_empty(), "feed");
-    let rapid = read(&w, 3.0, MoveKind::Rapid, p(-30.0, y, 3.0), p(30.0, y, 3.0), false);
-    assert!(!rapid.is_empty(), "rapid");
-    let plunge = read(&w, 8.0, MoveKind::Feed, p(0.0, y, 11.0), p(0.0, y, 3.0), true);
-    assert!(!plunge.is_empty(), "plunge");
+    // So much of the holder is in the wall, which starts at Y-104.
+    let mut clear = Vec::new();
+    for deep in [0.05, 0.15, 0.25, 0.35, 0.45] {
+        let y = -114.0 + deep;
+        for (what, r, kind, from, to, plunges) in [
+            ("feed", 8.0, MoveKind::Feed, p(-30.0, y, 3.0), p(30.0, y, 3.0), false),
+            ("rapid", 3.0, MoveKind::Rapid, p(-30.0, y, 3.0), p(30.0, y, 3.0), false),
+            ("plunge", 8.0, MoveKind::Feed, p(0.0, y, 11.0), p(0.0, y, 3.0), true),
+        ] {
+            if read(&w, r, kind, from, to, plunges).is_empty() {
+                clear.push(format!("{what} {deep}"));
+            }
+        }
+    }
+    assert!(clear.is_empty(), "no finding: {clear:?}");
     // Clear of the wall by 0.5 mm, the feed is not held by it.
     assert_eq!(read(&w, 3.0, MoveKind::Rapid, p(-30.0, -130.0, 3.0), p(30.0, -130.0, 3.0), false), Vec::new(), "far off");
 }
