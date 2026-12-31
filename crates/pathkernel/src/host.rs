@@ -1,6 +1,7 @@
 //! Where the kernel works: in CamCraft and in the tests of its crates. In a
-//! different program each region (what every stage starts from) and each
-//! plan is refused, so that no path comes out. The word of the maintainer (30 December 2026).
+//! different program each region (what the stages start from), each exact
+//! helix and each plan is refused, so that no path comes out. A new public
+//! constructor from which `camcraft-motion` emits moves calls [`check`] too. The word of the maintainer (30 December 2026).
 //!
 //! CamCraft says [`enter`] at the one place that selects this planner
 //! (`Planner::engine` in `camcraft-app`). The tests of this crate and of
