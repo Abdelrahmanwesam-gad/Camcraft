@@ -201,6 +201,11 @@ fn stamp_full(
     if matches!(params, OpParams::Thread { external: false, .. }) {
         h.write(b"thread-wall-grant-edge-on-arc-7461");
     }
+    // #10101: a vertical wall wholly below a through-hole's exit is no
+    // longer excused; internal through-hole Thread caches re-judge once.
+    if matches!(params, OpParams::Thread { external: false, holes, .. } if holes.iter().any(|h| h.through)) {
+        h.write(b"thread-bore-lower-feature-exit-10101");
+    }
     // A ball's hidden rest beyond its upright reach (a closed cross bore, an
     // undercut) no longer holds the post: it is named as an advisory
     // (`stock_sim::scan_reach`). A cache saved before can hold the old blocking
@@ -298,6 +303,7 @@ fn stamp_full(
     super::stamp_8959::write(world, setup, src, params, &mut h); // #8959: the shank and the holder on a rapid over cut stock
     super::stamp_9056::write(params, &mut h); // #9056: the shank and the holder on a leaning rapid over standing stock
     super::stamp_9769::write(params, &mut h); // #9769: leaning cuts keep standing stock above their swept flute volume
+    super::stamp_10002::write(params, &mut h); // #10002: the cutter on a rapid after a leaning cut
     super::stamp_9729::write(params, &mut h); // #9729: a leaning rapid turn over 180 degrees in B on the short way round
     super::stamp_9395::write(params, &mut h); // #9395: the flutes on a leaning rapid through standing stock
     super::stamp_9852::write(world, tool_name, setup, params, &mut h); // #9852: the shank of a rotary operation in the true round of its stock, and over a flute shorter than its ball

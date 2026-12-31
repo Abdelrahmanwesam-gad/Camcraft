@@ -24,6 +24,9 @@ impl core::fmt::Display for Warning {
             Warning::StockDeburrGouge { at } => {
                 write!(f, "move {at} cuts past the finish surface (stock-source deburr breaks into a part; use the part as source)")
             }
+            Warning::ThreadBreakThroughGouge { at } => {
+                write!(f, "move {at} cuts past the finish surface (through-hole break-through enters a feature below the exit; set Break-through to 0)")
+            }
             Warning::HolderHit { at, part, short_mm } => write!(
                 f,
                 "holder body at move {at} rubs the {} - {short_mm:.3} mm short of clearance",
@@ -138,6 +141,18 @@ impl core::fmt::Display for Warning {
                  machine table; to the clearance plane at {height_mm:.3} mm it can go under the table top - lower the \
                  clearance plane to {limit_mm:.3} mm or under it (both measured along the tilted tool axis)"
             ),
+            Warning::HeadTurnHit { at, height_mm, fixture, clear_mm } => {
+                write!(
+                    f,
+                    "the first rapid (move {at}) goes from the upright tool at Z{height_mm:.3} to the tilted start and turns the head \
+                     on the way, and the tool or its holder can go through the {} - ",
+                    if *fixture { "fixture" } else { "stock" }
+                )?;
+                match clear_mm {
+                    Some(z) => write!(f, "raise the clearance height to {z:.3} mm, at which this turn is clear"),
+                    None => write!(f, "no higher clearance that the machine can reach is clear: use a different setup or tool"),
+                }
+            }
             Warning::FixtureHit { at, fixture_part } => write!(
                 f,
                 "{} at move {at} strikes a fixture",
