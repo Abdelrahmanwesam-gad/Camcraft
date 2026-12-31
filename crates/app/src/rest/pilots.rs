@@ -141,7 +141,7 @@ impl DrillsAhead {
         // (#9850 review 6564841833): `at_places` maps `placing.own` one
         // list per place, so the offsets are the same `own` shifts.
         let places = placing.as_ref().map_or_else(Vec::new, |p| p.own.iter().map(|(_, c)| *c).collect());
-        let first_off = placing.as_ref().map_or(false, |p| p.first_off);
+        let first_off = placing.as_ref().is_some_and(|p| p.first_off);
         let copies = placing.map_or_else(Vec::new, |p| at_places(&p, &ahead_in(world, name, setup), true));
         Self { common: drills_ahead(world, name, setup), copies, places, first_off }
     }

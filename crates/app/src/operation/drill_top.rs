@@ -205,9 +205,10 @@ pub(super) fn r_plane_clear(
 /// (#9850 review 6567953595: the copy-merged grid answers the folder's
 /// question, not a place's, and a disabled Copy 1's cut posts no rapid)
 /// - its copy's rapid stops over proved ground. A place on uncut metal
-/// with no hole refuses the row, for its copy rapids down onto unproved
-/// ground. A disabled Copy 1 posts no rapid: its phantom place asks no
-/// question.
+///   with no hole refuses the row, for its copy rapids down onto unproved
+///   ground. A disabled Copy 1 posts no rapid: its phantom place asks no
+///   question.
+///
 /// Where no hole stands anywhere in the program ahead nothing is
 /// invented and the grid's read stands; a drill far from the disc says
 /// nothing about it.
@@ -305,7 +306,7 @@ pub(super) fn r_plane_open(
                     // uncut metal). The read stands unknown, and the place
                     // stays refused.
                     None if drills.first_off() => None,
-                    None => grid.map_or(None, |p| p.surface(at_place, body)),
+                    None => grid.and_then(|p| p.surface(at_place, body)),
                 };
                 // The worst-place law: a blocked credit never rests below
                 // the true material top any place shows (#9850 review,
