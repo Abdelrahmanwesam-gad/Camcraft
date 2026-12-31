@@ -52,6 +52,10 @@ fn post(name: &str, opts: &Value, what: &str, rpm: f64, feed: f64) -> engine::Po
             stream.push(mv(MoveKind::Rapid, 10.0, 0.0, None, None));
             stream.push(mv(MoveKind::Feed, 20.0, -10.0, Some(feed), Some((10.0, -10.0))));
         }
+        "plunge" => {
+            stream.push(mv(MoveKind::Rapid, 20.0, 2.0, None, None));
+            stream.push(mv(MoveKind::Plunge, 20.0, 0.0, Some(feed), None));
+        }
         _ => {
             stream.push(mv(MoveKind::Rapid, 20.0, 2.0, None, None));
             stream.push(mv(MoveKind::Feed, 10.0, 0.0, Some(feed), None));
@@ -89,6 +93,29 @@ fn a_feed_under_the_step_of_the_f_word_is_refused_and_never_f0() {
                     let cut = post(name, &opts, what, 1000.0, 200.0);
                     assert!(!cut.warnings.iter().any(|w| w.contains("F0") || w.contains("F range")), "{id}: {:?}", cut.warnings);
                     assert!(f_words(&cut.program).iter().any(|f| *f > 0.0), "{id}: {:?} {}", cut.warnings, cut.program);
+                }
+            }
+        }
+    }
+}
+
+/// #10365: a feed under half the stream's 0.001 mm/min step rounds to 0 in
+/// the stream; the post must still refuse it by name, on a cut and on a
+/// plunge, as it refuses the next feed up.
+#[test]
+fn a_feed_that_rounds_to_zero_is_refused_by_name() {
+    for (name, modes) in POSTS {
+        for units in ["mm", "inch"] {
+            for mode in modes {
+                let opts = options(units, mode);
+                for what in ["line", "plunge"] {
+                    let out = post(name, &opts, what, 1500.0, 0.0004);
+                    let id = format!("{name}, {units}, {mode}, {what}");
+                    let refused = out
+                        .warnings
+                        .iter()
+                        .any(|w| w.contains("F0") || w.contains("outside control F range"));
+                    assert!(refused, "{id}: {:?}\n{}", out.warnings, out.program);
                 }
             }
         }
