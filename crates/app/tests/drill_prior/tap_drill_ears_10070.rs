@@ -291,3 +291,17 @@ fn a_chamfer_at_the_mouth_and_at_the_foot_of_a_threaded_hole_posts() {
         }
     }
 }
+
+#[test]
+fn a_verdict_that_did_not_read_a_leaning_wall_is_asked_again() {
+    // A record of one version, and not a value to calculate: the stamp that
+    // `main` gave to this job before #10191. A 3+2 program posts on the saved
+    // verdict, so a drill that was saved with it must not be fresh.
+    let world = one(&straight(R_M8), By::Tap(8.0, 1.25), 6.8, DRILL_FLOOR);
+    assert_eq!(drill_status(&world), OpStatus::Ok);
+    let e = model::find_by_name(&world, "Drill1").expect("Drill1");
+    let mut op = model::operation_of(&world, &e).expect("Drill1");
+    op.stamp = Some(GenStamp(12_592_599_584_077_953_185));
+    e.entity_view(&world).set(op);
+    assert_eq!(drill_status(&world), OpStatus::Stale);
+}

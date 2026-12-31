@@ -65,6 +65,10 @@ fn a_short_thread_in_two_chamfered_ears_is_a_thread_of_each() {
     let ask = |threads: &[ThreadWall]| unthreaded_wall(&[&facets], [0.0, 0.0], threads, drill);
     let (upper, lower) = (ThreadWall { thread: [19.3, 19.7], ..WALL }, ThreadWall { thread: [16.3, 16.7], ..WALL });
     assert!(!ask(&[upper, lower]) && ask(&[upper]) && ask(&[lower]));
+    // One tap through the two: its floor is the end of the straight wall of
+    // the lower plate, over the chamfer. A tap that stops higher is too short.
+    let tap = |low: f64| ThreadWall { thread: [low, f64::INFINITY], ..WALL };
+    assert!(!ask(&[tap(16.3)]) && ask(&[tap(16.4)]));
 }
 
 #[test]
@@ -75,6 +79,10 @@ fn the_point_of_a_blind_hole_is_no_neck() {
     assert!(!held(&[&blind], 9.0, apex, POINT), "the point is at the drawn point");
     assert!(!held(&[&blind], 9.0, apex + 1.0, POINT), "the drill stops over it");
     assert!(held(&[&blind], 9.0, apex - 0.2, POINT), "it cuts the drawn cone");
+    // A drawn point of 140 degrees: the drill goes into the middle of it only.
+    // The reduced drill cuts that too, and its verdict stands.
+    let flat = [(D1, 20.0), (D1, 6.0), (0.001, 6.0 - 0.364 * D1)];
+    assert!(!held(&[&flat], 9.0, 6.0 - 0.364 * D1 - 0.05, POINT), "not in the ring");
 }
 
 #[test]
