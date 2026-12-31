@@ -79,7 +79,7 @@ impl Record {
         };
         let to_here: Vec<CarryTurn> = tilt.map_or_else(Vec::new, |n| chain.segments.iter().skip(n).filter_map(|s| s.turn).collect());
         // A plate has its edges in the setup that asks: before a tilt no edge is read.
-        let copies = seen.iter().map(|(c, p)| Ok((body(c)?, p.clone().filter(|_| tilt.is_none())))).collect::<Result<_, String>>()?;
+        let copies = seen.iter().map(|(c, p, _)| Ok((body(c)?, p.clone().filter(|_| tilt.is_none())))).collect::<Result<_, String>>()?;
         Ok(Self { common: body(chain)?, copies, to_here })
     }
 
@@ -220,7 +220,7 @@ fn key(world: &World, chain: &Chain, seen: &[Seen], min_r: f64, bounds: [Bounds;
     let mut h = std::hash::DefaultHasher::new();
     // The whole chain, with the cuts of the consumer's setup: more than is read. The
     // read of a tilted turn (#9351) comes in with `bounds`.
-    for (c, plate) in seen.iter().map(|(c, p)| (c, p.as_ref())).chain([(chain, None)]) {
+    for (c, plate) in seen.iter().map(|(c, p, _)| (c, p.as_ref())).chain([(chain, None)]) {
         h.write_u64(super::super::super::carried_cache::key(world, c, min_r, (true, TiltRead::Exact))?);
         h.write_u8(u8::from(plate.is_some()));
         plate.into_iter().flat_map(Plate::numbers).for_each(|v| h.write_u64(v.to_bits()));

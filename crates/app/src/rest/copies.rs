@@ -221,8 +221,9 @@ pub(super) enum Credited {
 }
 
 /// What one copy sees of the operations that do not cut them all in the same way, and of the other places of the ones that
-/// do; and the plate that it stands on with the first place. The first place has the whole program ahead, at its own place.
-pub(super) type Seen = (Chain, Option<Plate>);
+/// do; the plate that it stands on with the first place; and the copy's own shift, which its raw stock translates by
+/// (#9850 review 6567953595 BLOCKER 2). The first place has the whole program ahead, at its own place.
+pub(super) type Seen = (Chain, Option<Plate>, V);
 
 /// The program ahead of `name` as each copy of it has it.
 ///
@@ -314,7 +315,7 @@ fn seen_by_each(world: &World, p: &Placing, chain: &Chain, (outside, behind): (&
         if first {
             // The first place: the program ahead as an operation in no folder reads it. So no grid of the copies is under that one.
             let whole = chain.segments.iter().map(|s| Segment { setup: s.setup.clone(), turn: s.turn, ops: s.ops.iter().filter(|a| a.cut).cloned().collect() });
-            out.push((Chain { segments: whole.collect() }, plate));
+            out.push((Chain { segments: whole.collect() }, plate, *c));
             continue;
         }
         let mut met = false;
@@ -351,7 +352,7 @@ fn seen_by_each(world: &World, p: &Placing, chain: &Chain, (outside, behind): (&
         if !met {
             return Ok(None);
         }
-        out.push((Chain { segments }, plate));
+        out.push((Chain { segments }, plate, *c));
     }
     Ok(Some(out))
 }
