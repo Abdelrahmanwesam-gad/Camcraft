@@ -158,6 +158,10 @@ mod rim_hole_frame_9850;
 // #9850: the program harness of the rim hole review rows.
 #[path = "drill_prior/rim_hole_program_9850.rs"]
 mod rim_hole_program_9850;
+// #9850: the pattern-folder rows (split from the rows file, review
+// 6567953595 blocker 3).
+#[path = "drill_prior/rim_hole_folder_9850.rs"]
+mod rim_hole_folder_9850;
 // #9850: the later review rows of the rim hole credit.
 #[path = "drill_prior/rim_hole_rows_9850.rs"]
 mod rim_hole_rows_9850;

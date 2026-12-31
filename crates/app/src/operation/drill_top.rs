@@ -197,14 +197,18 @@ pub(super) fn r_plane_clear(
 /// drill whose full width does not reach it, a centre 0.01 mm away)
 /// refuses the row, because there the grid's read cannot be trusted and
 /// the rapid down to R would cross the uncut ring the hole leaves. A
-/// pattern folder asks each place, not the folder (#9212, #9850 review
-/// 6564841833): a place needs no hole when its own disc stands wholly
+/// pattern folder asks each place, not the folder (#9212, #9850
+/// review): a place needs no hole when its own disc stands wholly
 /// outside the round - its copy's rapid travels in air - or its own
-/// material stands at or under R - its copy's rapid stops over proved
-/// ground. A place on uncut metal with no hole refuses the row, for its
-/// copy rapids down onto unproved ground. Where no hole stands anywhere
-/// in the program ahead nothing is invented and the grid's read stands;
-/// a drill far from the disc says nothing about it.
+/// material at its own hole's world place stands at or under R, read
+/// against the unshifted setup prior grid (#9850 review 6567953595: the
+/// copy-merged grid answers the folder's question, not a place's) - its
+/// copy's rapid stops over proved ground. A place on uncut metal with no
+/// hole refuses the row, for its copy rapids down onto unproved ground.
+/// A disabled Copy 1 posts no rapid: its phantom place asks no question.
+/// Where no hole stands anywhere in the program ahead nothing is
+/// invented and the grid's read stands; a drill far from the disc says
+/// nothing about it.
 ///
 /// A refusal fires only where the rapid truly crosses material
 /// (`crosses`, proved at the call site). The raw top over the disc
@@ -212,17 +216,15 @@ pub(super) fn r_plane_clear(
 /// then the cycle's own laws judge the hole (a tap after a shallow drill
 /// keeps its pilot law). So does an R plane at or over every finite
 /// vertex of the stock and the part: nothing can stand over it, including
-/// at the rim where no facet meets the disc. So do the exact round
-/// stock's own proofs (`drill_reach::r_plane`, #9850 review): the tool
-/// disc stands wholly outside the cylinder, so no stock stands under
-/// it - the operation's own place's proof alone: in a pattern folder
-/// every copy posts its own rapid, and a copy at another place proves
-/// nothing from Place 1's disc, so the folder keeps the grid's read;
-/// or the disc-local padded read stands at or under R - the grid
-/// over the padded disc is the over-estimate of the material under it,
-/// and no insideness test gates this read; or every finite cell of the
-/// grid stands at or under R, so nothing stands over the rapid
-/// anywhere. Where none of those proofs hold the refusal stands.
+/// at the rim where no facet meets the disc. So does the exact round
+/// stock's whole-stock proof (`drill_reach::r_plane`, #9850 review):
+/// every finite cell of the grid stands at or under R, so nothing stands
+/// over the rapid anywhere. The Place-1-local proofs - the disc wholly
+/// outside the cylinder, and the disc-local padded read at or under R -
+/// prove nothing of a copy at another place: in a pattern folder every
+/// copy posts its own rapid, so an operation in a folder keeps the
+/// crossing unless a whole-stock proof clears it (#9850 review 6567953595
+/// BLOCKER 2). Where none of those proofs hold the refusal stands.
 ///
 /// The credit is the round stock's job - the rim hole #9337 names: a box
 /// or model stock keeps the grid's read, and a lathe's meridian read is
@@ -266,24 +268,34 @@ pub(super) fn r_plane_open(
     let mut floor = f64::NEG_INFINITY;
     let mut all_covered = true;
     for (i, list) in drills.each().enumerate() {
+        // #9850 review 6567953595: a disabled Copy 1 posts no rapid - its
+        // phantom place asks no question and blocks no credit.
+        if i < usize::from(drills.first_off()) {
+            continue;
+        }
         match drilled_floor(list, at, r_z, body) {
             Some(f) => floor = floor.max(f),
             None => {
                 // One rule for the class: ask each place, not the folder
                 // (#9850 review 6564841833). A place needs no hole when
                 // its own disc stands wholly outside the round - its copy
-                // rapids in air - or its own material stands at or under
-                // R - its copy's rapid stops over proved ground. Both are
-                // read with the place's own offset, beside the copies; the
-                // grid's read over-estimates the material, so "at or under
-                // R" is the safe direction. A place in air blocks nothing;
-                // a place on uncut metal still refuses the row.
+                // rapids in air - or its own material at its own hole's
+                // world place stands at or under R - its copy's rapid stops
+                // over proved ground. #9850 review 6567953595 BLOCKER 2:
+                // the material is read against the unshifted setup prior
+                // grid - the copy-merged grid answers the folder's question,
+                // not a place's: its copies' cuts are shifted into Place 1's
+                // frame, so reading it at a place's offset double-shifts
+                // that copy. A place in air blocks nothing; a place on
+                // uncut metal still refuses the row.
                 let off = offsets.get(i).copied().unwrap_or([0.0; 3]);
                 let at_place = Point2::new(at.x + off[0], at.y + off[1]);
+                let top = match grid.and_then(|p| p.unshifted) {
+                    Some(u) => u.surface(at_place, body),
+                    None => grid.map_or(None, |p| p.surface(at_place, body)),
+                };
                 let needs_a_hole = !r_plane::disc_outside_round(cyl.centre_less(off), at, body)
-                    && !grid.is_some_and(|p| {
-                        r_plane::read_at_or_under(p.surface(at_place, body), r_z)
-                    });
+                    && !r_plane::read_at_or_under(top, r_z);
                 if needs_a_hole {
                     // The crossing proof gates both refusals: where the rapid
                     // stops on the surface (`crosses` false) the cycle's own

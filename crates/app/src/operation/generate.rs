@@ -280,6 +280,27 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     }
     // #5680: the thickest skin the program ahead may have left on a wall.
     let prior_leave = verify_prior.as_ref().map_or(0.0, crate::rest::PriorPlan::leave).max(leave_ahead);
+    // #9850 review 6567953595 BLOCKER 2: the R plane law's per-place read
+    // of a pattern folder asks each enabled place its own question at its
+    // own hole's world place, against the unshifted setup prior grid - the
+    // whole program ahead as an operation in no folder reads it. The
+    // copy-merged grid answers the folder's question, not a place's. The
+    // grid is read here, before the plan is wrapped into its cell, and
+    // turned into the generation frame with the merged grid under a yaw.
+    // An unreadable grid falls back to the merged read - the safe
+    // direction: the refusal stands.
+    let unshifted: Option<crate::stock_sim::Dexel> = if drills_ahead.folded() {
+        verify_prior.as_ref().and_then(|p| p.unshifted_grid().ok().flatten())
+    } else {
+        None
+    };
+    let unshifted = match wcs_yaw {
+        Some(yw) => unshifted.and_then(|g| {
+            let o2 = crate::geo2d::Point2::new(yw.origin[0], yw.origin[1]);
+            g.rotated_z_conservative(o2, -yw.yaw_rad).ok()
+        }),
+        None => unshifted,
+    };
     // The skin law of a 3D Pocket that keeps less (its arm sets it).
     let mut skin_law: Option<verify::LeaveLaw> = None;
     // The program ahead, cut only when a law asks (#89, #96 review).
@@ -3943,7 +3964,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         Err(raw) => {
                             let prior = verify_prior.get();
                             match prior {
-                                Some(dex) => (reach(Some(super::drill_prior::PriorRead { dex, revolved: lathe_axial }))?, true),
+                                Some(dex) => (reach(Some(super::drill_prior::PriorRead { dex, unshifted: unshifted.as_ref(), revolved: lathe_axial }))?, true),
                                 None => return Err(raw),
                             }
                         }
@@ -3956,7 +3977,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         && drilling::r_plane_on_top_note(&t.cycles, &r_tops, unit).is_some()
                     {
                         match verify_prior.get() {
-                            Some(dex) => reach(Some(super::drill_prior::PriorRead { dex, revolved: lathe_axial }))?,
+                            Some(dex) => reach(Some(super::drill_prior::PriorRead { dex, unshifted: unshifted.as_ref(), revolved: lathe_axial }))?,
                             None => r_tops,
                         }
                     } else {

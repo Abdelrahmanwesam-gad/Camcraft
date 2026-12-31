@@ -121,6 +121,10 @@ pub struct DrillsAhead {
     /// own place's offset. Empty for an operation in no folder: its one
     /// list has no offset.
     places: Vec<V>,
+    /// True when the first list is the phantom of a disabled Copy 1
+    /// (#9212): that place posts no rapid, so the R plane law asks it
+    /// no question (#9850 review 6567953595 BLOCKER 2).
+    first_off: bool,
 }
 
 impl std::ops::Deref for DrillsAhead {
@@ -137,12 +141,13 @@ impl DrillsAhead {
         // (#9850 review 6564841833): `at_places` maps `placing.own` one
         // list per place, so the offsets are the same `own` shifts.
         let places = placing.as_ref().map_or_else(Vec::new, |p| p.own.iter().map(|(_, c)| *c).collect());
+        let first_off = placing.as_ref().map_or(false, |p| p.first_off);
         let copies = placing.map_or_else(Vec::new, |p| at_places(&p, &ahead_in(world, name, setup), true));
-        Self { common: drills_ahead(world, name, setup), copies, places }
+        Self { common: drills_ahead(world, name, setup), copies, places, first_off }
     }
 
     pub(crate) fn none() -> Self {
-        Self { common: Vec::new(), copies: Vec::new(), places: Vec::new() }
+        Self { common: Vec::new(), copies: Vec::new(), places: Vec::new(), first_off: false }
     }
 
     /// One list for each place that a hole must be right at.
@@ -189,6 +194,13 @@ impl DrillsAhead {
         for o in &mut self.places {
             f(o);
         }
+    }
+
+    /// True when the first list of [`each`](Self::each) is the phantom of
+    /// a disabled Copy 1 (#9212): that place posts no rapid, so the R
+    /// plane law's per-place question skips it (#9850 review 6567953595).
+    pub(crate) fn first_off(&self) -> bool {
+        self.first_off
     }
 }
 

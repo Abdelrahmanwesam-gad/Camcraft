@@ -304,9 +304,10 @@ cross holes' holder sweep (`band_r`, `cross_holder`,
 pure code motion, the same law, the same readings, the same words,
 re-exported so callers and tests are unchanged. `drill_reach.rs` is
 373 lines, under the 400-line law. The test file's growth (the review's
-soft note on its 632 lines) was kept in one file: the helpers stay
-compact and the rows are data; a split would move fixtures without
-shortening the law.
+soft note on its 632 lines) was kept in one file at the time; the delta
+review (6567953595, blocker 3) split it after all: the four pattern
+folder tests moved to `rim_hole_folder_9850.rs`, each file under the
+400-line law (recorded below).
 
 **The gaps of comment 8200977615, as settled.**
 

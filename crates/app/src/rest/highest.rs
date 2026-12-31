@@ -82,6 +82,27 @@ impl PriorPlan {
         Ok(all)
     }
 
+    /// The unshifted setup prior grid of a pattern folder (#9850 review
+    /// 6567953595 BLOCKER 2): the whole program ahead as an operation in
+    /// no folder reads it - the first place's own grid, whose chain the
+    /// other copies shift into each place's frame. The R plane law's
+    /// per-place read asks each enabled place its own question at its
+    /// own hole's world place against it. `None` for an operation in no
+    /// folder and for a folder whose every predecessor cuts each copy
+    /// alike: the merged grid is then the per-place read as well. The
+    /// grid is read whole - no plate keeps its columns: the per-place
+    /// read judges holes anywhere in the stock.
+    ///
+    /// # Errors
+    /// The first refusal of the grid.
+    pub(crate) fn unshifted_grid(&self) -> Result<Option<Dexel>, String> {
+        if self.copies.is_empty() {
+            return Ok(None);
+        }
+        camcraft_motion::cancel::check_inner().map_err(|e| e.to_string())?;
+        Ok(Some(self.copies[0].read(Reading::Left)?))
+    }
+
     fn read(&self, reading: Reading) -> Result<Dexel, String> {
         match reading {
             Reading::Left if self.in_folder && !self.carried.is_empty() => self.opened(),

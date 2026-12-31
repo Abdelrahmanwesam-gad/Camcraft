@@ -250,25 +250,25 @@ pub(super) fn axial_reach(
         let pb = prior_at(body);
         // #9337 review (#9850): refuse only where material can still
         // stand over R under the disc after the cuts ahead. The raw top
-        // over the disc, before the prior, stands at or under R. Or the
-        // mesh roof: nothing of part or stock stands over R, the rim
-        // included. Or the exact round stock's own proofs (`r_plane`):
-        // the disc stands wholly outside the cylinder, or its disc-local
-        // padded read stands at or under R (the grid over the padded
-        // disc over-estimates the material under it; no insideness
-        // test), or the grid's peak stands at or under R.
+        // over the disc, before the prior, stands at or under R; the mesh
+        // roof: nothing of part or stock stands over R, the rim included;
+        // or the round stock's whole-stock proof (`r_plane`): the grid's
+        // peak stands at or under R. The Place-1-local proofs (the disc
+        // wholly outside the cylinder, the disc-local padded read) prove
+        // nothing of a copy at another place: in a pattern folder every
+        // copy posts its own rapid, so they are gated off for the folder
+        // (#9850 review 6567953595 BLOCKER 2).
         let raw_top = top_over(part, stock, xy.x, xy.y, body, None);
-        let on_raw = raw_top.is_some_and(|t| c.r_z >= t - TOL);
+        // A low part ear under Place 1 clears no copy at another place.
+        let on_raw = !drills.folded() && raw_top.is_some_and(|t| c.r_z >= t - TOL);
         let over_all = r_plane::nothing_stands_over(part, stock, c.r_z);
         let on_grid = round.is_some_and(|cyl| {
             prior.is_some()
-                // #9850 review: proof (b) is the operation's own place's -
-                // in a pattern folder every copy posts its own rapid, so
-                // Place 1 standing outside the round proves nothing of a
-                // copy at another place. The folder's cycle keeps the
-                // crossing (#9850 review 6564841833: the folder does not
-                // keep the grid's read), and `r_plane_open` asks each
-                // place its own question beside the copies.
+                // #9850 review: the disc-local proofs are the operation's
+                // own place's - `disc_clears_round` gates them on
+                // `!drills.folded()`; the folder's cycle keeps the
+                // crossing, and `r_plane_open` asks each place its own
+                // question beside the copies.
                 && r_plane::disc_clears_round(cyl, prior.map(|p| p.dex), q, body, c.r_z, pb, !drills.folded())
         });
         let crosses = !(on_raw || over_all || on_grid);

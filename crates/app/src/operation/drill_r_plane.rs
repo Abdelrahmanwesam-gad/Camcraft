@@ -34,7 +34,10 @@ impl RoundCyl {
     /// `None` - the safe side is the grid's read, never a proof.
     pub(in crate::operation) fn of(diameter: f64, loc: &Location) -> Option<RoundCyl> {
         let axis = quat_rotate_point(loc.rot, Point3::new(0.0, 0.0, 1.0));
-        if !axis.z.is_finite() || axis.z.abs() < 1.0 - TOL {
+        // #9850 review 6567953595 NIT: the tilt test reads the axis's own
+        // x/y spread - linear in the tilt. `1 - |z|` is quadratic (a
+        // 0.081 deg tilt reads parallel at TOL = 1e-6).
+        if !axis.z.is_finite() || axis.x.hypot(axis.y) > TOL {
             return None;
         }
         let radius = 0.5 * diameter;
@@ -153,19 +156,17 @@ pub(super) fn read_at_or_under(pb: Option<f64>, r_z: f64) -> bool {
 
 /// The prior grid clears the crossing for the disc (`q`, `body`) at the
 /// R plane `r_z`, under the review's proofs, cheapest first:
-/// (b) the disc stands wholly outside the exact cylinder - the
-/// operation's own place's proof alone: in a pattern folder every copy
-/// posts its own rapid, and a copy at another place proves nothing from
-/// Place 1's disc (#9850 review), so `outside` (the caller's
-/// `!drills.folded()`) gates it; the disc-local
-/// read `pb` stands at or under `r_z` (the grid over the padded disc is
-/// the over-estimate of the material under the disc, so a read at or
-/// under R proves the rapid's descent meets nothing over R there - this
-/// is the review's proof (c) without the insideness gate, #9337 P1g:
-/// the folder grid's far over-estimate strip must not defeat a disc that
-/// the prior program cut to at or under R); (a) else every finite cell
-/// of the grid stands at or under `r_z`. `None` is the safe side: no
-/// proof, the refusal stands.
+/// (b) the disc stands wholly outside the exact cylinder, or the
+/// disc-local read `pb` stands at or under `r_z` - both Place-1-local:
+/// they read the disc at the operation's own place alone, and in a
+/// pattern folder every copy posts its own rapid, so a copy at another
+/// place is proved by nothing from Place 1's disc (#9850 review, and
+/// #9850 review 6567953595 BLOCKER 2: an air corner or a disabled
+/// Copy 1's read at Place 1 must not disarm the folder's gate). `outside`
+/// (the caller's `!drills.folded()`) gates both. (a) Else every finite
+/// cell of the grid stands at or under `r_z` - the whole-stock proof
+/// that clears every place at once. `None` is the safe side: no proof,
+/// the refusal stands.
 pub(super) fn disc_clears_round(
     cyl: RoundCyl,
     grid: Option<&Dexel>,
@@ -178,7 +179,7 @@ pub(super) fn disc_clears_round(
     if outside && disc_outside_round(cyl, q, body) {
         return true;
     }
-    if read_at_or_under(pb, r_z) {
+    if outside && read_at_or_under(pb, r_z) {
         return true;
     }
     if grid.is_some_and(|dex| grid_peak_under(dex, r_z)) {

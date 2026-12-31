@@ -186,6 +186,14 @@ pub(super) fn stage(
 #[derive(Clone, Copy)]
 pub(super) struct PriorRead<'a> {
     pub dex: &'a Dexel,
+    /// The unshifted setup prior grid of a pattern folder (#9850 review
+    /// 6567953595 BLOCKER 2): the whole program ahead as an operation in
+    /// no folder reads it. The R plane law's per-place read asks each
+    /// enabled place its own question at its own hole's world place
+    /// against it. `None` for an operation in no folder, and for a folder
+    /// whose every predecessor cuts each copy alike: the merged grid
+    /// (`dex`) is then the per-place read as well.
+    pub unshifted: Option<&'a Dexel>,
     pub revolved: bool,
 }
 
@@ -274,7 +282,7 @@ pub(super) fn material_tops(
         return raw;
     }
     match prior.get() {
-        Some(dex) => read(Some(PriorRead { dex, revolved })),
+        Some(dex) => read(Some(PriorRead { dex, unshifted: None, revolved })),
         None => raw,
     }
 }
