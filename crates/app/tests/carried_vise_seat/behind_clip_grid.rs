@@ -109,3 +109,13 @@ fn a_refused_clip_has_no_sum() {
         assert_eq!(held_stock::signature(&j.0, "Setup3"), None, "{words}");
     }
 }
+
+/// A clip on another machine is refused too. Setup2 is empty, on another machine, with a block of its own.
+#[test]
+fn a_clip_on_another_machine_has_no_sum() {
+    for j in [super::leads::a_stated_block_on_another_machine(), super::leads::a_copy_on_another_machine()] {
+        let why = setup_stock::incoming(&j.0, "Setup4").expect_err("refused");
+        assert!(why.contains("the setups are on different machines"), "{why}");
+        assert_eq!(held_stock::signature(&j.0, "Setup4"), None);
+    }
+}
