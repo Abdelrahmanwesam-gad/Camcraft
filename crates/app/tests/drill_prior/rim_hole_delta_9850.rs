@@ -1,11 +1,9 @@
 //! The delta rows of review 6567953595 (#9850): the probes `P3` to `P6`
 //! that the per-place rework had to turn. `P3` posts once each place's
-//! read answers the place's own material instead of the copy-merged grid;
-//! `P4` refuses once a disabled Copy 1's pocket clears no enabled place;
-//! `P5`/`P6` refuse once Place 1's ear and air corner clear no other
-//! place; `P6d`/`P6e` keep the outside-AABB controls refusing. The
-//! harness is `rim_hole_program_9850.rs`; the issue table and the limits
-//! of the credit are `rim_hole_dive_9337.rs`.
+//! read answers its own material; `P4` refuses once a disabled Copy 1's
+//! pocket clears no enabled place; `P5`/`P6` refuse once Place 1's ear
+//! and air corner clear no other place; `P6d`/`P6e` keep the
+//! outside-AABB controls refusing. The harness is `rim_hole_program_9850.rs`.
 //!
 //! Provenance: the review's own probes; our own synthetic fixture; no
 //! vendor material.
@@ -36,25 +34,12 @@ use super::rim_hole_program_9850::{expect_row, program, Ahead, Second};
 /// disk of `radius` at `centre`, cut from the stock top down to `floor`.
 fn circular(centre: Point2, radius: f64, floor: f64) -> OpParams {
     OpParams::Circular {
-        center: centre,
-        radius,
-        vault: false,
-        pass_start: Default::default(),
-        stepover: 6.0,
-        stock_to_leave: 0.0,
-        clearance_z: Height::fixed(60.0),
-        retract_z: None,
-        top_z: Height::fixed(STOCK_TOP),
-        bottom_z: Height::fixed(floor),
-        stepdown: 5.0,
-        feed: 1200.0,
-        plunge_feed: 300.0,
-        climb: true,
-        entry: Entry3D::Plunge,
-        helix_radius: 1.0,
-        links: Links::PLANAR,
-        tilt: None,
-        picks: Default::default(),
+        center: centre, radius, vault: false, pass_start: Default::default(),
+        stepover: 6.0, stock_to_leave: 0.0, clearance_z: Height::fixed(60.0),
+        retract_z: None, top_z: Height::fixed(STOCK_TOP), bottom_z: Height::fixed(floor),
+        stepdown: 5.0, feed: 1200.0, plunge_feed: 300.0, climb: true,
+        entry: Entry3D::Plunge, helix_radius: 1.0, links: Links::PLANAR,
+        tilt: None, picks: Default::default(),
     }
 }
 
@@ -140,15 +125,9 @@ fn delta_row(
     };
     create_folder(&world, &mut h, &members, dir, spacing)?;
     if disable_copy1 {
-        // Copy 1 stays a phantom of the merged grid: the folder law must
-        // read the enabled copies alone.
-        let key = folder_of_member(&world, "Second")
-            .map(|(key, _)| key)
-            .expect("the folder holds Second");
-        h.execute(
-            &world,
-            SetPatternInstanceEnabled::new(&world, &key, 1, false).expect("disable copy 1"),
-        );
+        // Copy 1 stays a phantom of the merged grid: the law reads the enabled copies alone.
+        let key = folder_of_member(&world, "Second").map(|(k, _)| k).expect("the folder holds Second");
+        h.execute(&world, SetPatternInstanceEnabled::new(&world, &key, 1, false).expect("disable copy 1"));
     }
     super::generate(&world, &mut h, "Second")?;
     // The folder re-pins the program rows (the harness's staleness law):
@@ -391,8 +370,10 @@ fn the_outside_aabb_controls_still_refuse() {
     );
     expect_place("P6d control", d, 2);
     let p = spot(0.05);
-    let dir = [p.x - 60.0, p.y - 60.0, 0.0];
-    let spacing = (p.x - 60.0).hypot(p.y - 60.0);
+    // The direction runs from Second's own place to the spot: the y part
+    // is the spot's y alone, for Second stands at (60, 0).
+    let dir = [p.x - 60.0, p.y, 0.0];
+    let spacing = (p.x - 60.0).hypot(p.y);
     let e = delta_row(
         false,
         Some((5.9, p, 0.0)),
