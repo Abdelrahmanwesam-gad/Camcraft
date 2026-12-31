@@ -200,11 +200,11 @@ fn yaw_folder_row(origin: Point3, at: Point2, spacing: f64, dir: [f64; 3], hole:
         )
         .map_err(|e| format!("Hole1: {e}"))?;
     }
-    h.execute(&world, AddTool::new(&world, "Second", drill_tool(6.0)).expect("second tool"));
+    h.execute(&world, AddTool::new(&world, "SecondBit", drill_tool(6.0)).expect("second tool"));
     let op = CreateOperation::new(
         &world,
         "Second",
-        "Second",
+        "SecondBit",
         SrcRef::Stock,
         drill_op(at, 3.0, R_PLANE, FLOOR, R_PLANE),
     )

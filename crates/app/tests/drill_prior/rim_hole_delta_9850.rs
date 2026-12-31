@@ -35,7 +35,7 @@ use super::rim_hole_program_9850::{expect_row, program, Ahead, Second};
 fn circular(centre: Point2, radius: f64, floor: f64) -> OpParams {
     OpParams::Circular {
         center: centre, radius, vault: false, pass_start: Default::default(),
-        stepover: 6.0, stock_to_leave: 0.0, clearance_z: Height::fixed(60.0),
+        stepover: 4.0, stock_to_leave: 0.0, clearance_z: Height::fixed(60.0),
         retract_z: None, top_z: Height::fixed(STOCK_TOP), bottom_z: Height::fixed(floor),
         stepdown: 5.0, feed: 1200.0, plunge_feed: 300.0, climb: true,
         entry: Entry3D::Plunge, helix_radius: 1.0, links: Links::PLANAR,
