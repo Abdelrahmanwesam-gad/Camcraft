@@ -28,14 +28,14 @@ fn standing(x: f64, z: f64, axis: Option<[f64; 3]>) -> Toolpath {
     Toolpath::new(vec![rapid(at, at, axis)])
 }
 
-/// The rapids of `path` that the plain law and the law of the leaning tool name.
+/// The rapids of `path` that the plain law and the law of the leaning tool name, and each move that is not finite.
 fn named(path: &Toolpath) -> Vec<Warning> {
     let (solid, outline) = block();
     let tool = ToolGeom { radius: 3.0, nose_radius: 3.0, flute_len: 15.0, shank_radius: 3.0, shank_len: 40.0, holder_radius: 0.0, holder_len: 0.0 };
     let cx = VerifyContext { stock: Some(&outline), region: &outline, tool: &tool, mode: Mode::Boundary, stock_top_z: STOCK_TOP, clearance_z: CLEARANCE, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
     let stock = StandingStock { solid: Some(&solid.facets), outline: Some(&outline), facets: Some(&solid.facets), prior: None };
     let mut w = verify(path, &cx);
-    w.retain(|w| matches!(w, Warning::RapidInStock { .. } | Warning::ShankHit { .. }));
+    w.retain(|w| matches!(w, Warning::RapidInStock { .. } | Warning::ShankHit { .. } | Warning::NonFinite { .. }));
     leave_to_the_leaning_law(path, cx.mode, &mut w);
     leaning_stack_hits(path, &cx, &[], &leaning_stack_suspects(path, &cx), &stock, &mut w);
     w
@@ -114,4 +114,54 @@ fn a_path_that_states_what_the_post_sends_is_left_alone() {
     let still = Toolpath::new(vec![rapid(p(0.0, 42.0), p(0.0, 42.0), UP)]);
     assert_eq!(posted_start(&still, f64::NAN), None);
     assert_eq!(posted_start(&still, f64::INFINITY), None);
+}
+
+type Set = fn(&mut Move, f64);
+
+/// Each place of a coordinate of the first rapid, the start and the end alone and together.
+const COORDINATES: [(&str, Set); 10] = [
+    ("from.x", |m, v| m.from.x = v),
+    ("from.y", |m, v| m.from.y = v),
+    ("from.z", |m, v| m.from.z = v),
+    ("to.x", |m, v| m.to.x = v),
+    ("to.y", |m, v| m.to.y = v),
+    ("to.z", |m, v| m.to.z = v),
+    ("both x", |m, v| (m.from.x, m.to.x) = (v, v)),
+    ("both y", |m, v| (m.from.y, m.to.y) = (v, v)),
+    ("both z", |m, v| (m.from.z, m.to.z) = (v, v)),
+    ("from.z, the end over the stock", |m, v| (m.from.z, m.to.z) = (v, 47.0)),
+];
+
+/// Each part of the tool axis.
+const AXIS: [(&str, Set); 3] = [("axis i", |m, v| m.axis = Some([v, 0.0, 1.0])), ("axis j", |m, v| m.axis = Some([0.0, v, 1.0])), ("axis k", |m, v| m.axis = Some([0.0, 1.0, v]))];
+
+/// The standing first rapid in the stock, upright and leaning, with NaN and the two infinities in each of `places`.
+fn not_finite(places: &[(&str, Set)]) -> Vec<(String, Toolpath)> {
+    let mut out = Vec::new();
+    for (name, set) in places {
+        for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            for axis in [UP, LEANS] {
+                let mut path = standing(0.0, 42.0, axis);
+                set(&mut path.moves[0], v);
+                out.push((format!("{name} = {v}, leans: {}", axis.is_some()), path));
+            }
+        }
+    }
+    out
+}
+
+/// A number that is not finite stays in the path that is judged, so the finding on it stays.
+#[test]
+fn a_first_rapid_that_is_not_finite_keeps_its_finding() {
+    let all = [not_finite(&COORDINATES), not_finite(&AXIS)].concat();
+    let without = |judge: &dyn Fn(&Toolpath) -> Vec<Warning>| -> Vec<&str> { all.iter().filter(|(_, p)| !judge(p).contains(&Warning::NonFinite { at: 0 })).map(|(n, _)| n.as_str()).collect() };
+    assert_eq!(without(&named), Vec::<&str>::new(), "no finding on the path as stated");
+    assert_eq!(without(&posted), Vec::<&str>::new(), "the finding is lost on the way that the post sends");
+}
+
+/// No way down is made from or to a place that is no number.
+#[test]
+fn a_first_rapid_from_or_to_no_place_is_left_alone() {
+    let changed: Vec<String> = not_finite(&COORDINATES).into_iter().filter(|(_, p)| posted_start(p, CLEARANCE).is_some()).map(|(n, _)| n).collect();
+    assert_eq!(changed, Vec::<String>::new());
 }

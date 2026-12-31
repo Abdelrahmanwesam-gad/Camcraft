@@ -17,7 +17,9 @@ const STANDS: f64 = 1e-6;
 /// `path` with its first rapid from `height` down to its end, or `None` where
 /// the path already states what the post sends: the first rapid starts at or
 /// over `height`, or ends there, or goes across (the laws read such a rapid at its lowest
-/// height along its whole length, which is the stricter reading).
+/// height along its whole length, which is the stricter reading). `None` too
+/// where a coordinate of its start or its end is not finite: a good height
+/// written over a bad one hides it from the law that names it.
 ///
 /// Only the start of move 0 differs, so each index, cycle and note of the
 /// answer is that of `path`. It is for the laws: no path is stored or posted
@@ -27,7 +29,8 @@ pub fn posted_start(path: &Toolpath, height: f64) -> Option<Toolpath> {
     let first = path.moves.first()?;
     let across = (first.to.x - first.from.x).hypot(first.to.y - first.from.y);
     let along_z = first.kind == MoveKind::Rapid && first.arc.is_none() && across <= STANDS;
-    if !along_z || !height.is_finite() || first.from.z >= height || first.to.z >= height {
+    let finite = height.is_finite() && first.from.is_finite() && first.to.is_finite();
+    if !along_z || !finite || first.from.z >= height || first.to.z >= height {
         return None;
     }
     let mut posted = path.clone();
