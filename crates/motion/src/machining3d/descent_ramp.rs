@@ -139,7 +139,7 @@ pub(super) fn last_drop(b: &PathBuilder, lvl: &LevelCtx, a: &Ask, landed: usize)
         }
         let steep = drop.atan2(run);
         if worst.as_ref().is_none_or(|(w, _)| steep > *w) && !open_column(&t, lvl, i, Point2::new(m.to.x, m.to.y), m.to.z) {
-            worst = Some((steep, m.clone()));
+            worst = Some((steep, *m));
         }
     }
     worst.map(|(_, m)| m)
