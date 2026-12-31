@@ -54,7 +54,6 @@ use crate::accessory::Accessory;
 use crate::geometry::Aabb;
 use crate::held_stock::{self, Held, TOL};
 use crate::schema::{FixtureDef, Location};
-use crate::setup;
 use crate::vise::ViseParams;
 
 #[path = "seat_check_alone.rs"]
