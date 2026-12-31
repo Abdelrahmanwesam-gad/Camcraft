@@ -320,8 +320,17 @@ pub(super) fn r_plane_open(
                     Some(cs) => cs
                         .get(i)
                         .and_then(|g| PriorRead { dex: g, per_place: None, revolved: false }.surface(at, body)),
+                    // #9850 review 6567953595 BLOCKER 2: while a copy stands
+                    // off, the merged grid answers no place's question - it
+                    // carries the off copy's same-folder cut at its base
+                    // position, and this place's own offset reads it as this
+                    // place's material (the phantom that cleared Place 2 on
+                    // uncut metal). The read stands unknown, and the place
+                    // stays refused.
+                    None if drills.first_off() => None,
                     None => grid.map_or(None, |p| p.surface(at_place, body)),
                 };
+                eprintln!("DBG9850 r_plane_open fallback: place {} first_off={} top={top:?}", i + 1, drills.first_off());
                 // The worst-place law: a blocked credit never rests below
                 // the true material top any place shows (#9850 review,
                 // BLOCKER 2), so the note cannot name a read under it.

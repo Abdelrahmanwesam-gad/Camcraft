@@ -38,12 +38,10 @@ pub(super) fn kept(world: &World, setup: Option<&str>, min_r: f64, seen: &[Seen]
         h.write_u64(min_r.to_bits());
         crate::operation::write_setup_stock(world, setup, &mut h)?;
         at.iter().flatten().for_each(|v| h.write_u64(v.to_bits()));
-        for (chain, plate, off) in seen {
+        for (chain, plate) in seen {
             crate::operation::write_setup_stock(world, chain.origin(), &mut h)?;
             h.write_u8(u8::from(plate.is_some()));
             plate.iter().flat_map(Plate::numbers).for_each(|v| h.write_u64(v.to_bits()));
-            // #9850: the shift sets the copy's lattice, so it sets the key of its kept grid.
-            off.iter().for_each(|v| h.write_u64(v.to_bits()));
             for s in &chain.segments {
                 h.write(format!("{:?}", s.turn).as_bytes());
                 h.write_u64(stock_state::key_of(&s.ops));
@@ -68,13 +66,7 @@ impl PriorPlan {
             let mut highest: Option<Dexel> = None;
             for copy in &self.copies {
                 camcraft_motion::cancel::check_inner().map_err(|e| e.to_string())?;
-                // #9850: a copy's own stock translates by its shift (BLOCKER 2); the merged grid stands in the
-                // first place's frame, so the read comes back before the plate and the merge - one lattice (#9212).
-                let mut dex = copy.read(reading)?;
-                if copy.off != [0.0; 3] {
-                    dex.translate_origin(copy.off[0], copy.off[1], copy.off[2]);
-                }
-                let dex = on_plate(dex, copy.plate.as_ref())?;
+                let dex = on_plate(copy.read(reading)?, copy.plate.as_ref())?;
                 match &mut highest {
                     Some(all) => all.raise_to(&dex)?,
                     None => highest = Some(dex),
@@ -237,10 +229,10 @@ pub(super) fn body_of_copies(world: &World, common: &Chain, seen: &[Seen], tool_
     if !common.crosses() {
         return Ok(None);
     }
-    let min_r = seen.iter().map(|(chain, _, _)| chain).chain([common]).flat_map(Chain::ops).filter(|a| a.cut).map(|a| a.radius).filter(|r| *r > 0.0).fold(tool_r, f64::min);
-    let cut = seen.iter().map(|(chain, _, _)| chain).chain([common]).any(cut_side::applies);
+    let min_r = seen.iter().map(|(chain, _)| chain).chain([common]).flat_map(Chain::ops).filter(|a| a.cut).map(|a| a.radius).filter(|r| *r > 0.0).fold(tool_r, f64::min);
+    let cut = seen.iter().map(|(chain, _)| chain).chain([common]).any(cut_side::applies);
     let (mut all, mut copies): (Option<Dexel>, Option<Bounds>) = (None, None);
-    for (chain, plate, _) in seen {
+    for (chain, plate) in seen {
         let there = carried_body(world, chain, min_r, false, read)?;
         if cut {
             let held = cut_side::held(&there);

@@ -240,9 +240,6 @@ pub struct PriorPlan {
     kept: Vec<stock_state::Keyed>,
     /// The copy stands on the plate of the first place.
     plate: Option<plate::Plate>,
-    /// #9850 review 6567953595 BLOCKER 2: the shift of the copy this plan is of, which its raw stock translates by;
-    /// [0.0; 3] where no translation was applied. A merged grid translates it back, for the copies stand on one lattice (#9212).
-    off: [f64; 3],
     /// The height that the operations left out of a copy cut the whole block to.
     top: Option<f64>,
     /// This plan, or the one that it is a copy of, has copies.

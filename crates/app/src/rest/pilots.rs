@@ -137,16 +137,6 @@ impl std::ops::Deref for DrillsAhead {
 impl DrillsAhead {
     pub(crate) fn of(world: &World, name: &str, setup: Option<&str>) -> Self {
         let placing = Placing::of(world, name);
-        // TEMP DBG9850: the door, the folders the world shows, and the placing.
-        eprintln!(
-            "DBG9850 DrillsAhead::of: name={name} closed={} folders={:?} placing={:?}",
-            super::alone::closed(),
-            crate::pattern_folder::folders(world)
-                .into_iter()
-                .map(|(n, d)| (n, d.suppressed, d.members.clone()))
-                .collect::<Vec<_>>(),
-            placing.as_ref().map(|p| (p.folder.clone(), p.own.clone(), p.first_off))
-        );
         // The offsets of the places, in the same order as `copies`
         // (#9850 review 6564841833): `at_places` maps `placing.own` one
         // list per place, so the offsets are the same `own` shifts.
