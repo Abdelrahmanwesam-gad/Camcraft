@@ -465,16 +465,36 @@ partially pocketed place read the air outside it at Z30 and refused a
 job `main` posts), and a disabled Copy 1's cut stays in
 `base_after_retain` at its unshifted position, lowering the read under
 an enabled place that stands on uncut metal (P4a/P4b). The read is now
-per copy: `PriorPlan::place_grids()` (`rest/highest.rs`) reads each
-copy's own grid (`copies[i].read(Reading::Left)`); `PriorRead` carries
-`per_place: Option<&[Dexel]>`; `drill_top.rs` reads
-`per_place[i].surface(at, body)` - copy i's frame maps place i's world
-position to the operation's own position `at`, so the read at `at`
-answers the material at world `at + off[i]`. A same-folder predecessor
-is excluded per place (its own copy's cut counts, another copy's does
-not - an over-estimate, the safe side). The disabled Copy 1's list is
-the phantom: `drills.first_off()` skips it in the per-place loop, so it
-asks no question and clears no enabled place.
+against one world-frame grid. `PriorPlan::world` (`rest.rs`) holds the
+program ahead with every cutting operation at its world place: the
+`unshifted()` chain (`rest/copies.rs`) places each folder member at the
+offsets of its *enabled* copies (`p.own` skipped by `first_off`, so a
+disabled Copy 1's phantom stays out of the grid) and each other
+folder's operation at its own world place. `PriorPlan::place_grids()`
+(`rest/highest.rs`) reads that world plan into a single `Dexel`;
+`PriorRead` carries `per_place: Option<&Dexel>`; `drill_top.rs` reads
+that one world grid at `at_place` (the operation's own world position),
+so the read answers the material at the place. The world grid is no
+copy's frame: it never double-shifts a copy's operations the way the
+hybrid per-copy seen grid did (those shifted each operation by
+`place - centre`). A carried chain (`chain.crosses()`), or work over
+the move/copy caps, leaves `per_place` `None` - the current safe
+behaviour stands. The disabled Copy 1 is the phantom twice over:
+`unshifted()` leaves its cut out of the world grid, and
+`drills.first_off()` skips its place in the per-place loop, so it asks
+no question and clears no enabled place.
+
+**The first attempt at BLOCKER 2, the lattice, was reverted.** Commit
+1776aa77b5 answered the double shift with a per-copy seen grid: each
+copy of the folder read its own grid at `at + off[i]`. The runs of the
+rework (run-7 to run-12) proved the per-copy form still double-shifts -
+a seen grid shifts each of its operations by `place - centre`, so P3a/P3b
+still refused the job `main` posts, and the disabled Copy 1's phantom
+still lowered the read under an enabled place (P4a/P4b). Commit
+b8ad7ee5a3 reverted the lattice; the world-frame grid above replaced it,
+and run-12 (582 passed, 0 failed) pins the form that stayed. The run-by-run
+evidence is in the PR's rework record; this file keeps the shape that
+remains.
 
 **Why the fallback to the merged read was dropped.** The first draft
 fell back to `p.dex` when a copy's grid could not be read. The merged
@@ -482,8 +502,8 @@ read is not the safe direction: it carries the disabled Copy 1's
 phantom and double-shifts each copy (both proved above), and a failed
 `read()` is a real sweep refusal ("The first refusal of a grid"), not a
 missing answer. `generate.rs` now propagates the error
-(`GenError::Invalid`), and turns the grids with the merged grid under a
-yaw (`rotated_z_conservative`). The single unshifted grid
+(`GenError::Invalid`), and turns the one world grid under a yaw
+(`rotated_z_conservative`). The single unshifted grid
 (`copies[0]` read at `at_place`) was also dropped: it answers Place 1's
 material, phantom included - unsound for P4 by the same argument.
 
