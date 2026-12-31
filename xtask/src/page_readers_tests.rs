@@ -10,12 +10,17 @@ fn repo() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().map(Path::to_path_buf).unwrap_or_default()
 }
 
-/// The suites that read one of the `changed` files.
-fn readers(root: &Path, changed: &[&str]) -> BTreeSet<String> {
+/// The suites that read one of the `changed` files, and the changed files that count as read.
+fn mapped(root: &Path, changed: &[&str]) -> (BTreeSet<String>, BTreeSet<String>) {
     let (mut libs, mut whole, mut why) = (BTreeSet::new(), BTreeSet::new(), BTreeMap::new());
     let changed: Vec<String> = changed.iter().map(|f| (*f).to_string()).collect();
-    super::map(root, &changed, &mut libs, &mut whole, &mut why).expect("readers");
-    whole
+    let read = super::map(root, &changed, &mut libs, &mut whole, &mut why).expect("readers");
+    (whole, read)
+}
+
+/// The suites that read one of the `changed` files.
+fn readers(root: &Path, changed: &[&str]) -> BTreeSet<String> {
+    mapped(root, changed).0
 }
 
 #[test]
@@ -59,11 +64,19 @@ fn a_page_selects_its_own_readers_and_a_fixture_keeps_its_reader() {
     }
     let named = |changed: &str| readers(&root, &[changed]).into_iter().collect::<Vec<_>>();
     let (a, b) = (named("site/content/guide/a.md"), named("site/content/guide/b.md"));
-    let data = named("crates/app/tests/fixtures/site/content/a.json");
+    let fixture = "crates/app/tests/fixtures/site/content/a.json";
+    let data = named(fixture);
+    // A data file with `site/content` in its path selects its reader, but does not count
+    // as read: the plan still runs each suite of its crate for it (`wide::map_inputs`).
+    let alone = mapped(&root, &[fixture]).1;
+    let both = mapped(&root, &["site/content/guide/a.md", fixture]);
     let outside = named("site/static/images/a.png");
     std::fs::remove_dir_all(&root).expect("cleanup");
     assert_eq!(a, ["app:folder", "app:one"]);
     assert_eq!(b, ["app:folder"]);
     assert_eq!(data, ["app:data"]);
+    assert!(alone.is_empty(), "{alone:?}");
+    assert_eq!(both.0.into_iter().collect::<Vec<_>>(), ["app:data", "app:folder", "app:one"]);
+    assert_eq!(both.1.into_iter().collect::<Vec<_>>(), ["site/content/guide/a.md"]);
     assert!(outside.is_empty(), "{outside:?}");
 }
