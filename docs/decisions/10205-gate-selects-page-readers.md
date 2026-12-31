@@ -19,7 +19,9 @@ it, so a change of one page now runs those suites too.
 
 **Not covered.** A path that a test builds from parts that do not hold
 `site/content` in one literal. The tests of `xtask` that read operation pages
-(`catalog_tests`): the plan runs them for a change of `xtask/` only. A file of
+(`catalog_tests`, `catalog_links_tests`, `tests/docs_images`): the plan runs
+them for a change of `xtask/` only. A rename in the UI source does not select
+`docs_troubleshooting` in the quick or wide plan: the batch gate runs it. A file of
 `site/` outside `content/`.
 
 **Cost to change later.** Small: one function of `xtask`.

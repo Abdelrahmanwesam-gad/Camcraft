@@ -80,6 +80,7 @@ pub fn map(
     if inputs.is_empty() {
         return Ok(read);
     }
+    let has_pages = inputs.iter().any(|(file, _)| file.starts_with(PAGES));
     // A plain text path scan is conservative. It does not try to interpret test I/O.
     let quoted = scan::re(r#""([^"\r\n]+)""#)?;
     // A manifest-directory concat suffix starts with `/`, but remains crate-relative.
@@ -109,9 +110,13 @@ pub fn map(
                     let prefix = value.split('{').next().unwrap_or(&value);
                     let path = Path::new(prefix);
                     // Bare "..", "tests" or an error message must not select every input.
-                    // A literal names a fixture folder or a path of the guide.
-                    let page = normalize(path).components().collect::<Vec<_>>().windows(2).any(|w| w[0].as_os_str() == "site" && w[1].as_os_str() == "content");
-                    if !page && !fixture_component(path) {
+                    // A literal names a fixture folder, a path of the guide, or both.
+                    let fixture = fixture_component(path);
+                    let page = has_pages
+                        && prefix.contains("site")
+                        && prefix.contains("content")
+                        && normalize(path).components().collect::<Vec<_>>().windows(2).any(|w| w[0].as_os_str() == "site" && w[1].as_os_str() == "content");
+                    if !page && !fixture {
                         continue;
                     }
                     for base in [
@@ -120,7 +125,7 @@ pub fn map(
                         source.path.parent().unwrap_or(root),
                     ] {
                         let reference = normalize(&base.join(path));
-                        for (file, input) in inputs.iter().filter(|(file, _)| file.starts_with(PAGES) == page) {
+                        for (file, input) in inputs.iter().filter(|(file, _)| if file.starts_with(PAGES) { page } else { fixture }) {
                             if reference.starts_with(input) || input.starts_with(&reference) {
                                 hit.get_or_insert_with(|| (*file).clone());
                                 read.insert((*file).clone());
