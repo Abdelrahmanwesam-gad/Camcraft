@@ -223,14 +223,14 @@ fn a_neck_of_a_lower_ear_is_refused_at_each_lean() {
         (0.25, 0.0, 12.0, true),
         (0.30, -0.05, 12.0, true),
         (0.5, 0.0, 12.0, true),
-        (0.7071, 0.015, 12.0, true),
+        (0.7, 0.015, 12.0, true),
         (0.9, 0.0, 12.0, true),
         // The same cone with the thread through the two ears.
         (0.25, 0.0, 0.0, false),
-        (0.7071, 0.0, 0.0, false),
+        (0.7, 0.0, 0.0, false),
         // Its neck has the size of the drill.
         (0.25, 3.4 - R_M8, 12.0, false),
-        (0.7071, 3.4 - R_M8, 12.0, false),
+        (0.7, 3.4 - R_M8, 12.0, false),
     ] {
         let (neck, wide) = (R_M8 + off, 5.0 * per_mm(lean));
         // The neck at the foot, and at the mouth, of the lower ear.
