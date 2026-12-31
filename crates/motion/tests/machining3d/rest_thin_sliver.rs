@@ -358,7 +358,7 @@ fn adaptive_rough_then_rest_pocket_does_not_rapid_or_plunge_deep_into_corner() {
         let mut rest_p = rest_p;
         if entry == Entry3D::Ramp {
             let none = pocket3d_with_rest_prev(&facets, &stock_box, &rest_p, Some(&mask_cols)).expect_err("a dive into stock");
-            assert!(none.to_string().contains(camcraft_motion::approach::RAMP_ENTRY_REFUSAL), "{none}");
+            assert!(none.to_string().contains(camcraft_motion::approach::NO_RAMP_NO_HELIX), "{none}");
             rest_p.links.approach.ramp_angle = 3.0;
         }
         let (rest, _) = pocket3d_with_rest_prev(&facets, &stock_box, &rest_p, Some(&mask_cols)).expect("rest");

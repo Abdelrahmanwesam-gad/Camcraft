@@ -7,13 +7,16 @@
 use super::super::descent::{Ask, descend, start};
 use super::super::descent_retry::tests::{ask, base_params, ctx, rect};
 use super::super::level_ctx::LevelCtx;
-use super::super::params::Entry3D;
+use super::super::params::{Entry3D, Pocket3DParams};
 use super::super::reentry::reenter;
 use super::super::rest_standing::StockNow;
-use crate::approach::{CENTER_CUT_REFUSAL, RAMP_ENTRY_REFUSAL};
+use super::super::shell::Field;
+use super::{LOOK_FIRST, refuse};
+use crate::approach::{CENTER_CUT_REFUSAL, NO_RAMP_NO_HELIX, RAMP_ENTRY_REFUSAL};
 use crate::cl::{Move, MoveKind, PathBuilder};
-use crate::geo2d::Point2;
-use crate::geometry::Point3;
+use crate::geo2d::{Loop, Point2, Region};
+use crate::geometry::{Point3, Triangle};
+use crate::machining2d::PocketStrategy;
 use crate::stock_sim::{Backend, Stock};
 
 /// The steepest straight feed down of `moves`, in degrees.
@@ -50,7 +53,7 @@ fn a_steep_chord_with_no_ramp_angle_zigzags_at_the_default_angle() {
 fn a_ramp_with_no_angle_and_no_room_is_refused_by_name() {
     let cen = rect(0.0, 0.0, 0.4, 0.4);
     let passes = [vec![Point2::new(0.2, 0.2), Point2::new(0.3, 0.2)]];
-    for (centre, why) in [(true, RAMP_ENTRY_REFUSAL), (false, CENTER_CUT_REFUSAL)] {
+    for (centre, why) in [(true, NO_RAMP_NO_HELIX), (false, CENTER_CUT_REFUSAL)] {
         for restart in [false, true] {
             let mut p = base_params(Entry3D::Ramp, 0.0);
             p.links.approach.center_cutting = centre;
@@ -89,7 +92,7 @@ fn only_a_closing_leg_keeps_the_plunge_at_a_restart_and_through_one_stepdown() {
         let re = reenter(&mut b, &lvl, &a, Entry3D::Ramp, &[]);
         let said = |w: &str| b.notes().iter().any(|n| n.contains(w));
         assert_eq!(re.is_none(), kept, "{what}: {:?}", b.notes());
-        assert_eq!((said("plunged there"), said(RAMP_ENTRY_REFUSAL)), (kept, !kept), "{what}: {:?}", b.notes());
+        assert_eq!((said("plunged there"), said(NO_RAMP_NO_HELIX)), (kept, !kept), "{what}: {:?}", b.notes());
         assert!(b.moves().iter().all(|m| m.kind == MoveKind::Rapid), "{what}: {:?}", b.moves());
     }
 }
@@ -111,4 +114,56 @@ fn a_ramp_with_no_angle_and_no_room_dives_only_down_a_cleared_column() {
     descend(&mut b, &lvl, &a);
     assert!(b.notes().iter().any(|n| n.contains("axial dive on the floor instead")), "{:?}", b.notes());
     assert!(!b.notes().iter().any(|n| n.starts_with("entry refused")), "{:?}", b.notes());
+}
+
+/// #10184: a helix that fits only in a room round the corner does not link
+/// to the pass start: the tool would go straight down into the stock there.
+/// `dives` sees it, and the operation is refused.
+#[test]
+fn a_helix_that_would_dive_again_at_the_pass_start_does_not_stand_in() {
+    let at = |x, y| Point2::new(x, y);
+    let cen = Region::new(vec![
+        Loop::new(vec![at(-0.2, -0.2), at(10.0, -0.2), at(10.0, -8.0), at(16.0, -8.0), at(16.0, 0.2), at(-0.2, 0.2)]).expect("loop"),
+    ])
+    .expect("region");
+    let passes = [vec![at(0.0, 0.0), at(0.1, 0.0)]];
+    let p = base_params(Entry3D::Ramp, 0.0);
+    let lvl = ctx(&cen, &passes, &p);
+    let a = ask(Entry3D::Ramp, at(0.0, 0.0), &passes[0]);
+    // The fixture: the same helix as the user's own entry does dive there.
+    let helix_entry = ask(Entry3D::Helix, at(0.0, 0.0), &passes[0]);
+    let mut b = PathBuilder::new(Point3::new(0.1, 0.0, 16.0));
+    descend(&mut b, &lvl, &helix_entry);
+    let into = |m: &Move| m.kind == MoveKind::Plunge && (m.to.x, m.to.y, m.to.z) == (0.0, 0.0, 9.3);
+    assert!(b.moves().iter().any(into), "the fixture has a second dive: {:?}", b.moves());
+
+    let mut b = PathBuilder::new(Point3::new(0.1, 0.0, 16.0));
+    descend(&mut b, &lvl, &a);
+    assert!(!b.moves().iter().any(into), "{:?}", b.moves());
+    assert!(b.notes().iter().any(|n| n.starts_with(NO_RAMP_NO_HELIX)), "{:?}", b.notes());
+}
+
+/// #10184: the refusal names a way out that keeps the Ramp with no angle,
+/// and says what the other ways do. It never offers them.
+#[test]
+fn the_refusal_names_a_way_out_that_does_not_dive() {
+    let cen = rect(0.0, 0.0, 0.4, 0.4);
+    let passes = [vec![Point2::new(0.2, 0.2), Point2::new(0.3, 0.2)]];
+    let at = |x, y| Point3::new(x, y, 9.0);
+    let field = Field::new(&[Triangle::new(at(0.0, 0.0), at(1.0, 0.0), at(0.0, 1.0))]).expect("a small model");
+    for (strategy, shell, way) in [
+        (PocketStrategy::OffsetRings, false, "; try the Waterline strategy or a smaller helix radius. "),
+        (PocketStrategy::Waterline, false, "; try a smaller helix radius. "),
+        (PocketStrategy::OffsetRings, true, "; turn Offset shells off. "),
+    ] {
+        let p = Pocket3DParams { strategy, ..base_params(Entry3D::Ramp, 0.0) };
+        let lvl = LevelCtx { field: shell.then_some(&field), ..ctx(&cen, &passes, &p) };
+        let mut b = PathBuilder::new(Point3::new(0.2, 0.2, 16.0));
+        refuse(&mut b, &lvl, "a pass start");
+        let said = &b.notes()[0];
+        assert!(said.starts_with(NO_RAMP_NO_HELIX) && said.contains(way) && said.ends_with(LOOK_FIRST), "{said}");
+        assert!(!said.contains("or another entry"), "{said}");
+    }
+    // The text that 2-D shares stays, and starts with the same words.
+    assert_eq!(RAMP_ENTRY_REFUSAL, format!("{NO_RAMP_NO_HELIX}; try a smaller helix radius or another entry"));
 }

@@ -118,11 +118,16 @@ the tool is used only where it is that shallow. Elsewhere the ramp goes back
 and forth along the first cut. Where that ramp does not fit, a helix replaces
 it, and the path note names the helix. Where a helix does not fit either, the
 operation is refused by name ("entry refused: no ramp at the default ramp
-angle and no helix fits"): try a smaller helix radius or another entry. With
-**Offset shells** on, a ramp along the cut is not available, so a helix or the
-refusal is the usual result. The closing levels of **Rest roughing** keep
-their own straight dive, through at most one stepdown of stock. When you set a
-ramp angle, the ramp uses it, also when it is steeper than 3 degrees.
+angle and no helix fits"), and the text names the place. Try the **Waterline**
+strategy or a smaller helix radius: these keep the ramp at 3 degrees or less,
+or the operation is refused again. With **Offset shells** on, neither the
+straight ramp nor a ramp along the cut is available, so a helix or the refusal
+is the usual result: turn **Offset shells** off. With another entry or a set
+ramp angle, the tool can go straight down or steeply into the stock at that
+place, so look at the path first. The last levels of **Rest roughing** keep
+their own straight dive, through at most one stepdown of stock, and no note
+names it at the start of a level. When you set a ramp angle, the ramp uses it,
+also when it is steeper than 3 degrees.
 
 **The widest stepover.** A wider stepover than the tip of the tool clears
 leaves ridges between the rows of Zigzag and Auto, or a post in the middle of

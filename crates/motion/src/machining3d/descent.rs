@@ -14,13 +14,13 @@
 //! the shell's tip law (`machining3d::shell`). No vendor material.
 
 use super::descent_place::{Hel, find_clear_helix, helix, plunge_at, probe_helix};
-use super::descent_ramp::{chord_start, dives, no_angle, open_column, ramp_zig, zig_angle, zig_fallback};
+use super::descent_ramp::{chord_start, dives, no_angle, open_column, ramp_zig, refuse, zig_angle, zig_fallback};
 use super::descent_retry::{prior_plane, push_zig_at, rapid_to_descent, try_push_arc, try_push_diag_ramp, try_push_zig};
 use super::level_ctx::{LevelCtx, dive_link, substituted_dive, traverse};
 use super::params::Entry3D;
 use super::rest_standing::{deep_bite, feed_axial, rest_top, standing};
 
-use crate::approach::{CENTER_CUT_REFUSAL, NOT_CENTER_CUTTING, RAMP_ENTRY_REFUSAL};
+use crate::approach::{CENTER_CUT_REFUSAL, NOT_CENTER_CUTTING};
 use crate::cl::{MoveKind, PathBuilder};
 use crate::entry::helix_about;
 use crate::entry_arc::{arc_lead_swept, pts_dir};
@@ -276,7 +276,7 @@ fn fallback_no_angle(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, why: &str, tr
             return dove;
         }
     }
-    b.note_once(&format!("{RAMP_ENTRY_REFUSAL} - {why}, onto Z {:.3}", lvl.z));
+    refuse(b, lvl, why);
     None
 }
 

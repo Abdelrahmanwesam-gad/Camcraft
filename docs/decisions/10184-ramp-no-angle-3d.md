@@ -6,12 +6,22 @@ Rough) takes the law that 2D Pocket has since #5612 for an entry Ramp with no
 ramp angle:
 
 1. The one chord from where the tool stands is kept only where it is proved
-   and no steeper than `links::DEFAULT_RAMP_ANGLE`.
+   and no steeper than `links::DEFAULT_RAMP_ANGLE`. Never on a lifted shell:
+   the pass start there can stand a stepdown under the level, and the last
+   drop onto it went down at up to 27 deg, or straight.
 2. Else the ramp zig-zags along the first cut at that angle, at the entry's
    ramp feed.
 3. Else a helix stands in, named in the path note.
-4. Else the operation is refused by name with `approach::RAMP_ENTRY_REFUSAL`.
+4. Else the operation is refused by name (`approach::NO_RAMP_NO_HELIX`).
    A straight dive stands in only down a column that is proved clear.
+
+**The way out in the refusal.** 2D Pocket's text says "or another entry". In
+3D that leads to the dive that was refused, so the 3D text has its own way
+out (`descent_ramp::refuse`): turn Offset shells off where they are on, else
+the Waterline strategy or a smaller helix radius. Each keeps the Ramp with no
+angle, so it holds 3 deg or is refused again. The text then says what the
+other ways do and to look at the path first. It was followed to its end on
+350 refused random jobs: each has a way out with no dive and no steep feed.
 
 The same holds where a pass starts again inside a level (`reentry`). The two
 ladders share the angle test (`links::gentle_ramp`) and the angle
@@ -38,6 +48,8 @@ helix or the refusal is the usual result. 2D Pocket refuses the same restarts.
 - To use the level link's ramp angle for an entry that sets none: that number
   is for another motion, and it can be steep.
 - To prove a zig-zag ramp onto a lifted shell: new motion, a wider change.
+- To measure the shell's chord down to the pass start: it keeps a second
+  rule for few jobs, and the link behind the chord can still dive (#10238).
 - To refuse where the tool's stated maximum ramp angle is under 3 deg: 2D
   Pocket does not do it either. Verify names such an entry (#5447).
 

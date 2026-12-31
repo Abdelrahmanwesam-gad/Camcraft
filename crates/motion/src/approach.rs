@@ -264,6 +264,11 @@ pub const CENTER_CUT_REFUSAL: &str = "entry refused: the tool is not centre-cutt
 pub const RAMP_ENTRY_REFUSAL: &str =
     "entry refused: no ramp at the default ramp angle and no helix fits; try a smaller helix radius or another entry";
 
+/// The first words of [`RAMP_ENTRY_REFUSAL`], which 2-D and 3-D share. The
+/// 3-D ladder puts its own way out behind them (`machining3d::descent_ramp`):
+/// there "another entry" leads to the dive that was refused (#10184).
+pub const NO_RAMP_NO_HELIX: &str = "entry refused: no ramp at the default ramp angle and no helix fits";
+
 /// A low return crossed an earlier feed and has no proved rapid landing.
 pub const MICROLIFT_REFUSAL: &str = "entry refused: a crossing microlift has no proved rapid landing; use another entry or pocket strategy";
 
@@ -310,7 +315,7 @@ pub fn refusal(path: &crate::cl::Toolpath) -> Option<String> {
             [
                 CENTER_CUT_REFUSAL,
                 MICROLIFT_REFUSAL,
-                RAMP_ENTRY_REFUSAL,
+                NO_RAMP_NO_HELIX,
                 AIR_ENTRY_REFUSAL,
                 OUTSIDE_AIR_REFUSAL,
                 PREDRILLED_ONLY_REFUSAL,

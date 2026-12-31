@@ -8,12 +8,12 @@
 
 use super::coarse_cross;
 use super::descent::{Ask, descend, fallback, feed_down, mat_top, push_zig3};
-use super::descent_ramp::{no_angle, open_column, zig_fallback};
+use super::descent_ramp::{no_angle, open_column, refuse, zig_fallback};
 use super::level_ctx::{LevelCtx, feed_leg};
 use super::params::Entry3D;
 use super::rest_standing::{deep_bite, rest_top};
 
-use crate::approach::RAMP_ENTRY_REFUSAL;
+use crate::approach::NO_RAMP_NO_HELIX;
 use crate::cl::{Move, MoveKind, PathBuilder};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
@@ -109,7 +109,7 @@ pub(super) fn reenter(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, entry: Entry
     let n0 = b.moves().len();
     let clean = |t: &PathBuilder| {
         let mv = t.moves();
-        !t.notes().iter().any(|n| n.starts_with(crate::approach::DEEP_PLUNGE_REFUSAL) || n.starts_with(RAMP_ENTRY_REFUSAL))
+        !t.notes().iter().any(|n| n.starts_with(crate::approach::DEEP_PLUNGE_REFUSAL) || n.starts_with(NO_RAMP_NO_HELIX))
             && !crate::machining2d::moves_cross_prior(&mv[n0..], &mv[..n0])
             && !coarse_cross::crosses(&mv[n0..], coarse)
             && !(n0..mv.len()).any(|i| {
@@ -173,10 +173,7 @@ pub(super) fn reenter(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, entry: Entry
     // through at most one stepdown, as its level entries do (#8610).
     let closing = lvl.rest.is_some() && !lvl.rest_whole && deep_bite(b, lvl, a.entry, tip).is_none();
     if no_angle(lvl, &asked) && !closing && !open_column(b, lvl, n0, a.entry, tip) {
-        b.note_once(&format!(
-            "{RAMP_ENTRY_REFUSAL} - {WHY} at ({:.3}, {:.3}) is in material, onto Z {:.3}",
-            a.entry.x, a.entry.y, lvl.z
-        ));
+        refuse(b, lvl, &format!("{WHY} at ({:.3}, {:.3}) is in material", a.entry.x, a.entry.y));
         return Some(None);
     }
     b.note_once("entry: a pass start inside the level has no room for the entry or a ramp - plunged there");

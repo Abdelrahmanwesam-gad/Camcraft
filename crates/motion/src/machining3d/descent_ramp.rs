@@ -15,10 +15,11 @@ use super::level_ctx::LevelCtx;
 use super::params::Entry3D;
 use super::rest_standing::standing;
 
+use crate::approach::NO_RAMP_NO_HELIX;
 use crate::cl::{MoveKind, PathBuilder};
 use crate::geo2d::Point2;
 use crate::links::{gentle_ramp, plan_zig_capped};
-use crate::machining2d::chord_clears;
+use crate::machining2d::{PocketStrategy, chord_clears};
 use crate::plunge_law;
 
 /// Height slack: stock on a plane does not stand over it.
@@ -75,18 +76,16 @@ pub(super) fn zig_fallback(lvl: &LevelCtx, a: &Ask) -> Result<Zig, &'static str>
 /// only grow downward, so the destination's room is a subset of every
 /// corridor above it - one test covers the whole interpolated move, M8.1)
 /// and no steeper than the default ramp angle. The leg limit takes the
-/// chord's last stretch.
+/// chord's last stretch. Never on a lifted shell: the pass start there can
+/// stand up to one stepdown under the level's plane, and that last drop
+/// went down at up to 27 degrees or straight.
 pub(super) fn chord_start(lvl: &LevelCtx, a: &Ask, leg: Point2) -> Option<Point2> {
-    if !no_angle(lvl, a) || !chord_clears(lvl.cen, leg, a.entry) {
+    if lvl.field.is_some() || !no_angle(lvl, a) || !chord_clears(lvl.cen, leg, a.entry) {
         return None;
     }
     let s = lvl.p.links.approach.ramp_start(leg, a.entry);
     let s = if chord_clears(lvl.cen, s, a.entry) { s } else { leg };
-    let len = (s.x - a.entry.x).hypot(s.y - a.entry.y);
-    // On a lifted shell the chord is down one tool radius short of its end
-    // (`descent_retry`).
-    let run = if lvl.field.is_some() { len - lvl.p.tool_diameter * 0.5 } else { len };
-    gentle_ramp(run, from(lvl, a, true) - lvl.z).then_some(s)
+    gentle_ramp((s.x - a.entry.x).hypot(s.y - a.entry.y), from(lvl, a, true) - lvl.z).then_some(s)
 }
 
 /// Is the whole tool disc at `xy` clear of stock down to `z`: by the first
@@ -104,6 +103,24 @@ pub(super) fn dives(b: &PathBuilder, lvl: &LevelCtx, n0: usize, top: f64) -> boo
     b.moves().iter().enumerate().skip(n0).any(|(i, m)| {
         m.kind == MoveKind::Plunge && m.to.z < top - Z_EPS && !open_column(b, lvl, i, Point2::new(m.to.x, m.to.y), m.to.z)
     })
+}
+
+/// What stays where the user leaves the Ramp with no angle: said in each
+/// refusal of it, because most of those jobs then dive or feed steeply.
+pub(super) const LOOK_FIRST: &str = "With another entry or a set ramp angle the tool can go straight down or steeply into the stock there, and the last levels of Rest roughing go straight down through at most one stepdown: look at the path first";
+
+/// Refuse the operation: a Ramp with no angle finds no ramp and no helix at
+/// `what`. The way out keeps this same Ramp, so it posts no dive of its own;
+/// another entry does, and the text says so.
+pub(super) fn refuse(b: &mut PathBuilder, lvl: &LevelCtx, what: &str) {
+    let way = if lvl.field.is_some() {
+        "turn Offset shells off"
+    } else if lvl.p.strategy == PocketStrategy::Waterline {
+        "try a smaller helix radius"
+    } else {
+        "try the Waterline strategy or a smaller helix radius"
+    };
+    b.note_once(&format!("{NO_RAMP_NO_HELIX} - {what}, onto Z {:.3}; {way}. {LOOK_FIRST}", lvl.z));
 }
 
 #[cfg(test)]

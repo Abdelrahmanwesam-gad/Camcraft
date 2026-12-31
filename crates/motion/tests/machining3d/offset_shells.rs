@@ -294,7 +294,7 @@ fn the_shell_entrants_land_on_the_shell() {
     // #10184: the ramp states its angle. With none, a pass start in the
     // stock that no helix reaches is refused by name, not dived onto.
     let none = pocket3d_offset(&f, &region, &params(Entry3D::Ramp, 1.0)).expect_err("a dive into stock");
-    assert!(none.to_string().contains(camcraft_motion::approach::RAMP_ENTRY_REFUSAL), "{none}");
+    assert!(none.to_string().contains(camcraft_motion::approach::NO_RAMP_NO_HELIX), "{none}");
     for (entry, hr) in [(Entry3D::Ramp, 1.0), (Entry3D::Helix, 3.0), (Entry3D::Plunge, 1.0)] {
         let mut p = params(entry, hr);
         p.links.approach.ramp_angle = 3.0;

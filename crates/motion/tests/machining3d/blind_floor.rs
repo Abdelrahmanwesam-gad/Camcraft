@@ -309,7 +309,7 @@ fn a_blind_pocket_never_enters_solid_under_any_ladder() {
                                 let t = match ladder(&f, &region, &p) {
                                     // #10184: a Ramp with no angle has no ramp on a
                                     // shell; where no helix fits it is refused by name.
-                                    Err(e) if shell && entry == Entry3D::Ramp && e.to_string().contains(camcraft_motion::approach::RAMP_ENTRY_REFUSAL) => {
+                                    Err(e) if shell && entry == Entry3D::Ramp && e.to_string().contains(camcraft_motion::approach::NO_RAMP_NO_HELIX) => {
                                         refused += 1;
                                         continue;
                                     }

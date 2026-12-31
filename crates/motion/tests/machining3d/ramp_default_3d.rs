@@ -15,7 +15,7 @@
 
 use super::height_judge::{HeightMap, Reading, judge};
 
-use camcraft_motion::approach::{CENTER_CUT_REFUSAL, RAMP_ENTRY_REFUSAL};
+use camcraft_motion::approach::{CENTER_CUT_REFUSAL, NO_RAMP_NO_HELIX};
 use camcraft_motion::cl::{MoveKind, Toolpath};
 use camcraft_motion::entry::Entry3D;
 use camcraft_motion::geo2d::{Loop, Point2, Region};
@@ -220,6 +220,23 @@ fn offset_shells_take_a_named_helix() {
     assert!(got.helix > 0.0 && t.notes.iter().any(|n| n.contains("helix entry instead")), "{:?}", t.notes);
 }
 
+/// A pass start on a lifted shell can stand a stepdown under the level: the
+/// one chord, gentle to the level, went down that last drop at 18 degrees.
+/// No chord there: a helix by name, or the refusal.
+#[test]
+fn a_lifted_shell_takes_no_chord() {
+    let pt = part((160.0, 100.0), 6.0, false);
+    for strategy in [PocketStrategy::Waterline, PocketStrategy::OffsetRings] {
+        let p = Pocket3DParams { stock_to_leave: 0.0, helix_radius: 2.4, ..job(strategy, 6.0, 0.5) };
+        let t = pocket3d_offset(&pt.facets, &pt.footprint, &p).expect("a helix stands in");
+        let got = read(&t, &pt, D);
+        println!("#10184 shell chord {strategy:?}: {got:?}");
+        let bad = faults(&format!("shell {strategy:?}"), &t, &got, DEFAULT_RAMP_ANGLE);
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+        assert!(got.helix > 0.0, "{got:?}");
+    }
+}
+
 /// The program ahead roughed the pocket with a larger tool; the smaller one
 /// takes what is left. No feed into that stock is steeper than the ramp.
 #[test]
@@ -329,7 +346,7 @@ fn where_no_ramp_fits_a_helix_stands_in_by_name() {
 /// No ramp and no helix: refused by name, never a dive.
 #[test]
 fn where_neither_fits_the_operation_is_refused_by_name() {
-    for (centre, why) in [(true, RAMP_ENTRY_REFUSAL), (false, CENTER_CUT_REFUSAL)] {
+    for (centre, why) in [(true, NO_RAMP_NO_HELIX), (false, CENTER_CUT_REFUSAL)] {
         for zero in [false, true] {
             let pt = part((7.0, 7.0), 5.0, zero);
             let mut p = job(PocketStrategy::OffsetRings, 5.0, 5.0);
