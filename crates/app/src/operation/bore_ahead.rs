@@ -83,7 +83,7 @@ pub(super) fn open_to(
     }
     let grid = (|| -> Result<(), Shut> {
         let Some(dex) = prior.get() else { return Err(Shut::NothingAhead(raw.flatten())) };
-        let read = PriorRead { dex, unshifted: None, revolved };
+        let read = PriorRead { dex, per_place: None, revolved };
         let Some(ahead) = read.material_top(hole.xy, (r - dex.cell.abs()).max(0.0), Z_SLACK) else {
             return Err(Shut::Unreadable);
         };

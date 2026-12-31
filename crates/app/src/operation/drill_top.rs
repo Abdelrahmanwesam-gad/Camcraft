@@ -200,12 +200,13 @@ pub(super) fn r_plane_clear(
 /// pattern folder asks each place, not the folder (#9212, #9850
 /// review): a place needs no hole when its own disc stands wholly
 /// outside the round - its copy's rapid travels in air - or its own
-/// material at its own hole's world place stands at or under R, read
-/// against the unshifted setup prior grid (#9850 review 6567953595: the
-/// copy-merged grid answers the folder's question, not a place's) - its
-/// copy's rapid stops over proved ground. A place on uncut metal with no
-/// hole refuses the row, for its copy rapids down onto unproved ground.
-/// A disabled Copy 1 posts no rapid: its phantom place asks no question.
+/// material stands at or under R, read against that place's own grid
+/// (#9850 review 6567953595: the copy-merged grid answers the folder's
+/// question, not a place's, and a disabled Copy 1's cut posts no rapid)
+/// - its copy's rapid stops over proved ground. A place on uncut metal
+/// with no hole refuses the row, for its copy rapids down onto unproved
+/// ground. A disabled Copy 1 posts no rapid: its phantom place asks no
+/// question.
 /// Where no hole stands anywhere in the program ahead nothing is
 /// invented and the grid's read stands; a drill far from the disc says
 /// nothing about it.
@@ -279,19 +280,23 @@ pub(super) fn r_plane_open(
                 // One rule for the class: ask each place, not the folder
                 // (#9850 review 6564841833). A place needs no hole when
                 // its own disc stands wholly outside the round - its copy
-                // rapids in air - or its own material at its own hole's
-                // world place stands at or under R - its copy's rapid stops
-                // over proved ground. #9850 review 6567953595 BLOCKER 2:
-                // the material is read against the unshifted setup prior
-                // grid - the copy-merged grid answers the folder's question,
-                // not a place's: its copies' cuts are shifted into Place 1's
-                // frame, so reading it at a place's offset double-shifts
-                // that copy. A place in air blocks nothing; a place on
-                // uncut metal still refuses the row.
+                // rapids in air - or its own material stands at or under R
+                // - its copy's rapid stops over proved ground. #9850
+                // review 6567953595 BLOCKER 2: the material is read
+                // against this place's own grid, at the operation's own
+                // place - the copy-merged grid answers the folder's
+                // question, not a place's: its copies' cuts are shifted
+                // into Place 1's frame, so reading it at a place's offset
+                // double-shifts that copy, and a disabled Copy 1's cut
+                // posts no rapid and clears no enabled place. A place in
+                // air blocks nothing; a place on uncut metal still
+                // refuses the row.
                 let off = offsets.get(i).copied().unwrap_or([0.0; 3]);
                 let at_place = Point2::new(at.x + off[0], at.y + off[1]);
-                let top = match grid.and_then(|p| p.unshifted) {
-                    Some(u) => u.surface(at_place, body),
+                let top = match grid.and_then(|p| p.per_place) {
+                    Some(cs) => cs
+                        .get(i)
+                        .map(|g| PriorRead { dex: g, per_place: None, revolved: false }.surface(at, body)),
                     None => grid.map_or(None, |p| p.surface(at_place, body)),
                 };
                 let needs_a_hole = !r_plane::disc_outside_round(cyl.centre_less(off), at, body)

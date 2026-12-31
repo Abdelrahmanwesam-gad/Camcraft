@@ -170,6 +170,31 @@ fn wcs_yaw_rotates_avoid_spec_into_wgen_and_restores_saved_s() {
 }
 
 #[test]
+fn a_place_offset_turns_as_a_displacement_not_about_the_origin() {
+    // #9850 review 6567953595 BLOCKER 1: the per-place offset is a free
+    // vector. `enter` turns it with `v2` (the linear part alone); `p2`
+    // reads a vector as a point about the origin and adds the origin's
+    // own shift when the WcsOrigin's XY is not the axis.
+    let yaw = WcsYaw { origin: [100.0, 100.0], yaw_rad: 90_f64.to_radians() };
+    let r = Rot2::new(yaw.origin, -yaw.yaw_rad);
+    let v = [30.0, 0.0];
+    let got = r.v2(v);
+    close(got[0], 0.0);
+    close(got[1], -30.0);
+    // The point transform of the same vector lands 170 mm off the axis:
+    // a test with a zero WcsOrigin XY cannot see this difference.
+    let p = r.p2(crate::geo2d::Point2::new(v[0], v[1]));
+    assert!(
+        (p.x - got[0]).abs() > 1.0 || (p.y - got[1]).abs() > 1.0,
+        "p2 and v2 must differ off the axis: p2 = ({}, {}), v2 = ({}, {})",
+        p.x,
+        p.y,
+        got[0],
+        got[1]
+    );
+}
+
+#[test]
 fn drop_stay_clear_notes_removes_contradictory_clause() {
     let mut notes = vec![
         "Do not touch (tower face): skipped or trimmed blocked contour portion(s); remaining path stays clear".to_owned(),

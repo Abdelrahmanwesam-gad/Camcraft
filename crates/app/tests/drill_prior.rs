@@ -162,6 +162,10 @@ mod rim_hole_program_9850;
 // 6567953595 blocker 3).
 #[path = "drill_prior/rim_hole_folder_9850.rs"]
 mod rim_hole_folder_9850;
+// #9850: the delta rows of review 6567953595 (P3 to P6): the per-place
+// read, the disabled Copy 1, the ear and the air corner.
+#[path = "drill_prior/rim_hole_delta_9850.rs"]
+mod rim_hole_delta_9850;
 // #9850: the later review rows of the rim hole credit.
 #[path = "drill_prior/rim_hole_rows_9850.rs"]
 mod rim_hole_rows_9850;

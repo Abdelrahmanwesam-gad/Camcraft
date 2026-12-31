@@ -17,7 +17,7 @@ use camcraft_app::model;
 use flecs_ecs::prelude::World;
 
 use super::rim_hole_dive_9337::{FLOOR, R_PLANE};
-use super::rim_hole_program_9850::{expect_row, program, Second};
+use super::rim_hole_program_9850::{expect_row, program, Ahead, Second};
 
 /// The review's folder-note rows (#9850, P3b P3c): the credit stands only
 /// when EVERY place of the folder shows its carrying hole. One place

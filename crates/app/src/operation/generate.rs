@@ -281,25 +281,38 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // #5680: the thickest skin the program ahead may have left on a wall.
     let prior_leave = verify_prior.as_ref().map_or(0.0, crate::rest::PriorPlan::leave).max(leave_ahead);
     // #9850 review 6567953595 BLOCKER 2: the R plane law's per-place read
-    // of a pattern folder asks each enabled place its own question at its
-    // own hole's world place, against the unshifted setup prior grid - the
-    // whole program ahead as an operation in no folder reads it. The
-    // copy-merged grid answers the folder's question, not a place's. The
-    // grid is read here, before the plan is wrapped into its cell, and
-    // turned into the generation frame with the merged grid under a yaw.
-    // An unreadable grid falls back to the merged read - the safe
-    // direction: the refusal stands.
-    let unshifted: Option<crate::stock_sim::Dexel> = if drills_ahead.folded() {
-        verify_prior.as_ref().and_then(|p| p.unshifted_grid().ok().flatten())
+    // of a pattern folder asks each enabled place its own question at the
+    // operation's own place, against that place's own grid - what the
+    // place sees beside the operations that cut them all. The copy-merged
+    // grid answers the folder's question, not a place's, and a disabled
+    // Copy 1's cut posts no rapid. The grids are read here, before the
+    // plan is wrapped into its cell, and turned into the generation frame
+    // with the merged grid under a yaw. An unreadable grid refuses the
+    // generation: the merged read is not the safe side - it carries a
+    // disabled Copy 1's phantom cut and double-shifts each copy, and
+    // either can clear a place that stands on uncut metal.
+    let per_place: Option<Vec<crate::stock_sim::Dexel>> = if drills_ahead.folded() {
+        match verify_prior.as_ref() {
+            Some(p) => Some(p.place_grids().map_err(GenError::Invalid)?),
+            None => None,
+        }
     } else {
         None
     };
-    let unshifted = match wcs_yaw {
-        Some(yw) => unshifted.and_then(|g| {
+    let per_place = match wcs_yaw {
+        Some(yw) => {
             let o2 = crate::geo2d::Point2::new(yw.origin[0], yw.origin[1]);
-            g.rotated_z_conservative(o2, -yw.yaw_rad).ok()
-        }),
-        None => unshifted,
+            match per_place {
+                Some(gs) => Some(
+                    gs.into_iter()
+                        .map(|g| g.rotated_z_conservative(o2, -yw.yaw_rad))
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|e| GenError::Invalid(e.to_string()))?,
+                ),
+                None => None,
+            }
+        }
+        None => per_place,
     };
     // The skin law of a 3D Pocket that keeps less (its arm sets it).
     let mut skin_law: Option<verify::LeaveLaw> = None;
@@ -3964,7 +3977,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         Err(raw) => {
                             let prior = verify_prior.get();
                             match prior {
-                                Some(dex) => (reach(Some(super::drill_prior::PriorRead { dex, unshifted: unshifted.as_ref(), revolved: lathe_axial }))?, true),
+                                Some(dex) => (reach(Some(super::drill_prior::PriorRead { dex, per_place: per_place.as_deref(), revolved: lathe_axial }))?, true),
                                 None => return Err(raw),
                             }
                         }
@@ -3977,7 +3990,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         && drilling::r_plane_on_top_note(&t.cycles, &r_tops, unit).is_some()
                     {
                         match verify_prior.get() {
-                            Some(dex) => reach(Some(super::drill_prior::PriorRead { dex, unshifted: unshifted.as_ref(), revolved: lathe_axial }))?,
+                            Some(dex) => reach(Some(super::drill_prior::PriorRead { dex, per_place: per_place.as_deref(), revolved: lathe_axial }))?,
                             None => r_tops,
                         }
                     } else {
