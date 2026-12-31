@@ -317,6 +317,7 @@ mod tests {
             common: vec![DrillAhead { radius: 1.0, cone: None, moves: vec![mv(1.0)] }],
             copies: vec![vec![DrillAhead { radius: 2.0, cone: None, moves: vec![mv(2.0)] }], vec![DrillAhead { radius: 3.0, cone: None, moves: vec![mv(3.0)] }]],
             places: vec![[0.0; 3], [30.0, 0.0, 0.0]],
+            first_off: false,
         };
         let mut seen = Vec::new();
         drills.each_move_mut(|m| {
@@ -336,6 +337,7 @@ mod tests {
             common: vec![],
             copies: vec![vec![], vec![]],
             places: vec![[0.0; 3], [-30.0, 0.0, 0.0]],
+            first_off: false,
         };
         assert_eq!(drills.place_offsets().len(), 2);
         // A quarter turn about Z, the way `WcsYaw::enter` turns them.

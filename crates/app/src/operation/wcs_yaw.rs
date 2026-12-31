@@ -324,7 +324,7 @@ impl WcsYaw {
         // the offset is a displacement, so it turns with `v2` alone -
         // `p2` read it as a point and added the origin's shift.
         drills_ahead.each_place_offset_mut(|o| {
-            let t = r.v2(*o);
+            let t = r.v2([o[0], o[1]]);
             o[0] = t[0];
             o[1] = t[1];
         });

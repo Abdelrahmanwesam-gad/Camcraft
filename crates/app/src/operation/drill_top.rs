@@ -296,7 +296,7 @@ pub(super) fn r_plane_open(
                 let top = match grid.and_then(|p| p.per_place) {
                     Some(cs) => cs
                         .get(i)
-                        .map(|g| PriorRead { dex: g, per_place: None, revolved: false }.surface(at, body)),
+                        .and_then(|g| PriorRead { dex: g, per_place: None, revolved: false }.surface(at, body)),
                     None => grid.map_or(None, |p| p.surface(at_place, body)),
                 };
                 let needs_a_hole = !r_plane::disc_outside_round(cyl.centre_less(off), at, body)

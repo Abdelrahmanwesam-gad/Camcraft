@@ -139,6 +139,17 @@ fn delta_row(
         _ => vec!["Second".to_owned()],
     };
     create_folder(&world, &mut h, &members, dir, spacing)?;
+    if disable_copy1 {
+        // Copy 1 stays a phantom of the merged grid: the folder law must
+        // read the enabled copies alone.
+        let key = folder_of_member(&world, "Second")
+            .map(|(key, _)| key)
+            .expect("the folder holds Second");
+        h.execute(
+            &world,
+            SetPatternInstanceEnabled::new(&world, &key, 1, false).expect("disable copy 1"),
+        );
+    }
     super::generate(&world, &mut h, "Second")?;
     // The folder re-pins the program rows (the harness's staleness law):
     // regenerate the earlier operations and the cycle, in program order,

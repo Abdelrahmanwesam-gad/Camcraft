@@ -293,7 +293,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // either can clear a place that stands on uncut metal.
     let per_place: Option<Vec<crate::stock_sim::Dexel>> = if drills_ahead.folded() {
         match verify_prior.as_ref() {
-            Some(p) => Some(p.place_grids().map_err(GenError::Invalid)?),
+            Some(p) => p.place_grids().map_err(GenError::Invalid)?,
             None => None,
         }
     } else {
