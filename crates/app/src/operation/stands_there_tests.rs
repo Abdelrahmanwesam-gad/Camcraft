@@ -35,9 +35,9 @@ fn strip() -> World {
     (*a, *b, *width) = (Point2::new(-70.0, -17.0), Point2::new(70.0, -17.0), 6.0);
     (*top_z, *bottom_z, *stepdown) = (Height::fixed(30.0), Height::fixed(10.0), 10.0);
     h.execute(&w, CreateOperation::new(&w, "Strip", "Mill", SrcRef::Stock, slot.clone()).expect("strip"));
-    h.execute(&w, GenerateOperation::new(&w, "Strip").expect("strip path"));
     let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 2, spacing: 90.0 };
     h.execute(&w, CreatePatternFolder::new(&w, &kind, Default::default(), &["Strip".to_owned()]).expect("folder"));
+    h.execute(&w, GenerateOperation::new(&w, "Strip").expect("strip path"));
     h.execute(&w, CreateSetup::new(&w, Some("Setup2"), Some("Setup1")).expect("Setup2"));
     h.execute(&w, SetSetupStockSource::new(&w, "Setup2", StockSource::FromPrevious).expect("carry"));
     h.execute(&w, ActivateSetup::new(&w, Some("Setup2")).expect("activate"));
